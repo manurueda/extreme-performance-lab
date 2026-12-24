@@ -10,9 +10,11 @@ use crate::reach::{self, Interface};
 use crate::stream::{self, Script};
 use crate::target::{self, Target};
 use crate::tls::{Client, Trust};
+use crate::tunnel::Tunnel;
 use crate::units::{Dice, duration, median, size};
 use crate::upload::{Load, Sink};
 use crate::watch;
+use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use lab_core::Observed;
 use lab_core::measure::Measure;
@@ -47,6 +49,8 @@ enum Command {
     Compare(Compare),
     /// Measure the way to a server for a long time, a line for each interval, and mark when the network changes
     Watch(Watch),
+    /// Run a program that goes out through the interface that you say, by means of `HTTPS_PROXY`
+    Tunnel(TunnelArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -117,6 +121,26 @@ struct Network {
     seed: Option<u64>,
     #[command(flatten)]
     way: Route,
+}
+
+#[derive(Debug, Args)]
+struct TunnelArgs {
+    /// The servers that it may go to, and no others
+    #[arg(required = true)]
+    servers: Vec<Target>,
+    /// Go out through this interface. Without it, through whichever the system takes
+    #[arg(long, value_name = "NAME")]
+    interface: Option<String>,
+    /// Where to listen on this computer. Without it, any that is free
+    #[arg(long, default_value_t = 0)]
+    port: u16,
+    /// How long to wait for a server
+    #[arg(long, value_parser = duration, default_value = "10s")]
+    timeout: Duration,
+    /// The program, and its arguments. It ends as the program does. Without one, it says its address and goes on until
+    /// somebody stops it
+    #[arg(last = true, value_name = "PROGRAM")]
+    program: Vec<String>,
 }
 
 #[derive(Debug, Args)]
@@ -285,7 +309,39 @@ async fn command(cli: Cli, stop: &mut Stop) -> anyhow::Result<ExitCode> {
             let site = site(args.way.site.clone())?;
             watch_all(args, &site, stop).await
         }
+        Command::Tunnel(args) => tunnel(args, stop).await,
     }
+}
+
+async fn tunnel(args: TunnelArgs, stop: &mut Stop) -> anyhow::Result<ExitCode> {
+    let via = args.interface.as_deref().map(Interface::named).transpose().map_err(anyhow::Error::msg)?;
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, args.port)).await?;
+    let address = format!("http://{}", listener.local_addr()?);
+    let serve = Tunnel { servers: args.servers, via, limit: args.timeout }.serve(listener);
+    let Some((program, arguments)) = args.program.split_first() else {
+        println!("{address}");
+        tokio::select! {
+            () = serve => {}
+            () = stop => {}
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+    let mut child = tokio::process::Command::new(program)
+        .args(arguments)
+        .envs([("HTTPS_PROXY", &address), ("https_proxy", &address)])
+        // One that was there for some servers would take them out of here.
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .spawn()
+        .with_context(|| format!("{program} does not start"))?;
+    // Ctrl-C goes to the program too, and it is the program that says how this ends.
+    let ended = tokio::select! {
+        ended = child.wait() => ended?,
+        () = serve => anyhow::bail!("nobody listens any more"),
+    };
+    let signal = std::os::unix::process::ExitStatusExt::signal(&ended).map(|signal| 128 + signal);
+    let code = ended.code().or(signal).and_then(|code| u8::try_from(code).ok());
+    Ok(ExitCode::from(code.unwrap_or(1)))
 }
 
 fn how(json: bool) -> anyhow::Result<ExitCode> {

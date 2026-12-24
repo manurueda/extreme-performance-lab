@@ -2,7 +2,7 @@
 
 use lab_core::measure::Measure;
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -585,6 +585,69 @@ fn whoever_stops_it_gets_what_there_was() {
     assert_eq!(output.status.code(), Some(130));
     let lines = lines(&output);
     assert!(lines[0].notes.iter().any(|note| note.contains("stopped")), "{lines:?}");
+}
+
+/// Asks a tunnel for something, and gives the connection and the first line of the answer.
+fn through(tunnel: &str, question: &str) -> (TcpStream, String) {
+    let mut stream = TcpStream::connect(tunnel.trim().strip_prefix("http://").unwrap()).unwrap();
+    stream.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    stream.write_all(question.as_bytes()).unwrap();
+    let mut head = Vec::new();
+    while !head.ends_with(b"\r\n\r\n") {
+        let mut one = [0];
+        stream.read_exact(&mut one).unwrap();
+        head.push(one[0]);
+    }
+    let first = String::from_utf8(head).unwrap().lines().next().unwrap().to_owned();
+    (stream, first)
+}
+
+#[test]
+fn a_tunnel_carries_everything_and_only_to_where_it_may() {
+    // It gives everything back once the other side has said that there is no more.
+    let server = serve(|mut stream, _| {
+        let mut all = Vec::new();
+        let _ = stream.read_to_end(&mut all);
+        let _ = stream.write_all(&all);
+    });
+    let (server, nobody) = (server.to_string(), closed());
+    let mut tunnel = command(&["tunnel", &server, &nobody]).stdout(Stdio::piped()).spawn().unwrap();
+    let mut address = String::new();
+    BufReader::new(tunnel.stdout.take().unwrap()).read_line(&mut address).unwrap();
+
+    // What comes together with the question is not lost.
+    let (mut stream, said) = through(&address, &format!("CONNECT {server} HTTP/1.1\r\nHost: {server}\r\n\r\nearly, "));
+    assert_eq!(said, "HTTP/1.1 200 Connection established");
+    let much = vec![7; 1 << 20];
+    stream.write_all(&much).unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut back = Vec::new();
+    stream.read_to_end(&mut back).unwrap();
+    assert!(back == [b"early, ".as_slice(), &much].concat(), "{} bytes came back", back.len());
+
+    for (question, answer) in [
+        (format!("CONNECT {nobody} HTTP/1.1"), "502 Bad Gateway"),
+        ("CONNECT example.com:443 HTTP/1.1".to_owned(), "403 Forbidden"),
+        ("CONNECT example.com:door HTTP/1.1".to_owned(), "400 Bad Request"),
+        (format!("GET http://{server}/ HTTP/1.1"), "405 Method Not Allowed"),
+    ] {
+        let (_, said) = through(&address, &format!("{question}\r\n\r\n"));
+        assert_eq!(said, format!("HTTP/1.1 {answer}"), "{question}");
+    }
+    tunnel.kill().unwrap();
+    tunnel.wait().unwrap();
+}
+
+#[test]
+fn a_program_goes_through_the_tunnel_and_says_how_it_ends() {
+    let script = "echo \"$HTTPS_PROXY ${NO_PROXY-none}\"; exit 7";
+    let mut program = command(&["tunnel", "example.com", "--", "sh", "-c", script]);
+    let output = program.env("NO_PROXY", "example.com").output().unwrap();
+    let said = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(7), "{said}");
+    assert!(said.starts_with("http://127.0.0.1:") && said.ends_with(" none\n"), "{said}");
+    let nowhere = command(&["tunnel", "example.com", "--interface", "nothing0", "--", "true"]).output().unwrap();
+    assert_eq!(nowhere.status.code(), Some(2));
 }
 
 #[test]

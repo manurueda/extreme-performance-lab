@@ -7,6 +7,7 @@
 //! - [`plan`]: takes turns in a drawn order, so that no one is measured always at the good moment.
 //! - [`reach`]: which way out this computer uses.
 //! - [`watch`]: the same for hours.
+//! - [`tunnel`]: sends what another program asks for through the interface that somebody chose.
 //!
 //! Two things hold everywhere. No credential is ever sent: there is no way to give one. And nobody knows from here
 //! where a model runs: what answers a connection is the door of the provider, and what is behind it cannot be seen.
@@ -25,6 +26,7 @@ pub mod stream;
 pub mod target;
 pub mod tcp;
 pub mod tls;
+pub mod tunnel;
 pub mod units;
 pub mod upload;
 pub mod watch;

@@ -21,6 +21,7 @@ cc-net probe stream --events 500 --bytes 4,16,40 --gap 5ms --gather 50ms
 cc-net probe upload --sizes 10k,100k,1m                   # to this computer, or give it a server
 cc-net compare --what tcp example.com --interface en0 --interface en7 --rounds 50
 cc-net watch api.anthropic.com --every 10s --for 8h --out night.jsonl
+cc-net tunnel api.anthropic.com --interface en7 -- claude -p "Answer with the word ok."
 ```
 
 When there are several servers, resolvers, interfaces or families, each round tries every one of them once in an order that is drawn again, so that none of them always gets the good moment. `--seed` draws the same orders again.
@@ -38,6 +39,15 @@ When there are several servers, resolvers, interfaces or families, each round tr
 | `net.watch`, `net.change` | The ones of `net.path` for each interval, and a line with `from` and `to` when the way out changes |
 
 It ends with 0 if something could be measured, 1 if nothing could, 2 if it was asked wrongly, and 130 after Ctrl-C, when it prints what there was until then.
+
+### A program through one interface
+
+A computer sends everything through one interface, so whole requests cannot take turns between the cable and Wi-Fi. `cc-net tunnel` runs a program with `HTTPS_PROXY`, which Claude Code and most programs know, and carries its connections through the interface that you say. It ends as the program does. Without a program it says its address and goes on, for whoever starts Claude Code in another way.
+
+- It goes to the servers that you name and to no other, and listens on this computer only.
+- It does not open TLS. The program speaks with its server, and what goes through is neither read nor kept.
+- It adds a step on this computer, some tenths of a millisecond in all, so compare a tunnel with another tunnel. If you have a proxy already, this one does not go through it.
+- [EXP-0042](../../experiments/EXP-0042.toml) times the first token this way.
 
 ## What to know about the numbers
 
