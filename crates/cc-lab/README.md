@@ -33,8 +33,8 @@ proposed → baseline → measured → reproduced → approved → adopted → r
 |---|---|
 | `cc-lab propose EXP` | An experiment that can run. From here on its thresholds, arms, tasks and files are fixed. Only the title, the owner, the impact, the risks, the way back and the number of blocks can change |
 | `cc-lab baseline EXP` | 5 blocks of the baseline that began after the proposal, all in the same conditions |
-| `cc-lab measured EXP` | The baseline. It writes down what comes out, good or bad |
-| `cc-lab reproduced EXP --by NAME` | Other runs, on another computer or by another person |
+| `cc-lab measured EXP` | The baseline, and the blind review if the experiment wants one (`review = true` in `[decision]`). It writes down what comes out, good or bad |
+| `cc-lab reproduced EXP --by NAME` | Other runs, on another computer or by another person, and their review if it wants one |
 | `cc-lab change EXP --target ~/.claude --from new/` | Nothing. It makes the change set: only what is different, with SHA-256 before and after |
 | `cc-lab approve EXP --by NAME --target ~/.claude` | Both comparisons say `adopt` with real numbers, there was a run over the reserved tasks and it does not say `reject`, there is a change set, and a person of `approvers` in `lab.toml` writes `approve EXP` at a terminal |
 | `cc-lab reject EXP --by NAME --why "…"` | The same person, at any moment before it is adopted. It is for good |

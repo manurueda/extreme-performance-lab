@@ -55,6 +55,60 @@ fn an_experiment_says_who_won_and_shows_every_failure() {
 }
 
 #[test]
+fn a_review_that_is_wanted_is_missing_until_somebody_does_it() {
+    use cc_prompt::done::{Better, Done, Of};
+    use cc_prompt::review::{Key, Sheet, open};
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    runs.iter_mut().for_each(|run| run.repetition = run.block);
+    write(&lab, &runs);
+    let answer = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    assert_eq!(answer["reviews"].as_array().unwrap().len(), 0, "nobody asked for one");
+
+    let path = lab.experiments().join("EXP-0001.toml");
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("quality_margin = 0.5", "quality_margin = 0.5, review = true")).unwrap();
+    let said_before = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(said_before.contains("MISSING for 8 of 8 pairs"), "{said_before}");
+
+    let of = Of {
+        experiment: "EXP-0001".into(),
+        arms: ["A".into(), "C".into()],
+        without_patch: Vec::new(),
+        runs: (0..8)
+            .map(|block| {
+                let id = |arm: &str| format!("EXP-0001-{arm}-{block}").as_str().into();
+                (format!("EP-01-{block:03}"), [id("a"), id("c")])
+            })
+            .collect(),
+    };
+    let (baseline, candidate) = ("A".to_owned(), "C".to_owned());
+    let key =
+        Key { review: "ab".into(), seed: 1, baseline, candidate, identical: Vec::new(), of: None, packets: Vec::new() };
+    let sheet = Sheet { review: "ab".into(), reviewer: "ada".into(), packets: Vec::new() };
+    let better = of.runs.keys().enumerate();
+    let better = better.map(|(at, name)| (name.clone(), if at < 6 { Better::Baseline } else { Better::Candidate }));
+    let done = Done {
+        v: 1,
+        review: "ab".into(),
+        better: better.collect(),
+        of,
+        at: SystemClock.now().utc,
+        reviewers: vec!["ada".into()],
+        opened: open(&key, &[sheet], 0.95).unwrap(),
+    };
+    let folder = lab.data().join("reviews/EXP-0001");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("ab.json"), serde_json::to_vec(&done).unwrap()).unwrap();
+    let state = &lines(&lab, &["experiment", "EXP-0001"], 0)[0]["reviews"][0];
+    assert_eq!((state["baseline_better"].as_u64(), state["candidate_better"].as_u64()), (Some(6), Some(2)));
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("is done: 8 of 8 pairs") && text.contains("`C` was better 2 times"), "{text}");
+    assert!(!text.contains("ada"), "it names nobody: {text}");
+}
+
+#[test]
 fn each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict() {
     use lab_core::task::Split;
     let (_folder, lab) = lab();

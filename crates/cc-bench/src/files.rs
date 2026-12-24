@@ -3,7 +3,8 @@
 use anyhow::{Context, Result, bail};
 use lab_core::private::sha256;
 use std::fs::{self, Metadata};
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::io::Read;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 
 /// A folder with more things inside than this is not a task.
@@ -115,6 +116,19 @@ pub fn fingerprint(path: &Path) -> Option<String> {
     fs::read(path).ok().map(|bytes| sha256(&bytes))
 }
 
+/// The first bytes of a file inside of `root`, no more than `most`. Nothing if there is no file there: a link is not one,
+/// and neither is what a link on the way goes to.
+pub fn read_inside(root: &Path, path: &Path, most: u64) -> Option<Vec<u8>> {
+    is_really_inside(root, path).then_some(())?;
+    // If somebody puts a pipe there meanwhile, nobody waits for it.
+    let how = libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    let file = fs::File::options().read(true).custom_flags(how).open(root.join(path)).ok()?;
+    file.metadata().ok().filter(Metadata::is_file)?;
+    let mut bytes = Vec::new();
+    file.take(most).read_to_end(&mut bytes).ok()?;
+    Some(bytes)
+}
+
 /// Puts bytes in this place, inside of `root`, whatever was there: a link in the way is taken away and never followed,
 /// and a file that has two names loses only this one.
 pub fn put(root: &Path, path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
@@ -195,6 +209,21 @@ impl Drop for Scratch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_file_that_is_really_inside_is_read() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path();
+        fs::create_dir(root.join("a")).unwrap();
+        fs::write(root.join("a/file"), "12345").unwrap();
+        symlink("a", root.join("way")).unwrap();
+        symlink("a/file", root.join("link")).unwrap();
+        let read = |path: &str, most| read_inside(root, Path::new(path), most);
+        assert_eq!((read("a/file", 9), read("a/file", 2)), (Some(b"12345".to_vec()), Some(b"12".to_vec())));
+        for none in ["way/file", "link", "a", "nobody", "../file"] {
+            assert_eq!(read(none, 9), None, "{none}");
+        }
+    }
 
     #[test]
     fn a_copy_has_the_same_files_modes_links_and_times() {

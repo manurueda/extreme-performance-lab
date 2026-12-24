@@ -459,3 +459,67 @@ fn a_session_that_is_not_there_is_said_so() {
     assert!(!output.status.success());
     assert!(format!("{out}{err}").contains("No conversation found"));
 }
+
+/// The real one is killed in the middle of a command, takes up its session and does the rest.
+#[test]
+fn a_task_that_is_cut_goes_on() {
+    let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else { return };
+    let lab = Lab::new();
+    for (name, text) in [
+        ("fixtures/ep-90/task.toml", TASK),
+        ("fixtures/ep-90/prompt.md", "Make hello.txt say hello."),
+        ("fixtures/ep-90/start/hello.txt", "bye\n"),
+        ("fixtures/ep-90/hidden/tests/hello.sh", "test \"$(cat hello.txt)\" = hello\n"),
+        ("experiments/scenario.toml", include_str!("scenarios/cut.toml")),
+    ] {
+        lab.write(name, text);
+    }
+    let experiment = format!(
+        r#"
+        id = "EXP-0001"
+        title = "Cut or not"
+        line = "runtime"
+        hypothesis = "both do their work"
+        impact = "low"
+        owner = "ada"
+        rollback = "nothing to undo"
+        metrics = {{ primary = "tvc_ms" }}
+        schedule = {{ blocks = 1 }}
+        [workload]
+        kind = "claude"
+        tasks = ["EP-90"]
+        [workload.claude]
+        program = "{}"
+        model = "claude-opus-5-6"
+        effort = "high"
+        permission_mode = "bypassPermissions"
+        simulate = "scenario.toml"
+        [[arm]]
+        name = "never"
+        role = "baseline"
+        [[arm]]
+        name = "cut"
+        env = {{ WAITS = "yes" }}
+        cuts = [{{ file = "ledger.log", lines = 1 }}]
+        "#,
+        Path::new(&claude).display()
+    );
+    lab.write("experiments/EXP-0001.toml", &experiment);
+    let (code, _, _) = lab.bench(&["run", "EXP-0001"]);
+    if let Some(out) = std::env::var_os("CC_E2E_OUT") {
+        cc_bench::files::copy(&lab.path().join("data/runs"), &Path::new(&out).join("bench-cut"), false).unwrap();
+    }
+    assert_eq!(code, Some(0));
+    let records = lab.records();
+    for (arm, cuts) in [("never", 0.0), ("cut", 1.0)] {
+        let record = of(&records, arm);
+        eprintln!("{}", serde_json::to_string_pretty(record).unwrap());
+        assert_eq!((record.outcome.clone(), record.problems.clone()), (Outcome::Accepted, Vec::new()));
+        assert_eq!(record.metrics["cuts"].value(), Some(&cuts));
+        assert!(record.usage.value().unwrap().output > 0);
+    }
+    let cut = of(&records, "cut");
+    assert!(cut.metrics["recovery_ms_p50"].measured().is_some_and(|ms| *ms > 0.0));
+    // It took up its session, and did not need another one.
+    assert!(!lab.file_of(cut, "events.jsonl").contains("did not find its session"));
+}

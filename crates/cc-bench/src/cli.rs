@@ -349,6 +349,9 @@ fn words(summary: &Summary) -> String {
     if let Some(why) = &summary.ended_early {
         text += &format!("\n  it ended early: {why}. --resume goes on");
     }
+    for command in &summary.reviews {
+        text += &format!("\n  it wants a blind review, and is not whole without it. It begins with:\n    {command}");
+    }
     text
 }
 

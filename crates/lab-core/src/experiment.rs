@@ -366,6 +366,10 @@ pub struct Decision {
     pub confidence: f64,
     /// Checks that no run of the new arm may fail if the baseline passes them: security, integrity.
     pub critical_checks: Vec<String>,
+    /// Whether somebody has to look at what both arms made, without knowing whose it is, before anything is decided:
+    /// `cc-prompt review`. Checks do not see all that is wrong with a piece of work.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub review: bool,
 }
 
 impl Default for Decision {
@@ -376,6 +380,7 @@ impl Default for Decision {
             max_cost_ratio: 1.10,
             confidence: 0.95,
             critical_checks: Vec::new(),
+            review: false,
         }
     }
 }
@@ -430,6 +435,20 @@ pub struct Arm {
     pub env: BTreeMap<String, String>,
     /// What changes of Claude Code.
     pub claude: Claude,
+    /// When Claude Code is killed in the middle of its task, to go on in another process. Only for the kind `claude`:
+    /// `cuts = [{ file = "ledger.log", lines = 60 }]`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cuts: Vec<CutAt>,
+}
+
+/// A moment of the work, and not of the clock: when a file of the copy has so many lines.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CutAt {
+    /// Which file, from the folder where Claude Code works. It only grows: a run where it gets shorter is not valid.
+    pub file: PathBuf,
+    /// How many whole lines it has to have.
+    pub lines: u64,
 }
 
 /// What an arm is for.
@@ -561,6 +580,7 @@ impl Experiment {
                     "`send_back` is how many times at most, and more than 100 is a mistake".to_owned(),
                 );
                 self.of_claude(claude, &mut problems);
+                self.of_cuts(claude, &mut problems);
             }
             Workload::Long { tasks, claude, for_s, cuts_s, .. } => {
                 say(tasks.is_empty(), "there is no task".to_owned());
@@ -581,7 +601,52 @@ impl Experiment {
                 self.of_claude(claude, &mut problems);
             }
         }
+        if !matches!(self.workload, Workload::Claude { .. }) {
+            for arm in self.setups().filter(|arm| !arm.cuts.is_empty()) {
+                problems.push(format!("the arm `{}` has `cuts`, which are for the kind claude", arm.name));
+            }
+            if self.decision.review {
+                problems
+                    .push("`decision.review` is for the kind claude: nothing else leaves work to look at".to_owned());
+            }
+        }
         problems
+    }
+
+    /// The files whose lines say when to cut, of all the arms. Every arm is watched in the same way, also those that
+    /// nobody interrupts.
+    pub fn watched(&self) -> BTreeSet<&PathBuf> {
+        self.setups().flat_map(|arm| &arm.cuts).map(|cut| &cut.file).collect()
+    }
+
+    /// What is wrong with when Claude Code is killed.
+    fn of_cuts(&self, common: &Claude, problems: &mut Vec<String>) {
+        if self.watched().is_empty() {
+            return;
+        }
+        for arm in self.setups() {
+            let name = &arm.name;
+            let mut last: BTreeMap<&PathBuf, u64> = BTreeMap::new();
+            for cut in &arm.cuts {
+                let inside = |part: std::path::Component<'_>| matches!(part, std::path::Component::Normal(_));
+                if cut.file.as_os_str().is_empty() || !cut.file.components().all(inside) {
+                    let file = cut.file.display();
+                    problems
+                        .push(format!("the arm `{name}` cuts by `{file}`, and it has to be a file inside of the copy"));
+                }
+                if cut.lines <= last.insert(&cut.file, cut.lines).unwrap_or(0) {
+                    problems
+                        .push(format!("the `cuts` of the arm `{name}` go from the first one to the last one, from 1"));
+                }
+            }
+            let whole = common.with(&arm.claude);
+            if whole.mode.unwrap_or_default() != Mode::Headless {
+                problems.push(format!("the arm `{name}` is not headless, and only a headless one can be cut"));
+            }
+            if whole.session.is_some() {
+                problems.push(format!("the arm `{name}` has a `session`, and that and `cuts` do not go together"));
+            }
+        }
     }
 
     /// The arms, or the levels of the factors that make them.
@@ -813,6 +878,51 @@ mod tests {
             let problems = experiment(&text(rest, claude)).problems();
             assert!(problems.len() == 1 && problems[0].contains(wrong), "{problems:?}");
         }
+    }
+
+    #[test]
+    fn a_cut_is_by_the_lines_of_a_file_of_the_copy() {
+        let text = |kind: &str, claude: &str, cuts: &str| {
+            format!(
+                r#"
+                decision = {{ review = {} }}
+                [workload]
+                {kind}
+                tasks = ["EP-09"]
+                claude = {{ model = "claude-opus-5-6", effort = "medium" {claude} }}
+                [[arm]]
+                name = "A"
+                role = "baseline"
+                [[arm]]
+                name = "C"
+                cuts = {cuts}
+                "#,
+                kind.contains("claude")
+            )
+        };
+        let whole = "kind = \"claude\"";
+        let two = "[{ file = \"shop/ledger.log\", lines = 60 }, { file = \"shop/ledger.log\", lines = 160 }]";
+        let good = experiment(&text(whole, "", two));
+        assert_eq!(good.problems(), Vec::<String>::new());
+        assert_eq!(good.arms[1].cuts[1], CutAt { file: "shop/ledger.log".into(), lines: 160 });
+        assert_eq!(good.watched().len(), 1);
+        for (kind, claude, cuts, wrong) in [
+            (whole, "", "[{ file = \"a\", lines = 0 }]", "from 1"),
+            (whole, "", "[{ file = \"a\", lines = 9 }, { file = \"a\", lines = 9 }]", "from the first one"),
+            (whole, "", "[{ file = \"../a\", lines = 1 }]", "inside of the copy"),
+            (whole, "", "[{ file = \"/a\", lines = 1 }]", "inside of the copy"),
+            ("kind = \"long\"\nfor_s = 60", "", "[{ file = \"a\", lines = 1 }]", "for the kind claude"),
+        ] {
+            let problems = experiment(&text(kind, claude, cuts)).problems();
+            assert!(problems.len() == 1 && problems[0].contains(wrong), "{problems:?}");
+        }
+        // The arm that nobody cuts has to be like the other one.
+        let shown = experiment(&text(whole, ", mode = \"interactive\"", two)).problems();
+        assert!(shown.len() == 2 && shown[0].contains("not headless"), "{shown:?}");
+        // What an arm of before says is written as before: its text is in fingerprints.
+        let plain =
+            serde_json::to_string(&Arm::default()).unwrap() + &serde_json::to_string(&Decision::default()).unwrap();
+        assert!(!plain.contains("cuts") && !plain.contains("review"), "{plain}");
     }
 
     #[test]

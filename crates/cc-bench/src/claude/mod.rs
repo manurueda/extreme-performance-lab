@@ -3,6 +3,7 @@
 //! t0 is when Claude Code gets the prompt, and t1 when the last check has passed. The harness gives it the task and waits.
 //! It does not say how many agents there should be, and only writes down how many were seen.
 
+pub mod cuts;
 pub mod sdk;
 pub mod servers;
 pub mod setup;
@@ -11,6 +12,7 @@ pub mod terminal;
 
 use crate::copy::{Copy, Prepared};
 use crate::files;
+use crate::network::Road;
 use crate::program::How;
 use crate::record::{EVENTS, Found, Going, Which};
 use crate::run::Here;
@@ -20,6 +22,7 @@ use crate::{command, git, program};
 use anyhow::{Context, Result, anyhow, bail};
 use cc_profiler::{Finished, Input, Launch, Output, Recorder, Stopped, launch};
 use cc_prompt::recall;
+use cuts::Watch;
 use lab_core::clock::{Clock, SystemClock};
 use lab_core::environment::Environment;
 use lab_core::event::{Body, Event, Source, Usage};
@@ -29,8 +32,10 @@ use lab_core::run::{Cache, Outcome};
 use lab_core::task::Task;
 use lab_core::{Observed, Stamp, jsonl};
 use lab_trace::Trace;
+use rustix::process::Signal;
 use servers::Servers;
 use setup::{Own, Setup};
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Barrier};
@@ -39,8 +44,12 @@ use survivors::Survivors;
 
 /// How long what goes around the task may take: a turn before it, or a question after it.
 const AROUND: Duration = Duration::from_secs(1800);
+/// With less than this nobody can ask anything.
+const LEAST_USD: f64 = 0.0001;
 /// How much of what a check wrote goes back to Claude Code.
 const SENT_BACK: u64 = 4_000;
+/// What Claude Code says when it is asked for a session that is not there.
+pub(crate) const GONE: &str = "No conversation found";
 /// These are fields of the record, and one number should be in one place.
 const IN_THE_RECORD: [&str; 4] = ["tvc_ms", "first_delivery_ms", "validation_ms", "cost_usd"];
 
@@ -110,6 +119,9 @@ struct Ready {
     /// What was planted in what is said before the task.
     key: Option<recall::Key>,
     before: Spent,
+    /// The files that say when to cut, if some arm is cut.
+    watch: Option<RefCell<Watch>>,
+    road: Road,
 }
 
 /// What was spent somewhere, and whether all of it is known.
@@ -127,6 +139,8 @@ struct Turn {
     delivered: Option<(Stamp, bool)>,
     /// Why there is nothing to check.
     failed: Option<Outcome>,
+    /// Whether it was killed in the middle, to go on. Then those that it left behind can still be there.
+    cut: Option<Arc<Survivors>>,
 }
 
 /// What is different from one turn to another.
@@ -134,6 +148,8 @@ struct Say<'a> {
     prompt: String,
     first: bool,
     is_task: bool,
+    /// Whether this is the work, that somebody can cut, and not what is around it.
+    is_work: bool,
     headless: bool,
     limit: Duration,
     name: &'a str,
@@ -215,6 +231,16 @@ impl One<'_> {
             }
             None => None,
         };
+        let watched = self.here.loaded.experiment.watched();
+        let watch = if watched.is_empty() {
+            None
+        } else {
+            match Watch::new(&copy.work, &watched, &self.arm.cuts) {
+                Ok(watch) => Some(RefCell::new(watch)),
+                Err(why) => return failed(why),
+            }
+        };
+        let road = Road::of(self.claude, self.arm, &copy.work);
         let url = server.as_ref().map(cc_sim::Server::url);
         let own = Own {
             work: &copy.work,
@@ -222,14 +248,16 @@ impl One<'_> {
             cold,
             provider: url.as_deref(),
             budget_usd: self.budget_usd,
-            goes_on: self.send_back > 0 || self.claude.session.is_some(),
+            goes_on: self.send_back > 0 || self.claude.session.is_some() || !watched.is_empty(),
             servers: servers.as_ref(),
         };
         let setup = Setup::new(self.claude, self.arm, &own)?;
-        let mut ready = Ready { copy, setup, servers, env, server, runtime, key: None, before: Spent::default() };
+        let before = Spent::default();
+        let mut ready = Ready { copy, setup, servers, env, server, runtime, key: None, before, watch, road };
         if let Err(outcome) = self.say_before(going, which, &mut ready)? {
             return Ok(Err(outcome));
         }
+        ready.road.look(&ready.runtime);
         Ok(Ok(ready))
     }
 
@@ -261,7 +289,7 @@ impl One<'_> {
             let name = format!("before-{:02}", number + 1);
             let first = number == 0;
             let (limit, events) = (AROUND, "before.jsonl");
-            let say = Say { prompt, first, is_task: false, headless: true, limit, name: &name, events };
+            let say = Say { prompt, first, is_task: false, is_work: false, headless: true, limit, name: &name, events };
             if let Some(why) = self.turn(going, ready, &say)?.failed {
                 return Ok(Err(match why {
                     Outcome::Failed { why } => Outcome::Failed { why: format!("before the task: {why}") },
@@ -284,9 +312,9 @@ impl One<'_> {
         let headless = self.claude.mode.unwrap_or_default() != Mode::Interactive;
         let first = self.claude.session.as_ref().is_none_or(|session| session.then == Then::Fresh);
         let events = EVENTS;
-        let say = Say { prompt, first, is_task: true, headless, limit: horizon, name: "claude", events };
-        let mut turn = self.turn(going, &ready, &say)?;
-        let started = turn.finished.prompted;
+        let name = "claude";
+        let say = Say { prompt, first, is_task: true, is_work: true, headless, limit: horizon, name, events };
+        let (mut turn, started) = self.through_cuts(going, &mut ready, say)?;
         let until = Instant::now() + horizon.saturating_sub(SystemClock.now().since(started));
         let delivered = turn.delivered;
         if let Some((at, _)) = delivered {
@@ -313,13 +341,11 @@ impl One<'_> {
             let prompt = what_failed(&verdicts);
             let limit = until.saturating_duration_since(Instant::now());
             let name = format!("claude-{round:02}");
-            turn = self.turn(
-                going,
-                &ready,
-                &Say { prompt, first: false, is_task: false, headless, limit, name: &name, events },
-            )?;
+            let say = Say { prompt, first: false, is_task: false, is_work: true, headless, limit, name: &name, events };
+            (turn, _) = self.through_cuts(going, &mut ready, say)?;
         };
         going.event(ended, Body::RunFinished { outcome: outcome.clone() })?;
+        ready.road.look(&ready.runtime);
         for path in &replaced {
             let text = format!("{} was not as at the beginning, and the hidden one took its place", path.display());
             going.event(ended, Body::Note { text })?;
@@ -372,6 +398,21 @@ impl One<'_> {
             found.metrics.insert("tps_task".into(), speed_since(written, found.tvc_ms));
         }
         self.add_what_was_around(&mut found, &ready, &recalled);
+        found.metrics.extend(ready.road.metrics());
+        let watch = ready.watch.take().map(RefCell::into_inner);
+        if let Some(watch) = &watch {
+            found.metrics.extend(watch.metrics().into_iter().map(|(name, value)| (name.to_owned(), value)));
+            if watch.cuts() > 0 {
+                at_least(&mut found, &trace.timeline.requests, &trace.totals.said);
+            }
+            if !self.arm.cuts.is_empty() {
+                let mut file = jsonl::Writer::open(going.folder.join(cuts::CUTS))?;
+                watch.all(started).iter().try_for_each(|cut| file.write(cut))?;
+            }
+            for text in watch.missed() {
+                going.event(SystemClock.now(), Body::Note { text })?;
+            }
+        }
         if !headless {
             let said = |round: u32| if round == 0 { "claude".to_owned() } else { format!("claude-{round:02}") };
             let file = |round| ready.copy.next_to_it(&format!("{}.delivered", said(round)));
@@ -386,6 +427,7 @@ impl One<'_> {
             found.problems.push(format!("{broken} events cannot be read"));
         }
         found.problems.extend(report.as_ref().and_then(crate::simulate::problem));
+        found.problems.extend(watch.iter().flat_map(Watch::problems));
         Ok(found)
     }
 
@@ -435,7 +477,8 @@ impl One<'_> {
         let Some(key) = &ready.key else { return Ok(None) };
         let (name, events) = ("facts", "facts.jsonl");
         let prompt = key.question();
-        let say = Say { prompt, first: false, is_task: false, headless: true, limit: AROUND, name, events };
+        let limit = AROUND;
+        let say = Say { prompt, first: false, is_task: false, is_work: false, headless: true, limit, name, events };
         let turn = self.turn(going, ready, &say)?;
         let spent = spent(&going.folder.join(events));
         let score = match turn.failed {
@@ -492,6 +535,72 @@ impl One<'_> {
         }
     }
 
+    /// A turn of the work with all its cuts: whoever is killed goes on in another process, in the time and with the money
+    /// that are left. Says when the first one got its prompt too.
+    fn through_cuts(&self, going: &Going, ready: &mut Ready, mut say: Say<'_>) -> Result<(Turn, Stamp)> {
+        let whole = say.prompt.clone();
+        let mut name = say.name.to_owned();
+        let mut turn = self.turn(going, ready, &say)?;
+        let prompted = turn.finished.prompted;
+        let until = Instant::now() + say.limit.saturating_sub(SystemClock.now().since(prompted));
+        let mut left_behind = Vec::new();
+        loop {
+            // A session can be so new that it was not kept when it was cut.
+            let is_lost = !say.first && turn.failed.is_some() && !left_behind.is_empty() && is_gone(going, &name);
+            if is_lost {
+                ready.setup.with_new_session()?;
+                let text = "Claude Code did not find its session, and began another one".to_owned();
+                going.event(SystemClock.now(), Body::Note { text })?;
+            } else if let Some(survivors) = turn.cut.take() {
+                left_behind.push(survivors);
+            } else {
+                break;
+            }
+            say.limit = until.saturating_duration_since(Instant::now());
+            turn.failed = if say.limit.is_zero() { Some(Outcome::TimedOut) } else { self.no_money(going, ready) };
+            if turn.failed.is_some() {
+                break;
+            }
+            let number = ready.watch.as_ref().map_or(0, |watch| watch.borrow().cuts());
+            name = format!("claude-after-cut-{number}{}", if is_lost { "-again" } else { "" });
+            (say.prompt, say.first, say.is_task) = (cuts::go_on(&whole), is_lost, false);
+            if let Some(watch) = &ready.watch {
+                watch.borrow_mut().again();
+            }
+            turn = self.turn(going, ready, &Say { name: &name, prompt: say.prompt.clone(), ..say })?;
+            if let Some(watch) = &ready.watch {
+                // A line that came just before its end is one too.
+                watch.borrow_mut().look();
+                watch.borrow_mut().started(number, turn.finished.started);
+            }
+        }
+        // Nobody checks the work while somebody still changes it.
+        let left: usize = left_behind.iter().map(|survivors| survivors.end()).sum();
+        if left > 0 {
+            let text = format!("{left} programs of before a cut were still there, and we ended them");
+            going.event(SystemClock.now(), Body::Note { text })?;
+        }
+        if let Some(watch) = &ready.watch {
+            watch.borrow_mut().look();
+        }
+        Ok((turn, prompted))
+    }
+
+    /// Gives the next process what is left to spend. If nothing is, or nobody knows it, this is how the run ends.
+    fn no_money(&self, going: &Going, ready: &mut Ready) -> Option<Outcome> {
+        let budget = self.budget_usd?;
+        let events = jsonl::read_all::<Event>(&going.folder.join(EVENTS)).map(|(all, _)| all).unwrap_or_default();
+        let why = match Trace::of(&events).totals.cost_usd.value() {
+            Some(cost) if budget - cost >= LEAST_USD => {
+                ready.setup.may_spend(budget - cost);
+                return None;
+            }
+            Some(_) => "it reached the limit of what may be spent",
+            None => "nobody knows what it had spent before the cut, so nobody can hold the limit",
+        };
+        Some(Outcome::Stopped { why: why.to_owned() })
+    }
+
     /// One turn: starts Claude Code, gives it the prompt and waits until it has ended with all that it started.
     fn turn(&self, going: &Going, ready: &Ready, say: &Say<'_>) -> Result<Turn> {
         let survivors = Arc::new(Survivors::new());
@@ -540,15 +649,40 @@ impl One<'_> {
         what.variables.push((cc_profiler::setup::KEY.into(), None));
         what.limit = Some(say.limit);
         what.own_group = true;
-        let stop = self.here.stop.clone();
-        let asked = async move {
+        let stop = self.here.stop;
+        let watch = ready.watch.as_ref().filter(|_| say.is_work);
+        let is_cut = Cell::new(false);
+        // Nobody asks this any more once Claude Code has ended, so its number is its own whenever it is cut.
+        let asked = async {
             while !stop.asked() {
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                if let Some(watch) = watch {
+                    is_cut.set(is_cut.get() || cut_if_due(watch, &survivors));
+                }
+                tokio::time::sleep(if watch.is_some() { cuts::LOOK } else { Duration::from_millis(50) }).await;
             }
         };
         let finished = ready.runtime.block_on(launch(what, recorder.clone(), asked));
-        let left = survivors.end();
-        let finished = finished?;
+        let finished = match finished {
+            Ok(finished) => finished,
+            Err(problem) => {
+                survivors.end();
+                return Err(problem);
+            }
+        };
+        // It can have ended by itself just before.
+        let ok = finished.stream.as_ref().and_then(|seen| seen.turns.last()).is_some_and(|turn| turn.ok);
+        let is_kill = finished.signal == Some(Signal::KILL.as_raw()) && finished.stopped.is_none();
+        let cut = watch.filter(|_| is_cut.get()).filter(|watch| {
+            let is_cut = is_kill && !ok;
+            if !is_cut {
+                watch.borrow_mut().was_no_cut();
+            }
+            is_cut
+        });
+        if let Some(at) = cut.and_then(|watch| watch.borrow().last()) {
+            going.event(at, Body::Cut { planned: true })?;
+        }
+        let left = if cut.is_some() { 0 } else { survivors.end() };
         // Anybody could write there, and only what a hook sees is taken.
         let from_hooks = jsonl::read_all::<Event>(&hooks).map(|(all, _)| all).unwrap_or_default();
         recorder.record_all(from_hooks.into_iter().filter(|event| event.source == Source::Hook))?;
@@ -564,7 +698,7 @@ impl One<'_> {
             terminal::deliveries(&delivered).first().map(|one| (one.at, false))
         };
         let failed = self.why_nothing(going, say, &finished, delivered.is_some(), error);
-        Ok(Turn { finished, delivered, failed })
+        Ok(Turn { finished, delivered, failed, cut: cut.map(|_| survivors) })
     }
 
     fn headless_words(&self, setup: &Setup, say: &Say<'_>) -> Vec<std::ffi::OsString> {
@@ -607,6 +741,47 @@ impl One<'_> {
         let parts = [Some(how), reason.map(|reason| format!("`{reason}`")), (!said.is_empty()).then(|| scrub(said))];
         let why: Vec<_> = parts.into_iter().flatten().collect();
         Some(Outcome::Failed { why: why.join(", ").chars().take(500).collect() })
+    }
+}
+
+/// Kills Claude Code if one of the files has its lines, and says whether it did.
+fn cut_if_due(watch: &RefCell<Watch>, survivors: &Survivors) -> bool {
+    let mut watch = watch.borrow_mut();
+    watch.look();
+    let cut = watch.is_due() && survivors.cut();
+    if cut {
+        watch.cut(SystemClock.now());
+    }
+    cut
+}
+
+/// Whether the process with this name was asked for a session and said that it is not there.
+fn is_gone(going: &Going, name: &str) -> bool {
+    ["stderr.txt", "stream.jsonl"]
+        .iter()
+        .any(|file| program::tail_of(&going.folder.join(format!("{name}.{file}")), 4_000).contains(GONE))
+}
+
+/// A process that was killed never said its last word, and the session that goes on may not know what that one had spent.
+/// So it is the most that anybody says, and there can have been more.
+fn at_least(found: &mut Found, requests: &[lab_trace::Request], said: &BTreeMap<String, Usage>) {
+    const HOW: &str = "Claude Code was killed, and what it had not said by then nobody knows: at least this";
+    let of_requests: f64 = requests.iter().filter_map(|request| request.cost_usd).sum();
+    let cost = found.cost_usd.value().copied().or((of_requests > 0.0).then_some(of_requests));
+    if let Some(cost) = cost {
+        found.cost_usd = Observed::estimated(cost.max(of_requests), HOW);
+    }
+    let most = said.values().chain(found.usage.value()).max_by_key(|usage| usage.all_input() + usage.output);
+    if let Some(usage) = most.copied() {
+        found.usage = Observed::estimated(usage, HOW);
+        for (name, tokens) in [
+            ("input_tokens", usage.input),
+            ("output_tokens", usage.output),
+            ("cache_read_tokens", usage.cache_read),
+            ("cache_write_tokens", usage.cache_write),
+        ] {
+            found.metrics.insert(name.to_owned(), Observed::estimated(tokens as f64, HOW));
+        }
     }
 }
 

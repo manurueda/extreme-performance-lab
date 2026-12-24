@@ -65,6 +65,15 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 | `phase_validation_ms` | The checks run |
 | `phase_unknown_ms` | Nobody can tell |
 
+## Interruptions
+
+Only of an experiment that kills Claude Code in the middle of a task (`cuts` in an arm). `cuts.jsonl` in the folder of the run has a line for each one.
+
+| Name | What it is |
+|---|---|
+| `cuts`, `cuts_missed` | How many times Claude Code was killed and went on, and how many cuts never came, because the file never had that many lines. A run without any cut was not interrupted, whatever its arm says |
+| `recovery_ms_p50` | From when Claude Code was started again until the file had another line. If something that it had left at work goes on by itself, the line can be of that. The files are looked at every 20 ms |
+
 ## Tools
 
 | Name | What it is |
@@ -92,6 +101,7 @@ Of a session that gets one piece of work after another. Each number is of the wh
 
 | Name | What it is |
 |---|---|
+| `rtt_ms`, `jitter_ms` | Of a run with the real provider: how far it was just before the run and just after it, by a few TCP handshakes, and how much each one differs from the one before. They are the ones of [`cc-net`](../crates/cc-net), and always estimates: nobody looked during the run, and with so few of them the jitter comes out lower than it is. What answers is the door of the provider, not the model. Unknown behind a proxy, with another cloud, and with our own provider |
 | `requests`, `requests_failed` | Requests to the model, and those that failed for good. An answer that the model refused, or that had no room for its end, is no request that failed. A `400` Claude Code sends again up to three times, with less in it, and tells nobody: that is one here |
 | `retries`, `throttled` | Times that a request was tried again, and those that were for a limit (429 or 529). One that fails for good at the first 429, as with a subscription that is used up, is only in `requests_failed` |
 | `rpm_peak`, `itpm_peak`, `otpm_peak` | Requests with each of their tries, tokens in front of the model that did not come from the cache, and tokens written, in the busiest minute of the run. It is what the limits of a service are about, and it does not say how high those are |

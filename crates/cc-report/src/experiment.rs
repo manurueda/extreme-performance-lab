@@ -3,6 +3,7 @@
 use crate::doc::{Doc, Table};
 use crate::say;
 use anyhow::Result;
+use cc_prompt::done::{self, Done};
 use jiff::Timestamp;
 use lab_core::experiment::{Decision, Experiment, Metrics, Role};
 use lab_core::incident::{self, Incident, Touch};
@@ -46,6 +47,8 @@ pub struct ExperimentReport {
     /// What was wrong with the service, the network or the machine while some of these ran, by arm. Those runs are in the
     /// numbers like the others: whether they should be is for a person.
     pub incidents: Vec<InIncident>,
+    /// How far the blind review of each pair of arms has come, if the experiment wants one.
+    pub reviews: Vec<done::State>,
     /// Every run, also those that failed and those that are in no number.
     pub results: Vec<RunRow>,
     /// What else has to be known.
@@ -380,6 +383,8 @@ pub fn definition(store: &Store, id: &ExperimentId) -> Result<Option<Experiment>
 pub struct Judged {
     /// What its file says, with the thresholds and the metric that it had when it ran. Nothing if nobody has it.
     pub experiment: Option<Experiment>,
+    /// The reviews of it that were done, if it wants them.
+    pub reviews: Vec<Done>,
     /// What whoever reads the answer has to know about that.
     pub notes: Vec<String>,
     /// When something was wrong that no arm has to do with.
@@ -434,7 +439,14 @@ pub fn judged(store: &Store, id: &ExperimentId, runs: &[RunRecord]) -> Result<Ju
         }
         (now, None) => now,
     };
-    Ok(Judged { experiment, notes, incidents })
+    let mut reviews = Vec::new();
+    if experiment.as_ref().is_some_and(|one| one.decision.review) {
+        match done::kept(store.lab(), id) {
+            Ok(kept) => reviews = kept,
+            Err(problem) => notes.push(format!("the reviews that were done cannot be read: {problem:#}")),
+        }
+    }
+    Ok(Judged { experiment, reviews, notes, incidents })
 }
 
 /// What decides and is not the same.
@@ -593,6 +605,8 @@ pub fn report(
             arms.collect::<Vec<_>>().join(", ")
         ));
     }
+    let reviews = reviews(definition, &runs, &judged.reviews);
+    notes.extend(reviews.iter().map(done::State::say));
     let mut more = secondary;
     more.push(metric.clone());
     ExperimentReport {
@@ -607,9 +621,18 @@ pub fn report(
         arms,
         against: against.unwrap_or_default(),
         incidents,
+        reviews,
         results: runs.iter().map(|run| RunRow::of(run, &more)).collect(),
         notes,
     }
+}
+
+/// How far the reviews are that an experiment wants. None if it wants none, or if nothing has run.
+fn reviews(definition: Option<&Experiment>, runs: &[RunRecord], kept: &[Done]) -> Vec<done::State> {
+    let Some(one) = definition.filter(|one| one.decision.review && !runs.is_empty()) else { return Vec::new() };
+    // If its arms make no sense, that was said above.
+    let pairs = done::wanted(one).unwrap_or_default();
+    pairs.iter().map(|arms| done::state(runs, arms, kept, one.decision.confidence)).collect()
 }
 
 /// What makes an arm what it is: how Claude Code is set up, or which program it is.

@@ -7,6 +7,7 @@ use crate::experiments::Loaded;
 use crate::files::Scratch;
 use crate::load::{self, Climb};
 use crate::long;
+use crate::network::around;
 use crate::plan::{Plan, ladder, slots, wanted};
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
 use crate::simulate::Played;
@@ -110,6 +111,9 @@ pub struct Summary {
     pub spent_usd: f64,
     /// How many runs do not say what they cost. For the limit they count as much as the dearest one.
     pub unknown_costs: u64,
+    /// The commands that begin the reviews that the experiment wants and nobody has done.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reviews: Vec<String>,
 }
 
 /// What everybody who runs something needs.
@@ -352,6 +356,7 @@ fn run_alone(
         ended_early: None,
         spent_usd: 0.0,
         unknown_costs: 0,
+        reviews: Vec::new(),
     };
     let order: Vec<Slot> = slots(loaded)?.into_iter().filter(|slot| wanted(loaded, &options.only, slot)).collect();
     let missing = |slot: &Slot| slot.warmup || !levels(loaded, slot, &done).is_empty();
@@ -440,7 +445,18 @@ fn run_alone(
     }
     summary.spent_usd = purse.spent;
     summary.unknown_costs = purse.unknown;
+    if experiment.decision.review && summary.ended_early.is_none() {
+        summary.reviews = reviews(lab, experiment)?;
+    }
     Ok(summary)
+}
+
+/// The commands that begin the reviews that are missing.
+fn reviews(lab: &Lab, experiment: &Experiment) -> Result<Vec<String>> {
+    let records: Vec<RunRecord> = record::of(lab, &experiment.id)?.into_iter().map(|(_, record)| record).collect();
+    let done = cc_prompt::done::kept(lab, &experiment.id)?;
+    let state = |arms: &[String; 2]| cc_prompt::done::state(&records, arms, &done, experiment.decision.confidence);
+    Ok(cc_prompt::done::wanted(experiment)?.iter().filter_map(|arms| state(arms).command()).collect())
 }
 
 /// How what was in one place of the order ended.
@@ -508,7 +524,9 @@ fn slot_ends(
                 Ok(()) => {
                     let words = fill(command, &arm.vars);
                     let once = || command::once(&words, *expect, &place, &going.folder, limit, here.stop);
-                    let (outcome, measure) = watched(here.lab.root(), &mut found, once)?;
+                    let ours = played.is_some();
+                    let does = |found: &mut Found| watched(here.lab.root(), found, once);
+                    let (outcome, measure) = around(&words, arm, ours, here.lab.root(), &mut found, does)?;
                     found.environment.program = here.programs.print(&place.command(&words));
                     numbers(&mut found, &[measure], &going)?;
                     hear(&mut found, &words, &going);
@@ -534,7 +552,9 @@ fn slot_ends(
                 Ok(()) => {
                     let words = fill(command, &arm.vars);
                     let once = || command::probe(&words, &place, &going.folder, limit, here.stop);
-                    let (mut outcome, printed) = watched(here.lab.root(), &mut found, once)?;
+                    let ours = played.is_some();
+                    let does = |found: &mut Found| watched(here.lab.root(), found, once);
+                    let (mut outcome, printed) = around(&words, arm, ours, here.lab.root(), &mut found, does)?;
                     found.environment.program = here.programs.print(&place.command(&words));
                     let labels = filled(select, arm);
                     let measures = command::select(printed, &labels);

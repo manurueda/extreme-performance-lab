@@ -69,4 +69,4 @@ A computer sends everything through one interface, so whole requests cannot take
 
 ## As a library
 
-`cc_net::sse::Parser` puts events together from pieces cut anywhere, `cc_net::sse::answer` writes those of an answer, `cc_net::reach::now` and `cc_net::reach::toward` say which way out is used, and `cc_net::plan::run` takes turns.
+`cc_net::sse::Parser` puts events together from pieces cut anywhere, `cc_net::sse::answer` writes those of an answer, `cc_net::near::find` and `cc_net::near::look` say how far a server is right now with a few handshakes, `cc_net::reach::now` and `cc_net::reach::toward` say which way out is used, and `cc_net::plan::run` takes turns.

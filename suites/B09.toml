@@ -1,4 +1,4 @@
-# This is what counts.
+# This is what counts. It is not over when the runs are: somebody has to do the review that it wants.
 # What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B09.toml.
 id = "B09"
 title = "Whole tasks, with tests and a review"

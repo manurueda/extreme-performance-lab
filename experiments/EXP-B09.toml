@@ -33,6 +33,10 @@ secondary = [
   "tps_task",
 ]
 
+# Checks do not see all that is wrong. `cc-bench run` ends by saying how to look at it without knowing whose it is.
+[decision]
+review = true
+
 [schedule]
 blocks = 10
 

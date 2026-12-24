@@ -126,7 +126,7 @@ pub fn card(lab: &Lab, one: &Registered, life: &Life, target: Option<&Path>) -> 
 }
 
 fn setup(arm: &Arm) -> Result<String> {
-    let mut value = serde_json::json!({ "vars": arm.vars, "env": arm.env, "claude": arm.claude });
+    let mut value = serde_json::json!({ "vars": arm.vars, "env": arm.env, "claude": arm.claude, "cuts": arm.cuts });
     for value in value["env"].as_object_mut().into_iter().flat_map(|env| env.iter_mut()) {
         if lab_core::private::names_a_secret(value.0) {
             *value.1 = "<hidden>".into();

@@ -32,6 +32,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0048](EXP-0048.toml) | Terminal, shell, MCP, cache and builds together | observability | medium | `tvc_ms` |
 | [EXP-0034](EXP-0034.toml) | Agents that go on by themselves, or that whoever launched them waits for | runtime | medium | `tvc_ms` |
 | [EXP-0035](EXP-0035.toml) | A team of agents that talk to each other, or agents that only answer | runtime | medium | `tvc_ms` |
+| [EXP-0043](EXP-0043.toml) | A job of hours that is interrupted twice, or never | runtime | medium | `tvc_ms` |
 | [EXP-0044](EXP-0044.toml) | A new session, one that goes on, and one that was summarised | tokens | medium | `tvc_ms` |
 | [EXP-0045](EXP-0045.toml) | What a stale conversation gives back: the value of now, or the one of before | tokens | medium | `facts_right_ratio` |
 | [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |

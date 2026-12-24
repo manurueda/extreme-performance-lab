@@ -174,14 +174,14 @@ impl Store {
         Ok((store, all))
     }
 
-    /// The lab that it is of.
-    pub fn lab(&self) -> &Lab {
-        &self.lab
-    }
-
     /// Where the database is.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The lab that it is of.
+    pub fn lab(&self) -> &Lab {
+        &self.lab
     }
 
     /// Says where it happened.

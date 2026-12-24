@@ -67,6 +67,14 @@ cc-prompt review open --key private/review.toml packets/sheet.toml
 
 Each folder has a file or a folder for each result, with the same names in both. The reviewer gets `packets`, with a `one` and a `two` in each, and fills `sheet.toml`. `open` refuses until the sheet is full. Then it says how often the candidate was the better one, with its interval, and whether the reviewers just preferred the first one. With several sheets, each packet counts once.
 
+If the work came from `collect`, the key knows of which runs it is, and `open` keeps what came out in `data/reviews/` of the lab (`--lab` says which one). An experiment that wants a review has `review = true` in `[decision]`:
+
+- `cc-bench run` ends by saying the command that begins what is missing.
+- `cc-report experiment` says if it was done and how often each arm was the better one, or for how many pairs it is missing.
+- `cc-lab measured` and `cc-lab reproduced` refuse until every pair of runs was looked at. What the reviewers preferred goes into the evidence, and the person who approves decides what it means.
+
+More runs need another review, only of what is new or of all: each pair counts with the last one that looked at those two runs.
+
 It warns if a file has the name of an arm in it. It cannot see other signs, such as a style that the reviewer knows.
 
 ## `recall`: what a resume or a summary loses

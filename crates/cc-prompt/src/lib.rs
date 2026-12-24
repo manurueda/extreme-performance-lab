@@ -10,12 +10,14 @@
 //! - [`split`]: which tasks are to develop with and which are kept apart.
 //! - [`mod@collect`]: what two arms of an experiment made, brought together for a review.
 //! - [`review`]: two results side by side, without saying whose they are.
+//! - [`done`]: the reviews that were done, and what is still missing.
 //! - [`recall`]: numbered facts in a prompt, to see which ones get lost.
 //! - [`version`]: versions of prompts and configuration, and how to go back.
 
 pub mod ablate;
 pub mod collect;
 pub mod diff;
+pub mod done;
 pub mod files;
 pub mod lint;
 pub mod prefix;

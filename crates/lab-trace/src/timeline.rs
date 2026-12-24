@@ -127,7 +127,7 @@ pub enum Edge {
     Said(Source),
     /// Nobody says it, and it was worked out like this.
     Estimated(String),
-    /// Nobody saw it end, so it goes on until the end of its agent or of the run.
+    /// Nobody saw it end, so it goes on until the end of its agent or of the run, or until Claude Code was cut.
     Open,
 }
 
@@ -424,12 +424,17 @@ impl Maker<'_> {
             let end = end
                 .or_else(|| guess(waited, "the end of the use of the tool that launched it"))
                 .or_else(|| guess(seen.filter(|_| !told).map(|s| s.1), "the last thing that it was seen doing"))
-                .unwrap_or((self.end, Edge::Open));
+                .unwrap_or((self.open_until(last.max(begin.0), self.end), Edge::Open));
             let mut piece = self.piece(Kind::Agent, Phase::Unknown, Some(thing), begin, end);
             piece.id = Some(id.as_str().to_owned());
             piece.who = Who::Agent(id);
             self.put(piece, 0, Some(place));
         }
+    }
+
+    /// Until when something goes on that was there at `at` and that nobody saw end. Whoever was cut did not go on.
+    fn open_until(&self, at: u64, until: u64) -> u64 {
+        self.all.cuts.iter().copied().filter(|cut| *cut >= at).min().map_or(until, |cut| cut.min(until))
     }
 
     /// When what somebody does has to be over: when they are.
@@ -543,7 +548,7 @@ impl Maker<'_> {
             });
             end = asked.map(|(_, to)| to).min().map(|at| (at, Edge::Estimated("the answer that it gave".into())));
         }
-        let end = end.unwrap_or((until.max(begin.0), Edge::Open));
+        let end = end.unwrap_or((self.open_until(begin.0, until).max(begin.0), Edge::Open));
         let phase = match kind {
             Kind::Request => {
                 if thing.best(Sight::firsts).is_some() {

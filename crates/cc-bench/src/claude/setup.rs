@@ -219,6 +219,14 @@ impl Setup {
         arguments
     }
 
+    /// How much the next process may spend. What a session had spent before does not count for its limit.
+    pub fn may_spend(&mut self, usd: f64) {
+        let said = self.arguments.iter().position(|word| word == "--max-budget-usd");
+        if let Some(value) = said.and_then(|at| self.arguments.get_mut(at + 1)) {
+            *value = format!("{usd:.4}").into();
+        }
+    }
+
     /// The same setup with another session, that nobody has begun.
     pub fn with_new_session(&mut self) -> Result<()> {
         self.session = Some(fresh_uuid()?);
@@ -309,6 +317,10 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
     };
     all.insert("setup".into(), serde_json::to_string(&without)?);
     all.insert("env".into(), serde_json::to_string(&arm.env)?);
+    // Only if there are some, so that every other arm has the fingerprint that it had.
+    if !arm.cuts.is_empty() {
+        all.insert("cuts".into(), serde_json::to_string(&arm.cuts)?);
+    }
     all.insert("files".into(), serde_json::to_string(&files)?);
     all.insert("servers".into(), serde_json::to_string(&claude.mcp_config.as_ref().map(&inside).transpose()?)?);
     all.insert("scenario".into(), serde_json::to_string(&claude.simulate.as_ref().map(&inside).transpose()?)?);

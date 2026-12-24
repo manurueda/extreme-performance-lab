@@ -41,6 +41,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 - `accepted/hour` counts the time of the runs and not the rests between them. A failure whose time is in no record counts as all the time that it had, so it is an estimate.
 - If it is not sure yet, the verdict says about how many blocks would be, from how much these ones differ. More blocks than were written down are another experiment.
 - If more than one number of runs went at once, there is a table by that: accepted work for each hour, and what tells that the service or the machine is full.
+- If the experiment wants a review (`review = true` in `[decision]`), the notes say if it was done and how often each arm was the better one, or for how many pairs it is missing and the command that begins it. The reviews are the ones that [`cc-prompt review open`](../cc-prompt) keeps in `data/reviews/`. With `--json` they are in `reviews`. They do not change the verdict.
 - If the file of the experiment is not in `experiments/` any more, the one of the runs is used. If they do not have it either, there are numbers and no verdict.
 
 - How the machine was during each arm is in a table: processors, memory, its pressure and the heat. Of these two it has the worst of all the runs that count, failures too, and in how many it was over normal, because a median hides the one run that was hot.

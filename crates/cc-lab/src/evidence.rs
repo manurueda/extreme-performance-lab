@@ -158,7 +158,7 @@ fn compare(
     arm: Option<&str>,
     except: &BTreeSet<RunId>,
 ) -> Result<Comparison> {
-    let Runs { mut all, notes } = runs(lab, one, life, choice, except)?;
+    let Runs { mut all, mut notes } = runs(lab, one, life, choice, except)?;
     let experiment = &one.experiment;
     let (baseline, candidates) = arms(experiment)?;
     let arm = match (arm, candidates.as_slice()) {
@@ -171,6 +171,19 @@ fn compare(
         let mut missing = vec![format!("there are no {} runs of `{baseline}` and `{arm}` that count", choice.dataset)];
         missing.extend(notes);
         return Err(Refused { refused: "there is nothing to compare".into(), missing }.into());
+    }
+    if experiment.decision.review {
+        let arms = [baseline.clone(), arm.clone()];
+        let done = cc_prompt::done::kept(lab, &experiment.id)?;
+        let review = cc_prompt::done::state(&all, &arms, &done, experiment.decision.confidence);
+        if !review.is_done() {
+            return Err(Refused::because(
+                "the experiment wants a review, and it is not whole without it",
+                review.say(),
+            )
+            .into());
+        }
+        notes.push(review.say());
     }
     let evidence = evidence(lab, experiment, choice.dataset, &all, notes)?;
 

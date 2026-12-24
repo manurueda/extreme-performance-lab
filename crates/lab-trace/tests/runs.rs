@@ -504,6 +504,28 @@ fn what_has_no_end_goes_on_and_does_not_hide_the_rest() {
 }
 
 #[test]
+fn whoever_is_cut_does_not_go_on() {
+    let mut events = vec![
+        prompt(),
+        saw(500, Source::Cli, Body::SessionStarted(SessionStarted::default())),
+        started(1000, Source::Cli, "toolu_1", "Bash"),
+        saw(3000, Source::Harness, Body::Cut { planned: true }),
+        llm("req_1", (6000, 8000), 500, [10, 20, 0, 0]),
+        accepted(9000),
+    ];
+    let cut = Trace::of(&events);
+    whole(&cut);
+    let tool = |trace: &Trace| trace.timeline.of(Kind::Tool).next().map(|(_, tool)| (tool.end_ns, tool.end_is.clone()));
+    let at = events[3].at.mono_ns;
+    assert_eq!(tool(&cut), Some((at, Edge::Open)));
+    assert!(phases(&cut).contains(&(Phase::Tools, 2000)), "{:?}", phases(&cut));
+    // Without the cut nobody knows better than until the end.
+    events.remove(3);
+    let whole_run = Trace::of(&events);
+    assert_eq!(tool(&whole_run), Some((whole_run.timeline.end_ns, Edge::Open)));
+}
+
+#[test]
 fn a_run_that_was_stopped_with_agents_at_work_is_of_those_agents() {
     let events = vec![
         prompt(),

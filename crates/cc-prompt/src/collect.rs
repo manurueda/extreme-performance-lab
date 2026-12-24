@@ -4,11 +4,12 @@
 //! same names inside. This copies the patches there: for each task and block, the one of the baseline and the one of the
 //! candidate.
 
+use crate::done::{Of, RUNS};
 use crate::files;
 use anyhow::{Context, Result, ensure};
-use lab_core::ExperimentId;
 use lab_core::lab::Lab;
 use lab_core::run::{Cache, Outcome, RunRecord};
+use lab_core::{ExperimentId, RunId};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -45,14 +46,26 @@ fn patches(folder: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
+/// Whether a run delivered something that can be compared, and if not, why.
+pub(crate) fn delivered(run: &RunRecord) -> Result<(), String> {
+    if !run.problems.is_empty() {
+        Err("it cannot be compared with the others".to_owned())
+    } else if !matches!(run.outcome, Outcome::Accepted | Outcome::Rejected { .. }) {
+        Err(format!("it delivered nothing: {}", run.outcome.word()))
+    } else {
+        Ok(())
+    }
+}
+
 /// What a run is of, for both arms the same.
-fn name(run: &RunRecord) -> Option<String> {
+pub(crate) fn name(run: &RunRecord) -> Option<String> {
     let cold = if run.cache == Cache::Cold { "-cold" } else { "" };
     let copies = if run.copies > 1 { format!("-{}-at-once", run.copies) } else { String::new() };
     Some(format!("{}-{:03}{copies}{cold}", run.task.as_ref()?, run.repetition))
 }
 
-/// Copies what the two arms of an experiment made to `out`, a folder that is new or empty.
+/// Copies what the two arms of an experiment made to `out`, a folder that is new or empty, and says there of which runs it
+/// is.
 pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path) -> Result<Collected> {
     ensure!(arms[0] != arms[1], "an arm is not compared with itself");
     let mut work: [BTreeMap<String, Vec<PathBuf>>; 2] = Default::default();
@@ -60,30 +73,38 @@ pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path
     let runs = lab.runs();
     let entries = std::fs::read_dir(&runs).with_context(|| format!("{} cannot be read", runs.display()))?;
     let mut seen = BTreeSet::new();
+    let mut found = Vec::new();
     for entry in entries {
         let folder = entry?.path();
         if !folder.join("run.json").is_file() {
             continue;
         }
         let run = RunRecord::read(&folder)?;
-        if run.experiment.as_ref() != Some(experiment) {
-            continue;
+        if run.experiment.as_ref() == Some(experiment) {
+            found.push((folder, run));
         }
+    }
+    found.sort_by(|(_, one), (_, other)| (one.started.utc, &one.run_id).cmp(&(other.started.utc, &other.run_id)));
+    let mut ids: [BTreeMap<String, RunId>; 2] = Default::default();
+    let mut without_patch = Vec::new();
+    for (folder, run) in found {
         let (Some(side), Some(name)) = (arms.iter().position(|arm| *arm == run.arm), name(&run)) else {
             seen.insert(run.arm);
             continue;
         };
         let found = patches(&folder)?;
-        let why = if !run.problems.is_empty() {
-            "it cannot be compared with the others".to_owned()
-        } else if !matches!(run.outcome, Outcome::Accepted | Outcome::Rejected { .. }) {
-            format!("it delivered nothing: {}", run.outcome.word())
-        } else if found.is_empty() {
-            "there is no patch of it here".to_owned()
-        } else {
-            // Somebody may have run it again after a first try that failed.
-            work[side].insert(name, found);
-            continue;
+        let why = match delivered(&run) {
+            Err(why) => why,
+            Ok(()) if found.is_empty() => {
+                without_patch.push(run.run_id);
+                "there is no patch of it here".to_owned()
+            }
+            Ok(()) => {
+                // Somebody may have run it again after a first try that failed.
+                ids[side].insert(name.clone(), run.run_id);
+                work[side].insert(name, found);
+                continue;
+            }
         };
         without[side].insert(name, why);
     }
@@ -120,6 +141,15 @@ pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path
             }
         }
     }
+    let [mut had, mut has] = ids;
+    let both = |name: &String| Some((name.clone(), [had.remove(name)?, has.remove(name)?]));
+    let of = Of {
+        experiment: experiment.clone(),
+        arms: arms.map(str::to_owned),
+        without_patch,
+        runs: baseline.keys().filter_map(both).collect(),
+    };
+    files::write_new(&out.join(RUNS), &serde_json::to_vec_pretty(&of)?)?;
     let [one, other] = places;
     Ok(Collected { baseline: one, candidate: other, pairs: baseline.into_keys().collect(), left_out })
 }
