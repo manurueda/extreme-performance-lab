@@ -24,8 +24,9 @@ that cannot be, it runs all the same and says so. `--require` refuses instead, a
 - `--memory` is what it may need. What is promised and not used yet is not given to anybody else.
 
 What the turns leave of the processors is in the jobserver of GNU make, in its form with a named pipe. So several Cargos
-together start as many compilers as there are processors, and not that many each. What somebody had who died comes back
-when nobody has a turn.
+share the processors, instead of starting as many compilers as there are processors each. A Cargo keeps the tokens that it
+has while it has work for them. If another turn begins meanwhile, there are a few more compilers than processors until the
+tokens come back: as many as the new turn has for sure, and with the 1 of a Cargo that is one. What somebody had who died comes back when nobody has a turn.
 
 A turn is given when there are processors and memory, the system is not short of memory, the machine is not slowed down by
 heat, and there is room on the disk. If the first one does not fit, smaller ones may go before it, four times at most. If
@@ -121,5 +122,6 @@ turn.finish(child.wait()?.code());
 - **Make a Cargo use fewer compilers at once than one.** Each turn has one processor that nobody can take.
 - **The make of a Mac** (3.81) does not know named pipes, and gets no jobserver. From 4.4 on it does.
 - **Nextest** takes part while it builds, not while it runs the tests: give it `-j`, and the same to `--cpus`.
+- **Tell whose a token is.** If a Cargo is killed while others work, there are fewer to share until nobody has a turn.
 - **A `run` that is ended with `SIGKILL`** loses its turn, and cannot tell its command, which goes on.
 - **Services of a server that is ended with `SIGKILL`** go on, on a Mac.

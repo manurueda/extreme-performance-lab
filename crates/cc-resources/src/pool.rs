@@ -2,8 +2,10 @@
 //!
 //! It is the one of GNU make, in its form with a named pipe: a byte in the pipe is a processor that is free. Who wants
 //! one more reads a byte, and writes it back when it is done. Each program has one processor that it never asks for,
-//! which is the one of its turn. So the bytes are what is left of the machine after the turns, and all the Cargos
-//! together start as many compilers as there are processors, however many Cargos there are.
+//! which is the one of its turn. So the bytes are what is left of the machine after the turns.
+//!
+//! A Cargo keeps its bytes while it has work for them. When a turn begins and the bytes for it are in the hands of
+//! others, there are more compilers than processors until they come back: as many as the turn has for sure, at most.
 //!
 //! <https://www.gnu.org/software/make/manual/html_node/POSIX-Jobserver.html>
 
