@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "code": {
+      "command": "cc-mcp",
+      "args": ["serve", "--root", "."]
+    }
+  }
+}

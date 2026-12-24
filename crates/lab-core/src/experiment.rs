@@ -482,6 +482,11 @@ pub struct Arm {
     /// have. A combination of factors is so if one of its levels is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub if_asked: bool,
+    /// What this arm puts within reach of Claude Code, that is free to use it or not: the name of a program, or
+    /// `mcp__SERVER` for a server of its `mcp_config`. It has to be installed before anything runs, and each run says how
+    /// often it was used. Only for the kind `claude`: `offers = ["cc-cache"]`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<String>,
 }
 
 /// A moment of the work, and not of the clock: when a file of the copy has so many lines.
@@ -659,12 +664,21 @@ impl Experiment {
             }
         }
         if !matches!(self.workload, Workload::Claude { .. }) {
-            for arm in self.setups().filter(|arm| !arm.cuts.is_empty()) {
-                problems.push(format!("the arm `{}` has `cuts`, which are for the kind claude", arm.name));
+            for arm in self.setups() {
+                for (field, is_there) in [("cuts", !arm.cuts.is_empty()), ("offers", !arm.offers.is_empty())] {
+                    if is_there {
+                        problems.push(format!("the arm `{}` has `{field}`, which are for the kind claude", arm.name));
+                    }
+                }
             }
             if self.decision.review {
                 problems
                     .push("`decision.review` is for the kind claude: nothing else leaves work to look at".to_owned());
+            }
+        }
+        for arm in self.setups() {
+            for one in arm.offers.iter().filter(|one| !is_one_word(one)) {
+                problems.push(format!("the arm `{}` offers `{one}`, and that is no name of a program", arm.name));
             }
         }
         problems
@@ -836,6 +850,11 @@ impl Claude {
     }
 }
 
+/// Whether it can be the name of a program or of a server, as somebody writes it in a command.
+fn is_one_word(name: &str) -> bool {
+    !name.is_empty() && name.chars().all(|one| one.is_ascii_alphanumeric() || "_-.".contains(one))
+}
+
 /// Whether it is more than nothing and less than everything. TOML can write `nan` and `inf`.
 pub(crate) fn positive(number: f64) -> bool {
     number.is_finite() && number > 0.0
@@ -918,6 +937,22 @@ mod tests {
         assert_eq!(experiment(&text("")).problems().len(), 2);
         let short = experiment(&text(r#"model = "opus", effort = "medium""#)).problems();
         assert!(short[0].contains("another model tomorrow"), "{short:?}");
+    }
+
+    #[test]
+    fn what_an_arm_offers_is_the_name_of_something() {
+        let with = |workload: &str, offers: &str| {
+            experiment(&format!(
+                "[workload]\n{workload}\n[[arm]]\nname = 'A'\nrole = 'baseline'\n[[arm]]\nname = 'C'\noffers = {offers}"
+            ))
+            .problems()
+        };
+        let claude = "kind = 'claude'\ntasks = ['EP-01']\nclaude = { model = 'claude-opus-5-6', effort = 'medium' }";
+        assert_eq!(with(claude, "['cc-cache', 'mcp__code']"), Vec::<String>::new());
+        for wrong in ["['']", "['cc-cache run']", "['/usr/bin/cc-cache']"] {
+            assert!(with(claude, wrong)[0].contains("no name of a program"), "{wrong}");
+        }
+        assert!(with("kind = 'command'\ncommand = ['true']", "['cc-cache']")[0].contains("for the kind claude"));
     }
 
     #[test]

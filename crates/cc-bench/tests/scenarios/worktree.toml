@@ -1,0 +1,48 @@
+# Launches an agent that has a worktree of its own. The agent writes down how it found it, and leaves its work in a commit,
+# which the main one takes.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", after_tool = "Bash", tool_result = 'finished', tool_failed = false }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "the agent has worked"
+expected = true
+when = { agent = "sub", after_tool = "Bash", tool_result = 'committed', tool_failed = false }
+answer = [{ text = "It is in a commit." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "the agent works"
+expected = true
+when = { agent = "sub", turn = 1 }
+answer = [{ tool = "Bash", input = { command = '''if [ -d target/debug ]; then echo "the worktree was warm"; else echo "the worktree was cold"; fi > how.txt; sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cargo test --offline && git add -A && git commit --quiet -m 'the piece' && echo committed''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "launch the agent"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Agent", input = { description = "One piece", prompt = "Make the crate say hello.", subagent_type = "worker" } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "take its work"
+expected = true
+when = { agent = "main", turn = 2 }
+answer = [{ tool = "Bash", input = { command = '''for i in $(seq 400); do c=$(git log --all --format=%H --grep="the piece" -1); [ -n "$c" ] && break; sleep 0.2; done; git merge --quiet --no-edit "$c" && cat how.txt && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "nothing more"
+when = { agent = "main", turn_from = 3 }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }

@@ -1,0 +1,1 @@
+Several sessions work on this computer at once. Start what compiles or runs tests through `cc-resources run`, so that it gets a turn: `cc-resources run -- cargo test`. It waits if the machine is full, and ends as the command ends. What only reads or takes a moment needs no turn.

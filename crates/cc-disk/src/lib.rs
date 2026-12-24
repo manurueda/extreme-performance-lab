@@ -4,6 +4,7 @@
 //! - [`tree`]: copying a folder by sharing its blocks, or byte by byte.
 //! - [`space`]: how much trees that share blocks take together, which is less than what `du` says.
 //! - [`worktree`]: worktrees of Git that are ready to work, and that are not removed with work inside.
+//! - [`hook`]: those worktrees for Claude Code, when it asks for one.
 //! - [`compare`]: clones, copies and worktrees against each other.
 //! - [`search`]: what Spotlight does when many files appear.
 //!
@@ -12,6 +13,7 @@
 pub mod cli;
 pub mod compare;
 pub mod git;
+pub mod hook;
 pub mod io;
 pub mod run;
 pub mod scratch;

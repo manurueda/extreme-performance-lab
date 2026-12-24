@@ -190,6 +190,29 @@ fn another_metric_and_work_that_went_back_do_not_look_better_than_they_are() {
 }
 
 #[test]
+fn an_offer_that_nobody_took_is_said() {
+    let note = |uses: &[Option<f64>]| {
+        let (_folder, lab) = lab();
+        experiment(&lab, "EXP-0001", &TWO_ARMS.replace("name = \"C\"", "name = \"C\"\noffers = [\"cc-cache\"]"));
+        let mut runs = half("EXP-0001");
+        for (run, uses) in runs.iter_mut().filter(|run| run.arm == "C").zip(uses.iter().cycle()) {
+            let uses = uses.map_or_else(|| lab_core::Observed::unknown("a terminal"), lab_core::Observed::Known);
+            run.metrics.insert("offered_uses".into(), uses);
+        }
+        write(&lab, &runs);
+        lines(&lab, &["experiment", "EXP-0001"], 0)[0]["notes"].to_string()
+    };
+    assert!(
+        note(&[Some(0.0)]).contains("and none of the 8 runs where that is known used it"),
+        "{}",
+        note(&[Some(0.0)])
+    );
+    let some = note(&[Some(0.0), Some(3.0)]);
+    assert!(some.contains("C used what it was offered (cc-cache) in 4 of 8 runs"), "{some}");
+    assert!(note(&[None]).contains("nobody knows whether C used"), "{}", note(&[None]));
+}
+
+#[test]
 fn what_was_written_before_measuring_decides_whatever_the_file_says_now() {
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);

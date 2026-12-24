@@ -1,0 +1,91 @@
+Rejected by: in which order
+
+diff --git a/answers.json b/answers.json
+new file mode 100644
+index 0000000..f48f123
+--- /dev/null
++++ b/answers.json
+@@ -0,0 +1,83 @@
++{
++  "settings": {
++    "provider": "ollama:qwen3-vl",
++    "stt": "parakeet:v3",
++    "live_provider": "off",
++    "max_turns": 5,
++    "max_tokens": 900,
++    "live_silence_ms": 450,
++    "risk_threshold": 0.6,
++    "risk_timeout_s": 4.0,
++    "confirmations": true
++  },
++  "keys": {
++    "openai": "OPENAI_API_KEY",
++    "anthropic": "CLAUDE_API_KEY",
++    "gemini": "GOOGLE_API_KEY"
++  },
++  "deciders": [
++    "heuristic",
++    "nemotron",
++    "OpenAI:gpt-6-mini",
++    "gemini-decision:gemini-flash",
++    "openrouter:acme/judge",
++    "structured:ollama:qwen3-vl",
++    "structured:lmstudio:judge",
++    "structured:fake:demo"
++  ],
++  "without": {
++    "settings": {
++      "live_provider": "claude-code:claude-sonnet-5-6"
++    },
++    "deciders": [
++      "heuristic",
++      "nemotron",
++      "OpenAI:gpt-6-mini",
++      "gemini-decision:gemini-flash",
++      "openrouter:acme/judge",
++      "structured:lmstudio:judge",
++      "structured:fake:demo"
++    ]
++  },
++  "callers": [
++    "brain/data/src/tried.rs:failed",
++    "brain/data/src/tried.rs:said_again",
++    "brain/live/src/live.rs:they_pause",
++    "brain/live/src/live.rs:work_on",
++    "brain/live/src/user.rs:is_a_word_for_nobody",
++    "brain/realtime/src/talk.rs:answer_a_line",
++    "brain/server/src/session/client.rs:hears",
++    "brain/server/src/session/planning/mod.rs:begin",
++    "brain/server/src/session/planning/mod.rs:overhears"
++  ],
++  "timeout": [
++    "brain/kernel/src/ring.rs:wait_change_after",
++    "brain/kernel/src/ring.rs:wait_until",
++    "brain/planner/src/clocks.rs:look",
++    "brain/planner/src/planner/judge.rs:settle",
++    "brain/planner/src/reaction.rs:settle",
++    "brain/planner/src/runner/mod.rs:update_clocks",
++    "brain/server/src/session/trace.rs:new",
++    "brain/server/src/session/trace.rs:watches",
++    "brain/server/src/session/workplace.rs:new",
++    "brain/server/src/session/workplace.rs:settings"
++  ],
++  "order": {
++    "yes": [
++      "computer.safety.started",
++      "confirm.request",
++      "computer.safety.finished",
++      "computer.commands",
++      "clock.report"
++    ],
++    "no": [
++      "computer.safety.started",
++      "confirm.request",
++      "computer.safety.finished"
++    ],
++    "dry_run": [
++      "computer.safety.started",
++      "computer.safety.finished"
++    ]
++  }
++}

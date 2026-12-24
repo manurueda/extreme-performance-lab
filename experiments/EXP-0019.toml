@@ -32,6 +32,7 @@ secondary = [
   "agents_peak",
   "phase_build_ms",
   "duplicate_tools",
+  "offered_uses",
 ]
 
 [decision]
@@ -47,4 +48,5 @@ role = "baseline"
 
 [[arm]]
 name = "cc-cache"
+offers = ["cc-cache"]
 claude = { files = { "CLAUDE.md" = "files/cc-cache.md" } }

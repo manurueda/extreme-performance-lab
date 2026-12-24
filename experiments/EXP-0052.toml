@@ -1,0 +1,58 @@
+# Cost: 100 runs of Claude Code, each as long as its task allows, four of them at once in the second level. The money is
+# these runs times `cost_usd` of the same tasks in EXP-0001 and EXP-0041. It needs cc-resources in the PATH.
+# Synthetic: how many copies begin at once, which we choose. The tasks and the service are real.
+id = "EXP-0052"
+title = "Turns for the builds of several sessions at once"
+line = "build"
+hypothesis = "Four sessions that compile at once start more compilers than there are processors, and run out of memory first. If each build waits for its turn and they share the processors, the last of the four ends sooner. One session alone gains nothing, and must not lose anything either."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "A build waits for a turn although there is room for it",
+  "Claude puts it in front of what needs no turn, and waits for nothing",
+]
+rollback = "Take the paragraph out of CLAUDE.md, and `cc-resources stop`."
+
+[workload]
+kind = "claude"
+tasks = ["dardo-recordings", "EP-10"]
+# All copies of a level ask the same server for their turns. Alone, it can only cost something.
+copies = [1, 4]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "goodput_per_h",
+  "queue_ms",
+  "memory_pressure_worst",
+  "swap_used_bytes",
+  "offered_uses",
+]
+
+[decision]
+min_improvement = 0.05
+quality_margin = 0.02
+
+[schedule]
+blocks = 5
+
+[[arm]]
+name = "standard"
+role = "baseline"
+
+[[arm]]
+name = "turns"
+offers = ["cc-resources"]
+claude = { files = { "CLAUDE.md" = "files/cc-resources-run.md" } }

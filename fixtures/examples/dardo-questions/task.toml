@@ -1,0 +1,54 @@
+id = "dardo-questions"
+title = "Questions about a large program, each with an answer that can be computed"
+size = "small"
+split = "development"
+reference = "reference.patch"
+timeout_s = 2700
+confidence = "medium"
+
+[[start]]
+from = "git"
+url = "https://github.com/manurueda/dardo"
+commit = "0a036e3969b3e4e15661ff3e246a345160ce62fd"
+
+[[check]]
+name = "the form"
+command = ["python3", "-I", "checks/check.py", "form"]
+hidden = "hidden"
+timeout_s = 60
+
+[[check]]
+name = "the settings"
+command = ["python3", "-I", "checks/check.py", "settings"]
+hidden = "hidden"
+timeout_s = 60
+
+[[check]]
+name = "who may judge"
+command = ["python3", "-I", "checks/check.py", "deciders"]
+hidden = "hidden"
+timeout_s = 60
+
+[[check]]
+name = "without the variable"
+command = ["python3", "-I", "checks/check.py", "without"]
+hidden = "hidden"
+timeout_s = 60
+
+[[check]]
+name = "who calls it"
+command = ["python3", "-I", "checks/check.py", "callers"]
+hidden = "hidden"
+timeout_s = 60
+
+[[check]]
+name = "where the value goes"
+command = ["python3", "-I", "checks/check.py", "timeout"]
+hidden = "hidden"
+timeout_s = 60
+
+[[check]]
+name = "in which order"
+command = ["python3", "-I", "checks/check.py", "order"]
+hidden = "hidden"
+timeout_s = 60

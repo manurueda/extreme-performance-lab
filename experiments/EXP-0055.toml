@@ -1,0 +1,72 @@
+# Cost: 90 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001 and EXP-0041. It needs cc-disk in the PATH, and the copies (`--work`) on a disk that can share blocks,
+# as APFS, Btrfs or XFS can. On another one `cc-disk` brings nothing and `offered_uses` says 0.
+# Synthetic: the profile of the agent, which we wrote, and which is the same in all arms. Whether anybody launches it is
+# for Claude to choose. A copy of a task is no worktree, and to begin the whole session in one would leave the work where
+# no check looks, so only the worktrees of agents are measured here.
+id = "EXP-0055"
+title = "A worktree that is already warm, for each agent that has one"
+line = "filesystem"
+hypothesis = "An agent in a worktree of its own compiles everything again, because `target` is not in Git. If the worktree brings it, sharing its blocks, its first build only makes what changed. It matters where the dependencies take long, as in Dardo, and hardly in our own tasks, that have none."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "What was compiled for one worktree is taken as good in another where it is not",
+  "A worktree of ours begins at the commit of the session, and one of Claude Code at the main branch of the remote. The copies have no remote, so here both are the same",
+]
+rollback = "Take the two hooks out of the settings, and `.worktreeinclude` out of the repository."
+
+[workload]
+kind = "claude"
+tasks = ["dardo-recordings", "EP-10", "EP-03"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "tokens_per_accepted",
+  "agents",
+  "agents_peak",
+  "agent_first_event_ms_p50",
+  "phase_tools_ms",
+  "phase_hooks_ms",
+  "io_write_bytes",
+  "offered_uses",
+]
+
+[decision]
+min_improvement = 0.05
+quality_margin = 0.02
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "as Claude Code makes it"
+role = "baseline"
+claude = { files = { ".claude/agents/worker.md" = "files/worker.md" } }
+
+# What Claude Code has for this: it copies the files that Git ignores and this list names.
+[[arm]]
+name = "with .worktreeinclude"
+claude = { files = { ".claude/agents/worker.md" = "files/worker.md", ".worktreeinclude" = "files/worktreeinclude" } }
+
+[[arm]]
+name = "cc-disk"
+offers = ["cc-disk"]
+[arm.claude]
+files = { ".claude/agents/worker.md" = "files/worker.md" }
+[arm.claude.settings]
+fastMode = false
+[[arm.claude.settings.hooks.WorktreeCreate]]
+hooks = [{ type = "command", command = "cc-disk", args = ["worktree", "hook", "--warm", "target"] }]
+[[arm.claude.settings.hooks.WorktreeRemove]]
+hooks = [{ type = "command", command = "cc-disk", args = ["worktree", "hook"] }]

@@ -1,6 +1,7 @@
 //! What somebody can ask for.
 
 use crate::compare;
+use crate::hook;
 use crate::io;
 use crate::search;
 use crate::space;
@@ -149,6 +150,18 @@ enum Worktree {
         /// The worktree
         path: PathBuf,
     },
+    /// Make and remove those that Claude Code asks for. It is the program of its hooks WorktreeCreate and WorktreeRemove
+    Hook(HookArgs),
+}
+
+#[derive(Debug, Args)]
+struct HookArgs {
+    /// Where to put them, from the root of the repository. Without it, next to it, in a folder with its name and
+    /// `.worktrees` behind
+    #[arg(long = "in", value_name = "FOLDER")]
+    inside: Option<PathBuf>,
+    #[command(flatten)]
+    warm: WarmArgs,
 }
 
 #[derive(Debug, Args)]
@@ -166,6 +179,13 @@ struct AddArgs {
     /// Only this folder. It can be said several times
     #[arg(long, value_name = "FOLDER")]
     sparse: Vec<String>,
+    #[command(flatten)]
+    warm: WarmArgs,
+}
+
+/// What a new worktree has already.
+#[derive(Debug, Args)]
+struct WarmArgs {
     /// Bring this ignored folder, such as target or node_modules, if toolchain, lock files and configuration are the
     /// same. It can be said several times
     #[arg(long, value_name = "FOLDER")]
@@ -221,9 +241,9 @@ fn command(cli: Cli) -> anyhow::Result<ExitCode> {
                 branch: args.branch,
                 from: args.from,
                 sparse: args.sparse,
-                warm: args.warm,
-                same: args.same,
-                or_copy: args.or_copy,
+                warm: args.warm.warm,
+                same: args.warm.same,
+                or_copy: args.warm.or_copy,
             };
             let made = worktree::add(&args.repo, &args.path, &new)?;
             if cli.json {
@@ -280,6 +300,19 @@ fn command(cli: Cli) -> anyhow::Result<ExitCode> {
                 answer.not_committed.iter().for_each(|file| println!("  {file}"));
             }
             Ok(ExitCode::from(u8::from(!answer.removed)))
+        }
+        Command::Worktree(Worktree::Hook(HookArgs { inside, warm: WarmArgs { warm, same, or_copy } })) => {
+            let asked = hook::read(std::io::stdin().lock())?;
+            let new = New { warm, same, or_copy, ..New::default() };
+            match hook::answer(&asked, inside.as_deref(), &new)? {
+                hook::Answer::There(path) => println!("{}", path.display()),
+                hook::Answer::Gone => {}
+                hook::Answer::Stays(why) => {
+                    eprintln!("cc-disk: the worktree stays: {why}");
+                    return Ok(ExitCode::from(1));
+                }
+            }
+            Ok(ExitCode::SUCCESS)
         }
     }
 }

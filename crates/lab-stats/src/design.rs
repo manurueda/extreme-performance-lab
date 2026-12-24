@@ -160,6 +160,11 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
         _ => {}
     }
     arm.if_asked |= level.if_asked;
+    for one in &level.offers {
+        if !arm.offers.contains(one) {
+            arm.offers.push(one.clone());
+        }
+    }
     // Every field by its name: whoever adds one to `Claude` has to say here how two of them go together.
     let Claude {
         program,

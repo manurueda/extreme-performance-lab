@@ -1,0 +1,31 @@
+name: answers
+
+# Proves the hidden answers of fixtures/examples/dardo-questions against the program that they are about. It is at a
+# fixed commit, so this only has to run when the task changes.
+on:
+  pull_request:
+    paths: &paths
+      - "fixtures/examples/dardo-questions/**"
+      - ".github/workflows/answers.yml"
+  push:
+    branches: [main, 'try/**\+fixtures**']
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: answers-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  dardo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Ask Dardo
+        run: python3 -I fixtures/examples/dardo-questions/source/prove.py "$RUNNER_TEMP/dardo"

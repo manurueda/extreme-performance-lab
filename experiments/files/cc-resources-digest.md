@@ -1,0 +1,1 @@
+Run what builds, lints or tests through `cc-resources digest`: `cc-resources digest -- cargo test`. It prints the errors with their places, the tests that failed and why, and the file where everything that the command said is. It ends as the command ends. If what you need is not there, look for it in that file.

@@ -4,6 +4,7 @@
 //! It does not say how many agents there should be, and only writes down how many were seen.
 
 pub mod cuts;
+mod offered;
 pub mod plugins;
 pub mod sdk;
 pub mod servers;
@@ -448,9 +449,20 @@ impl One<'_> {
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
         found.problems = problems(&all, turn.finished.stream.as_ref(), self.claude, self.environment);
-        found.problems.extend(ready.servers.iter().flat_map(|servers| servers::missing(&servers.names, &all)));
+        found
+            .problems
+            .extend(ready.servers.iter().flat_map(|servers| servers::missing("the task brings", &servers.names, &all)));
         if self.claude.plugins.is_some() {
             found.problems.extend(plugins::wrong(self.plugins, &all));
+        }
+        if !self.arm.offers.is_empty() {
+            let seen = match mode {
+                Mode::Headless | Mode::Sdk => offered::Seen::in_streams(&going.folder)?,
+                Mode::Interactive => offered::Seen::Unknown("in a terminal nobody sees which commands there were"),
+                Mode::Text | Mode::Json => offered::Seen::Unknown("a log does not say which commands there were"),
+            };
+            found.metrics.insert(offered::USES.into(), offered::uses(&self.arm.offers, &seen, &all));
+            found.problems.extend(offered::missing(&self.arm.offers, &all));
         }
         if broken > 0 {
             found.problems.push(format!("{broken} events cannot be read"));
@@ -1011,6 +1023,7 @@ pub(crate) fn preflight(loaded: &Loaded, arm: usize, cold: bool) -> Result<()> {
     let claude = &loaded.claude(arm);
     setup::program(claude)?;
     loaded.plugins(arm)?;
+    offered::installed(&loaded.arms[arm].arm, claude)?;
     let sdk = claude.sdk.as_ref().filter(|_| claude.mode == Some(Mode::Sdk));
     match setup::problem(claude, cold).or_else(|| sdk.and_then(sdk::problem)) {
         Some(problem) => bail!(problem),

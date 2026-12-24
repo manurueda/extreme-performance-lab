@@ -27,6 +27,10 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0017](EXP-0017.toml) | One variable at a time is not enough: context, tools and builds together | observability | medium | `tvc_ms` |
 | [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `runs_per_s` |
 | [EXP-0019](EXP-0019.toml) | Results of builds and tests that agents share | build | medium | `tvc_ms` |
+| [EXP-0052](EXP-0052.toml) | Turns for the builds of several sessions at once | build | medium | `tvc_ms` |
+| [EXP-0053](EXP-0053.toml) | Less to read of what builds and tests say | tools | medium | `tvc_ms` |
+| [EXP-0054](EXP-0054.toml) | An index of the code that is there, against the tools that Claude Code brings | mcp | medium | `tvc_ms` |
+| [EXP-0055](EXP-0055.toml) | A worktree that is already warm, for each agent that has one | filesystem | medium | `tvc_ms` |
 | [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
 | [EXP-0041](EXP-0041.toml) | A small task in a large repository that is not ours to rearrange | observability | medium | `tvc_ms` |
 | [EXP-0048](EXP-0048.toml) | Terminal, shell, MCP, cache and builds together | observability | medium | `tvc_ms` |
@@ -67,6 +71,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 - **Our own programs begin with nothing in each run.** What `cc-cache` and `cc-index` keep is empty when a run begins and is shared by the agents in it. The copies that run at once share only the turns of `cc-resources`, so an arm says `cc-resources run -- COMMAND` and nothing more. [How it works](../crates/cc-bench/README.md#the-lab-of-a-run).
 - What is faster alone, such as a shell that begins sooner, is a reason to try it in a whole task. It is not a reason to adopt it.
 - **`min_improvement` is not a goal.** It says from how much on a change is worth keeping, and each file has its own, written before measuring. With 0 anything that is surely better is enough, but then what changes nothing never gets a no: it stays at "not enough to tell".
+- **What an arm only `offers`** may never be used: a paragraph in `CLAUDE.md`, a server or a hook puts it within reach, and Claude decides. `cc-bench` looks first whether it is installed, each run says how often it was used (`offered_uses`), and `cc-report` says it if nobody did.
 - `files/` has what the arms put into the copy of the task, and the scripts that a command starts.
 
 ## What is still missing
@@ -78,6 +83,8 @@ These are in the programme, and have no file because something does not fit in o
 | Two cities at once | The two arms are not in the same place, so they cannot take turns. [EXP-0042](EXP-0042.toml) runs in both, and says how to put one against the other. What the hour does to the provider is in there too |
 | One server of MCP against another way to write it, in a whole task | It depends on which servers somebody has. [EXP-P18](../pieces/experiments/EXP-P18.toml) measures the server of EP-06 written in two ways, without a model |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
+
+A piece of our own is only worth keeping if whole tasks end sooner with it. [EXP-0019](EXP-0019.toml) and [EXP-0052](EXP-0052.toml) to [EXP-0055](EXP-0055.toml) are for that. Until somebody pays for them, what we know of those pieces is from their own benches.
 
 What costs nothing, because it asks no model, is in [`pieces/`](../pieces): multiplexers, the light renderer, terminals at once, disks, clones, worktrees, servers of MCP, turns for builds, and the real Claude Code with our own provider. Some probes have no file there either and compare things by themselves, taking turns: `cc-index compare` for ways to search, `cc-remote spread tests --compare` for tests on several machines, `cc-net probe http` for connections and `cc-net compare` for ways out.
 

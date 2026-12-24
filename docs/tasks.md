@@ -17,6 +17,7 @@ A task is a piece of work for Claude Code and the checks that decide whether it 
 | [`EP-09`](../fixtures/EP-09) | A long job that has to survive being interrupted | Large | Development |
 | [`EP-10`](../fixtures/EP-10) | Forty independent jobs with one interface | Large | Development |
 | [`examples/dardo`](../fixtures/examples/dardo) | A small bug in a real, public repository | Small | Development |
+| [`examples/dardo-questions`](../fixtures/examples/dardo-questions) | Six questions about that same program, whose answers go through several of its crates | Medium | Development |
 
 The README of each one says what it measures, and how somebody could cheat.
 

@@ -46,7 +46,7 @@ impl Servers {
     }
 }
 
-fn read(file: &Path) -> Result<Map<String, Value>> {
+pub(crate) fn read(file: &Path) -> Result<Map<String, Value>> {
     let bytes = std::fs::read(file).with_context(|| format!("{} cannot be read", file.display()))?;
     let mut all: Value = serde_json::from_slice(&bytes).with_context(|| format!("{} is no JSON", file.display()))?;
     match all.get_mut("mcpServers").map(Value::take) {
@@ -56,12 +56,12 @@ fn read(file: &Path) -> Result<Map<String, Value>> {
 }
 
 /// As the name of a server is in the name of its tools.
-fn plain(name: &str) -> String {
+pub(crate) fn plain(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
 }
 
 /// Which of these servers were not there, by what was seen of a run, and what is known of it.
-pub(crate) fn missing(names: &[String], events: &[Event]) -> Vec<String> {
+pub(crate) fn missing(who: &str, names: &[String], events: &[Event]) -> Vec<String> {
     // The telemetry says how a connection went, and not of which server. In a terminal there is nothing else.
     let unnamed = events.iter().filter(|event| match &event.body {
         Body::McpConnection { server: None, status, transport: Some(transport), .. } => {
@@ -91,7 +91,7 @@ pub(crate) fn missing(names: &[String], events: &[Event]) -> Vec<String> {
             None if said.is_empty() => "nobody saw it connected".to_owned(),
             None => "it was still `pending`".to_owned(),
         };
-        Some(format!("the task brings the MCP server `{name}`, and {how}"))
+        Some(format!("{who} the MCP server `{name}`, and {how}"))
     };
     names.iter().filter_map(look).collect()
 }
@@ -157,7 +157,7 @@ mod tests {
                 Body::ToolFinished { tool, ok: Some(ok), duration_ms: None, output: None, exit_code: None },
             )
         };
-        let look = |events: &[Event]| missing(&["my docs".to_owned()], events);
+        let look = |events: &[Event]| missing("the task brings", &["my docs".to_owned()], events);
         for good in [
             vec![said("connected")],
             vec![said("pending"), used(true)],
@@ -176,6 +176,6 @@ mod tests {
             let all = look(&bad);
             assert!(all.len() == 1 && all[0].contains(why), "{all:?}");
         }
-        assert_eq!(missing(&[], &[]), Vec::<String>::new());
+        assert_eq!(missing("the task brings", &[], &[]), Vec::<String>::new());
     }
 }
