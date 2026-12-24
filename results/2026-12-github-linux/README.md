@@ -31,7 +31,10 @@ And with Claude Code itself, when our provider answers at once:
 - **A server of MCP for each session costs more the more there are**: 0.85x of having none with two at once, and 0.69x with 32. A shared one costs 0.98x and 0.88x.
 - **Two agents take as long as one**, 1.01x [0.94x to 1.03x], and eight take 0.58x [0.55x to 0.60x], each doing the same as the one: more work and more tokens, on four processors.
 - **A hook of one second that Claude waits for** costs the ten seconds that it says. In the background, 0.73x [0.63x to 0.85x], and it was 0.86x in an earlier run. A hook that does nothing was not told apart from none.
-- **In a terminal, 0.59x [0.57x to 0.61x], and part of that is ours.** We wait up to 650 ms at the end for its last words. The first delivery comes after 2.08 s, and with `claude -p` after 1.43 s: that difference has nothing of this wait.
+- **In a terminal, 0.61x [0.60x to 0.62x], and part of that is ours.** We wait up to 650 ms at the end for its last words. The first delivery comes after 2.36 s, and with `claude -p` after 1.68 s: that difference has nothing of this wait.
+- **What it prints made no difference.** Only the text into a log is 1.00x [0.98x to 1.02x] as fast as a stream that somebody reads, and only JSON 0.99x [0.97x to 1.02x]. Through the Agent SDK it is 0.92x [0.91x to 0.94x], because Node starts first.
+- **A process that stays asks the provider 8.54 ms after a message, and a new process for each message after 136 ms.** Ten small messages took 1.55 s of processor in place of 5.84 s, with the same tokens and as much memory. A real model writes for seconds after each message, so in whole work this is little.
+- **An empty plugin was not told apart from none**, 1.01x [0.98x to 1.02x]. Five small ones, with commands, skills, agents and a hook, took 714 ms in place of 698 ms, and put about 200 tokens more in front of the model each time. Those are ours and small, so this says nothing about yours.
 
 ## Real programs
 
@@ -148,19 +151,27 @@ These are never to be put in the table above. The provider answers at once with 
 |  | a hook that does nothing | 10 of 10 | 971 ms [881 ms to 1.05 s] | 0.88x [0.79x to 1.01x], at 98.3% | reject |
 |  | a second, and it waits | 10 of 10 | 10.9 s [10.9 s to 11 s] | 0.08x [0.08x to 0.08x], at 98.3% | reject |
 |  | a second, and it does not | 10 of 10 | 1.17 s [1.03 s to 1.33 s] | 0.73x [0.63x to 0.85x], at 98.3% | reject |
-| [EXP-P16](EXP-P16.md) Without a person, in a terminal, or through the Agent SDK, `tvc_ms` | claude -p | 15 of 15 | 1.63 s [1.59 s to 1.65 s] |  | the baseline |
-|  | in a terminal | 15 of 15 | 2.78 s [2.72 s to 2.82 s] | 0.59x [0.57x to 0.61x], at 97.5% | reject |
-|  | Agent SDK | 15 of 15 | 1.76 s [1.72 s to 1.78 s] | 0.93x [0.90x to 0.96x], at 97.5% | reject |
+| [EXP-P16](EXP-P16.md) What Claude Code prints: a stream, text, JSON, a terminal, or the Agent SDK, `tvc_ms` | claude -p | 15 of 15 | 1.82 s [1.8 s to 1.84 s] |  | the baseline |
+|  | claude -p, text into a log | 15 of 15 | 1.81 s [1.79 s to 1.83 s] | 1.00x [0.98x to 1.02x], at 98.8% | reject |
+|  | claude -p, JSON into a log | 15 of 15 | 1.83 s [1.81 s to 1.85 s] | 0.99x [0.97x to 1.02x], at 98.8% | reject |
+|  | in a terminal | 15 of 15 | 2.98 s [2.97 s to 3 s] | 0.61x [0.60x to 0.62x], at 98.8% | reject |
+|  | Agent SDK | 15 of 15 | 1.97 s [1.95 s to 1.98 s] | 0.92x [0.91x to 0.94x], at 98.8% | reject |
+| [EXP-P20](EXP-P20.md) Without plugins, with one that is empty, and with five that bring something, `tvc_ms` | no plugins | 15 of 15 | 698 ms [687 ms to 712 ms] |  | the baseline |
+|  | an empty one | 15 of 15 | 694 ms [685 ms to 705 ms] | 1.01x [0.98x to 1.02x], at 97.5% | reject |
+|  | five that bring something | 15 of 15 | 714 ms [698 ms to 735 ms] | 0.98x [0.94x to 1.00x], at 97.5% | reject |
+| [EXP-P21](EXP-P21.md) Ten messages to a process that stays, or a new process for each one, `piece_first_request_ms_p50` | a new process for each | 10 of 10 | 136 ms [135 ms to 137 ms] |  | the baseline |
+|  | one that stays | 10 of 10 | 8.54 ms [8.4 ms to 8.63 ms] | 15.94x [15.74x to 16.25x], at 95.0% | not enough to tell |
 
 ## The machines
 
 | Group | Experiments | Processor | Commit | Run |
 |---|---|---|---|---|
 | pieces | EXP-0023, 0028, 0029, 0033, P01, P02, P04 to P08 | AMD EPYC 9V74 | `745d470` | [51655087031](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) |
-| claude | EXP-P10 to P13, P15 and P16 | AMD EPYC 9V74 | `745d470` | the same |
+| claude | EXP-P10 to P13, and P15 | AMD EPYC 9V74 | `745d470` | the same |
 | builds | EXP-B08, 0026, P09 | AMD EPYC 9V74 | `745d470` | the same |
 | pieces, later | EXP-0038, P17, P18 | AMD EPYC 7763 | `cfb7728` | [51679705480](https://github.com/manurueda/extreme-performance-lab/actions/runs/51679705480) |
 | claude, later | EXP-P14 | Intel Xeon 6973P-C | `cfb7728` | the same |
+| claude, last | EXP-P16, P20, P21 | AMD EPYC 7763 | `c5daf4e` | [51686132269](https://github.com/manurueda/extreme-performance-lab/actions/runs/51686132269) |
 | scale | EXP-P03 | AMD EPYC 7763 | `840ad9b` | [51666073788](https://github.com/manurueda/extreme-performance-lab/actions/runs/51666073788) |
 | load | EXP-0018 | Intel Xeon 6973P-C | `681685a` | [51646580574](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) |
 
@@ -190,6 +201,6 @@ There was a first round of everything at `681685a`, and only EXP-0018 is publish
 
 ## What is in here
 
-For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line (that of EXP-P14 is compressed), and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
+For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line (those of EXP-P14 and P16 are compressed), and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
 
 To do it again, start [`measure.yml`](../../.github/workflows/measure.yml) by hand, or push to a branch `try/NAME+measure`. It takes about two hours.
