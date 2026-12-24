@@ -177,17 +177,22 @@ impl Place {
 
     /// Everything until a person has to decide.
     fn until_the_person(&self) {
+        write(&self.target().join("CLAUDE.md"), "Many rules.\nBe good.\n");
+        self.until_the_person_with(&self.target(), &[("CLAUDE.md", "Be good.\n")]);
+    }
+
+    /// The same, with these files as they would be there.
+    fn until_the_person_with(&self, target: &Path, files: &[(&str, &str)]) {
         self.good(&["propose", "EXP-0001"]);
         self.measure("h-1", 0.5, |_| ());
         self.good(&["baseline", "EXP-0001"]);
         self.good(&["measured", "EXP-0001"]);
         self.measure("h-2", 0.5, |_| ());
         self.good(&["reproduced", "EXP-0001"]);
-        write(&self.target().join("CLAUDE.md"), "Many rules.\nBe good.\n");
         let new = self.folder.path().join("new");
-        write(&new.join("CLAUDE.md"), "Be good.\n");
-        let (target, new) = (self.target(), new.to_str().unwrap().to_owned());
-        self.good(&["change", "EXP-0001", "--target", target.to_str().unwrap(), "--from", &new]);
+        files.iter().for_each(|(name, text)| write(&new.join(name), text));
+        let (target, new) = (target.to_str().unwrap(), new.to_str().unwrap());
+        self.good(&["change", "EXP-0001", "--target", target, "--from", new]);
     }
 }
 
@@ -270,6 +275,46 @@ fn from_an_idea_to_its_place_and_back() {
     let list = place.good(&["experiments", "list", "--find", "FORGOT A RULE"]);
     assert!(list.contains("EXP-0001") && list.contains("rolled back"), "{list}");
     place.good(&["experiments", "check"]);
+}
+
+#[test]
+fn what_touches_more_than_it_seems_wants_a_yes_of_its_own() {
+    let place = place();
+    let home = place.folder.path().canonicalize().unwrap().join("home");
+    let target = home.join(".claude");
+    write(&target.join("settings.json"), r#"{"permissions": {"deny": ["Bash(git push *)"]}}"#);
+    let new = r#"{"permissions": {}, "env": {"HTTPS_PROXY": "http://proxy.example"}}"#;
+    place.until_the_person_with(&target, &[("settings.json", new)]);
+    let with_home = |words: &[&str], writes: &str| {
+        let mut command = place.command(words);
+        command.env("HOME", &home).env_remove("CLAUDE_CONFIG_DIR");
+        place.with_terminal(command, writes)
+    };
+    let approve = ["approve", "EXP-0001", "--by", "Grace"];
+    let to = ["--target", target.to_str().unwrap()];
+    let adopt = [&["adopt", "EXP-0001"][..], &to].concat();
+
+    // One yes for all of it is not enough.
+    let (code, screen) = with_home(&[&approve[..], &to].concat(), "approve EXP-0001");
+    assert!(code == 1 && screen.contains("This touches security"), "{screen}");
+    // Without a target nobody has seen that it is for all the projects.
+    let (code, screen) = with_home(&approve, "security of EXP-0001\nnetwork of EXP-0001\napprove EXP-0001");
+    assert!(code == 0 && !screen.contains("whole computer"), "{screen}");
+    let (code, screen) = with_home(&adopt, "adopt EXP-0001");
+    assert!(code == 1 && screen.contains("it touches the configuration of the whole computer"), "{screen}");
+    assert!(std::fs::read_to_string(target.join("settings.json")).unwrap().contains("git push"));
+
+    let all = "security of EXP-0001\nnetwork of EXP-0001\ncomputer of EXP-0001\napprove EXP-0001";
+    let (code, screen) = with_home(&[&approve[..], &to].concat(), all);
+    assert_eq!(code, 0, "{screen}");
+    for seen in ["`permissions`", "`HTTPS_PROXY` in `env`", "is for more than one project"] {
+        assert!(screen.contains(seen), "{seen} not in {screen}");
+    }
+    let (code, screen) = with_home(&adopt, "adopt EXP-0001");
+    assert_eq!(code, 0, "{screen}");
+    assert_eq!(std::fs::read_to_string(target.join("settings.json")).unwrap(), new);
+    let page = place.good(&["record", "EXP-0001"]);
+    assert!(page.contains("and what it touches of security, and what it touches of the network"), "{page}");
 }
 
 #[test]

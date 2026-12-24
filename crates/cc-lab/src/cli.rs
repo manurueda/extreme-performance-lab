@@ -4,6 +4,7 @@ use crate::evidence::{self, Choice};
 use crate::ledger::{Comparison, Life, Stand, Step, same_person};
 use crate::register::{self, Checked, New, Register, Registered};
 use crate::status::{Is, Known};
+use crate::touches::{self, Homes, Touches};
 use crate::{Refused, adopt, card, change, doctor, init, person, siblings, stale, status};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -17,6 +18,7 @@ use lab_core::incident::{self, About, Incident};
 use lab_core::lab::Lab;
 use serde::Serialize;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -535,16 +537,17 @@ fn approve(lab: &Lab, id: &str, target: Option<PathBuf>, by: &str, note: &str, j
         Step::Measured(found) => Some(found.clone()),
         _ => None,
     });
-    let step = Step::Approved {
+    let step = |touches: BTreeSet<Touches>| Step::Approved {
         arm: measured.as_ref().map(|found| found.arm.clone()).unwrap_or_default(),
         change: set.as_ref().map(|set| set.sha256.clone()).unwrap_or_default(),
+        touches,
     };
-    let mut missing = life.missing_for(&step, by, &one.experiment.id, &one.fixed);
+    let mut missing = life.missing_for(&step(BTreeSet::new()), by, &one.experiment.id, &one.fixed);
     if set.is_none() {
         missing.push(format!("it has no change set, so nobody knows what they approve: `cc-lab change {id}`"));
     }
     Refused::unless_empty(refused, missing)?;
-    let set = set.context("there is a change set")?;
+    let set = set.as_ref().context("there is a change set")?;
 
     tell(&format!("{id}: {}\n{}\n", one.experiment.title, one.experiment.hypothesis.trim()));
     tell(&measured.as_ref().map(summary).unwrap_or_default());
@@ -555,26 +558,35 @@ fn approve(lab: &Lab, id: &str, target: Option<PathBuf>, by: &str, note: &str, j
     for risk in &one.experiment.risks {
         tell(&format!("Risk: {risk}"));
     }
-    match target {
+    let target =
+        target.map(|path| std::fs::canonicalize(&path).with_context(|| path.display().to_string())).transpose()?;
+    let swaps = match &target {
         Some(target) => {
-            let folder = Folder::open(&target).with_context(|| target.display().to_string())?;
-            tell(&format!("\nThis would change in {}:\n{}", target.display(), change::show(&set.against(&folder)?)));
+            let folder = Folder::open(target).with_context(|| target.display().to_string())?;
+            let swaps = set.against(&folder)?;
+            tell(&format!("\nThis would change in {}:\n{}", target.display(), change::show(&swaps)));
+            swaps
         }
         None => {
             tell("\nThis is what would be there (with --target FOLDER you see the changes):");
-            for file in &set.files {
-                let becomes =
-                    set.after(&file.path).map(|bytes| crate::files::Content { bytes: bytes.to_vec(), mode: 0 });
-                let what = if becomes.is_some() { "" } else { " goes" };
-                tell(&format!("{}{what}", file.path.display()));
-                let swap = crate::files::Swap { path: file.path.clone(), was: None, becomes };
+            let swaps = set.alone()?;
+            for swap in &swaps {
+                let what = if swap.becomes.is_some() { "" } else { " goes" };
+                tell(&format!("{}{what}", swap.path.display()));
                 if swap.becomes.is_some() {
-                    tell(&change::show(&[swap]));
+                    tell(&change::show(std::slice::from_ref(swap)));
                 }
             }
+            swaps
         }
+    };
+    let touched = touches::of(&swaps, target.as_deref(), &Homes::here());
+    for (what, why) in &touched {
+        tell(&format!("\nThis touches {}, and that wants a yes of its own:\n  {}", what.words(), why.join("\n  ")));
+        person::asks_for(&format!("{} of {id}", what.word()))?;
     }
     person::asks_for(&format!("approve {id}"))?;
+    let step = step(touched.into_keys().collect());
     write_down(lab, &one, &mut life, step, &Who { by: Some(by.to_owned()), note: note.to_owned() }, json)
 }
 

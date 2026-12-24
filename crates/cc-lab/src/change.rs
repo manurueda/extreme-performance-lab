@@ -122,6 +122,16 @@ impl ChangeSet {
         self.after.get(path).map(Vec::as_slice)
     }
 
+    /// What will be there, for whoever does not say where: nobody knows what there was.
+    pub fn alone(&self) -> Result<Vec<Swap>> {
+        let swap = |file: &FileChange| {
+            let mode = mode(file)?;
+            let becomes = self.after.get(&file.path).map(|bytes| Content { bytes: bytes.clone(), mode });
+            Ok(Swap { path: file.path.clone(), was: None, becomes })
+        };
+        self.files.iter().map(swap).collect()
+    }
+
     /// What would change in this target now. Refuses if something there is not as it was when somebody measured.
     pub fn against(&self, target: &Folder) -> Result<Vec<Swap>> {
         let mut swaps = Vec::with_capacity(self.files.len());

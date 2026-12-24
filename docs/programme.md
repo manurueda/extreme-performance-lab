@@ -69,6 +69,6 @@ It never finishes. `cc-audit diff` says what changed between two inventories. Th
 | Those who are in `approvers`, in [`lab.toml`](../crates/lab-core/src/lab.rs) | See the change, the numbers, the risks and the way back, and say yes or no, with `cc-lab approve` or `cc-lab reject` |
 | Claude Code | How many agents, which ones and for what. Nobody here does that for it |
 
-No program adopts anything by itself, and no agent may approve in the place of a person. [What stops it, and what does not](../crates/cc-lab/README.md#what-this-protects-from-and-what-not), is written down. What touches security, the network or the configuration of a whole computer needs a yes of its own.
+No program adopts anything by itself, and no agent may approve in the place of a person. [What stops it, and what does not](../crates/cc-lab/README.md#what-this-protects-from-and-what-not), is written down. What touches security, the network or the configuration of a whole computer needs a yes of its own: `cc-lab approve` says what it is and asks for each, and `cc-lab adopt` puts nothing in place that nobody said yes to.
 
 The criterion is always the same: whole tasks are faster by at least what was written before, with the whole interval beyond it; the quality is not worse by more than what was written before; no critical check fails; and an accepted task does not cost more than what was written before. Tokens per second, or a bench of one piece, never decide.

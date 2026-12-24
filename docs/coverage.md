@@ -244,6 +244,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Hypothesis, baseline, variant, thresholds, risks and way back, before measuring | [`experiments/`](../experiments), `cc-lab propose` | **works**: `a_threshold_that_changes_after_measuring_is_noticed` |
 | Somebody else gets the same | `cc-lab reproduced` | **works** as a step: `to_reproduce_is_for_somebody_else_with_other_runs`. **To measure**: it takes another person |
 | A person approves, and no program does | `cc-lab approve` | **works**: `an_agent_does_not_approve` |
+| What touches security, the network or the whole computer, with a yes of its own | [`touches`](../crates/cc-lab/src/touches.rs), `cc-lab approve` | **works**: `what_touches_more_than_it_seems_wants_a_yes_of_its_own` |
 | Putting it in place, and going back | `cc-lab adopt`, `rollback` | **works**: `there_and_back`, `somebody_pulled_the_plug_halfway` |
 | What did not work stays | `cc-lab experiments list --state rejected` | **works**: `a_bad_answer_is_kept_and_cannot_be_approved` |
 | The phases, and what each one lacks | [programme.md](programme.md), `cc-lab status` | **works**: `an_empty_lab_has_everything_to_do` |

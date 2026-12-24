@@ -11,6 +11,7 @@
 //! What is measured can be measured again at any time, and then what comes after it has to be done again too.
 
 use crate::Refused;
+use crate::touches::Touches;
 use anyhow::{Context, Result, ensure};
 use jiff::Timestamp;
 use lab_core::environment::Environment;
@@ -81,6 +82,9 @@ pub enum Step {
         arm: String,
         /// The SHA-256 of the change set that they have seen. No other one can be adopted.
         change: String,
+        /// What it touches that wants a yes of its own, and got one.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        touches: BTreeSet<Touches>,
     },
     /// A person does not want it. This is an answer too, and stays.
     Rejected {
@@ -676,7 +680,7 @@ pub(crate) mod tests {
     }
 
     fn approved() -> Step {
-        Step::Approved { arm: "C".into(), change: "abc".into() }
+        Step::Approved { arm: "C".into(), change: "abc".into(), touches: BTreeSet::new() }
     }
 
     fn adopted() -> Step {

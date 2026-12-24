@@ -296,7 +296,11 @@ fn decision(out: &mut String, life: &Life) -> Result<()> {
     let mut nobody = true;
     for entry in &life.entries {
         let what = match &entry.step {
-            Step::Approved { arm, change } => format!("approved `{arm}`, with the change set `{}`", short(change)),
+            Step::Approved { arm, change, touches } => {
+                let also: String =
+                    touches.iter().map(|one| format!(", and what it touches of {}", one.words())).collect();
+                format!("approved `{arm}`, with the change set `{}`{also}", short(change))
+            }
             Step::Rejected { why } => format!("rejected: {why}"),
             Step::Adopted { target, .. } => format!("adopted in `{target}`"),
             Step::RolledBack { why, forced } => {

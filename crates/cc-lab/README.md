@@ -36,14 +36,22 @@ proposed → baseline → measured → reproduced → approved → adopted → r
 | `cc-lab measured EXP` | The baseline, and the blind review if the experiment wants one (`review = true` in `[decision]`). It writes down what comes out, good or bad |
 | `cc-lab reproduced EXP --by NAME` | Other runs, on another computer or by another person, and their review if it wants one |
 | `cc-lab change EXP --target ~/.claude --from new/` | Nothing. It makes the change set: only what is different, with SHA-256 before and after |
-| `cc-lab approve EXP --by NAME --target ~/.claude` | Both comparisons say `adopt` with real numbers, there was a run over the reserved tasks and it does not say `reject`, there is a change set, and a person of `approvers` in `lab.toml` writes `approve EXP` at a terminal |
+| `cc-lab approve EXP --by NAME --target ~/.claude` | Both comparisons say `adopt` with real numbers, there was a run over the reserved tasks and it does not say `reject`, there is a change set, and a person of `approvers` in `lab.toml` writes `approve EXP` at a terminal, and before it `security of EXP`, `network of EXP` or `computer of EXP` if it touches that |
 | `cc-lab reject EXP --by NAME --why "…"` | The same person, at any moment before it is adopted. It is for good |
-| `cc-lab adopt EXP --target ~/.claude` | An approval of exactly this change set, with nothing measured since |
+| `cc-lab adopt EXP --target ~/.claude` | An approval of exactly this change set and of all that it touches there, with nothing measured since |
 | `cc-lab rollback EXP --why "…"` | That it is adopted, on this computer |
 
 If a step is missing, it says which ones and ends with 1. `--since` and `--host` choose runs, and how many they leave out is written down. With several candidates, `--arm` says which one, and each interval has to be surer.
 
 What runs a program and no task cannot be adopted by itself, because it has no reserved tasks: an experiment of kind `claude` has to confirm it.
+
+What wants a yes of its own, by the names of files and settings that we know ([`touches`](src/touches.rs)):
+
+- **security**: permissions, the sandbox, hooks, plugins, servers of MCP, keys, programs, the tools of an agent, and a line of the instructions that goes and says something like `never`.
+- **network**: proxies, certificates and addresses in `env`, servers on other computers, and files such as `hosts`.
+- **computer**: what is for more than one project, such as `~/.claude`, and what every shell begins with.
+
+A program can do anything, so a change without any of these is not proven to be harmless. Whoever approves sees all of it.
 
 Each step is a file, `decisions/EXP-0001/0003.json`, that is never written again and has the SHA-256 of the one before. Commit them: they are what others review. When they are read, every step is checked again.
 
