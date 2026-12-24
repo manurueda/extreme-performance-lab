@@ -29,5 +29,5 @@ usage = { input = 40, cache_read = 5000 }
 [[rule]]
 name = "a piece"
 when = { agent = "main", text = "piece of work" }
-answer = [{ tool = "Bash", input = { command = 'cd "$(ls -d piece-* | tail -1)" && sleep 1 && echo hello > hello.txt', description = "Write the file" } }]
+answer = [{ tool = "Bash", input = { command = 'cd "$(ls -d ${dir}/piece-* | tail -1)" && sleep 1 && echo hello > hello.txt', description = "Write the file" } }]
 usage = { input = 50, cache_read = 5000, cache_write = 200 }

@@ -58,6 +58,7 @@ for line in sys.stdin:
         state["facts"] = text
         answer("I have read it.")
         continue
+    say(type="system", subtype="status", status="requesting")
     piece = pathlib.Path(re.search(r"piece-\d+", text).group())
     with (SAW / "pieces").open("a") as file:
         # What was done before has been taken away, and nothing hidden is anywhere.

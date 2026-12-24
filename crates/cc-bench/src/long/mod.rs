@@ -461,15 +461,14 @@ impl Session<'_> {
         let task = self.task(&current)?;
         let limit = Duration::from_secs_f64(task.timeout_s);
         let whole = format!(
-            "The next piece of work is in the folder `piece-{:04}` of this directory, which is a copy of its own. Work \
-             only in there: every path in what follows begins there.\n\n{}",
-            current.number,
+            "The next piece of work is in the folder {}, which is a copy of its own. Work only in there: every path in \
+             what follows begins there.\n\n{}",
+            self.folder_of(current.number).display(),
             task.prompt()?
         );
         let go_on = format!(
-            "This program was stopped and started again. Go on with the piece of work in `piece-{:04}` until it is \
-             done.",
-            current.number
+            "This program was stopped and started again. Go on with the piece of work in {} until it is done.",
+            self.folder_of(current.number).display()
         );
         let place = self.folder_of(current.number);
         let mut deaths = 0;
@@ -479,7 +478,7 @@ impl Session<'_> {
             // Whoever has lost its session has never heard of this.
             let heard_of_it = current.asked && self.state.begun && !began.is_new;
             self.hears().again();
-            if !current.asked {
+            if !current.asked && current.cuts == 0 && deaths == 0 {
                 let at = SystemClock.now();
                 self.going.event(at, Body::PieceStarted { number: current.number, task: current.task.clone() })?;
                 if current.number == 1 {
@@ -505,6 +504,8 @@ impl Session<'_> {
             } else {
                 current.spent_ms += since.elapsed().as_secs_f64() * 1e3;
             }
+            // What it gave no sign of having heard is said again whole.
+            current.asked &= heard_of_it || self.hears().anything;
             self.state.current = Some(current.clone());
             match woken {
                 Woken::Delivered(end) if end.ok => {
@@ -657,6 +658,11 @@ impl Session<'_> {
                 // Its last words can be an end.
                 let last = self.hears().last_end().cloned();
                 return Ok(last.map_or(Woken::Gone, Woken::Delivered));
+            }
+            if self.hears().may_have_delivered() {
+                // A cut now would be of something that has ended.
+                std::thread::sleep(LOOK);
+                continue;
             }
             if cuts && self.cuts_ms.get(self.state.cuts).is_some_and(|cut| self.ran_ms() >= *cut) {
                 return Ok(Woken::Cut);

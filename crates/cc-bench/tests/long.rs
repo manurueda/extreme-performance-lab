@@ -120,7 +120,8 @@ fn one_piece_after_another_with_a_cut_in_the_middle() {
     assert_eq!(one.usage.measured().unwrap().output, 20 * (turns as u64 - 2));
 
     let saw = lines(lab.path().join("saw/pieces"));
-    assert!(saw.iter().any(|one| one["again"] == true), "nobody was cut in the middle: {saw:?}");
+    let cut = lines(lab.folder_of(one).join("pieces.jsonl"));
+    assert_eq!(cut.iter().map(|piece| piece["cuts"].as_u64().unwrap()).sum::<u64>(), 1);
     for one in &saw {
         assert_eq!(one["left"].as_array().unwrap().len(), 0, "{one}");
         assert!(one["test"].as_str().unwrap().contains("everybody sees"), "{one}");
@@ -175,6 +176,9 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     let all = lines(lab.folder_of(one).join("pieces.jsonl"));
     let numbers: Vec<_> = all.iter().map(|piece| piece["number"].as_u64().unwrap()).collect();
     assert_eq!(numbers, (1..=all.len() as u64).collect::<Vec<_>>());
+    // Whoever was doing a piece hears that it goes on, and not the whole piece again.
+    let saw = lines(lab.path().join("saw/pieces"));
+    assert!(saw.iter().any(|one| one["again"] == true), "{saw:?}");
     // The time without the lab is not of the session. What was lost with the last seconds is run again.
     let ran = number(one, "ran_ms");
     assert!((12_000.0..30_000.0).contains(&ran), "{ran}");

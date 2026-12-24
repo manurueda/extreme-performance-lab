@@ -356,6 +356,12 @@ impl One<'_> {
             found.metrics.insert("tps_task".into(), speed_since(written, found.tvc_ms));
         }
         self.add_what_was_around(&mut found, &ready, &recalled);
+        if !headless {
+            let said = |round: u32| if round == 0 { "claude".to_owned() } else { format!("claude-{round:02}") };
+            let file = |round| ready.copy.next_to_it(&format!("{}.delivered", said(round)));
+            let most = (0..=round).map(|round| terminal::members(&file(round))).max().unwrap_or(0);
+            found.metric("team_members", most as f64);
+        }
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
         found.problems = problems(&all, turn.finished.stream.as_ref(), self.claude, self.environment);

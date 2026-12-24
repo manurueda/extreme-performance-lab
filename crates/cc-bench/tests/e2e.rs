@@ -173,7 +173,12 @@ fn team() {
     );
     let Some(lab) = play_with("interactive", &more, include_str!("scenarios/team.toml"), "team") else { return };
     let records = lab.records();
-    assert_eq!(of(&records, "right").outcome, Outcome::Accepted, "{records:#?}");
+    for record in &records {
+        assert_eq!(record.problems, Vec::<String>::new());
+        assert_eq!(record.metrics["team_members"].measured(), Some(&1.0), "{:#?}", record.metrics);
+        assert!(record.first_delivery_ms.unwrap() < 60_000.0);
+    }
+    assert_eq!(of(&records, "right").outcome, Outcome::Accepted);
 }
 
 fn of<'a>(records: &'a [lab_core::run::RunRecord], arm: &str) -> &'a lab_core::run::RunRecord {
@@ -240,7 +245,7 @@ fn long() {
     eprintln!("{}", serde_json::to_string_pretty(one).unwrap());
     assert_eq!((one.outcome.clone(), one.problems.clone()), (Outcome::Accepted, Vec::new()));
     let number = |name: &str| *one.metrics[name].value().unwrap_or_else(|| panic!("{name}: {:?}", one.metrics[name]));
-    assert!(number("pieces") >= 3.0 && number("pieces_accepted") >= number("pieces") - 1.0);
+    assert!(number("pieces") >= 3.0 && number("pieces_accepted") == number("pieces"));
     assert_eq!((number("cuts"), number("sessions_lost"), number("processes")), (1.0, 0.0, 2.0));
     assert_eq!(number("facts_right_ratio"), 0.0);
     assert!(number("context_tokens") > 5000.0 && number("piece_rss_bytes") > 1e7);

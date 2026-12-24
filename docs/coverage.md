@@ -40,7 +40,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | From 1 to 100 sessions and more, until it is too much | `cc-term probe scale` | **works**: `more_and_more_terminals_until_somebody_says` |
 | A light renderer of ours | `cc-term render` | **works**: `a_real_terminal_ends_the_same_with_us_and_without_us` |
 | Cold and warm start of Claude Code | [B01](../suites/B01.toml), [B02](../suites/B02.toml) | **to measure**. Cold is about caches: the program can still be in memory |
-| Interactive against headless | `mode`, [EXP-0021](../experiments/EXP-0021.toml) | **works** with our provider: `headless`, `interactive`. **To measure** with the real one |
+| Interactive, headless, and the SDK | `mode`, [EXP-0021](../experiments/EXP-0021.toml) | **works** with our provider: `headless`, `interactive`, `sdk`. **To measure** with the real one |
 | Hooks that Claude waits for, or not | `cc-audit hooks`, [EXP-0015](../experiments/EXP-0015.toml) | **works** as an audit: `events_say_what_hooks_cost`. **To measure** in tasks |
 | Which terminal or shell makes a task faster | [EXP-0022](../experiments/EXP-0022.toml) | **to measure** |
 
@@ -84,7 +84,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Requests that lost what they had in the cache | `cache_lost` in `lab-trace` | **works**: `a_summary_that_three_saw_is_one_and_explains_the_cache` |
 | Cold and warm context | [B04](../suites/B04.toml) | **to measure** |
 | Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works** with a stand-in: `a_session_with_something_before`. **Unseen** with a real summary |
-| A new session, one that goes on, and one that was summarised | `session` in an experiment | **unseen**, for the same reason. No experiment has a conversation to go on from: a person has to write one |
+| A new session, one that goes on, and one that was summarised | `session` in an experiment, and `conversation` in a long one | **works** with a stand-in: `a_session_with_something_before`, `one_piece_after_another_with_a_cut_in_the_middle`. For `session` a person has to write a conversation to go on from |
 | Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody` |
 | rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed: [`real-tools.yml`](../.github/workflows/real-tools.yml) asks the real one. **To measure** in tasks |
 | Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | **to measure** |
@@ -152,7 +152,10 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Work that is done twice | `duplicate_tools` | **works**: `the_same_question_by_two_agents` |
 | Unknown is said, and not made up | `Observed` | **works**: `nothing_at_all_is_not_a_run_of_zeros` |
 | Agents apart from processes and from machines | A process is never an agent | **works**: `a_process_is_not_an_agent` |
-| Teams of agents, and the SDK | | **missing**: there is no mode for them in an experiment. `arguments` and `settings` can turn on what Claude Code has, and nobody has tried |
+| The Agent SDK, against the program itself | `mode = "sdk"`, [EXP-0036](../experiments/EXP-0036.toml) | **works**: `sdk`, with the real SDK, the real Claude Code and our provider. **To measure** with the real one |
+| Agents in the background, or that somebody waits for | [EXP-0034](../experiments/EXP-0034.toml) | **to measure** |
+| Profiles of our own | [EXP-0010](../experiments/EXP-0010.toml) | **to measure** |
+| Teams of agents | `team_members`, `team_messages`, [EXP-0035](../experiments/EXP-0035.toml) | **works**: `team`, with the real Claude Code and our provider, and one member. **To measure** with the real one. What members say to each other, and how long one waits for another, nobody sees from here |
 
 ## Seeing it
 
@@ -194,7 +197,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | [`fixtures/`](../fixtures) | **unseen**, as the first ones |
 | Tasks of real repositories, with a commit that does not move | [`task.toml`](../crates/lab-core/src/task.rs), `private_fixtures` | **works**: `a_commit_comes_once_and_leaves_no_history`. One is of a public repository. Those of private ones are for whoever has them |
 | 1, 2, 4… 128 programs or runs at once, until something is full | `load`, `copies` | **works**: `load_grows_until_programs_fail`, `several_at_once_and_the_money_that_there_is`. **To measure** |
-| Sessions of 8 to 24 hours | [B11](../suites/B11.toml) | **missing** in part: its task has four hours at most. Longer ones are for when that one has been seen to end |
+| Sessions of 8 to 24 hours, with cuts, and what changes with their time | `kind = "long"`, [B11](../suites/B11.toml) | **works** in seconds: `long`, with the real Claude Code and our provider, `the_lab_can_be_stopped_in_any_way_and_goes_on`, `a_session_that_gets_slower_is_told_from_tasks_that_are_longer`. **Unseen** for hours, and then **to measure** |
 
 ## Deciding
 

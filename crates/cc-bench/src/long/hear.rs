@@ -116,6 +116,11 @@ impl Heard {
         }
     }
 
+    /// Whether it has ended a turn, nothing seems to go on, and only the silence is missing to be sure.
+    pub fn may_have_delivered(&self) -> bool {
+        !self.asking && self.agents.is_empty() && !self.ends.is_empty()
+    }
+
     /// The end of the last turn, whatever goes on.
     pub fn last_end(&self) -> Option<&End> {
         self.ends.last()
@@ -123,8 +128,7 @@ impl Heard {
 
     /// The end of the last turn, once nothing goes on any more.
     pub fn delivered(&self) -> Option<&End> {
-        let rests = !self.asking && self.agents.is_empty() && self.last.elapsed() >= QUIET;
-        self.ends.last().filter(|_| rests)
+        self.ends.last().filter(|_| self.may_have_delivered() && self.last.elapsed() >= QUIET)
     }
 }
 

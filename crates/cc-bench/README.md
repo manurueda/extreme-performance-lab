@@ -76,6 +76,7 @@ It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it coul
 | `probe` | A program that prints [measures](../lab-core/src/measure.rs). The number of a run is the median of the samples. If several measures have the same metric, what tells them apart is in its name: `wall_ms{shell=zsh}`. The machine is looked at as with `command` |
 | `load` | More and more copies of a program at once: `runs_per_s`, `failed_ratio`, `cpu_ratio` and the ones of `command`. It ends when two levels in a row do not get 5% more done, when they fail, or when the machine is full, and the next level is written down as stopped, with the reason. It says nothing about the agents of Claude Code |
 | `claude` | Claude Code with a task |
+| `long` | Claude Code for hours in one session, with one task after another. [See below](#a-session-of-many-hours) |
 
 A cold run gets caches of its own, that are empty. Nobody empties yours.
 
@@ -84,7 +85,9 @@ A cold run gets caches of its own, that are empty. Nobody empties yours.
 t0 is when it gets the prompt, and t1 is when the last check has passed. Both are in `events.jsonl`, with what the stream, the telemetry and the machine say, and the numbers come from [`lab-trace`](../lab-trace).
 
 - **Set up by flags.** Model and effort are always said. Fast mode is off with its variable and with both settings, also if an arm says something else. Variables that would win over the flags are taken away, and it does not update itself.
-- **Two modes.** `headless` is `claude -p`. `interactive` is Claude Code in a terminal of ours, that answers whether the folder can be trusted and leaves when a hook says that the work is delivered. They are different variants.
+- **Three modes.** `headless` is `claude -p`. `interactive` is Claude Code in a terminal of ours, that answers whether the folder can be trusted and leaves when a hook says that the work is delivered. `sdk` is the official Agent SDK, that starts the same Claude Code. They are different variants.
+- **The Agent SDK** has to be there already: `sdk = { folder = "../private/sdk", version = "0.3.358" }`, and `npm install --prefix private/sdk @anthropic-ai/claude-agent-sdk@0.3.358` puts it there. Nothing here installs it, and with another version nothing runs. A [driver](src/claude/sdk.mjs) of ours gives it the same instructions, tools and settings, and prints its messages, which are the lines of `claude -p`. It is the one for TypeScript, because the one for Python gives objects that have lost names, such as those of the requests.
+- **Agents, their profiles and teams** are what an arm says with variables, settings and files, as Claude Code takes them: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `.claude/agents/NAME.md`, `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`. No option here says how many. Teams only exist in the mode `interactive`: there, `team_members` and `team_messages` say what there was, and a run ends when the main agent has had the last word and every member rests.
 - **Permissions.** Without `permission_mode`, Claude Code asks and nobody answers, so hardly anything is allowed. An experiment should say it.
 - **When its time is over** it gets what Ctrl-C sends, then `SIGTERM`, and at last `SIGKILL`. Then whatever it had started is ended, also outside of its group, before anything is checked.
 - **What was seen against what was asked.** Another model, effort, version or speed is in the `problems` of the run, and so is any difference with the first runs that `varies` does not say. Such a run stays in the records and out of the statistics.
@@ -97,7 +100,27 @@ t0 is when it gets the prompt, and t1 is when the last check has passed. Both ar
 
 A real run uses the login that you have, as Claude Code finds it by itself. We never read it. A simulated run, and a cold one, have a folder of configuration of their own. In there is no login, so a cold real run needs one in a variable, such as `CLAUDE_CODE_OAUTH_TOKEN`.
 
+### A session of many hours
+
+```toml
+[workload]
+kind = "long"
+tasks = ["EP-01", "EP-03", "EP-07"]   # one after another, and then again from the first one
+for_s = 28800                          # no piece begins later than this
+cuts_s = [7200, 18000]                 # Claude Code is stopped then, whatever it does, and another process goes on
+facts = 20                             # said at the beginning, and asked after each cut and at the end
+```
+
+One process of Claude Code stays, with one conversation, and gets each task as a message. Each piece is a fresh copy in a folder of its own. It is checked in another copy, so nothing hidden stays where the session goes on. With `conversation = "each"` in an arm, each piece begins another conversation in another process, and the difference is what the conversation costs.
+
+- **It can be stopped at any moment**, with Ctrl-C, with `SIGKILL` or because the money is over, and `--resume` goes on in the same session. The time without the lab does not count. Its files are in a folder outside of the lab, where `--work` says or where the system has what is temporary. For hours, use `--work`: a restart of the computer can empty the other one.
+- **`pieces.jsonl`** has a line for each piece: its time, what it cost, how many tokens there were in front of the model, the memory of Claude Code once it had delivered, and how often it was cut. The [metrics](../../docs/metrics.md#sessions-of-many-hours) say how the second half differs from the first one, task by task.
+- **The facts are asked in a copy of the session** (`--fork-session`), so the session itself never hears the question.
+
 ## What it cannot know
+
+- **Whether a task that comes back is faster because it is remembered.** In a long session that goes against what gets slower. With `conversation = "each"` nothing is remembered.
+- **What the members of a team say to each other**, and how long one waits for another. Which requests were of whom is only known if the telemetry of that version names them. Nor when a member has nothing more to do for good: it is there until the end.
 
 - **Every way to allow everything.** `--without-permissions` is asked for `bypassPermissions` and `--dangerously-skip-permissions`. A rule that allows all of `Bash`, a hook that says yes to everything, a profile that a task brings, or your own settings when a command starts `claude` without `--permission-mode`, can give as much, and nobody asks you then.
 - **What a real run costs before it runs.** So it wants a limit. Claude Code gets what is left as its own limit, and the last answers can go over it. A run that does not say what it cost counts as much as the dearest one.

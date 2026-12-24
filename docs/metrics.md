@@ -41,6 +41,8 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `consolidation_ms` | From the end of the last subagent to the first delivery |
 | `sent_back`, `hidden_replaced` | How many times the work went back to Claude Code, and how many hidden files found something in their place that was not there at the beginning |
 | `facts_right_ratio`, `before_cost_usd` | Of the facts that were planted before the task, how many came back after it. What the turns before the task cost |
+| `team_members` | Members of a team that did some work. Teams are only there in the mode `interactive`, so the others do not have it |
+| `team_messages` | How many times an agent wrote to another one. Not what it said, and not how long the other one took to read it |
 | `duplicate_tools` | Uses of a tool with exactly the same input as an earlier one by another agent |
 
 ## Where the time goes

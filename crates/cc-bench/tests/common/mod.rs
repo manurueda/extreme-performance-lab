@@ -42,7 +42,9 @@ impl Lab {
     /// In the order in which they ran.
     pub fn records(&self) -> Vec<RunRecord> {
         let Ok(read) = fs::read_dir(self.path().join("data/runs")) else { return Vec::new() };
-        let mut all: Vec<_> = read.map(|entry| RunRecord::read(&entry.unwrap().path()).unwrap()).collect();
+        // Without a record it goes on, or somebody stopped it.
+        let ended = read.map(|entry| entry.unwrap().path()).filter(|path| path.join("run.json").is_file());
+        let mut all: Vec<_> = ended.map(|path| RunRecord::read(&path).unwrap()).collect();
         all.sort_by_key(|record| (record.order, record.copies, record.repetition));
         all
     }

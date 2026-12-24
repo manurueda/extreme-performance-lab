@@ -13,6 +13,7 @@ use lab_core::clock::{Clock, Stamp, SystemClock};
 use lab_core::jsonl;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Command;
@@ -45,29 +46,104 @@ pub struct Delivered {
     pub at: Stamp,
     /// How many agents and commands went on in the background.
     pub background: usize,
+    /// How many members its team had. They are there until the end, also when they have nothing to do.
+    #[serde(default)]
+    pub members: usize,
 }
+
+/// What one of our hooks heard. The members of a team only exist in a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "heard", rename_all = "lowercase")]
+enum Heard {
+    /// The main agent has nothing more to say.
+    Stop(Delivered),
+    /// Some agent begins to work.
+    Works {
+        /// Which one.
+        who: String,
+    },
+    /// A member of the team has nothing to do. The main agent is told, and says something more.
+    Rests {
+        /// Which one.
+        who: String,
+    },
+}
+
+/// The moments of a session that say whether the work is delivered.
+const MOMENTS: [&str; 3] = ["Stop", "SubagentStart", "TeammateIdle"];
+
+/// How long nobody may say anything after the last word, if there is a team: a message can be on its way to the main agent.
+const TEAM_IS_QUIET: Duration = Duration::from_secs(1);
 
 /// The settings that make Claude Code say when it delivers.
 pub fn hooks(ours: &Path, file: &Path) -> Value {
     let hook = json!({ "type": "command", "command": ours, "args": ["delivered", file], "timeout": 5 });
-    json!({ "hooks": { "Stop": [{ "hooks": [hook] }] } })
+    let each = MOMENTS.map(|moment| (moment.to_owned(), json!([{ "hooks": [hook] }])));
+    json!({ "hooks": Value::Object(each.into_iter().collect()) })
 }
 
-/// The hook: reads what Claude Code tells it and writes down that it has delivered.
+/// The hook: reads what Claude Code tells it and writes down what it says of the end.
 pub fn delivered(file: &Path) -> Result<()> {
     let at = SystemClock.now();
     let mut input = Vec::new();
     std::io::stdin().lock().take(32 << 20).read_to_end(&mut input)?;
     let input: Value = serde_json::from_slice(&input)?;
-    let tasks = input["background_tasks"].as_array().into_iter().flatten();
-    let background = tasks.filter(|task| task["status"] == "running").count();
-    jsonl::Writer::open(file)?.write(&Delivered { at, background })?;
+    let who = || input["agent_id"].as_str().or(input["teammate_name"].as_str()).unwrap_or_default().to_owned();
+    let heard = match input["hook_event_name"].as_str().unwrap_or_default() {
+        "SubagentStart" => Heard::Works { who: who() },
+        "TeammateIdle" => Heard::Rests { who: who() },
+        _ => {
+            let tasks = input["background_tasks"].as_array().into_iter().flatten();
+            let (members, others): (Vec<_>, Vec<_>) =
+                tasks.filter(|task| task["status"] == "running").partition(|task| task["type"] == "teammate");
+            Heard::Stop(Delivered { at, background: others.len(), members: members.len() })
+        }
+    };
+    jsonl::Writer::open(file)?.write(&heard)?;
     Ok(())
 }
 
-/// What the hook wrote.
-pub fn deliveries(file: &Path) -> Vec<Delivered> {
+fn heard(file: &Path) -> Vec<Heard> {
     jsonl::read_all(file).map(|(all, _)| all).unwrap_or_default()
+}
+
+/// Each time that the main agent had nothing more to say.
+pub fn deliveries(file: &Path) -> Vec<Delivered> {
+    let stops = heard(file).into_iter().filter_map(|one| match one {
+        Heard::Stop(delivered) => Some(delivered),
+        _ => None,
+    });
+    stops.collect()
+}
+
+/// How many members of a team worked and rested. How many Claude launched is for Claude to decide.
+pub fn members(file: &Path) -> usize {
+    let resting = heard(file).into_iter().filter_map(|one| match one {
+        Heard::Rests { who } => Some(who),
+        _ => None,
+    });
+    resting.collect::<BTreeSet<_>>().len()
+}
+
+/// The last word of the main agent, if nobody goes on: nothing in the background, and every member of the team has nothing
+/// to do and said so before that word.
+fn has_ended(file: &Path) -> Option<Delivered> {
+    let mut resting = BTreeSet::new();
+    let mut last = None;
+    for one in heard(file) {
+        match one {
+            Heard::Stop(delivered) => {
+                last = Some(delivered).filter(|one| one.background == 0 && one.members <= resting.len());
+            }
+            // Whoever is not of a team is in the background, and `Stop` counts it.
+            Heard::Works { who } => _ = resting.remove(&who),
+            Heard::Rests { who } => {
+                resting.insert(who);
+                last = None;
+            }
+        }
+    }
+    last.filter(|one| one.members == 0 || SystemClock.now().since(one.at) >= TEAM_IS_QUIET)
 }
 
 /// Runs a program in a terminal until it delivers, and says what to end with. What it draws goes to `screen`.
@@ -99,7 +175,7 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
                 text.clear();
             }
         }
-        let has_ended = deliveries(delivered).last().is_some_and(|last| last.background == 0);
+        let has_ended = has_ended(delivered).is_some();
         if has_ended || stop.asked() {
             // What it had drawn by then is of the run too. A spinner never ends, so this does.
             let until = Instant::now() + LAST_WORDS;
@@ -179,11 +255,39 @@ mod tests {
     }
 
     #[test]
+    fn a_team_has_ended_when_its_members_rest_and_the_main_one_knows() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("heard");
+        let long_ago = Stamp { mono_ns: 1, ..SystemClock.now() };
+        let stop = |members| Heard::Stop(Delivered { at: long_ago, background: 0, members });
+        let who = || "alpha".to_owned();
+        let say = |one: &Heard| jsonl::Writer::open(&file).unwrap().write(one).unwrap();
+        // What the real one says, in its order: a member is always among those that run.
+        say(&Heard::Works { who: who() });
+        say(&stop(1));
+        assert_eq!(has_ended(&file), None);
+        say(&Heard::Rests { who: who() });
+        assert_eq!(has_ended(&file), None, "the main one has not said anything since then");
+        say(&stop(1));
+        assert!(has_ended(&file).is_some());
+        assert_eq!((members(&file), deliveries(&file).len()), (1, 2));
+        say(&Heard::Works { who: who() });
+        say(&stop(1));
+        assert_eq!(has_ended(&file), None);
+        // Another one that begins and is not of the team changes nothing.
+        say(&Heard::Rests { who: who() });
+        say(&Heard::Works { who: "a1".to_owned() });
+        say(&stop(1));
+        assert!(has_ended(&file).is_some());
+    }
+
+    #[test]
     fn it_types_answers_and_leaves_when_the_work_is_delivered() {
         let folder = tempfile::tempdir().unwrap();
         let (file, screen) = (folder.path().join("delivered"), folder.path().join("screen"));
-        jsonl::Writer::open(&file).unwrap().write(&Delivered { at: SystemClock.now(), background: 1 }).unwrap();
-        let line = serde_json::to_string(&Delivered { at: SystemClock.now(), background: 0 }).unwrap();
+        let stop = |background| Heard::Stop(Delivered { at: SystemClock.now(), background, members: 0 });
+        jsonl::Writer::open(&file).unwrap().write(&stop(1)).unwrap();
+        let line = serde_json::to_string(&stop(0)).unwrap();
         // It asks, and only works if somebody answers. Then it waits to be told to leave.
         let script = format!(
             "printf 'Yes, I trust this folder'; read answer; echo working; echo '{line}' >> '{}'; read order; \
