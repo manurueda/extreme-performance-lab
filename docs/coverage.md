@@ -86,7 +86,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works** with a stand-in: `a_session_with_something_before`. **Unseen** with a real summary |
 | A new session, one that goes on, and one that was summarised | `session` in an experiment | **unseen**, for the same reason. No experiment has a conversation to go on from: a person has to write one |
 | Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody` |
-| rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed, and **to measure** in tasks |
+| rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed: [`real-tools.yml`](../.github/workflows/real-tools.yml) asks the real one. **To measure** in tasks |
 | Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | **to measure** |
 | Short outputs that hide no failure, with the whole one at hand | `cc-resources digest` | **works**: `a_real_cargo_in_short`, `what_is_said_and_what_is_kept` |
 
@@ -122,11 +122,11 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 
 | What is asked | Where | How it is |
 |---|---|---|
-| A catalogue: schemas, transport, what each tool may do, size, start | `cc-mcp catalog` | **works**: `a_catalog_starts_only_what_it_may` |
+| A catalogue: schemas, transport, what each tool may do, size, start | `cc-mcp catalog` | **works**: `a_catalog_starts_only_what_it_may`, `plugins_and_organisations_bring_servers`, and with [the reference servers](../.github/workflows/real-tools.yml) of both ages |
 | Use, failures and size of answers of each tool | `cc-mcp audit --usage` | **works**: `each_use_counts_once` |
 | Origin, limits of time, text that gives orders to the model, and what to do with each server | `cc-mcp audit` | **works**: `an_audit_finds_what_lies`, `proposals_have_their_reasons` |
 | Latencies with load, with p99 only if there are enough | `cc-mcp load`, `probe start` | **works**: `a_load_uses_only_what_it_may`, `percentiles_need_samples` |
-| Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not` |
+| Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not`, and with the real Claude Code, `two_sessions_share_a_server_and_the_profiler_sees_it` |
 | A cache only for what somebody names, and no write that is tried again blindly | The same | **works**: `only_what_somebody_says_is_kept`, `a_server_that_dies_comes_back` |
 | Whether one server can take the place of another | `cc-mcp compare` | **works**: `one_in_place_of_another` |
 | A server in Rust that stays | `cc-mcp serve` | **works**: `our_own_server_says_which_revision_it_is_about` |
@@ -161,7 +161,8 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Stream, hooks, telemetry and machine in one file | [`cc-profiler`](../crates/cc-profiler) | **works**: `every_source_sees_what_really_happened`, with the real Claude Code and our provider |
 | No prompts and no results | [A list](../crates/cc-profiler/src/otlp/allow.rs) of what may stay | **works**: `nothing_private_of_the_real_one_stays` |
 | Timeline by agent, and a critical path that does not add up what overlaps | `cc-report run` | **works**: `the_phases_add_up_and_the_path_has_no_holes` |
-| Permissions, MCP servers and nested agents, as a real session tells them | `cc-profiler` | **unseen**: only from recordings that we made |
+| MCP servers, as a real session tells them | `cc-profiler` | **works**: `two_sessions_share_a_server_and_the_profiler_sees_it` |
+| Permissions and nested agents, as a real session tells them | `cc-profiler` | **unseen**: only from recordings that we made |
 | What measuring costs | `cc-profiler probe overhead`, [EXP-0020](../experiments/EXP-0020.toml) | **works** as a probe: `what_measuring_costs_is_a_measure`. **To measure** |
 | Latency of tools, p50, p95 and p99 | `tool_ms_*` | **works**: `how_long_tools_take_does_not_count_agents` |
 | Collector, Jaeger, Prometheus and Grafana | [`deploy/`](../deploy) | **works**: [`check.py`](../deploy/check.py) asks every panel, on GitHub |

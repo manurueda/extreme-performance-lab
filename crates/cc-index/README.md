@@ -60,7 +60,7 @@ expect = ["src/log.rs:40", "src/main.rs:12"] # the right answer, if you know it
 
 rust-analyzer is started without build scripts and without macros, so that nothing of the code runs. What it says about another copy of the code, or about a line that does not have that name now, does not count and is noted.
 
-On this repository, with 550 files of Rust, all of them find what there is, and ripgrep needs about 10 ms to read everything. An index has to look at the disk and at Git too, so with so little code it does not win any time. What it gives is less to read: where a function is defined is one line and not the twenty that have its name. It is with more code, or with more questions about names, that it is worth it, and this command says so for yours. [`real-tools.yml`](../../.github/workflows/real-tools.yml) asks all of them each week.
+On this repository, on a machine of GitHub, all of them find what there is, and a question takes about the same with this index as with ripgrep: some 10 ms. An index has to look at Git and at the disk too, so with little code it wins no time. What it gives is less to read: where a function is defined is one line, and not the twenty that have its name. Whether it is worth it for your code is what this command says. [`real-tools.yml`](../../.github/workflows/real-tools.yml) asks all of them each week.
 
 ## What it cannot know
 
