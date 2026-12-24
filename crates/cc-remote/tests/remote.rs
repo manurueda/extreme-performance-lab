@@ -317,6 +317,8 @@ impl Drop for Server {
 fn a_real_server() {
     let sshd = Path::new("/usr/sbin/sshd");
     if !cfg!(target_os = "linux") || !sshd.exists() {
+        // The Linux machines of GitHub have one, so there this test cannot go away without anybody seeing it.
+        assert!(!cfg!(target_os = "linux") || std::env::var_os("GITHUB_ACTIONS").is_none(), "there is no sshd");
         eprintln!("skipped: only where a user can start /usr/sbin/sshd");
         return;
     }
