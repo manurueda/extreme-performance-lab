@@ -38,6 +38,12 @@ fn host() -> Port {
     *HOST.get_or_init(|| unsafe { mach_host_self() })
 }
 
+/// What this program is called by the kernel.
+pub(crate) fn this_program() -> Port {
+    // SAFETY: it is written once, before `main`, and only read afterwards.
+    unsafe { mach_task_self_ }
+}
+
 /// From ticks of Mach to nanoseconds. On Apple silicon a tick is 125/3 of them.
 pub(crate) fn nanos(ticks: u64) -> u64 {
     static BASE: OnceLock<Timebase> = OnceLock::new();

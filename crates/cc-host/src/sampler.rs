@@ -57,6 +57,8 @@ pub struct Sampler {
 impl Sampler {
     /// Begins now. The free space will be that of the disk that has this path.
     pub fn new(disk: impl Into<PathBuf>) -> Self {
+        // A Mac has to look for its sensors the first time, and that is not for when somebody is measuring.
+        let _ = sys::temperature();
         Self { disk: disk.into(), kinds: sys::kinds(), cores: sys::cores(), energy: energy() }
     }
 

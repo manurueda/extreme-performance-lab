@@ -3,6 +3,7 @@
 pub(crate) mod iokit;
 pub(crate) mod mach;
 pub(crate) mod process;
+mod smc;
 pub(crate) mod sysctl;
 
 use crate::inventory::Drive;
@@ -132,9 +133,9 @@ pub(crate) fn thermal() -> Option<Thermal> {
     }
 }
 
-/// Only root may know it.
+/// The one of the hottest core.
 pub(crate) fn temperature() -> Option<f64> {
-    None
+    smc::temperature()
 }
 
 /// Only root may know it.

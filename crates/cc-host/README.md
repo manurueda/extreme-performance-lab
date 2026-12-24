@@ -97,7 +97,10 @@ let finished = measure(command, Some(Duration::from_secs(600)))?; // wall, user,
 
 ## What it cannot know
 
-- **Temperature and power of the chip on a Mac.** Only root may. `thermal` says how hard the system is slowing down.
+- **What the chip of a Mac draws.** Only root may. `energy_mj` of each process is there, and `thermal` says how hard the
+  system is slowing down.
+- **The temperature of every Mac.** It is that of the hottest core, from the controller of the machine (SMC), which
+  anybody may ask and Apple does not document. A Mac that calls its sensors something else says none.
 - **The energy of processes that began and ended between two looks**, and what a process used between the last look and
   its end. The system adds processor time to the parent, and not energy, nor on a Mac what went to the disks. So these
   are never more than the truth, and can be less.

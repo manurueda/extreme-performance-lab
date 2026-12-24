@@ -30,6 +30,16 @@ unsafe extern "C" {
         allocator: Ref,
         options: u32,
     ) -> Ref;
+    fn IOServiceOpen(service: Port, task: Port, kind: u32, connection: *mut Port) -> c_int;
+    fn IOServiceClose(connection: Port) -> c_int;
+    fn IOConnectCallStructMethod(
+        connection: Port,
+        function: u32,
+        input: *const c_void,
+        input_size: usize,
+        output: *mut c_void,
+        output_size: *mut usize,
+    ) -> c_int;
     fn IOPSCopyPowerSourcesInfo() -> Ref;
     fn IOPSGetProvidingPowerSourceType(snapshot: Ref) -> Ref;
 }
@@ -95,6 +105,38 @@ impl Object {
         Value::new(unsafe {
             IORegistryEntrySearchCFProperty(self.0, c"IOService".as_ptr(), key.0, std::ptr::null(), ABOVE)
         })
+    }
+}
+
+/// A conversation with the driver of a device.
+pub(crate) struct Connection(Port);
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        // SAFETY: a `Connection` is only made of what the driver opened for us, and is closed once.
+        unsafe { IOServiceClose(self.0) };
+    }
+}
+
+impl Object {
+    /// Speaks with its driver, if it speaks with anybody.
+    pub(crate) fn open(&self) -> Option<Connection> {
+        let mut connection = 0;
+        // SAFETY: we have the object, the task is this program, and `connection` is ours to write.
+        let status = unsafe { IOServiceOpen(self.0, super::mach::this_program(), 0, &mut connection) };
+        (status == 0 && connection != 0).then(|| Connection(connection))
+    }
+}
+
+impl Connection {
+    /// Gives some bytes to one of the functions of the driver, and takes as many. Nothing if it says no.
+    pub(crate) fn call<const N: usize>(&self, function: u32, input: &[u8; N]) -> Option<[u8; N]> {
+        let (mut output, mut size) = ([0; N], N);
+        // SAFETY: both are of `N` bytes, which is what we say, and the driver only reads the first one.
+        let status = unsafe {
+            IOConnectCallStructMethod(self.0, function, input.as_ptr().cast(), N, output.as_mut_ptr().cast(), &mut size)
+        };
+        (status == 0 && size == N).then_some(output)
     }
 }
 

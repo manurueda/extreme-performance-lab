@@ -73,7 +73,7 @@ It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it coul
 
 | Workload | What is measured |
 |---|---|
-| `command` | A program, from outside: `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes`, `page_faults`, and `energy_mj` on a Mac. `start_ms` is what it costs to start a program that does nothing, and `own_ms` is `wall_ms` without that. If it takes longer than a second, also `cpu_ratio`, `gpu_ratio`, `memory_used_bytes` and `swap_used_bytes` of the whole machine meanwhile |
+| `command` | A program, from outside: `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes`, `page_faults`, and `energy_mj` on a Mac. `start_ms` is what it costs to start a program that does nothing, and `own_ms` is `wall_ms` without that. If it takes longer than a second, also `cpu_ratio`, `gpu_ratio`, `memory_used_bytes` and `swap_used_bytes` of the whole machine meanwhile. If it starts Claude Code with `--output-format json`, what that says of itself too: the cost, the tokens and `cache_share`, and with only one request also `ttft_ms_p50` and `tps_active`, as estimates |
 | `probe` | A program that prints [measures](../lab-core/src/measure.rs). The number of a run is the median of the samples. If several measures have the same metric, what tells them apart is in its name: `wall_ms{shell=zsh}`. The machine is looked at as with `command` |
 | `load` | More and more copies of a program at once: `runs_per_s`, `failed_ratio`, `cpu_ratio` and the ones of `command`. It ends when two levels in a row do not get 5% more done, when they fail, or when the machine is full, and the next level is written down as stopped, with the reason. It says nothing about the agents of Claude Code |
 | `claude` | Claude Code with a task |

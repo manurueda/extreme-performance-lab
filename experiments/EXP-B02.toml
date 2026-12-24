@@ -28,7 +28,7 @@ command = [
 
 [metrics]
 primary = "wall_ms"
-secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+secondary = ["ttft_ms_p50", "cache_share", "user_ms", "system_ms", "max_rss_bytes"]
 
 [decision]
 min_improvement = 0.05

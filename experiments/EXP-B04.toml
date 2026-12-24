@@ -19,6 +19,7 @@ command = [
 
 [metrics]
 primary = "wall_ms"
+secondary = ["ttft_ms_p50", "cache_share", "cache_read_tokens", "cache_write_tokens", "tps_active"]
 
 [decision]
 min_improvement = 0.05
