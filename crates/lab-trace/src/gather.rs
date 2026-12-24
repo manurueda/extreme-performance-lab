@@ -46,6 +46,7 @@ impl Moment {
 pub(crate) struct SessionTotal {
     pub(crate) usage: Option<Usage>,
     pub(crate) cost: Option<f64>,
+    pub(crate) thinking: Option<u64>,
 }
 
 /// A counter of the telemetry, whether it says what was added or what there is.
@@ -88,6 +89,8 @@ pub(crate) struct Gathered {
     pub(crate) session_ends: Vec<u64>,
     /// When a session last said what it had spent.
     pub(crate) last_word: Option<u64>,
+    /// The most of any limit of the account that the provider said was used, from 0 to 1.
+    pub(crate) limit_used: Option<f64>,
     counters: BTreeMap<(&'static str, String), Counter>,
     pub(crate) host: Vec<(u64, HostSample)>,
     pub(crate) processes: BTreeMap<(String, u32), Vec<(u64, ProcessSample)>>,
@@ -388,7 +391,11 @@ impl Reader<'_> {
         let request_id: Vec<String> = event.request_id.iter().map(|id| id.as_str().to_owned()).collect();
         self.seen(event);
         match &event.body {
-            Body::RunStarted(_) | Body::SentBack { .. } | Body::RateLimit { .. } | Body::Note { .. } => {}
+            Body::RunStarted(_) | Body::SentBack { .. } | Body::Note { .. } => {}
+            Body::RateLimit { used, .. } => {
+                let used = used.filter(|used| used.is_finite() && *used >= 0.0);
+                self.all.limit_used = self.all.limit_used.into_iter().chain(used).max_by(f64::total_cmp);
+            }
             Body::PromptSent => self.all.prompt.hear(event.source, at),
             Body::FirstDelivery => self.all.delivery.hear(event.source, at),
             Body::RunFinished { outcome } => self.all.finish = Some((at, outcome.clone())),
@@ -401,6 +408,7 @@ impl Reader<'_> {
                 let id = event.session_id.as_ref().map(|id| id.as_str().to_owned()).unwrap_or_default();
                 let total = self.all.sessions.entry(channel).or_default().entry(id).or_default();
                 total.usage = session.usage.and_then(used).or(total.usage);
+                total.thinking = session.thinking_tokens.or(total.thinking);
                 total.cost = session.cost_usd.filter(|c| *c > 0.0).or(total.cost);
             }
             Body::CheckStarted { check } => {

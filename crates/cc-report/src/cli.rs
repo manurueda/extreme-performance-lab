@@ -2,6 +2,7 @@
 
 use crate::doc::{Doc, Style};
 use crate::experiment::{DATASETS, reports};
+use crate::limits::{self, Said};
 use crate::page::{self, Builder, Options};
 use crate::regressions::{Question, USUAL, regressions};
 use crate::{compare, demo, factorial, prometheus, run, say, scoreboard};
@@ -113,6 +114,33 @@ enum Action {
         #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=4))]
         together: u8,
     },
+    /// The most that a whole task could gain from each part of it, by Amdahl's law over its critical path.
+    Limits {
+        /// A run, or an arm written as EXP-0001/arm. EXP-0001 alone is its baseline.
+        of: String,
+        /// What if this phase were so many times faster, such as `build=5`. It can be said several times.
+        #[arg(long, value_name = "PHASE=TIMES", value_parser = times)]
+        faster: Vec<(String, f64)>,
+        /// What if this part of the inference were not needed, from 0 to 1.
+        #[arg(long, default_value_t = 0.0, value_name = "PART")]
+        redundant: f64,
+        /// Where the numbers of an arm come from. A run says it itself.
+        #[arg(long, value_enum, default_value = "real")]
+        dataset: From,
+    },
+    /// With how many agents at once the limits of an account have no more to give. A model, and no measurement.
+    Capacity {
+        /// A run or an arm whose calls are like these. Without it, say everything.
+        of: Option<String>,
+        /// For how many agents.
+        #[arg(long, value_delimiter = ',', default_values_t = [1, 2, 4, 8, 16, 32, 64, 128])]
+        agents: Vec<u32>,
+        #[command(flatten)]
+        said: Said,
+        /// Where the numbers of an arm come from. A run says it itself.
+        #[arg(long, value_enum, default_value = "real")]
+        dataset: From,
+    },
     /// The page with all of it.
     #[command(subcommand)]
     Dashboard(Page),
@@ -209,6 +237,12 @@ enum Page {
 fn pair(text: &str) -> Result<(String, String), String> {
     let (name, version) = text.split_once('=').ok_or("it is a name, an equals sign and a version")?;
     Ok((name.to_owned(), version.to_owned()))
+}
+
+fn times(text: &str) -> Result<(String, f64), String> {
+    let (phase, times) = text.split_once('=').ok_or("it is a phase, an equals sign and how many times")?;
+    let times = times.trim_end_matches('x').parse::<f64>().map_err(|problem| problem.to_string())?;
+    if times.is_finite() && times > 0.0 { Ok((phase.to_owned(), times)) } else { Err("it is more than 0".to_owned()) }
 }
 
 /// Does what the arguments say. 0: done. 1: done, and the answer is no. 2: it could not. 130: somebody pressed Ctrl-C.
@@ -355,6 +389,18 @@ fn answer(cli: Cli) -> Result<u8> {
                 let found = factorial::factorial(&store, &id, dataset, metric, usize::from(together), &bootstrap)?;
                 voice.say(&found, || found.doc())?;
             }
+            Ok(0)
+        }
+        Action::Limits { of, faster, redundant, dataset } => {
+            let found = limits::gains(&open(&lab)?, &of, dataset.into(), &faster, redundant)?;
+            voice.say(&found, || found.doc())?;
+            Ok(0)
+        }
+        Action::Capacity { of, agents, said, dataset } => {
+            let store = of.as_ref().map(|_| open(&lab)).transpose()?;
+            let from = store.as_ref().zip(of.as_deref()).map(|(store, of)| (store, of, Dataset::from(dataset)));
+            let found = limits::room(from, said, &agents)?;
+            voice.say(&found, || found.doc())?;
             Ok(0)
         }
         Action::Dashboard(Page::Serve { port }) => serve(&lab, port, voice),

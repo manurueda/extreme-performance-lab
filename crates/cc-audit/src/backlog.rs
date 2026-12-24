@@ -148,6 +148,8 @@ impl Make<'_> {
         let claude = Claude {
             model: Some(model.unwrap_or(&self.wanted.model).clone()),
             effort: Some(mind.effort.value().unwrap_or(&self.wanted.effort).clone()),
+            // Nobody is there to say yes, and without a word about it nothing that needs a permission is allowed.
+            permission_mode: Some("bypassPermissions".to_owned()),
             // Whatever the settings of here say, it is off in every arm.
             settings: Some(json!({"fastMode": false})),
             ..Claude::default()
@@ -166,7 +168,9 @@ impl Make<'_> {
             hypothesis,
             impact,
             owner: self.wanted.owner.clone(),
-            risks: Vec::new(),
+            risks: vec![
+                "Claude Code may do everything while it is measured: use a machine or a user for that".to_owned(),
+            ],
             rollback: "nothing to undo until it is adopted: the variants only exist inside of each run".to_owned(),
             workload: Workload::Claude { tasks: self.wanted.tasks.clone(), claude, copies: vec![1], send_back: 0 },
             metrics: Metrics {

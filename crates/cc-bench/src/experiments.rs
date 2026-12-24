@@ -10,9 +10,6 @@ use lab_stats::design::Combination;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// How deep in its folder an experiment can be.
-const DEPTH: usize = 3;
-
 /// Several experiments that go together, one after another. `suites/NAME.toml` has one.
 #[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -55,10 +52,11 @@ pub struct Loaded {
     pub timeout_s: Option<f64>,
 }
 
-/// The files with an experiment, in order.
+/// The files with an experiment, in order. Only those right in `experiments/`, where `cc-report` and `cc-lab` look too:
+/// what is further inside belongs to one of them.
 pub fn files(lab: &Lab) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
-    toml_files(&lab.experiments(), DEPTH, &mut found)?;
+    toml_files(&lab.experiments(), &mut found)?;
     found.retain(|path| peek(path).is_some_and(|peek| peek.hypothesis.is_some()));
     Ok(found)
 }
@@ -70,27 +68,22 @@ fn peek(path: &Path) -> Option<Peek> {
     lab_core::read_toml(path).ok().or_else(broken)
 }
 
-fn toml_files(folder: &Path, depth: usize, found: &mut Vec<PathBuf>) -> Result<()> {
+fn toml_files(folder: &Path, found: &mut Vec<PathBuf>) -> Result<()> {
     if !folder.is_dir() {
         return Ok(());
     }
     let read = std::fs::read_dir(folder).with_context(|| format!("{} cannot be read", folder.display()))?;
     let mut inside = read.map(|entry| Ok(entry?.path())).collect::<std::io::Result<Vec<_>>>()?;
     inside.sort();
-    for path in inside {
-        if path.is_dir() && depth > 0 {
-            toml_files(&path, depth - 1, found)?;
-        } else if path.extension().is_some_and(|extension| extension == "toml") && path.is_file() {
-            found.push(path);
-        }
-    }
+    let is_one = |path: &PathBuf| path.extension().is_some_and(|extension| extension == "toml") && path.is_file();
+    found.extend(inside.into_iter().filter(is_one));
     Ok(())
 }
 
 /// The suites of the lab, each with its file.
 pub fn suites(lab: &Lab) -> Result<Vec<(PathBuf, Suite)>> {
     let mut found = Vec::new();
-    toml_files(&lab.suites(), 0, &mut found)?;
+    toml_files(&lab.suites(), &mut found)?;
     found.into_iter().map(|path| Ok((path.clone(), lab_core::read_toml(&path)?))).collect()
 }
 
@@ -134,17 +127,6 @@ impl Loaded {
             Workload::Claude { tasks, .. } => tasks.iter().map(|id| tasks::find(lab, id)).collect::<Result<_>>()?,
             _ => Vec::new(),
         };
-        // Whoever decides reads the experiment and not the tasks.
-        for task in &tasks {
-            for check in task.checks.iter().filter(|check| check.critical) {
-                if !experiment.decision.critical_checks.contains(&check.name) {
-                    problems.push(format!(
-                        "`{}` is critical in {}, and `decision.critical_checks` does not say it",
-                        check.name, task.id
-                    ));
-                }
-            }
-        }
         let loaded = Self { experiment, folder, arms, tasks, timeout_s };
         loaded.files_are_there(&mut problems);
         if !problems.is_empty() {

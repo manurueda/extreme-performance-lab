@@ -669,6 +669,8 @@ fn the_backlog_can_be_read_as_experiments() {
             panic!("{experiment:?}")
         };
         assert_eq!((claude.model.as_deref(), claude.effort.as_deref()), (Some("claude-opus-5-5"), Some("high")));
+        // Without this nothing would be allowed, and every run would fail.
+        assert_eq!(claude.permission_mode.as_deref(), Some("bypassPermissions"));
         // Fast mode is off in every arm, whatever the settings of here say.
         for arm in &experiment.arms {
             assert_eq!(claude.with(&arm.claude).settings.unwrap()["fastMode"], false);

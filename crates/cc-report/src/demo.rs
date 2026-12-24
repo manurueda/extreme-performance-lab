@@ -217,6 +217,7 @@ fn one(arm: &str, block: u32, order: u32, tvc: Option<f64>, with_events: bool) -
         cost_usd: Observed::Known(near(if candidate { 8.9 } else { 9.6 }, 0.05)),
         metrics,
         problems: Vec::new(),
+        critical: Vec::new(),
         files: BTreeMap::new(),
     };
     Invented { record, events }

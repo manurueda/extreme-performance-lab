@@ -6,7 +6,7 @@ use crate::math::{covered, most_at_once, ms};
 use crate::path::Path;
 use crate::service::{Service, energy};
 use crate::timeline::{Built, Edge, Kind, Phase, Piece, Who};
-use crate::tokens::{Flow, Totals, first_events, gaps, input_speed, peak, spread};
+use crate::tokens::{Flow, Totals, first_events, gaps, input_speed, minutes, peak, spread};
 use lab_core::Observed;
 use lab_core::event::{HostSample, ProcessSample, Source};
 use lab_stats::median;
@@ -39,6 +39,7 @@ pub(crate) fn of(parts: &Parts) -> Metrics {
     whole(parts, &mut put);
     tokens(parts, &mut put);
     subagents(parts, &mut put);
+    tools(parts, &mut put);
     phases(parts, &mut put);
     let service = parts.service;
     put("requests", service.requests.clone());
@@ -46,6 +47,14 @@ pub(crate) fn of(parts: &Parts) -> Metrics {
     put("retries", service.retries.clone());
     put("throttled", service.throttled.clone());
     put("backoff_ms", service.backoff_ms.clone());
+    let [rpm, itpm, otpm] = minutes(&parts.built.timeline, &service.requests);
+    put("rpm_peak", rpm);
+    put("itpm_peak", itpm);
+    put("otpm_peak", otpm);
+    put(
+        "limit_used_ratio",
+        Observed::from_option(parts.all.limit_used, "the provider did not say how much of a limit is used"),
+    );
     put("compactions", service.compactions.clone());
     put("compaction_ms", service.compaction_ms.clone());
     machine(parts, &mut put);
@@ -111,6 +120,7 @@ fn tokens(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let (timeline, totals) = (&parts.built.timeline, parts.totals);
     put("input_tokens", totals.input.clone());
     put("output_tokens", totals.output.clone());
+    put("thinking_tokens", totals.thinking.clone());
     put("cache_read_tokens", totals.cache_read.clone());
     put("cache_write_tokens", totals.cache_write.clone());
     put("cache_share", cache_share(totals));
@@ -133,6 +143,7 @@ fn tokens(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let nobody = "no source says when an answer began";
     put("ttft_ms_p50", spread(&first, 0.5, how, nobody));
     put("ttft_ms_p95", spread(&first, 0.95, how, nobody));
+    put("ttft_ms_p99", spread(&first, 0.99, how, nobody));
     let gaps = gaps(timeline);
     let nobody = "no source shows the pieces of an answer";
     put("chunk_gap_ms_p50", spread(&gaps, 0.5, None, nobody));
@@ -230,6 +241,21 @@ fn subagents(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
         },
     );
     put("duplicate_tools", duplicates(built));
+}
+
+/// How long the uses of tools took, apart from those that launch an agent, and how often one loaded a skill.
+fn tools(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
+    let timeline = &parts.built.timeline;
+    let tells = [Source::Cli, Source::Hook, Source::Otel, Source::Transcript];
+    let skills = timeline.of(Kind::Tool).filter(|(_, piece)| piece.name == "Skill").count() as f64;
+    let told = tells.iter().any(|source| parts.all.sources.contains(source));
+    put("skills_used", Observed::from_option(told.then_some(skills), "no source tells of tools"));
+    let uses = timeline.of(Kind::Tool).map(|(_, piece)| piece).filter(|piece| !timeline.launches(piece));
+    let took: Vec<f64> = uses.filter(|piece| piece.sure()).map(|piece| ms(piece.end_ns - piece.begin_ns)).collect();
+    let nobody = "no source says when a tool began and ended";
+    for (name, share) in [("tool_ms_p50", 0.5), ("tool_ms_p95", 0.95), ("tool_ms_p99", 0.99)] {
+        put(name, spread(&took, share, None, nobody));
+    }
 }
 
 fn phases(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {

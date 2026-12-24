@@ -29,8 +29,8 @@ To adopt, all of this has to hold:
 
 - There are 5 blocks or more, both arms did the same tasks, and every accepted run says the metric.
 - **Quality.** The whole interval of the difference between the rates of accepted work is above minus the margin.
-- **Critical checks.** The candidate fails none that the baseline passes in the same task.
-- **Improvement.** The whole interval is beyond what was asked.
+- **Critical checks.** The candidate fails none that the baseline passes in the same task. They are those that the experiment names, and those that each task calls critical.
+- **Improvement.** The whole interval is beyond what was asked. If it is not sure, the answer says about how many blocks would show it.
 - **Failures.** If any run failed, the time with the failures inside is also better, with its whole interval. So failing fast does not help.
 - **Cost.** An accepted task does not cost more than was allowed, with its whole interval. If it is a task and nobody knows its cost, that is not enough.
 

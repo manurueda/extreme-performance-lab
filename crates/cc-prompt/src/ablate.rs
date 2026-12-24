@@ -130,6 +130,8 @@ pub struct Plan {
     pub model: String,
     /// The effort.
     pub effort: String,
+    /// The mode of its permissions. Nobody is there to answer.
+    pub permission_mode: String,
     /// How many blocks.
     pub blocks: u32,
     /// What the order is drawn from.
@@ -140,14 +142,19 @@ pub struct Plan {
     pub target: Option<String>,
 }
 
+/// The folder of the variants, from the one of the experiment.
+fn folder_of(id: &str) -> PathBuf {
+    Path::new("variants").join(id)
+}
+
 /// Where a variant is written, from the folder of the experiment.
-fn place(variant: &Variant, change: Change) -> PathBuf {
+fn place(id: &str, variant: &Variant, change: Change) -> PathBuf {
     let how = match change {
         Change::Remove => "removed",
         Change::ToStart => "first",
         Change::ToEnd => "last",
     };
-    PathBuf::from(format!("variants/{}-{how}.md", variant.id))
+    folder_of(id).join(format!("{}-{how}.md", variant.id))
 }
 
 /// The experiment that compares the whole file with its variants.
@@ -160,12 +167,12 @@ pub fn experiment(document: &Document, variants: &[Variant], change: Change, pla
     let mut arms = vec![Arm {
         name: "whole".to_owned(),
         role: Role::Baseline,
-        claude: claude(&document.text, "whole.md".into()),
+        claude: claude(&document.text, folder_of(&plan.id).join("whole.md")),
         ..Arm::default()
     }];
     arms.extend(variants.iter().map(|variant| Arm {
         name: variant.name.clone(),
-        claude: claude(&variant.text, place(variant, change)),
+        claude: claude(&variant.text, place(&plan.id, variant, change)),
         ..Arm::default()
     }));
     let what = match change {
@@ -189,12 +196,20 @@ pub fn experiment(document: &Document, variants: &[Variant], change: Change, pla
             ),
         ],
         rollback: format!(
-            "Put the whole file back: whole.md, with SHA-256 {}",
+            "Put the whole file back: variants/{}/whole.md, with SHA-256 {}",
+            plan.id,
             lab_core::private::sha256(document.text.as_bytes())
         ),
         workload: Workload::Claude {
             tasks: plan.tasks.iter().map(|task| task.as_str().into()).collect(),
-            claude: Claude { model: Some(plan.model.clone()), effort: Some(plan.effort.clone()), ..Claude::default() },
+            claude: Claude {
+                model: Some(plan.model.clone()),
+                effort: Some(plan.effort.clone()),
+                permission_mode: Some(plan.permission_mode.clone()),
+                // If the file is the one that somebody has for everything, both arms would have it whole.
+                setting_sources: Some(vec!["project".to_owned()]),
+                ..Claude::default()
+            },
             copies: vec![1],
             send_back: 0,
         },
@@ -221,16 +236,22 @@ pub fn experiment(document: &Document, variants: &[Variant], change: Change, pla
     Ok(experiment)
 }
 
-/// Writes the whole file, its variants and the experiment in a folder that is new or empty.
+/// Writes the experiment in a folder, such as `experiments/` of the lab, and the whole file and its variants in
+/// `variants/` there. The folder can have other experiments. This one has to be new.
 pub fn write(folder: &Path, document: &Document, variants: &[Variant], change: Change, plan: &Plan) -> Result<PathBuf> {
     let experiment = experiment(document, variants, change, plan)?;
     let text = toml::to_string_pretty(&experiment).context("the experiment cannot be written as TOML")?;
-    files::fresh_folder(folder)?;
-    files::write_new(&folder.join("whole.md"), document.text.as_bytes())?;
-    for variant in variants {
-        files::write_new(&folder.join(place(variant, change)), variant.text.as_bytes())?;
+    // Everybody who looks for an experiment looks right in the folder, for a file with its name.
+    let path = folder.join(format!("{}.toml", plan.id));
+    if path.exists() {
+        bail!("{} is there already, and nothing is written over", path.display());
     }
-    let path = folder.join("experiment.toml");
+    let inside = folder_of(&plan.id);
+    files::fresh_folder(&folder.join(&inside))?;
+    files::write_new(&folder.join(&inside).join("whole.md"), document.text.as_bytes())?;
+    for variant in variants {
+        files::write_new(&folder.join(place(&plan.id, variant, change)), variant.text.as_bytes())?;
+    }
     files::write_new(&path, text.as_bytes())?;
     Ok(path)
 }
@@ -248,6 +269,7 @@ mod tests {
             tasks: vec!["EP-01".into(), "EP-02".into()],
             model: "claude-opus-5-6".into(),
             effort: "medium".into(),
+            permission_mode: "bypassPermissions".into(),
             blocks: 5,
             seed: 7,
             critical_checks: vec!["no secrets".into()],
@@ -297,13 +319,19 @@ mod tests {
         let read: Experiment = lab_core::read_toml(&path).unwrap();
         assert_eq!(read, experiment(&document, &made, Change::Remove, &plan()).unwrap());
         assert_eq!(read.problems(), Vec::<String>::new());
+        let Workload::Claude { claude, .. } = &read.workload else { panic!("{read:?}") };
+        // Without it nothing that needs a permission is allowed, and every run fails.
+        assert_eq!(claude.permission_mode.as_deref(), Some("bypassPermissions"));
+        assert_eq!(claude.setting_sources, Some(vec!["project".to_owned()]));
         assert_eq!(read.arms.len(), 4);
         assert_eq!(std::fs::read_to_string(folder.join(&read.arms[0].claude.files["CLAUDE.md"])).unwrap(), FILE);
         for (arm, variant) in read.arms[1..].iter().zip(&made) {
             let written = std::fs::read_to_string(folder.join(&arm.claude.files["CLAUDE.md"])).unwrap();
             assert_eq!(written, variant.text);
         }
-        // Nothing is written over.
+        assert_eq!(path, folder.join("EXP-0100.toml"));
+        // Another one goes next to it, and nothing is written over.
+        write(&folder, &document, &made, Change::Remove, &Plan { id: "EXP-0101".into(), ..plan() }).unwrap();
         assert!(write(&folder, &document, &made, Change::Remove, &plan()).is_err());
     }
 

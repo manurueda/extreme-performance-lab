@@ -20,11 +20,12 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | Name | What it is |
 |---|---|
 | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | As the provider counts them. They do not overlap |
+| `thinking_tokens` | Of the ones written, those of the reasoning, when Claude Code counts them apart. They are in `output_tokens` too |
 | `cache_share` | Tokens read from the cache, of all that the model had in front |
 | `tps_active` | Tokens written, for each second in which that agent was generating. Of one agent |
 | `tps_task` | Tokens written by all the agents, divided by TVC |
 | `tps_peak_1s`, `tps_peak_10s` | The most that all agents wrote in a window of 1 and of 10 seconds. Only if the times of the pieces can be trusted |
-| `ttft_ms_p50`, `ttft_ms_p95` | From sending a request to its first event. If only the stream of the CLI says it, it is an estimate, observed by the CLI |
+| `ttft_ms_p50`, `ttft_ms_p95`, `ttft_ms_p99` | From sending a request to its first event. If only the stream of the CLI says it, it is an estimate, observed by the CLI |
 | `chunk_gap_ms_p50`, `chunk_gap_ms_p95` | Between two pieces of an answer. A piece is not a token |
 | `input_tps` | Tokens in front of the model, divided by the time to the first event. It is not the speed of the network |
 
@@ -60,12 +61,21 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 | `phase_validation_ms` | The checks run |
 | `phase_unknown_ms` | Nobody can tell |
 
+## Tools
+
+| Name | What it is |
+|---|---|
+| `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took. Those that launch an agent are not in it |
+| `skills_used` | How many times Claude loaded a skill by itself. Not which one: its name can be private |
+
 ## Service
 
 | Name | What it is |
 |---|---|
 | `requests`, `requests_failed` | Requests to the model, and those that failed for good |
 | `retries`, `throttled` | Times that a request was tried again, and those that were for a limit (429 or 529) |
+| `rpm_peak`, `itpm_peak`, `otpm_peak` | Requests with each of their tries, tokens in front of the model that did not come from the cache, and tokens written, in the busiest minute of the run. It is what the limits of a service are about, and it does not say how high those are |
+| `limit_used_ratio` | The most of a limit of the account that was used, as the provider said it. Of the subscription, if that is what there is |
 | `backoff_ms` | All the waiting before trying again |
 | `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took |
 

@@ -340,11 +340,23 @@ fn an_arm_with_a_program_of_its_own_has_one_version() {
 }
 
 #[test]
-fn a_critical_check_that_nobody_decides_with_stops_the_proposal() {
-    let place = place_with(&EXPERIMENT.replace("critical_checks = [\"tests\"]", ""));
-    let (code, text) = place.run(&["propose", "EXP-0001"]);
-    assert_eq!(code, 1);
-    assert!(text.contains("`tests` is critical in a task"), "{text}");
+fn a_critical_check_of_a_task_counts_though_the_experiment_does_not_name_it() {
+    // One run of twenty fails, which the margin allows. Only that it is critical says no.
+    let lenient = EXPERIMENT.replace("critical_checks = [\"tests\"]", "");
+    for critical in [false, true] {
+        let place = place_with(&lenient);
+        place.good(&["propose", "EXP-0001"]);
+        place.measure("h-1", 0.5, |run| {
+            run.critical = if critical { vec!["tests".into()] } else { Vec::new() };
+            if run.arm == "C" && run.block == 3 && run.split == Some(Split::Development) {
+                run.outcome = Outcome::Rejected { failed: vec!["tests".into()] };
+                run.tvc_ms = None;
+            }
+        });
+        place.good(&["baseline", "EXP-0001"]);
+        let (_, text) = place.run(&["measured", "EXP-0001"]);
+        assert_eq!(text.contains("`tests` fails in 1 runs, and the baseline passes it"), critical, "{text}");
+    }
 }
 
 #[test]

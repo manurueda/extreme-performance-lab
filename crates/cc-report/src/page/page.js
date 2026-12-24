@@ -409,7 +409,16 @@
     }));
     figure.append(armLegend(report, failed.length > 0 && h("span", {}, s("svg", { width: 12, height: 12 }, cross(6, 6)), `failed, or does not count: ${failed.length}`)));
     figure.append(details("arms", "The arms as a table", () => armsTable(report)));
+    if (report.at_once.length) figure.append(details("at-once", "By how many ran at once", () => atOnceTable(report)));
     return [figure];
+  }
+
+  function atOnceTable(report) {
+    const others = [...new Set(report.at_once.flatMap((one) => Object.keys(one.others)))];
+    return table([{ name: "Arm" }, { name: "At once", n: true }, { name: "Accepted", n: true }, { name: "Accepted/hour", n: true },
+      { name: "Median", n: true }, ...others.map((name) => ({ name, n: true }))],
+    report.at_once.map((one) => [one.arm, one.copies, `${one.accepted} of ${one.runs}`, observed("goodput_per_h", one.goodput_per_h),
+      number(report.metric, one.median), ...others.map((name) => number(name, one.others[name]))]), { label: "By how many ran at once" });
   }
 
   function armsTable(report) {

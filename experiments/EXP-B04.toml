@@ -14,7 +14,7 @@ kind = "command"
 command = [
   "sh",
   "-c",
-  "exec claude -p \"Answer with the last number of the list.\" --model claude-opus-5-6 --effort medium --settings '{\"fastMode\":false}' --setting-sources project --append-system-prompt \"{first} $(seq 1 20000)\"",
+  "exec claude -p \"Answer with the last number of the list.\" --model claude-opus-5-6 --effort medium --output-format json --settings '{\"fastMode\":false}' --setting-sources project --append-system-prompt \"{first} $(seq 1 20000)\"",
 ]
 
 [metrics]

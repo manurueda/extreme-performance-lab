@@ -2,8 +2,9 @@
 
 use anyhow::{Context, Result, ensure};
 use cc_prompt::units::Document;
-use cc_prompt::{TOKENS_METHOD, ablate, files, lint, prefix, recall, review, split, version};
+use cc_prompt::{TOKENS_METHOD, ablate, collect, files, lint, prefix, recall, review, split, version};
 use clap::{Args, Parser, Subcommand};
+use lab_core::lab::Lab;
 use lab_core::task::{Split, Task};
 use lab_stats::Interval;
 use serde::Serialize;
@@ -77,7 +78,7 @@ struct Ablate {
     /// Only these parts, by the names that this command says without `--out`. Also those that look critical.
     #[arg(long, value_delimiter = ',', value_name = "PARTS")]
     only: Vec<String>,
-    /// Write the variants and the experiment here, in a folder that is new or empty.
+    /// Write the experiment here, and the variants in `variants/` inside: the `experiments` of your lab.
     #[arg(long, value_name = "FOLDER", requires_all = ["id", "owner", "task", "model", "effort"])]
     out: Option<PathBuf>,
     /// The name of the experiment, such as `EXP-0100`.
@@ -95,6 +96,10 @@ struct Ablate {
     /// The effort.
     #[arg(long)]
     effort: Option<String>,
+    /// What Claude Code may do without asking: nobody is there to answer. Each run has a copy of its task, and that is no
+    /// sandbox.
+    #[arg(long, default_value = "bypassPermissions", value_name = "MODE")]
+    permission_mode: String,
     /// How many blocks.
     #[arg(long, default_value_t = 10)]
     blocks: u32,
@@ -134,6 +139,23 @@ enum Review {
         /// What the order is drawn from. Whoever knows it can work out the order.
         #[arg(long)]
         seed: u64,
+    },
+    /// Copies what two arms of an experiment made into two folders, as `make` wants them.
+    Collect {
+        /// Such as EXP-0002.
+        experiment: String,
+        /// The arm that is the baseline.
+        #[arg(long, value_name = "ARM")]
+        baseline: String,
+        /// The arm that somebody proposes.
+        #[arg(long, value_name = "ARM")]
+        candidate: String,
+        /// Where they go: a folder that is new or empty.
+        #[arg(long, value_name = "FOLDER")]
+        out: PathBuf,
+        /// The folder of the lab. Without it, the nearest one above with a `lab.toml`.
+        #[arg(long, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
+        lab: Option<PathBuf>,
     },
     /// Says whose each one was, once the sheets are full.
     Open {
@@ -320,6 +342,7 @@ fn ablate(asked: &Ablate) -> Result<Answer> {
             tasks: asked.task.clone(),
             model: said(&asked.model, "model")?,
             effort: said(&asked.effort, "effort")?,
+            permission_mode: asked.permission_mode.clone(),
             blocks: asked.blocks,
             seed: asked.seed,
             critical_checks: asked.critical_checks.clone(),
@@ -468,6 +491,22 @@ fn side(said: &str) -> Result<review::Side<'_>> {
 
 fn review(asked: Review) -> Result<Answer> {
     match asked {
+        Review::Collect { experiment, baseline, candidate, out, lab } => {
+            let lab = Lab::find(lab.as_deref())?;
+            let made = collect::collect(&lab, &experiment.as_str().into(), [&baseline, &candidate], &out)?;
+            let mut text = format!("{} results of each arm are in {}.\n", made.pairs.len(), out.display());
+            for (name, why) in &made.left_out {
+                let _ = writeln!(text, "left out: {name}, {why}");
+            }
+            let _ = writeln!(
+                text,
+                "Next: cc-prompt review make --baseline '{baseline}={}' --candidate '{candidate}={}' --out … --key … \
+                 --seed …",
+                made.baseline.display(),
+                made.candidate.display()
+            );
+            Answer::new(text, &made)
+        }
         Review::Make { baseline, candidate, out, key, seed } => {
             let made = review::prepare(side(&baseline)?, side(&candidate)?, &out, &key, seed)?;
             let mut text = format!(

@@ -257,14 +257,6 @@ fn of_claude(experiment: &Experiment, wanted: &[TaskId], tasks: &BTreeMap<TaskId
             found.problems.push(format!("no task has the critical check `{check}`"));
         }
     }
-    let forgotten: BTreeSet<_> = known
-        .iter()
-        .flat_map(|task| task.checks.iter().filter(|check| check.critical).map(|check| &check.name))
-        .filter(|name| !experiment.decision.critical_checks.contains(name))
-        .collect();
-    for name in forgotten {
-        found.problems.push(format!("`{name}` is critical in a task, and not in `decision.critical_checks`"));
-    }
 }
 
 /// Which arm is the baseline, and which ones are proposed instead. The arm of how things are today is in neither.
@@ -345,7 +337,8 @@ pub fn write_new(lab: &Lab, new: &New) -> Result<(ExperimentId, PathBuf)> {
             let tasks: Vec<_> = new.tasks.iter().map(|task| quoted(task)).collect();
             text += &format!(
                 "[workload]\nkind = \"claude\"\ntasks = [{}]\n# The same in every arm. The whole name of the model: a \
-                 short one can mean another tomorrow.\n# claude = {{ model = \"claude-…\", effort = \"…\" }}\n",
+                 short one can mean another tomorrow. And what it may do\n# without asking, because nobody is there to \
+                 answer.\n# claude = {{ model = \"claude-…\", effort = \"…\", permission_mode = \"…\" }}\n",
                 tasks.join(", ")
             );
         } else {

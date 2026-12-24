@@ -222,3 +222,78 @@ fn two_at_once_would_measure_each_other() {
     assert!(why.contains("another experiment is running"), "{why}");
     assert!(!Path::new(&lab.path().join("data/runs")).exists());
 }
+
+const ASKS: &str = r#"
+[workload]
+kind = "command"
+command = ["sh", "-c", "claude -p {what} --model claude-opus-5-6 --effort medium FORMAT"]
+[metrics]
+primary = "wall_ms"
+[schedule]
+blocks = 3
+timeout_s = 30
+[[arm]]
+name = "one"
+role = "baseline"
+vars = { what = "one" }
+[[arm]]
+name = "two"
+vars = { what = "two" }
+"#;
+
+#[test]
+fn a_command_that_starts_claude_code_costs_money_too() {
+    let lab = Lab::new();
+    // Something with the same name, that says what it cost as the real one does.
+    let program = lab.write(
+        "bin/claude",
+        "#!/bin/sh\necho x >> asked\n[ \"$CLAUDE_CODE_DISABLE_FAST_MODE\" = 1 ] || exit 9\n\
+         case \"$*\" in *json*) echo '{\"type\":\"result\",\"session_id\":\"s\",\"total_cost_usd\":0.4}';; esac\n",
+    );
+    fs::set_permissions(&program, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path = format!("env = {{ PATH = \"{}:/usr/bin:/bin\" }}", program.parent().unwrap().display());
+    let arms = ASKS.replace("vars =", &format!("{path}\nvars ="));
+    let asked = || fs::read_to_string(lab.path().join("asked")).unwrap_or_default().lines().count();
+
+    experiment(&lab, "EXP-0005", &arms.replace("FORMAT", "--output-format json"));
+    let (_, plan, _) = lab.bench(&["plan", "EXP-0005"]);
+    assert!(plan.contains("somebody pays") && !plan.contains("warning: the arm"), "{plan}");
+    let (code, _, why) = lab.bench(&["run", "EXP-0005"]);
+    assert_eq!(code, Some(2));
+    assert!(why.contains("--spend"), "{why}");
+    assert_eq!(asked(), 0);
+    // Three of them are more than a dollar, and then nobody asks again.
+    let (code, said, _) = lab.bench(&["run", "EXP-0005", "--spend", "--limit-usd", "1"]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("1.20 USD") && said.contains("are spent"), "{said}");
+    assert_eq!(asked(), 3);
+    assert!(lab.records().iter().all(|record| record.cost_usd == lab_core::Observed::Known(0.4)));
+
+    // Whoever does not say what it costs does not even begin.
+    experiment(&lab, "EXP-0006", &arms.replace("FORMAT", ""));
+    let (code, _, why) = lab.bench(&["run", "EXP-0006", "--spend", "--limit-usd", "1"]);
+    assert_eq!(code, Some(2));
+    assert!(why.contains("--output-format json"), "{why}");
+    // It promises to say it, and does not.
+    experiment(&lab, "EXP-0007", &arms.replace("FORMAT", "; echo json"));
+    let (code, said, _) = lab.bench(&["run", "EXP-0007", "--spend", "--limit-usd", "1"]);
+    assert_eq!(code, Some(1), "{said}");
+    assert!(said.contains("nobody can hold the limit"), "{said}");
+    assert_eq!(asked(), 4);
+}
+
+#[test]
+fn whoever_takes_long_says_how_the_machine_was_meanwhile() {
+    let lab = Lab::new();
+    let text = TWO_ARMS.replace("sleep 0.05", "sleep 3").replace("blocks = 3", "blocks = 1").replace("warmup = 1", "");
+    experiment(&lab, "EXP-0008", &text);
+    assert_eq!(lab.bench(&["run", "EXP-0008"]).0, Some(0));
+    for record in lab.records() {
+        let long = record.arm == "waits";
+        for name in ["cpu_ratio", "memory_used_bytes"] {
+            assert_eq!(record.metrics.contains_key(name), long, "{name} of {}", record.arm);
+        }
+        let busy = record.metrics.get("cpu_ratio").and_then(|ratio| ratio.measured().copied());
+        assert!(busy.is_none_or(|busy| (0.0..=1.0).contains(&busy)), "{busy:?}");
+    }
+}

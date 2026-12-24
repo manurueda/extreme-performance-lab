@@ -95,6 +95,8 @@ fn the_requests_of_the_main_agent_are_whole() {
     });
     let total = last.unwrap().usage.unwrap();
     assert_eq!(total, Usage { input: 540, output: 309, cache_read: 27200, cache_write: 11500 });
+    // It counts the reasoning apart, and there was none.
+    assert_eq!(last.unwrap().thinking_tokens, Some(0));
     assert!((last.unwrap().cost_usd.unwrap() - 0.07128).abs() < 1e-9);
     let pieces = events.iter().filter(|event| matches!(event.body, Body::StreamChunk { of: ChunkOf::ToolInput, .. }));
     assert_eq!(pieces.count(), 28);

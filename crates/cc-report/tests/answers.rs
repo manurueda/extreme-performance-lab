@@ -377,3 +377,88 @@ fn a_damaged_record_is_said_and_the_rest_goes_on() {
     assert_eq!(answer["arms"].as_array().unwrap().len(), 2);
     said(&lab, &["experiment", "EXP-0404"], 2);
 }
+
+/// A run whose time went to these phases, in seconds.
+fn spent(name: &str, task: &str, phases: &[(&str, f64)]) -> lab_core::run::RunRecord {
+    let total: f64 = phases.iter().map(|(_, seconds)| seconds * 1000.0).sum();
+    let mut run = run(name, "EXP-0001", "A", 0, total);
+    run.task = Some(task.into());
+    for (phase, seconds) in phases {
+        run.metrics.insert(format!("phase_{phase}_ms"), lab_core::Observed::Known(seconds * 1000.0));
+    }
+    run
+}
+
+#[test]
+fn each_part_of_a_task_has_a_limit() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    // In one task what is local is 10% and in the other one 30%, however long each one takes.
+    write(
+        &lab,
+        &[
+            spent("r-1", "EP-01", &[("generation", 80.0), ("waiting", 10.0), ("build", 10.0)]),
+            spent("r-2", "EP-02", &[("generation", 6.0), ("waiting", 1.0), ("build", 3.0)]),
+        ],
+    );
+    let found = &lines(&lab, &["limits", "EXP-0001", "--faster", "build=10"], 0)[0];
+    let build = found["parts"].as_array().unwrap().iter().find(|part| part["phase"] == "phase_build_ms").unwrap();
+    let near = |value: &serde_json::Value, wanted: f64| {
+        let value = value.as_f64().unwrap();
+        assert!((value - wanted).abs() < 1e-9, "{value} and not {wanted}");
+    };
+    near(&build["share"], 0.2);
+    near(&build["between"][1], 0.3);
+    // The example of a part of 20% that goes 10 times faster.
+    near(&build["ten_times"], 1.0 / 0.82);
+    near(&build["limit"], 1.25);
+    near(&found["asked"]["speedup"]["whole"], 1.0 / 0.82);
+    near(&found["inference"], 0.8);
+    near(&found["without_the_rest"], 1.25);
+    let text = said(&lab, &["limits", "r-1", "--redundant", "0.5"], 0);
+    assert!(text.contains("no measurement") && text.contains("2.22x"), "{text}");
+    said(&lab, &["limits", "r-1", "--faster", "magic=2"], 2);
+    said(&lab, &["limits", "r-1", "--faster", "build=0"], 2);
+    said(&lab, &["limits", "EXP-0001/C"], 2);
+}
+
+#[test]
+fn an_account_has_room_for_so_many_agents() {
+    let (_folder, lab) = lab();
+    let call =
+        ["--uncached", "2000", "--output", "500", "--between-ms", "4000", "--first-ms", "1000", "--decode-tps", "100"];
+    let ask: Vec<&str> = ["capacity", "--agents", "1,64", "--otpm", "80000"].into_iter().chain(call).collect();
+    let found = &lines(&lab, &ask, 0)[0];
+    let levels = found["levels"].as_array().unwrap();
+    assert_eq!((levels[0][1]["binds"].as_str(), levels[1][1]["binds"].as_str()), (Some("agents"), Some("otpm")));
+    said(&lab, &["capacity"], 2);
+}
+
+#[test]
+fn more_at_once_is_only_better_while_more_gets_done() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = Vec::new();
+    // Alone each one takes ten minutes. Four at once take twenty, and one of them fails over a limit.
+    for (copies, minutes) in [(1, 10.0), (4, 20.0)] {
+        for n in 0..copies {
+            let mut one = run(&format!("r-{copies}-{n}"), "EXP-0001", "A", n, minutes * 60_000.0);
+            one.copies = copies;
+            one.metrics.insert("throttled".into(), lab_core::Observed::Known(f64::from(copies - 1)));
+            runs.push(one);
+        }
+    }
+    write(&lab, &runs);
+    let found = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let levels = found["at_once"].as_array().unwrap();
+    let goodput = |n: usize| levels[n]["goodput_per_h"]["estimated"]["value"].as_f64().unwrap();
+    assert_eq!((levels.len(), levels[1]["copies"].as_u64(), levels[1]["runs"].as_u64()), (2, Some(4), Some(4)));
+    assert!((goodput(0) - 6.0).abs() < 1e-9 && (goodput(1) - 12.0).abs() < 1e-9, "{levels:?}");
+    assert_eq!(levels[1]["others"]["throttled"], 3.0);
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("By how many ran at once"), "{text}");
+    // With one number of them there is nothing to say.
+    write(&lab, &half("EXP-0002"));
+    experiment(&lab, "EXP-0002", TWO_ARMS);
+    assert!(lines(&lab, &["experiment", "EXP-0002"], 0)[0]["at_once"].as_array().unwrap().is_empty());
+}

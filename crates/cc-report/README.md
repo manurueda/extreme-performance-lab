@@ -20,6 +20,8 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | `cc-report scoreboard` | Every arm of every experiment |
 | `cc-report regressions --metric tvc_ms` | What got worse when a version changed, and what nobody has measured since. It ends with 1 if something got worse |
 | `cc-report factorial EXP-0007` | What each factor does, and what two of them do together that each alone does not |
+| `cc-report limits EXP-0001 --faster build=5` | The most that the whole task could gain from each phase of its critical path, by Amdahl's law, and what several faster parts would give together. It takes a run too |
+| `cc-report capacity last --otpm 80000` | With how many agents at once a limit of the account has no more to give: `--rpm`, `--itpm`, `--otpm`. A model, with the calls of a run or those that you say |
 | `cc-report dashboard serve` | The page on `http://127.0.0.1:8787/`, live while runs go on |
 | `cc-report dashboard export page.html` | The same page as one file that opens by itself |
 | `cc-report demo` | Writes invented runs into the lab, to see what all of this looks like. `demo --remove --yes` takes them out |
@@ -35,6 +37,8 @@ Every command answers for a terminal, with `--json` as one object for each line,
 - Tasks to develop with and tasks kept apart have a verdict each. An arm is only to be adopted if both say so.
 - [`cc-lab`](../cc-lab) decides in the same way. It also leaves out what ran before the experiment was proposed, which only its register knows, and where this leaves out the runs that differ, it refuses all of them.
 - `accepted/hour` counts the time of the runs and not the rests between them. A failure whose time is in no record counts as all the time that it had, so it is an estimate.
+- If it is not sure yet, the verdict says about how many blocks would be, from how much these ones differ. More blocks than were written down are another experiment.
+- If more than one number of runs went at once, there is a table by that: accepted work for each hour, and what tells that the service or the machine is full.
 - If the file of the experiment is not in `experiments/`, there are numbers and no verdict.
 
 ## Regressions

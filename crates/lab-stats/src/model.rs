@@ -46,6 +46,26 @@ pub fn amdahl(part: f64, times: f64) -> Result<Speedup, Error> {
     Ok(Speedup { whole: 1.0 / ((1.0 - part) + part / times), limit: 1.0 / (1.0 - part) })
 }
 
+/// The same for several parts at once, each with how many times faster it is. The limit is what is left when all of
+/// them take no time.
+///
+/// ```
+/// let both = lab_stats::model::amdahl_of(&[(0.5, 2.0), (0.25, 5.0)]).unwrap();
+/// assert_eq!(format!("{:.2} of {:.2}", both.whole, both.limit), "1.82 of 4.00");
+/// ```
+pub fn amdahl_of(parts: &[(f64, f64)]) -> Result<Speedup, Error> {
+    let (mut all, mut left) = (0.0, 0.0);
+    for &(part, times) in parts {
+        all += share("a part", part)?;
+        left += part / factor("how many times faster", times)?;
+    }
+    if all > 1.0 + 1e-9 {
+        return Err(input(format!("the parts add up to {all}, and all of them are at most 1")));
+    }
+    let rest = (1.0 - all).max(0.0);
+    Ok(Speedup { whole: 1.0 / (rest + left), limit: 1.0 / rest })
+}
+
 /// Amdahl's law for a task with a model in it: inference is a part `inference` of the critical path, a part
 /// `redundant` of that inference goes away, and everything else goes `rest` times faster.
 /// S = 1 / (f (1 − r) + (1 − f) / k), and at most 1 / (f (1 − r)), because nobody here makes the model faster.
@@ -215,6 +235,16 @@ mod tests {
         {
             assert!(wrong.is_err());
         }
+    }
+
+    #[test]
+    fn one_part_at_once_is_the_law_and_the_order_does_not_matter() {
+        assert_eq!(amdahl_of(&[(0.2, 10.0)]).unwrap(), amdahl(0.2, 10.0).unwrap());
+        assert_eq!(amdahl_of(&[]).unwrap(), Speedup { whole: 1.0, limit: 1.0 });
+        let (one, other) = (amdahl_of(&[(0.5, 2.0), (0.25, 5.0)]), amdahl_of(&[(0.25, 5.0), (0.5, 2.0)]));
+        assert_eq!(one, other);
+        assert!(amdahl_of(&[(0.7, 2.0), (0.7, 2.0)]).is_err());
+        assert!(amdahl_of(&[(0.7, 0.0)]).is_err());
     }
 
     const CALL: Call = Call {

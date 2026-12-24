@@ -10,6 +10,7 @@
 //! - [`mod@scoreboard`]: every arm of every experiment.
 //! - [`mod@regressions`]: a metric over time, by version.
 //! - [`mod@factorial`]: what each factor does.
+//! - [`limits`]: what each part of a task could give at most, and what an account lets through.
 //! - [`page`]: the dashboard.
 //! - [`prometheus`]: the latest results for Prometheus.
 //! - [`demo`]: invented numbers.
@@ -21,6 +22,7 @@ pub mod demo;
 pub mod doc;
 pub mod experiment;
 pub mod factorial;
+pub mod limits;
 pub mod page;
 pub mod prometheus;
 pub mod regressions;

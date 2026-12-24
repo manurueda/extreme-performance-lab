@@ -11,11 +11,11 @@ With `--json` every answer is JSON, one object on each line. It ends with 0, wit
 ```sh
 cc-prompt ablate CLAUDE.md
 cc-prompt ablate CLAUDE.md --by section
-cc-prompt ablate CLAUDE.md --out experiments/exp-0100 --id EXP-0100 --owner ada \
+cc-prompt ablate CLAUDE.md --out experiments --id EXP-0100 --owner ada \
   --task EP-01,EP-02 --model claude-opus-5-6 --effort medium
 ```
 
-The first one shows the parts: items of lists, paragraphs and blocks of code, or with `--by section` headings with everything below them. With `--out` it writes the whole file, one variant without each part, and the experiment that compares them. `--do to-start` and `--do to-end` move each part instead.
+The first one shows the parts: items of lists, paragraphs and blocks of code, or with `--by section` headings with everything below them. With `--out`, which is the `experiments` of your lab, it writes the experiment, `EXP-0100.toml`, and in `variants/EXP-0100/` the whole file and one variant without each part. `cc-bench plan EXP-0100` finds it. Claude Code runs there with everything allowed, because nobody is there to say yes (`--permission-mode`), and without your own settings, or your file would be in all the arms. `--do to-start` and `--do to-end` move each part instead.
 
 What looks critical (security, never, must not, secrets, approval…) stays in all of them. To try without it, name it: `--only u7`.
 
@@ -51,10 +51,13 @@ Some of every size are kept apart. Only `--write` changes the files, and only th
 ## `review`: without knowing whose it is
 
 ```sh
+cc-prompt review collect EXP-0002 --baseline standard --candidate "goals and dependencies" --out work
 cc-prompt review make --baseline minimal=out/a --candidate proposal=out/c \
   --out packets --key private/review.toml --seed 4821
 cc-prompt review open --key private/review.toml packets/sheet.toml
 ```
+
+`collect` takes what two arms of an experiment changed, from `data/runs/` of the lab, and makes the two folders that `make` wants. It says which results it leaves out, because only one of the arms delivered them.
 
 Each folder has a file or a folder for each result, with the same names in both. The reviewer gets `packets`, with a `one` and a `two` in each, and fills `sheet.toml`. `open` refuses until the sheet is full. Then it says how often the candidate was the better one, with its interval, and whether the reviewers just preferred the first one. With several sheets, each packet counts once.
 
