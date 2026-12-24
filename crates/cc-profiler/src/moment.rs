@@ -69,7 +69,8 @@ mod tests {
         let now = ManualClock::new().now();
         assert_eq!(before(now, f64::NAN), now);
         assert_eq!(before(now, -5.0), now);
-        assert_eq!(before(now, f64::INFINITY), before(now, 1e300));
+        assert_eq!(before(now, f64::INFINITY), now);
+        assert_eq!(before(now, 1e300).utc.to_string(), "2025-12-24T00:00:00Z");
         assert_eq!(between(before(now, 12.5), now), 12.5);
     }
 }

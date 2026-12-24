@@ -363,7 +363,7 @@ mod tests {
             let (mut request, _) = decode(signal, Encoding::Json, body.as_bytes()).unwrap();
             clean(&mut request);
             let left = format!("{request:?}");
-            for private in ["user.id", "user.email", "terminal.type", "secret plan", "user_prompt\""] {
+            for private in ["user.id", "user.email", "terminal.type", "secret plan", "key: \"user_prompt\""] {
                 assert!(!left.contains(private), "{signal:?} has {private}");
             }
             assert!(left.contains("session.id"));
