@@ -1,0 +1,574 @@
+//! Runs written by hand, whose numbers anybody can check with a pencil.
+
+mod common;
+
+use common::*;
+use lab_core::event::{
+    Body, ChunkOf, Event, HostSample, Metric, ProcessSample, RequestFailed, RequestFinished, SessionFinished,
+    SessionStarted, Source,
+};
+use lab_core::private::Sealed;
+use lab_core::run::Outcome;
+use lab_core::{AgentId, Observed};
+use lab_trace::{Edge, Kind, Phase, Trace, Who};
+use serde_json::json;
+
+fn is(id: &str) -> Who {
+    Who::Agent(AgentId::from(id))
+}
+
+/// One agent: it reads, runs the tests, answers, and the work is right.
+fn alone() -> Vec<Event> {
+    vec![
+        prompt(),
+        saw(500, Source::Cli, Body::SessionStarted(SessionStarted::default())),
+        llm("req_1", (1000, 5000), 1000, [100, 300, 0, 1000]),
+        tool("toolu_1", "Read", (5000, 7000)),
+        span(
+            "tool",
+            "s-t2",
+            None,
+            (5000, 9000),
+            json!({
+                "tool_name": "Bash", "tool_use_id": "toolu_2", "bash_command_class": "test",
+            }),
+        ),
+        span("tool.blocked_on_user", "s-p2", Some("s-t2"), (5000, 5500), json!({"decision": "accept"})),
+        span("tool.execution", "s-e2", Some("s-t2"), (5500, 9000), json!({"tool_use_id": "toolu_2", "success": true})),
+        llm("req_2", (9000, 12000), 500, [10, 250, 1000, 100]),
+        saw(12100, Source::Harness, Body::FirstDelivery),
+        saw(12200, Source::Harness, Body::CheckStarted { check: "tests".into() }),
+        saw(14000, Source::Harness, Body::CheckFinished { check: "tests".into(), passed: true, exit_code: Some(0) }),
+        accepted(14000),
+    ]
+}
+
+/// What the stream and the hooks say of [`alone`], some milliseconds later.
+fn alone_again() -> Vec<Event> {
+    vec![
+        saw(2004, Source::Cli, Body::RequestFirstEvent).request("msg_1"),
+        finished(4000, Source::Cli, "msg_1", [100, 1, 0, 1000]),
+        finished(5006, Source::Cli, "msg_1", [100, 1, 0, 1000]),
+        started(5007, Source::Cli, "toolu_1", "Read"),
+        started(5007, Source::Cli, "toolu_2", "Bash"),
+        started(5009, Source::Hook, "toolu_1", "Read"),
+        started(5011, Source::Hook, "toolu_2", "Bash"),
+        saw(5012, Source::Hook, Body::PermissionAsked { tool: "Bash".into() }),
+        ended(7008, Source::Hook, "toolu_1", "Read"),
+        ended(9008, Source::Hook, "toolu_2", "Bash"),
+        ended(7015, Source::Cli, "toolu_1", "Read"),
+        ended(9015, Source::Cli, "toolu_2", "Bash"),
+        saw(9505, Source::Cli, Body::RequestFirstEvent).request("msg_2"),
+        finished(12004, Source::Cli, "msg_2", [10, 1, 1000, 100]),
+    ]
+}
+
+#[test]
+fn one_agent() {
+    let trace = Trace::of(&alone());
+    whole(&trace);
+    assert_eq!(trace.path.estimated, None);
+    assert_eq!(
+        phases(&trace),
+        [
+            (Phase::Validation, 1800),
+            (Phase::Permission, 500),
+            (Phase::Build, 3500),
+            (Phase::Waiting, 1500),
+            (Phase::Generation, 5500),
+            (Phase::Runtime, 1200),
+        ]
+    );
+    for (name, expected) in [
+        ("tvc_ms", 14000.0),
+        ("first_delivery_ms", 12100.0),
+        ("validation_ms", 1800.0),
+        ("input_tokens", 110.0),
+        ("output_tokens", 550.0),
+        ("cache_share", 1000.0 / 2210.0),
+        ("tps_active", 100.0),
+        ("tps_task", 550.0 / 14.0),
+        ("ttft_ms_p50", 750.0),
+        ("input_tps", 2210.0 / 1.5),
+        ("requests", 2.0),
+        ("requests_failed", 0.0),
+        ("retries", 0.0),
+        ("agents", 0.0),
+        ("agents_peak", 0.0),
+        ("parent_wait_ms", 0.0),
+        ("phase_build_ms", 3500.0),
+        ("phase_hooks_ms", 0.0),
+    ] {
+        measured(&trace, name, expected);
+    }
+    // Two samples have no p95, nobody showed the pieces of the answers, and nobody looked at the machine.
+    for name in
+        ["ttft_ms_p95", "tps_peak_1s", "chunk_gap_ms_p50", "agents_mean", "consolidation_ms", "cpu_ratio", "queue_ms"]
+    {
+        unknown(&trace, name);
+    }
+}
+
+#[test]
+fn three_sources_of_one_run_are_one_run() {
+    let mut events = alone();
+    events.extend(alone_again());
+    // The telemetry can tell it all again as events.
+    events.push({
+        let done = RequestFinished {
+            usage: usage([100, 300, 0, 1000]),
+            duration_ms: Some(4000.0),
+            ttft_ms: Some(1000.0),
+            ..Default::default()
+        };
+        saw(5000, Source::Otel, Body::RequestFinished(done)).request("req_1")
+    });
+    let (one, three) = (Trace::of(&alone()), Trace::of(&events));
+    whole(&three);
+    assert_eq!(phases(&one), phases(&three));
+    for (name, value) in &one.metrics {
+        // Three clocks, and the one that we believe says the same as when it was alone.
+        assert_eq!(value, &three.metrics[name], "{name}");
+    }
+    let (_, request) = three.timeline.of(Kind::Request).next().unwrap();
+    assert_eq!(request.seen_by, [Source::Cli, Source::Otel]);
+    assert!(request.joined.is_some(), "msg_1 and req_1 have no name in common, and nobody says how they were joined");
+    let tools: Vec<_> = three.timeline.of(Kind::Tool).collect();
+    assert_eq!(tools.len(), 2);
+    assert!(tools.iter().all(|(_, t)| t.seen_by.len() == 3 && t.joined.is_none()));
+    assert_eq!(three.timeline.of(Kind::Permission).count(), 1);
+}
+
+#[test]
+fn only_the_stream() {
+    let session = SessionFinished {
+        ok: Some(true),
+        usage: Some(usage([20, 500, 800, 180])),
+        cost_usd: Some(0.5),
+        ..Default::default()
+    };
+    let mut events = vec![
+        prompt(),
+        saw(400, Source::Cli, Body::SessionStarted(SessionStarted::default())),
+        saw(2000, Source::Cli, Body::RequestFirstEvent).request("msg_1"),
+        finished(4000, Source::Cli, "msg_1", [10, 1, 0, 180]),
+        started(4000, Source::Cli, "toolu_1", "Bash"),
+        ended(6000, Source::Cli, "toolu_1", "Bash"),
+        finished(8000, Source::Cli, "msg_2", [10, 1, 180, 0]),
+        saw(8100, Source::Cli, Body::SessionFinished(session)),
+    ];
+    events.extend((0..5).map(|n| {
+        let body = Body::StreamChunk { of: ChunkOf::Text, bytes: 10 };
+        saw(2000 + n * 100, Source::Cli, body).request("msg_1")
+    }));
+    let trace = Trace::of(&events);
+    whole(&trace);
+    // What the stream says that each answer wrote is not a count. What the session says is.
+    measured(&trace, "output_tokens", 500.0);
+    measured(&trace, "cost_usd", 0.5);
+    measured(&trace, "chunk_gap_ms_p50", 100.0);
+    measured(&trace, "requests", 2.0);
+    estimated(&trace, "first_delivery_ms", 8100.0);
+    estimated(&trace, "phase_waiting_ms", 1600.0);
+    estimated(&trace, "phase_generation_ms", 2000.0);
+    estimated(&trace, "phase_tools_ms", 2000.0);
+    // Nobody says when the second answer began, or which commands are builds.
+    estimated(&trace, "phase_unknown_ms", 2000.0);
+    for name in ["tvc_ms", "phase_build_ms", "ttft_ms_p50", "tps_peak_1s", "phase_permission_ms"] {
+        unknown(&trace, name);
+    }
+    let first = trace.timeline.of(Kind::Request).next().unwrap().1;
+    assert!(matches!(first.begin_is, Edge::Estimated(_)));
+    assert_eq!(first.end_is, Edge::Said(Source::Cli));
+}
+
+/// The main one launches three that go on alone, and waits for the slowest.
+fn three_at_once() -> Vec<Event> {
+    let mut events = vec![prompt(), llm("req_1", (1000, 2000), 500, [10, 50, 0, 100])];
+    for (n, end) in [(1, 10_000), (2, 20_000), (3, 30_000)] {
+        let (tool, agent) = (format!("toolu_{n}"), format!("a{n}"));
+        let (outside, inside) = (format!("s-{tool}"), format!("e-{tool}"));
+        let says = json!({"tool_name": "Agent", "tool_use_id": tool});
+        events.push(span("tool", &outside, None, (2000, 2100), says));
+        events.push(span("tool.execution", &inside, Some(&outside), (2000, 2100), json!({})));
+        events.push(agent_started(2050, &agent));
+        let mut request = llm(&format!("req_a{n}"), (2200, end), 800, [10, 100 * n, 0, 100]).agent(&agent);
+        if let Body::Span(span) = &mut request.body {
+            span.parent_span_id = Some(inside);
+        }
+        events.push(request);
+        events.push(agent_ended(end, &agent));
+    }
+    events.push(llm("req_2", (30_100, 33_000), 400, [10, 200, 100, 50]));
+    events.push(saw(33_000, Source::Harness, Body::FirstDelivery));
+    events.push(accepted(33_000));
+    events
+}
+
+#[test]
+fn three_agents_at_once() {
+    let trace = Trace::of(&three_at_once());
+    whole(&trace);
+    measured(&trace, "agents", 3.0);
+    measured(&trace, "agents_peak", 3.0);
+    measured(&trace, "agents_mean", (7950.0 + 17_950.0 + 27_950.0) / 27_950.0);
+    measured(&trace, "agent_first_event_ms_p50", 200.0);
+    measured(&trace, "parent_wait_ms", 27_950.0);
+    measured(&trace, "consolidation_ms", 3000.0);
+    // Only the slowest is on the path. 100 ms before its last request, 150 before its first, 50 to launch it.
+    let on_path: Vec<_> = trace.path.segments.iter().filter(|s| s.who != Who::Main).map(|s| s.who.clone()).collect();
+    assert!(!on_path.is_empty() && on_path.iter().all(|who| *who == is("a3")), "{on_path:?}");
+    assert_eq!(
+        phases(&trace),
+        [
+            (Phase::Waiting, 500 + 800 + 400),
+            (Phase::Generation, 500 + 27_000 + 2500),
+            (Phase::Runtime, 1000 + 50 + 150 + 100),
+        ]
+    );
+    let third = trace.agents.iter().find(|a| a.who == is("a3")).unwrap();
+    assert_eq!((third.parent.clone(), third.depth, third.requests), (Some(Who::Main), 1, 1));
+    assert_eq!(third.generating_ms, Observed::Known(27_000.0));
+    assert_eq!(third.tps_active.measured(), Some(&(300.0 / 27.0)));
+    assert_eq!(trace.agents[0].agents_wait_ms, Observed::Known(27_950.0));
+}
+
+#[test]
+fn an_agent_inside_of_an_agent() {
+    let mut events = vec![
+        prompt(),
+        started(1000, Source::Hook, "toolu_1", "Agent"),
+        agent_started(1100, "a1").tool("toolu_1"),
+        started(3000, Source::Hook, "toolu_2", "Agent").agent("a1"),
+        agent_started(3100, "a2").tool("toolu_2"),
+        agent_ended(7900, "a2"),
+        ended(8000, Source::Hook, "toolu_2", "Agent").agent("a1"),
+        agent_ended(9900, "a1"),
+        ended(10_000, Source::Hook, "toolu_1", "Agent"),
+        accepted(11_000),
+    ];
+    events.push(span(
+        "tool",
+        "s-3",
+        None,
+        (4000, 7000),
+        json!({
+            "tool_name": "Bash", "tool_use_id": "toolu_3", "bash_argv0": "/usr/bin/cargo", "agent_id": "a2",
+        }),
+    ));
+    let trace = Trace::of(&events);
+    whole(&trace);
+    let depth = |id: &str| trace.agents.iter().find(|a| a.who == is(id)).map(|a| (a.depth, a.parent.clone())).unwrap();
+    assert_eq!(depth("a1"), (1, Some(Who::Main)));
+    assert_eq!(depth("a2"), (2, Some(is("a1"))));
+    measured(&trace, "agents_peak", 2.0);
+    let build: Vec<_> = trace.path.segments.iter().filter(|s| s.phase == Phase::Build).collect();
+    assert_eq!(build.len(), 1);
+    assert_eq!((&build[0].who, build[0].end_ns - build[0].begin_ns), (&is("a2"), 3_000_000_000));
+    // No source tells of requests, so nobody knows whether somebody thought between the tools.
+    assert!(value(&trace, "phase_unknown_ms") > 0.0);
+    unknown(&trace, "requests");
+    unknown(&trace, "parent_wait_ms");
+    unknown(&trace, "phase_generation_ms");
+}
+
+#[test]
+fn agents_that_nobody_saw_begin_are_an_estimate() {
+    let events = vec![
+        prompt(),
+        started(1000, Source::Cli, "toolu_1", "Task"),
+        started(2000, Source::Cli, "toolu_2", "Read").agent("toolu_1"),
+        ended(3000, Source::Cli, "toolu_2", "Read").agent("toolu_1"),
+        ended(4000, Source::Cli, "toolu_1", "Task"),
+        accepted(5000),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    measured(&trace, "agents", 1.0);
+    estimated(&trace, "agents_peak", 1.0);
+    assert_eq!(trace.agents[1].life_ms.value(), Some(&3000.0));
+}
+
+fn retry(at: u64, status: u16, attempt: u32, wait: f64) -> Event {
+    let failed =
+        RequestFailed { status: Some(status), attempt: Some(attempt), retry_in_ms: Some(wait), ..Default::default() };
+    saw(at, Source::Cli, Body::RequestFailed(failed))
+}
+
+#[test]
+fn tries_are_of_one_request() {
+    let done = RequestFinished {
+        usage: usage([100, 90, 0, 0]),
+        duration_ms: Some(9000.0),
+        ttft_ms: Some(8000.0),
+        attempts: Some(3),
+        ..Default::default()
+    };
+    let events = vec![
+        prompt(),
+        retry(2000, 529, 1, 1000.0),
+        retry(3500, 429, 2, 2000.0),
+        saw(9002, Source::Cli, Body::RequestFirstEvent).request("msg_1"),
+        finished(10_004, Source::Cli, "msg_1", [100, 1, 0, 0]),
+        saw(10_000, Source::Otel, Body::RequestFinished(done)).request("req_1"),
+        accepted(10_000),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    measured(&trace, "requests", 1.0);
+    measured(&trace, "requests_failed", 0.0);
+    measured(&trace, "retries", 2.0);
+    measured(&trace, "throttled", 2.0);
+    measured(&trace, "backoff_ms", 3000.0);
+    assert_eq!(
+        phases(&trace),
+        [(Phase::Backoff, 3000), (Phase::Waiting, 5000), (Phase::Generation, 1000), (Phase::Runtime, 1000),]
+    );
+    assert_eq!(trace.service.statuses, [("429".to_owned(), 1), ("529".to_owned(), 1)].into());
+}
+
+#[test]
+fn a_request_that_failed_for_good() {
+    let failed = RequestFailed { status: Some(529), attempt: Some(4), last: true, ..Default::default() };
+    let events = vec![
+        prompt(),
+        llm("req_1", (1000, 2000), 100, [1, 1, 0, 0]),
+        saw(9000, Source::Otel, Body::RequestFailed(failed)).request("req_2"),
+        saw(9500, Source::Harness, Body::RunFinished { outcome: Outcome::Failed { why: "no answer".into() } }),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    measured(&trace, "requests", 2.0);
+    measured(&trace, "requests_failed", 1.0);
+    measured(&trace, "retries", 3.0);
+    // Only the last try says why it failed.
+    unknown(&trace, "throttled");
+    unknown(&trace, "backoff_ms");
+    unknown(&trace, "tvc_ms");
+}
+
+#[test]
+fn a_summary_that_three_saw_is_one_and_explains_the_cache() {
+    let done =
+        |duration_ms| Body::CompactionFinished { trigger: None, tokens_before: None, tokens_after: None, duration_ms };
+    let events = vec![
+        prompt(),
+        llm("req_1", (100, 1900), 100, [10, 5, 0, 5000]),
+        saw(2000, Source::Hook, Body::CompactionStarted { trigger: None }),
+        saw(5000, Source::Hook, done(None)),
+        saw(5010, Source::Cli, done(None)),
+        saw(5000, Source::Otel, done(Some(2900.0))),
+        llm("req_2", (5100, 6000), 100, [10, 5, 100, 1000]),
+        llm("req_3", (6000, 7000), 100, [10, 5, 1100, 10]),
+        accepted(7000),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    measured(&trace, "compactions", 1.0);
+    measured(&trace, "compaction_ms", 2900.0);
+    measured(&trace, "phase_compaction_ms", 2900.0);
+    let Observed::Known(lost) = &trace.service.cache_lost else { panic!("the cache was told") };
+    assert_eq!(lost.len(), 1);
+    assert_eq!((lost[0].expected, lost[0].read, lost[0].after_compaction), (5000, 100, true));
+}
+
+#[test]
+fn what_has_no_end_goes_on_and_does_not_hide_the_rest() {
+    let events = vec![
+        prompt(),
+        llm("req_1", (1000, 2000), 100, [1, 10, 0, 0]),
+        started(2000, Source::Hook, "toolu_1", "Bash"),
+        llm("req_2", (5000, 8000), 1000, [1, 10, 0, 0]),
+        accepted(10_000),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    let tool = trace.timeline.of(Kind::Tool).next().unwrap().1;
+    assert_eq!((&tool.end_is, tool.end_ns), (&Edge::Open, trace.timeline.end_ns));
+    // The second request did finish, so it is on the path. Around it there is only the tool.
+    assert_eq!(
+        phases(&trace),
+        [
+            (Phase::Tools, 3000 + 2000),
+            (Phase::Waiting, 100 + 1000),
+            (Phase::Generation, 900 + 2000),
+            (Phase::Runtime, 1000),
+        ]
+    );
+    assert!(trace.notes.iter().any(|n| n.contains("nobody saw 1 pieces end")), "{:?}", trace.notes);
+}
+
+#[test]
+fn a_run_that_was_stopped_with_agents_at_work_is_of_those_agents() {
+    let events = vec![
+        prompt(),
+        llm("req_1", (1000, 2000), 500, [1, 10, 0, 0]),
+        agent_started(2000, "a1"),
+        llm("req_2", (2000, 9000), 1000, [1, 10, 0, 0]).agent("a1"),
+        saw(9000, Source::Harness, Body::RunFinished { outcome: Outcome::TimedOut }),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    assert!(trace.path.segments.iter().any(|s| s.who == is("a1") && s.phase == Phase::Generation));
+    estimated(&trace, "agents_peak", 1.0);
+}
+
+#[test]
+fn the_order_of_the_lines_says_nothing() {
+    let mut events = three_at_once();
+    events.extend(alone_again());
+    let forwards = Trace::of(&events);
+    events.reverse();
+    assert_eq!(forwards, Trace::of(&events));
+}
+
+#[test]
+fn a_build_is_inside_of_the_shell_that_asked_for_it() {
+    let events = vec![
+        prompt(),
+        llm("req_1", (0, 1000), 500, [1, 10, 0, 0]),
+        tool("toolu_1", "Bash", (1000, 9000)),
+        saw(1500, Source::Resources, Body::BuildQueued { ticket: 7, label: "cargo test".into() }),
+        saw(
+            3500,
+            Source::Resources,
+            Body::BuildStarted { ticket: 7, label: "cargo test".into(), cpus: 4, memory_bytes: 1 },
+        ),
+        saw(8500, Source::Resources, Body::BuildFinished { ticket: 7, label: "cargo test".into(), exit_code: Some(0) }),
+        accepted(9000),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    measured(&trace, "queue_ms", 2000.0);
+    measured(&trace, "phase_build_ms", 5000.0);
+    measured(&trace, "phase_tools_ms", 3000.0);
+    let build = trace.timeline.of(Kind::Build).next().unwrap().1;
+    assert_eq!(trace.timeline.pieces[build.parent.unwrap()].kind, Kind::Tool);
+}
+
+#[test]
+fn tokens_in_time_are_only_for_times_that_can_be_trusted() {
+    // Ten tokens each 100 ms for two seconds, and then as many in one second.
+    let run = |step: fn(u64) -> u64| {
+        let mut events = vec![prompt(), saw(0, Source::Sim, Body::RequestStarted { model: None }).request("req_1")];
+        let times = (0..20).map(|n| 1000 + n * 100).chain((0..20).map(|n| 3000 + n * 50));
+        events.extend(times.map(|at| {
+            let body = Body::StreamChunk { of: ChunkOf::Text, bytes: 40 };
+            saw(step(at), Source::Sim, body).request("req_1")
+        }));
+        events.push(finished(4000, Source::Sim, "req_1", [5, 400, 0, 0]));
+        events.push(accepted(4000));
+        Trace::of(&events)
+    };
+    let good = run(|at| at);
+    estimated(&good, "tps_peak_1s", 200.0);
+    estimated(&good, "tps_peak_10s", 40.0);
+    let total: f64 = good.series.tokens_per_s.value().unwrap().iter().sum::<f64>() * good.series.step_ms / 1000.0;
+    assert!((total - 400.0).abs() < 1e-6, "{total}");
+    // The same, when some buffer kept it all until the end of each second.
+    unknown(&run(|at| at.div_ceil(1000) * 1000), "tps_peak_1s");
+}
+
+#[test]
+fn the_same_question_by_two_agents() {
+    let ask = |at, id: &str, print: &str| {
+        let input = Sealed { bytes: 3, fingerprint: Some(print.into()), text: None };
+        let body = Body::ToolStarted { tool: "Read".into(), mcp_server: None, input: Some(input) };
+        [saw(at, Source::Hook, body).tool(id), ended(at + 10, Source::Hook, id, "Read")]
+    };
+    let mut events = vec![prompt(), accepted(1000)];
+    events.extend(ask(100, "toolu_1", "aa").map(|e| e.agent("a1")));
+    events.extend(ask(200, "toolu_2", "aa").map(|e| e.agent("a1")));
+    events.extend(ask(300, "toolu_3", "aa").map(|e| e.agent("a2")));
+    events.extend(ask(400, "toolu_4", "bb").map(|e| e.agent("a2")));
+    measured(&Trace::of(&events), "duplicate_tools", 1.0);
+}
+
+#[test]
+fn counters_say_what_was_added_or_what_there_is() {
+    let count = |at, kind: &str, value: f64, delta: bool| {
+        saw(
+            at,
+            Source::Otel,
+            Body::Metric(Metric {
+                name: "claude_code.token.usage".into(),
+                unit: None,
+                value,
+                delta,
+                attributes: [("type".to_owned(), json!(kind))].into(),
+            }),
+        )
+    };
+    let events = vec![
+        prompt(),
+        count(10, "output", 5.0, true),
+        count(20, "output", 7.0, true),
+        count(10, "input", 5.0, false),
+        count(20, "input", 9.0, false),
+        // Its program started again.
+        count(30, "input", 2.0, false),
+        accepted(100),
+    ];
+    let trace = Trace::of(&events);
+    measured(&trace, "output_tokens", 12.0);
+    measured(&trace, "input_tokens", 11.0);
+}
+
+#[test]
+fn a_session_that_goes_on_says_its_total_each_time() {
+    let end = |at, output, cost| {
+        let body =
+            SessionFinished { usage: Some(usage([1, output, 0, 0])), cost_usd: Some(cost), ..Default::default() };
+        saw(at, Source::Cli, Body::SessionFinished(body)).session("s")
+    };
+    let trace = Trace::of(&[prompt(), end(100, 10, 0.1), end(200, 30, 0.3), end(300, 0, 0.0), accepted(400)]);
+    measured(&trace, "cost_usd", 0.3);
+}
+
+#[test]
+fn a_process_is_not_an_agent() {
+    let process = |at, pid, cpu| {
+        let body =
+            ProcessSample { label: "claude".into(), pid, processes: 9, rss_bytes: Some(cpu), ..Default::default() };
+        saw(at, Source::Host, Body::ProcessSample(body))
+    };
+    let machine =
+        |at, cpu| saw(at, Source::Host, Body::HostSample(HostSample { cpu: Some(cpu), ..Default::default() }));
+    let mut events = alone();
+    events.extend([process(100, 1, 50), process(200, 2, 70), machine(100, 0.2), machine(200, 0.4)]);
+    let trace = Trace::of(&events);
+    measured(&trace, "agents", 0.0);
+    measured(&trace, "max_rss_bytes", 70.0);
+    measured(&trace, "cpu_ratio", 0.3);
+    assert_eq!(trace.series.host.len(), 2);
+}
+
+#[test]
+fn nothing_at_all_is_not_a_run_of_zeros() {
+    let trace = Trace::of(&[]);
+    whole(&trace);
+    for (name, value) in &trace.metrics {
+        if name.starts_with("phase_") {
+            continue;
+        }
+        assert_eq!(value.value(), None, "{name}");
+    }
+}
+
+#[test]
+fn a_dashboard_gets_a_lane_for_each_agent_and_no_more_than_it_asks_for() {
+    let trace = Trace::of(&three_at_once());
+    let view = trace.view(1000);
+    assert_eq!(view.lanes.len(), 4);
+    assert_eq!((view.lanes[0].who.clone(), view.left_out), (Who::Main, 0));
+    assert_eq!(view.length_ms, 33_000.0);
+    assert_eq!(view.phases_ms.values().sum::<f64>(), 33_000.0);
+    assert_eq!(view.path.last().map(|s| s.end_ms), Some(33_000.0));
+    assert_eq!(view.series.agents.len(), 33);
+    assert_eq!(view.series.agents[5], 3.0);
+    let less = trace.view(2);
+    assert_eq!(less.lanes.iter().map(|l| l.pieces.len()).sum::<usize>(), 2);
+    assert!(less.left_out > 0);
+    let text = serde_json::to_string(&view).unwrap();
+    assert_eq!(serde_json::from_str::<lab_trace::View>(&text).unwrap(), view);
+}
