@@ -1,8 +1,8 @@
 //! Numbers as people read them. `page/page.js` does the same for the dashboard, and a test keeps both together.
 
 use lab_core::Observed;
-use lab_core::measure::digits;
 pub use lab_core::measure::time;
+use lab_core::measure::{bytes, digits};
 use lab_core::run::Dataset;
 use lab_stats::Interval;
 
@@ -59,17 +59,6 @@ pub fn number(metric: &str, value: f64) -> String {
         Unit::Millijoules => format!("{} J", count(value / 1000.0)),
         Unit::Count => count(value),
     }
-}
-
-fn bytes(value: f64) -> String {
-    let mut value = value;
-    for unit in ["B", "KiB", "MiB", "GiB"] {
-        if value.abs() < 1023.5 {
-            return format!("{} {unit}", digits(value));
-        }
-        value /= 1024.0;
-    }
-    format!("{} TiB", digits(value))
 }
 
 /// Dollars.

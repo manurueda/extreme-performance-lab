@@ -6,7 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use lab_core::event::{Body, Event, Source};
 use lab_core::jsonl::Writer;
 use lab_core::lab::Lab;
-use lab_core::{Clock, RunId, SystemClock};
+use lab_core::{Clock, RunId, SystemClock, measure};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -152,7 +152,21 @@ fn lines(out: &mut impl Write, name: &str, value: &serde_json::Value) -> io::Res
         }
         serde_json::Value::Null => writeln!(out, "{name:<28} unknown"),
         serde_json::Value::String(text) => writeln!(out, "{name:<28} {text}"),
+        serde_json::Value::Number(value) => writeln!(out, "{name:<28} {}", number(name, value)),
         other => writeln!(out, "{name:<28} {other}"),
+    }
+}
+
+/// A number as people read it, for the name that it has. With `--json` it is as it was measured.
+fn number(name: &str, value: &serde_json::Number) -> String {
+    let field = name.rsplit('.').next().unwrap_or(name);
+    match value.as_f64() {
+        Some(size) if field.ends_with("bytes") => measure::bytes(size),
+        Some(share) if ["cpu", "cpu_performance", "cpu_efficiency", "gpu"].contains(&field) => {
+            format!("{}%", measure::digits(share * 100.0))
+        }
+        Some(other) if value.is_f64() => measure::digits(other),
+        _ => value.to_string(),
     }
 }
 
@@ -186,4 +200,33 @@ fn watch(lab: &Lab, options: &Watch) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_for_people_and_json_is_for_programs() {
+        let sample = serde_json::json!({
+            "cpu": 0.12345, "disk_free_bytes": 80_647_499_776_u64, "load_1m": 3.808_105_468_75, "power_w": null,
+            "disks": [{ "bytes": 1536 }], "cores": 8, "cpu_name": "M9",
+        });
+        let mut text = Vec::new();
+        lines(&mut text, "", &sample).unwrap();
+        let text = String::from_utf8(text).unwrap();
+        let words: Vec<String> =
+            text.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")).collect();
+        for line in [
+            "cpu 12.3%",
+            "disk_free_bytes 75.1 GiB",
+            "load_1m 3.81",
+            "power_w unknown",
+            "disks.0.bytes 1.5 KiB",
+            "cores 8",
+            "cpu_name M9",
+        ] {
+            assert!(words.iter().any(|one| one == line), "{line}: {text}");
+        }
+    }
 }

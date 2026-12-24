@@ -177,6 +177,17 @@ pub fn digits(value: f64) -> String {
     if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
 }
 
+/// How much memory or disk, as people say it.
+pub fn bytes(mut value: f64) -> String {
+    for unit in ["B", "KiB", "MiB", "GiB"] {
+        if value.abs() < 1023.5 {
+            return format!("{} {unit}", digits(value));
+        }
+        value /= 1024.0;
+    }
+    format!("{} TiB", digits(value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -209,6 +220,19 @@ mod tests {
             (-46_500.0, "-46.5 s"),
         ] {
             assert_eq!(time(ms), said, "{ms}");
+        }
+    }
+
+    #[test]
+    fn sizes_are_said_as_people_say_them() {
+        for (size, said) in [
+            (0.0, "0 B"),
+            (1023.0, "1023 B"),
+            (1536.0, "1.5 KiB"),
+            (80_647_499_776.0, "75.1 GiB"),
+            (3_298_534_883_328.0, "3 TiB"),
+        ] {
+            assert_eq!(bytes(size), said, "{size}");
         }
     }
 }
