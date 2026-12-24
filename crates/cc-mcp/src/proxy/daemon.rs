@@ -225,12 +225,23 @@ impl Daemon {
         Status { process: std::process::id(), sessions, servers }
     }
 
-    /// The server for this identity and this conversation, that is there or is made now.
-    fn upstream(self: &Arc<Self>, identity: &Identity, talk: Talk, config: &super::Shared) -> mpsc::Sender<Happens> {
+    /// Puts a session with the server for this identity and this conversation, that is there or is made now. Nothing if it
+    /// has no room at this moment.
+    ///
+    /// It says that somebody is there while it has the lock. If not, the server could go between one thing and the other,
+    /// and whoever came would wait for ever for one that does not listen any more.
+    fn attach(
+        self: &Arc<Self>,
+        identity: &Identity,
+        talk: Talk,
+        config: &super::Shared,
+        (session, out): (u64, &Out),
+    ) -> Option<mpsc::Sender<Happens>> {
         let mut all = self.lock();
         let key = (identity.clone(), talk);
+        let attach = Happens::Attach { session, out: out.clone() };
         if let Some(one) = all.get(&key).filter(|one| !one.is_closed()) {
-            return one.clone();
+            return one.try_send(attach).is_ok().then(|| one.clone());
         }
         let (daemon, whose) = (Arc::downgrade(self), key.clone());
         let gone = move |happens: &mpsc::Receiver<Happens>| {
@@ -245,7 +256,7 @@ impl Daemon {
         };
         let one = upstream::spawn(key.0.clone(), key.1.clone(), config.clone(), gone);
         all.insert(key, one.clone());
-        one
+        one.try_send(attach).is_ok().then_some(one)
     }
 }
 
@@ -314,12 +325,12 @@ impl Session<'_> {
 
     async fn attach(&self, talk: Talk) -> mpsc::Sender<Happens> {
         loop {
-            let upstream = self.daemon.upstream(&self.identity, talk.clone(), &self.config);
-            let attach = Happens::Attach { session: self.number, out: self.out.clone() };
-            // It can go between one line and the other. Then there is another one.
-            if upstream.send(attach).await.is_ok() {
+            let us = (self.number, &self.out);
+            if let Some(upstream) = self.daemon.attach(&self.identity, talk.clone(), &self.config, us) {
                 return upstream;
             }
+            // It has more to do than it can remember.
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
 }
@@ -327,4 +338,40 @@ impl Session<'_> {
 /// Whether somebody listens there.
 pub fn is_there(socket: &Path) -> bool {
     std::os::unix::net::UnixStream::connect(socket).is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn whoever_came_is_seen_before_the_server_goes() {
+        let settings = Settings { socket: "/s".into(), config: "/c".into(), idle: None };
+        let daemon = Arc::new(Daemon {
+            settings,
+            upstreams: Mutex::default(),
+            sessions: AtomicU64::new(0),
+            next: AtomicU64::new(1),
+            stop: Notify::new(),
+        });
+        // It goes as soon as nobody is there.
+        let config: Config = toml::from_str("[servers.a]\ncommand = '/no/such'\nidle_seconds = 0\n").unwrap();
+        let config = config.server("a").unwrap();
+        for session in 0..200 {
+            let identity = Identity {
+                server: "a".into(),
+                command: "/no/such".into(),
+                args: vec![session.to_string()],
+                env: Default::default(),
+                folder: "/".into(),
+                only: None,
+            };
+            let (lines, _heard) = mpsc::channel(1);
+            let out = Out { lines, hang_up: Arc::default() };
+            let one = daemon.attach(&identity, Talk::Modern, config, (session, &out)).unwrap();
+            let (tell, answer) = oneshot::channel();
+            one.send(Happens::Status(tell)).await.unwrap();
+            assert_eq!(answer.await.unwrap().sessions, 1);
+        }
+    }
 }

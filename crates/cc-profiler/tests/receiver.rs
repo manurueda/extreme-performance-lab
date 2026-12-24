@@ -126,6 +126,42 @@ async fn what_can_be_tried_again_is_and_the_rest_is_not() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn whoever_asks_us_to_wait_for_ever_does_not_break_us() {
+    let folder = tempfile::tempdir().unwrap();
+    let busy = || async { (axum::http::StatusCode::SERVICE_UNAVAILABLE, [("retry-after", "18446744073709551615")]) };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let other = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, axum::Router::new().fallback(busy)).await });
+    let receiver = start(folder.path(), "events.jsonl", Some(other)).await;
+    for _ in 0..2 {
+        let url = format!("{}/v1/traces", receiver.url());
+        assert_eq!(post(&url, "application/json", "{}").send().await.unwrap().status(), 200);
+    }
+    let received = receiver.stop(Duration::from_secs(20)).await;
+    assert_eq!((received.forwarded, received.dropped), (0, 2));
+    server.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_with_a_name_that_leads_here_gets_nothing() {
+    let folder = tempfile::tempdir().unwrap();
+    let receiver = start(folder.path(), "events.jsonl", None).await;
+    let port = receiver.address().port();
+    let ask = async |host: String| {
+        let numbers = reqwest::Client::new().get(format!("{}/metrics", receiver.url())).header("host", &host);
+        let traces = post(&format!("{}/v1/traces", receiver.url()), "application/json", TRACES).header("host", host);
+        (numbers.send().await.unwrap().status().as_u16(), traces.send().await.unwrap().status().as_u16())
+    };
+    for host in [format!("evil.example:{port}"), "127.0.0.1.evil.example".to_owned()] {
+        assert_eq!(ask(host).await, (421, 421));
+    }
+    assert!(events(&folder.path().join("events.jsonl")).is_empty());
+    for host in [format!("LOCALHOST:{port}"), format!("[::1]:{port}"), "host.docker.internal:4318".to_owned()] {
+        assert_eq!(ask(host).await, (200, 200));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn nobody_waits_for_a_receiver_that_is_not_there() {
     let folder = tempfile::tempdir().unwrap();
     // A port that was free a moment ago.

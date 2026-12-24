@@ -317,6 +317,16 @@ fn what_is_put_away_can_be_opened_by_its_owners() {
 }
 
 #[test]
+fn a_private_key_in_the_wrong_place_is_not_said() {
+    for (_, key) in [old_key(), new_key()] {
+        let Place { lab, .. } = &place(&format!("encrypt_to = [{key:?}]"));
+        let record = run(lab, "r-1", |_| {});
+        let why = Store::open(lab).unwrap().put_away(&record.run_id).unwrap_err().to_string();
+        assert!(why.contains("not a public key") && !why.contains(&key[20..]), "{why}");
+    }
+}
+
+#[test]
 fn nothing_is_put_away_for_nobody() {
     let nobody = place("");
     let wrong = place("encrypt_to = [\"age1nonsense\"]");

@@ -191,7 +191,7 @@ impl Which {
         let places = Places { given: self.config.clone(), ..Places::of_claude(&self.project) };
         let found = read_here(&places);
         for problem in &found.problems {
-            eprintln!("cc-mcp: {}", lab_core::private::scrub(problem));
+            eprintln!("cc-mcp: {}", readable(problem));
         }
         found
     }
@@ -235,7 +235,7 @@ fn main() -> ExitCode {
         Ok(Some(false)) => ExitCode::from(1),
         Ok(None) => ExitCode::from(130),
         Err(problem) => {
-            eprintln!("cc-mcp: {}", lab_core::private::scrub(&format!("{problem:#}")));
+            eprintln!("cc-mcp: {}", readable(&format!("{problem:#}")));
             ExitCode::from(2)
         }
     }
@@ -251,7 +251,7 @@ async fn run(cli: &Cli) -> Result<bool> {
                 if cli.json {
                     say(&serde_json::to_string(entry)?)?;
                 } else {
-                    say(&described(entry))?;
+                    say(&readable(&described(entry)))?;
                 }
             }
             Ok(true)
@@ -263,7 +263,7 @@ async fn run(cli: &Cli) -> Result<bool> {
             }
             let verdicts = audit(&entries(which, allowed).await?, usage.as_ref());
             for verdict in &verdicts {
-                say(&if cli.json { serde_json::to_string(verdict)? } else { judged(verdict) })?;
+                say(&if cli.json { serde_json::to_string(verdict)? } else { readable(&judged(verdict)) })?;
             }
             Ok(!verdicts.iter().flat_map(|one| &one.findings).any(|finding| finding.level == Level::Serious))
         }
@@ -280,7 +280,7 @@ async fn run(cli: &Cli) -> Result<bool> {
             if cli.json {
                 say(&serde_json::to_string(&done)?)?;
             } else {
-                say(&compared(&done))?;
+                say(&readable(&compared(&done)))?;
             }
             Ok(done.verdict == compare::Verdict::Yes)
         }
@@ -432,7 +432,7 @@ fn described(entry: &Entry) -> String {
     for oddity in &looked.oddities {
         text += &format!("\n  odd: {oddity}");
     }
-    lab_core::private::scrub(&text)
+    text
 }
 
 fn judged(verdict: &Verdict) -> String {
@@ -447,7 +447,7 @@ fn judged(verdict: &Verdict) -> String {
         let tool = finding.tool.as_ref().map(|tool| format!("{tool}: ")).unwrap_or_default();
         text += &format!("\n  {level} ({}): {tool}{}", finding.check, finding.what);
     }
-    lab_core::private::scrub(&text)
+    text
 }
 
 async fn loaded(
@@ -463,7 +463,7 @@ async fn loaded(
         chosen.truncate(cases.cases.len());
     }
     for why in left {
-        eprintln!("not used: {why}");
+        eprintln!("not used: {}", readable(&why));
     }
     if chosen.is_empty() {
         bail!("there is no tool that can be used: write some with their arguments in a file for `--cases`");
@@ -499,7 +499,7 @@ fn compared(done: &compare::Comparison) -> String {
     if !done.untried.is_empty() {
         text += &format!("\n  not tried: {}", done.untried.join(", "));
     }
-    lab_core::private::scrub(&text)
+    text
 }
 
 /// A line of a measure for whoever watches.
@@ -522,9 +522,26 @@ fn watch(measure: &Measure, metrics: &[&str]) {
     for (what, times) in &measure.failures {
         line += &format!("  {what}: {times}");
     }
-    eprintln!("{line}");
+    eprintln!("{}", readable(&line));
+}
+
+/// What servers and files say, for a person: without what looks like a secret, and without anything that a terminal would
+/// obey.
+fn readable(text: &str) -> String {
+    let clean = lab_core::private::scrub(text);
+    clean.chars().map(|one| if one.is_control() && one != '\n' { ' ' } else { one }).collect()
 }
 
 fn say(text: &str) -> Result<()> {
     Ok(writeln!(std::io::stdout().lock(), "{text}")?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_of_a_tool_does_not_move_the_cursor() {
+        assert_eq!(readable("a\u{1b}[2J\r\u{9b}1Ab\n/Users/ada/x"), "a [2J  1Ab\n~/x");
+    }
 }

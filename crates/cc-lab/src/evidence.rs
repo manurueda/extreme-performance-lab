@@ -82,15 +82,20 @@ fn runs(lab: &Lab, one: &Registered, life: &Life, choice: &Choice, except: &BTre
         });
     }
     if !imported.problems.is_empty() {
-        let which: Vec<_> =
-            imported.problems.iter().take(5).map(|(path, why)| format!("{}: {why}", last(path))).collect();
-        notes.push(format!("{} files of the lab could not be read: {}", imported.problems.len(), which.join("; ")));
+        notes.push(not_read(lab, &imported.problems));
     }
     Ok(Runs { all, notes })
 }
 
-fn last(path: &std::path::Path) -> String {
-    path.file_name().unwrap_or_default().to_string_lossy().into_owned()
+/// The files that could not be read. This goes into Git, so it does not say where somebody has their lab.
+fn not_read(lab: &Lab, problems: &[(std::path::PathBuf, String)]) -> String {
+    let root = format!("{}/", lab.root().display());
+    let one = |(path, why): &(std::path::PathBuf, String)| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        format!("{name}: {}", lab_core::private::scrub(&why.replace(&root, "")))
+    };
+    let which: Vec<_> = problems.iter().take(5).map(one).collect();
+    format!("{} files of the lab could not be read: {}", problems.len(), which.join("; "))
 }
 
 /// The runs of the baseline, ready to be written down.
@@ -342,5 +347,25 @@ pub fn now(lab: &Lab, mark: &RunMark) -> Now {
         Ok(Ok(print)) if print == mark.sha256 => Now::Same,
         Ok(_) => Now::Changed,
         Err(_) => Now::Absent,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_goes_into_git_does_not_say_where_the_lab_is() {
+        let place = tempfile::tempdir().unwrap();
+        let lab = Lab::open(place.path()).unwrap();
+        let run = lab.runs().join("r-1");
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::write(run.join("run.json"), "{}").unwrap();
+        let problems = Store::open(&lab).unwrap().import_all().unwrap().problems;
+        assert!(problems[0].1.contains(place.path().to_str().unwrap()), "{problems:?}");
+        let said = not_read(&lab, &problems);
+        assert!(!said.contains(place.path().to_str().unwrap()) && said.contains("data/runs/r-1/run.json"), "{said}");
+        let theirs = not_read(&lab, &[("/x/r-2".into(), "/home/ada/a: no".to_owned())]);
+        assert!(!theirs.contains("ada"), "{theirs}");
     }
 }

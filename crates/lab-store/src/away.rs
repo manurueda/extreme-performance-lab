@@ -56,7 +56,11 @@ fn recipients(lab: &Lab) -> Result<Vec<Box<dyn Recipient + Send>>, Error> {
             }
             match text.parse::<age::pq::Recipient>() {
                 Ok(one) => Ok(Box::new(one)),
-                Err(_) => Err(Error::Encryption(format!("`{text}` in `encrypt_to` is not a public key of age"))),
+                // Somebody can have put the private one there.
+                Err(_) => Err(Error::Encryption(format!(
+                    "`{}` in `encrypt_to` is not a public key of age",
+                    lab_core::private::scrub(text)
+                ))),
             }
         })
         .collect()

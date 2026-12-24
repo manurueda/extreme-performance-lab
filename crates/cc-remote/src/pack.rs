@@ -209,13 +209,16 @@ fn read_sums(text: &str) -> Result<BTreeMap<String, String>> {
 /// A link that somebody else made can only go to what came with it.
 fn stays_inside(path: &str, target: &Path, wanted: &[String]) -> Result<()> {
     let mut at: PathBuf = Path::new(path).parent().unwrap_or(Path::new("")).to_owned();
+    let mut down = false;
     for part in target.components() {
         let fine = match part {
             Component::Normal(name) => {
                 at.push(name);
+                down = true;
                 true
             }
-            Component::ParentDir => at.pop(),
+            // Only at the beginning. What comes before it later can be a link, and what is above that is anywhere.
+            Component::ParentDir => !down && at.pop(),
             Component::CurDir => true,
             Component::RootDir | Component::Prefix(_) => false,
         };
@@ -274,6 +277,8 @@ mod tests {
             (vec![("out/a", "-> /etc/passwd")], String::new(), "outside"),
             (vec![("out/a", "-> ../../x")], String::new(), "outside"),
             (vec![("out/a", "-> ../src")], String::new(), "outside"),
+            // Each of them seems to stay inside, and the second one goes through the first one, that is `out`.
+            (vec![("out/x/y/z", "-> ../../../out"), ("out/q", "-> x/y/z/../../k")], String::new(), "outside"),
             (vec![], "nonsense\n".to_owned(), "cannot be checked"),
         ] {
             let said = format!("{:#}", came(&entries, &sums).unwrap_err());

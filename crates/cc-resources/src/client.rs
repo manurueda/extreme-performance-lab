@@ -281,6 +281,12 @@ pub fn start_behind(lab: &Lab, program: &Path, arguments: &[String]) -> Result<(
     let file = file.with_context(|| format!("{}", path.display()))?;
     let mut command = Command::new(program);
     command.arg("--lab").arg(lab.root()).arg("serve").args(arguments);
+    // It stays for others, and starts services for them. What this session may do is not for them.
+    for (name, _) in std::env::vars_os() {
+        if lab_core::private::names_a_secret(&name.to_string_lossy()) {
+            command.env_remove(name);
+        }
+    }
     // Not in our folder, that somebody may want to delete.
     command.current_dir("/").stdin(Stdio::null()).stdout(file.try_clone()?).stderr(file);
     // SAFETY: between the fork and the program it makes one call to the system, and does not ask for memory.

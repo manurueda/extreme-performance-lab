@@ -24,7 +24,7 @@ $ cc-profiler serve --forward http://127.0.0.1:14318
 $ eval "$(cc-profiler env)"
 ```
 
-A receiver for long use, on `127.0.0.1:4318`, and the variables that make each Claude Code that starts in this shell send its telemetry there. `--forward` sends it on to another one, such as the Collector of [`deploy/`](../../deploy), without what is private. If that one is not there it tries again for five minutes, at most 64 MiB wait, and what does not fit is dropped and counted. `/metrics` has the numbers of Claude Code and its own for Prometheus, and `/healthz` says that it is there.
+A receiver for long use, on `127.0.0.1:4318`, and the variables that make each Claude Code that starts in this shell send its telemetry there. `--forward` sends it on to another one, such as the Collector of [`deploy/`](../../deploy), without what is private. If that one is not there it tries again for five minutes, at most 64 MiB wait, and what does not fit is dropped and counted. `/metrics` has the numbers of Claude Code and its own for Prometheus, and `/healthz` says that it is there. It only answers whoever calls it by a number, `localhost` or `host.docker.internal`: a web page whose name leads here gets nothing.
 
 ```console
 $ cc-profiler env --check

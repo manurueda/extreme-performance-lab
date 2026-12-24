@@ -86,6 +86,10 @@ cc-resources services list
 The first one that needs a service starts it, the others find it there, and it ends when the last one goes. What it says
 is in `data/services`.
 
+A server in the background, such as the one that `run` starts by itself, does not keep the variables of that session whose names say that they
+are secrets, such as `API_TOKEN`, so its services do not have them either: whoever comes later would use them. What a
+service needs goes in its `env`, or start the server yourself with `cc-resources serve`, without `--background`.
+
 ## What the queue is worth
 
 ```sh

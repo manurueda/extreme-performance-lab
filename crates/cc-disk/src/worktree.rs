@@ -159,6 +159,12 @@ pub fn add(repository: &Path, to: &Path, new: &New) -> anyhow::Result<Made> {
         None => arguments.push("--detach".as_ref()),
     }
     arguments.extend(["--".as_ref(), to.as_os_str(), commit.as_ref()]);
+    if let Some(around) = to.parent() {
+        std::fs::create_dir_all(around).with_context(|| format!("making {}", around.display()))?;
+    }
+    // The folder is ours only if we make it. Git takes an empty one, and if somebody has made theirs since we looked,
+    // this fails before there is anything to undo.
+    std::fs::create_dir(&to).with_context(|| format!("making {}", to.display()))?;
     let mut ours = false;
     let made = (|| {
         git.ask(&arguments)?;
@@ -208,7 +214,7 @@ fn undo(git: &Git, to: &Path, branch: Option<&str>, commit: &str) {
         command.arg("-C").arg(git.folder()).args(arguments);
         let _ = command.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
     };
-    // Nothing was there when we began.
+    // We made it, and nobody else.
     let _ = crate::scratch::remove_all(to);
     ask(&["worktree".as_ref(), "prune".as_ref()]);
     if let Some(branch) = branch {

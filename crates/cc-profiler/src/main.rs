@@ -8,6 +8,7 @@ use cc_profiler::stream::{Parser as Stream, Time};
 use cc_profiler::{Launch, Recorder, hook, launch, overhead, setup};
 use clap::{Parser, Subcommand};
 use lab_core::event::{Body, Event, RunStarted, Source};
+use lab_core::folder::{Folder, Kind};
 use lab_core::lab::Lab;
 use lab_core::private::Sealer;
 use lab_core::{Clock, RunId, SystemClock};
@@ -193,8 +194,8 @@ fn be_a_hook() -> ! {
             (Some(events), Some(key)) => (events, key),
             (events, key) => {
                 let lab = Lab::find(arguments.lab.as_deref())?;
-                let events = events.unwrap_or_else(|| lab.data().join("hooks.jsonl"));
-                (events, key.unwrap_or_else(|| lab.private().join("seal.key")))
+                let events = events.map_or_else(|| of_the_lab(&lab, "data", "hooks.jsonl"), Ok)?;
+                (events, key.map_or_else(|| of_the_lab(&lab, "private", "seal.key"), Ok)?)
             }
         };
         let sealer = Sealer::open(&key).ok();
@@ -207,6 +208,17 @@ fn be_a_hook() -> ! {
         Ok(())
     });
     std::process::exit(0)
+}
+
+/// A file of the lab for a hook, that works wherever somebody opens Claude Code. The nearest lab can be in a repository of
+/// somebody else, and a link in there must not take us to a file of whoever opened it.
+fn of_the_lab(lab: &Lab, folder: &str, name: &str) -> anyhow::Result<PathBuf> {
+    std::fs::create_dir_all(lab.root())?;
+    let inside = Folder::open(lab.root())?.enter_or_make(folder, 0o700)?;
+    let path = lab.root().join(folder).join(name);
+    let good = matches!(inside.kind(name)?, None | Some(Kind::File));
+    anyhow::ensure!(good, "{} is not a file", path.display());
+    Ok(path)
 }
 
 async fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {

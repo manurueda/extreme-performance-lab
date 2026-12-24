@@ -7,8 +7,8 @@
 use super::{Identity, ServerStatus, Shared};
 use crate::process::{Incoming, LARGEST, Process, Start};
 use crate::protocol::{Era, META_CAPABILITIES, META_SUBSCRIPTION, MODERN, us};
-use crate::rpc::{Failure, Id, Kind, Message, Raw, canonical, code, field, fields, raw};
-use serde_json::{Value, json};
+use crate::rpc::{Failure, Id, Kind, Message, Raw, canonical_raw, code, field, fields, raw};
+use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -381,12 +381,12 @@ impl Upstream {
         }
         // The identity is not in the key because each identity has its own cache. The version of the server is not either:
         // when the process changes, the cache is empty.
-        let arguments: Value = params.get("arguments").and_then(|all| serde_json::from_str(all.get()).ok())?;
-        let capabilities: Value = params
-            .get("_meta")
-            .and_then(|meta| serde_json::from_str(fields(meta).get(META_CAPABILITIES)?.get()).ok())
-            .unwrap_or_default();
-        let key = canonical(&json!([tool, arguments, capabilities]));
+        let arguments = canonical_raw(params.get("arguments")?)?;
+        let capabilities = match params.get("_meta").and_then(|meta| fields(meta).remove(META_CAPABILITIES)) {
+            Some(all) => canonical_raw(&all)?,
+            None => String::new(),
+        };
+        let key = format!("{}\n{arguments}\n{capabilities}", json!(tool));
         Some((key, Duration::from_secs(seconds)))
     }
 

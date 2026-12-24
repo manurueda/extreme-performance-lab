@@ -178,6 +178,22 @@ fn services_of_the_lab() {
     until("it is off", || text(&home.run(&["services", "list"]).stdout).contains("off"));
 }
 
+#[test]
+fn a_service_does_not_get_the_secrets_of_whoever_came_first() {
+    let home = Home::new();
+    let up = home.path().join("up").display().to_string();
+    let toml = "[one]\ncommand = [\"sh\", \"-c\", \"env > UP.new; mv UP.new UP; sleep 100\"]\n\
+                health = { command = [\"test\", \"-e\", \"UP\"] }\nenv = { OWN_TOKEN = \"said\" }\n";
+    std::fs::write(home.path().join("services.toml"), toml.replace("UP", &up)).unwrap();
+    let mut first = home.command(&["serve", "--background", "--leave-disk", "0"]);
+    let output = first.env("SOMEBODYS_API_KEY", "hunter2").env("PLAIN", "yes").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let output = home.run(&["services", "with", "one", "--", "true"]);
+    assert!(output.status.success(), "{output:?}");
+    let has = std::fs::read_to_string(&up).unwrap();
+    assert!(has.contains("PLAIN=yes") && has.contains("OWN_TOKEN=said") && !has.contains("hunter2"), "{has}");
+}
+
 /// A repository with three packages: `app` uses `base`, and `alone` nobody.
 fn repository(folder: &Path) {
     let write = |path: &str, text: &str| {
