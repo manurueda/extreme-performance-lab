@@ -4,6 +4,7 @@
 mod common;
 
 use common::Lab;
+use lab_core::Observed;
 use lab_core::event::{Body, Event};
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use std::fs;
@@ -479,6 +480,41 @@ fn a_critical_check_of_a_task_is_in_each_record() {
     let records = lab.records();
     assert_eq!(records.len(), 2);
     assert!(records.iter().all(|record| record.critical == ["it says hello"]));
+}
+
+#[test]
+fn a_run_says_how_far_the_provider_was() {
+    let lab = lab(&["good", "wrong"], &workload("", "", 1));
+    // Handshakes are of the system, so nobody has to accept anything.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    assert_eq!(lab.command(&PAY).env("ANTHROPIC_BASE_URL", url).output().unwrap().status.code(), Some(0));
+    for record in lab.records() {
+        for name in ["rtt_ms", "jitter_ms"] {
+            let Observed::Estimated { value, method } = &record.metrics[name] else {
+                panic!("{name} is {:?}", record.metrics[name])
+            };
+            assert!(*value >= 0.0 && method.contains("16 TCP handshakes"), "{method}");
+        }
+        assert!(record.valid());
+    }
+    // Behind a proxy nobody knows, and it is no reason to leave a run out.
+    let lab = self::lab(&["good", "wrong"], &workload("", "", 1));
+    assert_eq!(lab.command(&PAY).env("HTTPS_PROXY", "http://127.0.0.1:1").output().unwrap().status.code(), Some(0));
+    let records = lab.records();
+    assert!(matches!(&records[0].metrics["rtt_ms"], Observed::Unknown(why) if why.contains("proxy")));
+    assert!(records.iter().all(RunRecord::valid));
+}
+
+#[test]
+fn an_experiment_that_wants_a_review_ends_with_how_to_begin_it() {
+    let more = format!("decision = {{ review = true }}\n{}", workload("", "", 1));
+    let lab = lab(&["good", "wrong"], &more);
+    let (code, said, _) = lab.bench(&PAY);
+    let command = "cc-prompt review collect EXP-0001 --baseline 'good' --candidate 'wrong' --out work";
+    assert!(code == Some(0) && said.contains(command), "{said}");
+    let without = self::lab(&["good", "wrong"], &workload("", "", 1));
+    assert!(!without.bench(&PAY).1.contains("cc-prompt"));
 }
 
 #[test]

@@ -178,6 +178,11 @@ impl Store {
         &self.path
     }
 
+    /// The lab that it is of.
+    pub fn lab(&self) -> &Lab {
+        &self.lab
+    }
+
     /// Says where it happened.
     fn said<T>(&self, result: rusqlite::Result<T>) -> Result<T, Error> {
         result.map_err(|source| Error::Database { path: self.path.clone(), source })

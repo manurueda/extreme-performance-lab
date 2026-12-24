@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use cc_prompt::units::Document;
-use cc_prompt::{TOKENS_METHOD, ablate, collect, files, lint, prefix, recall, review, split, version};
+use cc_prompt::{TOKENS_METHOD, ablate, collect, done, files, lint, prefix, recall, review, split, version};
 use clap::{Args, Parser, Subcommand};
 use lab_core::lab::Lab;
 use lab_core::task::{Split, Task};
@@ -168,6 +168,10 @@ enum Review {
         /// How sure the intervals are.
         #[arg(long, default_value_t = 0.95)]
         confidence: f64,
+        /// The lab where the runs are, if the work came from `collect`: the answer is kept there. Without it, the
+        /// nearest one above with a `lab.toml`.
+        #[arg(long, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
+        lab: Option<PathBuf>,
     },
 }
 
@@ -527,11 +531,17 @@ fn review(asked: Review) -> Result<Answer> {
             }
             Answer::new(text, &made)
         }
-        Review::Open { key, sheets, confidence } => {
+        Review::Open { key, sheets, confidence, lab } => {
             let key: review::Key = lab_core::read_toml(&key)?;
             let sheets: Vec<review::Sheet> =
                 sheets.iter().map(|path| lab_core::read_toml(path)).collect::<Result<_, _>>()?;
             let opened = review::open(&key, &sheets, confidence)?;
+            // Before anybody hears whose each one was: what is said and not kept would have to be done again, and blind it
+            // could not be any more.
+            let kept = match &key.of {
+                Some(_) => done::keep(&Lab::find(lab.as_deref())?, &key, &sheets, &opened)?,
+                None => None,
+            };
             let [baseline, candidate] = &opened.arms;
             let mut text = format!(
                 "{candidate} was better {} times, {baseline} {} times, and neither {} times.\n",
@@ -566,6 +576,14 @@ fn review(asked: Review) -> Result<Answer> {
             }
             if let Some((agreed, all)) = opened.agreed {
                 let _ = writeln!(text, "The reviewers agreed on {agreed} of {all} packets.");
+            }
+            if let (Some(path), Some(of)) = (&kept, &key.of) {
+                let _ = writeln!(
+                    text,
+                    "It is kept in {}, and `cc-report experiment {}` says it.",
+                    path.display(),
+                    of.experiment
+                );
             }
             Answer::new(text, &opened)
         }

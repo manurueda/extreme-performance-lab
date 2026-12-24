@@ -31,6 +31,11 @@ impl Lab {
     pub fn command(&self, words: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_cc-bench"));
         command.arg("--lab").arg(self.path()).args(words);
+        // Nobody listens there, and nothing of a test goes further than this computer.
+        command.env("ANTHROPIC_BASE_URL", "http://127.0.0.1:1");
+        for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
+            command.env_remove(name);
+        }
         command
     }
 

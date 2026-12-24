@@ -12,10 +12,12 @@ pub mod drift;
 mod hear;
 pub mod state;
 
+use crate::claude::cuts::go_on;
 use crate::claude::setup::{self, Own, Setup};
 use crate::claude::survivors::Survivors;
-use crate::claude::{answer, judge, problems};
+use crate::claude::{GONE, answer, judge, problems};
 use crate::copy::{Copy, Prepared};
+use crate::network::Road;
 use crate::record::{EVENTS, Found, Going, Which};
 use crate::run::Here;
 use crate::verify::{Moment, Place, verify};
@@ -54,9 +56,6 @@ const LEAVE: Duration = Duration::from_secs(10);
 const MOST_FAILURES: u32 = 3;
 /// What the names of the files of Claude Code begin with.
 const HOOKS: &str = "hooks.jsonl";
-
-/// What Claude Code says when it is asked for a session that is not there.
-const GONE: &str = "No conversation found";
 
 /// Where the facts are said.
 const INTRODUCTION: &str = "\
@@ -168,6 +167,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
         state.current = None;
     }
     let paid = state.used().cost_usd + state.aside_usd;
+    let road = Road::of(&claude, arm_of, &state.place.join("work"));
     let session = Session {
         here,
         arm: arm_of,
@@ -189,6 +189,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
         setup: None,
         process: None,
         heard: Arc::new(Mutex::new(Heard::default())),
+        road,
         failures: 0,
         notes: Vec::new(),
     };
@@ -230,6 +231,7 @@ struct Session<'a> {
     setup: Option<Setup>,
     process: Option<Process>,
     heard: Arc<Mutex<Heard>>,
+    road: Road,
     failures: u32,
     notes: Vec<String>,
 }
@@ -310,6 +312,7 @@ impl Session<'_> {
             };
             self.server = Some(self.runtime.block_on(cc_sim::Server::start(scenario, options))?);
         }
+        self.road.look(&self.runtime);
         Ok(())
     }
 
@@ -478,11 +481,7 @@ impl Session<'_> {
             self.folder_of(current.number).display(),
             task.prompt()?
         );
-        // With all of it: nobody knows how much of it the session had when it was stopped.
-        let go_on = format!(
-            "This program was stopped and started again. Go on with this piece of work, that you may have begun, until \
-             it is done.\n\n{whole}"
-        );
+        let go_on = go_on(&whole);
         let place = self.folder_of(current.number);
         let mut deaths = 0;
         let (outcome, end) = loop {
@@ -909,6 +908,7 @@ impl Session<'_> {
 
     /// The record of the whole session.
     fn finish(mut self, now: &lab_core::environment::Environment, outcome: Option<Outcome>) -> Result<(Going, Found)> {
+        self.road.look(&self.runtime);
         for text in std::mem::take(&mut self.notes) {
             self.going.event(SystemClock.now(), Body::Note { text })?;
         }
@@ -952,6 +952,7 @@ impl Session<'_> {
             Observed::from_option(used.usage.cache_share(), "nobody counted the tokens"),
         );
         found.metrics.extend(drift::metrics(&pieces, &recalls, self.state.ran_ms));
+        found.metrics.extend(self.road.metrics());
         found.metric("ran_ms", self.state.ran_ms);
         found.metric("cuts", self.state.cuts as f64);
         found.metric("lab_stops", f64::from(self.state.stops));

@@ -150,6 +150,27 @@ impl Place {
         }
     }
 
+    /// Somebody looks at all pairs of runs, and likes what the candidate wrote.
+    fn review(&self) {
+        use cc_prompt::review::{self, Key, Sheet, Side};
+        for entry in std::fs::read_dir(self.lab.runs()).unwrap() {
+            let folder = entry.unwrap().path();
+            let run = RunRecord::read(&folder).unwrap();
+            write(&folder.join("work.patch"), &format!("{} {}", run.arm, run.run_id));
+        }
+        let at = |name: &str| self.folder.path().join("review").join(name);
+        let made = cc_prompt::collect::collect(&self.lab, &"EXP-0001".into(), ["A", "C"], &at("work")).unwrap();
+        let (one, two) = (Side { name: "A", folder: &made.baseline }, Side { name: "C", folder: &made.candidate });
+        review::prepare(one, two, &at("packets"), &at("key.toml"), 7).unwrap();
+        let key: Key = lab_core::read_toml(&at("key.toml")).unwrap();
+        let mut sheet: Sheet = lab_core::read_toml(&at("packets/sheet.toml")).unwrap();
+        for (row, hidden) in sheet.packets.iter_mut().zip(&key.packets) {
+            row.better = if hidden.candidate == review::Which::One { "one" } else { "two" }.to_owned();
+        }
+        let opened = review::open(&key, &[sheet.clone()], 0.95).unwrap();
+        assert!(cc_prompt::done::keep(&self.lab, &key, &[sheet], &opened).unwrap().is_some());
+    }
+
     fn target(&self) -> PathBuf {
         self.folder.path().join("target")
     }
@@ -189,6 +210,23 @@ fn environment(host: &str) -> Environment {
 fn said(output: Output) -> (i32, String) {
     let text = String::from_utf8_lossy(&output.stdout) + String::from_utf8_lossy(&output.stderr);
     (output.status.code().unwrap_or(-1), text.into_owned())
+}
+
+#[test]
+fn an_experiment_that_wants_a_review_is_not_whole_without_it() {
+    let place = place_with(&EXPERIMENT.replace("quality_margin = 0.5", "quality_margin = 0.5\nreview = true"));
+    place.good(&["propose", "EXP-0001"]);
+    place.measure("h-1", 0.5, |run| run.repetition = run.block);
+    // The baseline is of one arm, and nothing is next to it yet.
+    place.good(&["baseline", "EXP-0001"]);
+    let (code, text) = place.run(&["measured", "EXP-0001"]);
+    assert!(code == 1 && text.contains("MISSING for 20 of 20 pairs"), "{code}: {text}");
+    assert!(text.contains("cc-prompt review collect EXP-0001 --baseline 'A' --candidate 'C'"), "{text}");
+
+    // The review itself, as `cc-prompt` does it.
+    place.review();
+    let text = place.good(&["measured", "EXP-0001"]);
+    assert!(text.contains("is done: 20 of 20 pairs"), "{text}");
 }
 
 #[test]

@@ -51,9 +51,9 @@ Libraries are called `lab-*` and programs `cc-*`. Each program is also a library
 | [`cc-sim`](../crates/cc-sim) | A provider that plays a script, for tests that cost nothing and always say the same | |
 | [`cc-profiler`](../crates/cc-profiler) | Collects events from the stream, the hooks, the telemetry and the machine | `cc-host` |
 | [`cc-prompt`](../crates/cc-prompt) | Variants of instructions: ablation, stable prefixes, blind reviews | `lab-stats` |
-| [`cc-bench`](../crates/cc-bench) | Prepares tasks, runs experiments and checks the work | nearly all |
-| [`cc-report`](../crates/cc-report) | Answers, comparisons, regressions, scoreboard and dashboard | `lab-*` |
-| [`cc-lab`](../crates/cc-lab) | The register of experiments, approvals, adopting and going back | `lab-*`, `cc-report` |
+| [`cc-bench`](../crates/cc-bench) | Prepares tasks, runs experiments and checks the work | nearly all, and `cc-net` for the distance to the provider around each run |
+| [`cc-report`](../crates/cc-report) | Answers, comparisons, regressions, scoreboard and dashboard | `lab-*`, and `cc-prompt` for the reviews that were done |
+| [`cc-lab`](../crates/cc-lab) | The register of experiments, approvals, adopting and going back | `lab-*`, `cc-report`, and `cc-prompt` for the same |
 
 Nobody uses what is not in the last column, apart from `lab-core`, which everybody uses. If a part needs another one, it changes here first.
 
@@ -65,6 +65,7 @@ Nobody uses what is not in the last column, apart from `lab-core`, which everybo
 | A measure | [`Measure`](../crates/lab-core/src/measure.rs), a line on standard output | Every `probe` command | `cc-bench` |
 | An experiment | [`Experiment`](../crates/lab-core/src/experiment.rs), a TOML file | People | `cc-bench`, `cc-report`, `cc-lab` |
 | A task | [`Task`](../crates/lab-core/src/task.rs), a folder with `task.toml` | People | `cc-bench` |
+| A review | [`Done`](../crates/cc-prompt/src/done.rs), a file in `data/reviews/` | `cc-prompt` | `cc-report`, `cc-lab` |
 | A run | [`RunRecord`](../crates/lab-core/src/run.rs), `run.json` | `cc-bench` | `cc-report` |
 
 A program that measures something has a command `probe` that prints `Measure` lines. `cc-bench` starts it like any other, so it does not need to know what it does, and a program that is not ours can join by printing the same.

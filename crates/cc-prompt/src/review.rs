@@ -4,6 +4,7 @@
 //! and a `two`, in an order that was drawn for each, and a sheet to fill. Which is which is in a key that stays with
 //! whoever prepared it, and is only used when the sheet is full.
 
+use crate::done::Of;
 use crate::files;
 use anyhow::{Context, Result, bail, ensure};
 use lab_stats::{Bootstrap, Interval, Rng, wilson};
@@ -75,6 +76,9 @@ pub struct Key {
     /// Results that were equal to the last byte. Nobody has to look at them, and they count as a draw.
     #[serde(default)]
     pub identical: Vec<String>,
+    /// Of which runs the work is, if `collect` took it from a lab. Then the answer is kept there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Of>,
     /// One for each packet.
     #[serde(rename = "packet", default)]
     pub packets: Vec<Hidden>,
@@ -157,6 +161,18 @@ pub fn prepare(baseline: Side, candidate: Side, out: &Path, key: &Path, seed: u6
         bail!("only one arm has these, and a review needs both: {}", only.join(", "));
     }
     ensure!(!had.is_empty(), "there is nothing in {}", baseline.folder.display());
+    let mut of = Of::beside(baseline.folder, candidate.folder)?;
+    if let Some(of) = &mut of {
+        ensure!(
+            of.arms == [baseline.name, candidate.name],
+            "this is the work of `{}` and `{}`, and somebody says that it is of `{}` and `{}`",
+            of.arms[0],
+            of.arms[1],
+            baseline.name,
+            candidate.name
+        );
+        of.runs.retain(|name, _| had.contains_key(name));
+    }
 
     let mut identical = Vec::new();
     let mut pairs: Vec<Pair> = Vec::new();
@@ -231,6 +247,7 @@ pub fn prepare(baseline: Side, candidate: Side, out: &Path, key: &Path, seed: u6
         baseline: baseline.name.to_owned(),
         candidate: candidate.name.to_owned(),
         identical,
+        of,
         packets: hidden,
     };
     let mut file = lab_core::private::private_file(key).with_context(|| key.display().to_string())?;
@@ -243,7 +260,7 @@ fn contains(content: &[u8], word: &str) -> bool {
 }
 
 /// What the reviewers preferred, once everybody knows whose each one was.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opened {
     /// The names, first the baseline.
     pub arms: [String; 2],

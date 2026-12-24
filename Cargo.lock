@@ -494,6 +494,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cc-host",
+ "cc-net",
  "cc-profiler",
  "cc-prompt",
  "cc-sim",
@@ -593,6 +594,7 @@ name = "cc-lab"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cc-prompt",
  "cc-report",
  "clap",
  "jiff",
@@ -726,6 +728,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "cc-prompt",
  "cc-sim",
  "clap",
  "futures-util",

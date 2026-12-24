@@ -1,0 +1,26 @@
+# Half of the work, and then a command that nobody waits for: Claude Code is killed there. Whoever goes on does the rest.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", tool_result = "the second half" }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }
+
+[[rule]]
+name = "it goes on"
+when = { agent = "main", text = "stopped and started again" }
+answer = [{ tool = "Bash", input = { command = "echo two >> ledger.log && echo hello > hello.txt && echo the second half", description = "Do the rest" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }
+
+[[rule]]
+name = "it begins"
+expected = true
+when = { agent = "main", text = "say hello" }
+answer = [{ tool = "Bash", input = { command = "echo one >> ledger.log; if [ -n \"$WAITS\" ]; then sleep 100; fi; echo hello > hello.txt; echo the second half", description = "Do a half" } }]
+usage = { input = 100, cache_write = 5000 }

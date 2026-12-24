@@ -136,7 +136,7 @@ fn arms(
     let (mut first, mut second) = (of(one)?, of(other)?);
     // What was written before measuring decides. With two experiments, what the first one says.
     let mut all = store.runs(&Which::of(dataset).experiment(one.0.clone()))?;
-    let Judged { experiment, notes } = judged(store, &one.0, &all)?;
+    let Judged { experiment, notes, .. } = judged(store, &one.0, &all)?;
     if one.0 == other.0 {
         // The same runs count as in the answer of the experiment, which looks at all of its arms.
         leave_out_strangers(experiment.as_ref(), &mut all, &mut Vec::new());

@@ -87,6 +87,8 @@ pub(crate) struct Gathered {
     pub(crate) agent_seen: BTreeMap<String, (u64, u64)>,
     pub(crate) sessions: BTreeMap<Channel, BTreeMap<String, SessionTotal>>,
     pub(crate) session_ends: Vec<u64>,
+    /// When Claude Code was stopped in the middle of whatever it did.
+    pub(crate) cuts: Vec<u64>,
     /// When a session last said what it had spent.
     pub(crate) last_word: Option<u64>,
     /// The most of any limit of the account that the provider said was used, from 0 to 1.
@@ -395,8 +397,8 @@ impl Reader<'_> {
             | Body::SentBack { .. }
             | Body::PieceStarted { .. }
             | Body::PieceFinished { .. }
-            | Body::Cut { .. }
             | Body::Note { .. } => {}
+            Body::Cut { .. } => self.all.cuts.push(at),
             Body::RateLimit { used, .. } => {
                 let used = used.filter(|used| used.is_finite() && *used >= 0.0);
                 self.all.limit_used = self.all.limit_used.into_iter().chain(used).max_by(f64::total_cmp);

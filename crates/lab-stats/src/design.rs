@@ -154,6 +154,11 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
     }
     maps("the variable", &mut arm.vars, &level.vars)?;
     maps("the environment variable", &mut arm.env, &level.env)?;
+    match (arm.cuts.is_empty(), level.cuts.is_empty()) {
+        (true, _) => arm.cuts.clone_from(&level.cuts),
+        (false, false) if arm.cuts != level.cuts => return Err("when it is cut".to_owned()),
+        _ => {}
+    }
     // Every field by its name: whoever adds one to `Claude` has to say here how two of them go together.
     let Claude {
         program,

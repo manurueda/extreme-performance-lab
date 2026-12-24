@@ -116,6 +116,36 @@ t0 is when it gets the prompt, and t1 is when the last check has passed. Both ar
 
 A real run uses the login that you have, as Claude Code finds it by itself. We never read it. A simulated run, and a cold one, have a folder of configuration of their own. In there is no login, so a cold real run needs one in a variable, such as `CLAUDE_CODE_OAUTH_TOKEN`.
 
+### A task that is interrupted
+
+An arm can say at which lines of a file of the copy Claude Code is killed:
+
+```toml
+[[arm]]
+name = "interrupted twice"
+env = { PRESS_PACE_MS = "15000" }   # for what the task brings, and the same in all arms
+cuts = [{ file = "shop/ledger.log", lines = 60 }, { file = "shop/ledger.log", lines = 160 }]
+```
+
+When the file has that many lines, the group of processes of Claude Code gets `SIGKILL`. Another process goes on at once with `--resume`, in the same folder, with the same flags and what is left of the time and the money. It hears that it was stopped, and the whole task again. This goes on until the work is done, and t0 is the one of the first process.
+
+- **A line is the same moment of the work in every arm**, which a number of seconds is not. The file is looked at every 20 ms, so there can be some more lines.
+- **Recovery** goes from the new start to the first new line. `cuts.jsonl` in the folder of the run has each cut, and [these](../../docs/metrics.md#interruptions) are the metrics.
+- **Whoever has a group of their own goes on** through the cut, as after a real one. Before the checks we end whoever is left.
+- **A file that gets shorter** makes the run one that does not count, in every arm of the experiment, also in the ones without cuts.
+- **A cut that never comes** is a note in `events.jsonl` and counts in `cuts_missed`, not in `cuts`.
+- **What it cost is at least that much.** Who is killed never says its last number. If nobody can tell what was spent before a cut, the run ends there, because nobody could hold the limit.
+
+It is only for `kind = "claude"`, without a `session`, in the modes without a terminal. A session of hours has cuts of its own, by the clock.
+
+### The network around a run
+
+Just before each run with the real provider, and just after it, there are eight TCP handshakes with its address, in no more than two seconds each time and outside of what is measured. No TLS, no HTTP and no credential. `rtt_ms` and `jitter_ms` go into the record, so that a slow evening of the network is not taken for a change of ours. The address is the one of `ANTHROPIC_BASE_URL` in the arm, its settings or the environment, and if not `api.anthropic.com`. They are unknown, with the reason, if nobody answers, behind a proxy, with Bedrock, Vertex or another cloud, and with our own provider.
+
+### An experiment that wants a review
+
+With `review = true` in `[decision]`, `run` ends with the command that begins [the blind review](../cc-prompt#review-without-knowing-whose-it-is) of what is missing. Until somebody has done it, `cc-report` says so and `cc-lab` does not take the comparison.
+
 ### A session of many hours
 
 ```toml
@@ -145,6 +175,7 @@ One process of Claude Code stays, with one conversation, and gets each task as a
 - **When the main agent delivered, if agents of the background went on.** Headless, Claude Code says it only when they have ended. Then `first_delivery_ms` is also among the metrics, as an estimate.
 - **Who a check leaves behind outside of its group.** Of the setup and the checks only the group of processes is ended, so a service that they start in another one goes on.
 - **Whoever left between two looks.** We look four times a second at what Claude Code has started. A program that left its group and its parent sooner than that is not ended.
+- **How the network was during a run.** We look before and after it, and what answers a handshake is the door of the provider. An address that your own settings bring is not seen, because we do not open them.
 - **What a clever cheat did around the hidden files.** They are replaced, and what is next to them is not. What decides how tests run, such as their configuration, should be hidden too.
 - **If this program itself is ended with `SIGKILL`**, a Mac leaves what it had started running. Linux does not.
 

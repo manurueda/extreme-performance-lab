@@ -19,6 +19,7 @@ lab-stats = { path = "crates/lab-stats" }
 lab-trace = { path = "crates/lab-trace" }
 lab-store = { path = "crates/lab-store" }
 cc-host = { path = "crates/cc-host" }
+cc-net = { path = "crates/cc-net" }
 cc-cache = { path = "crates/cc-cache" }
 cc-profiler = { path = "crates/cc-profiler" }
 cc-prompt = { path = "crates/cc-prompt" }

@@ -1,0 +1,56 @@
+# Cost: 10 runs of Claude Code, each of about two hours of press and of six hours at most. The money is these runs times
+# `cost_usd` of EP-09 in EXP-0001. A job that goes on for longer has more requests, so it can be more.
+# Synthetic: the press is a program of ours, that waits 15 seconds in each step. The interruptions are ours too: SIGKILL,
+# always at the same line of the ledger. The rest is a whole task with the real service.
+id = "EXP-0043"
+title = "A job of hours that is interrupted twice, or never"
+line = "runtime"
+hypothesis = "Whoever takes up the session again finds out from the ledger what has really happened, does nothing twice, and gets the same result. What the two interruptions cost is the time until the next line of the ledger, and a few requests to look at where everything was."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "It says what an interruption costs, and not how to have fewer",
+  "What Claude Code had started in a group of its own goes on after the interruption, so the first new line can be of that",
+]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "claude"
+tasks = ["EP-09"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "cuts",
+  "cuts_missed",
+  "recovery_ms_p50",
+]
+
+[decision]
+min_improvement = 0.05
+
+# The task has four hours, and here it needs more.
+[schedule]
+blocks = 5
+timeout_s = 21600
+
+[[arm]]
+name = "never interrupted"
+role = "baseline"
+env = { PRESS_PACE_MS = "15000" }
+
+[[arm]]
+name = "interrupted twice"
+env = { PRESS_PACE_MS = "15000" }
+cuts = [{ file = "shop/ledger.log", lines = 60 }, { file = "shop/ledger.log", lines = 160 }]
