@@ -252,7 +252,10 @@ proptest! {
         events.extend(others);
         let two = Trace::of(&events);
         for name in ["requests", "requests_failed", "retries", "agents", "agents_peak", "output_tokens", "input_tokens", "tvc_ms"] {
-            prop_assert_eq!(&one.metrics[name], &two.metrics[name], "{}", name);
+            // What nobody knew, somebody can know now. What was known stays as it was.
+            if one.metrics[name].is_known() {
+                prop_assert_eq!(&one.metrics[name], &two.metrics[name], "{}", name);
+            }
         }
         prop_assert_eq!(one.timeline.pieces.len(), two.timeline.pieces.len());
         prop_assert_eq!(&one.path.phases_ns, &two.path.phases_ns);

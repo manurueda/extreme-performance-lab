@@ -48,7 +48,8 @@ pub struct CacheLoss {
 
 /// Counts it, if somebody tells of requests.
 fn counted(timeline: &Timeline, tells: &Observed<()>, count: impl Fn(&crate::Request) -> f64) -> Observed<f64> {
-    let sum = timeline.requests.iter().map(count).sum();
+    // The sum of nothing is a zero with a minus in front, which nobody wants to read.
+    let sum = timeline.requests.iter().map(count).sum::<f64>() + 0.0;
     tells.clone().map(|()| sum)
 }
 
