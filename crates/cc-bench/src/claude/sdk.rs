@@ -1,6 +1,6 @@
 //! Claude Code through the official Agent SDK for TypeScript, which starts the same program and talks with it.
 //!
-//! A small driver of ours ([`DRIVER`]) asks the SDK and prints what it says, message by message. In TypeScript those are
+//! A small driver of ours (`sdk.mjs`) asks the SDK and prints what it says, message by message. In TypeScript those are
 //! the lines of `stream-json` as they are, so whoever reads a headless run reads this one. In Python they are objects that
 //! have lost some of the names, such as that of the request, and so we do not use it.
 //!
