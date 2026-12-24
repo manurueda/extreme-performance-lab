@@ -177,6 +177,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Stream, hooks, telemetry and machine in one file | [`cc-profiler`](../crates/cc-profiler) | **works**: `every_source_sees_what_really_happened`, with the real Claude Code and our provider |
 | No prompts and no results | [A list](../crates/cc-profiler/src/otlp/allow.rs) of what may stay | **works**: `nothing_private_of_the_real_one_stays` |
+| What was said to Claude Code goes when its run ends, or is encrypted | `cc-bench run`, `cc-report prune` | **works**: `nothing_that_was_said_outlives_a_run`, `if_somebody_can_open_it_what_was_said_is_encrypted`, `what_a_program_that_was_killed_left_goes_with_the_next_run`. [Where that ends](../crates/cc-bench/README.md#what-stays-of-a-run) |
 | Timeline by agent, and a critical path that does not add up what overlaps | `cc-report run` | **works**: `the_phases_add_up_and_the_path_has_no_holes` |
 | MCP servers, as a real session tells them | `cc-profiler` | **works**: `two_sessions_share_a_server_and_the_profiler_sees_it` |
 | Permissions and nested agents, as a real session tells them | `cc-profiler` | **works**, with the real Claude Code: `nobody_allows_it`, `a_hook_allows_it_after_a_while`, `a_tool_of_mcp_says_yes_and_no_after_a_while`, `an_agent_inside_of_an_agent`, `an_agent_that_fails_and_one_that_is_stopped`. A person who answers in a terminal, and the denials of `auto` mode, are **unseen** |
@@ -185,6 +186,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Collector, Jaeger, Prometheus and Grafana | [`deploy/`](../deploy) | **works**: [`check.py`](../deploy/check.py) asks every panel, on GitHub |
 | A dashboard with agents, tokens, machine, builds, tasks for each hour and cost | `cc-report dashboard` | **works**: `it_opens_by_itself_fits_and_can_be_read`, `it_follows_a_run_while_it_goes_on` |
 | SQLite, JSON lines, and tables for others | [`lab-store`](../crates/lab-store) | **works**: `the_database_can_be_made_again`, `whatever_is_in_a_cell_comes_back`. There is no Parquet: the plan asked for one or the other |
+| Incidents of the service, the network or the machine, next to the runs that were in them | `cc-lab incident`, `cc-report experiment` | **works**: `who_ran_in_an_incident_is_said_and_stays` |
 | Encrypted results, and an end for what is kept | `cc-report archive`, `prune` | **works**: `what_is_put_away_can_be_opened_by_its_owners` |
 
 ## Numbers

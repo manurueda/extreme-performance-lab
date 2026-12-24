@@ -14,6 +14,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - Experiments for finding files, the power modes, another disk, a real repository, and terminal, shell, MCP, cache and builds together: [EXP-0038](experiments/EXP-0038.toml) to 0042, and [EXP-0048](experiments/EXP-0048.toml).
 - `cc-term probe terminals` opens many windows of a terminal at once (`--windows`), puts our renderer in them (`--ways`), and says how busy the graphics are (`gpu_ratio`). `cc-term probe keys` times a key until the program has it.
 - `cc-audit` says what skills and plugins need, and which tools Claude Code itself has.
+- `cc-lab incident` writes down when the service, the network or the machine was wrong, and `cc-report` says which runs were in it.
 - `cc-prompt` can change facts that it planted and count the old values that come back, and move a part of the instructions to a rule for some files.
 - Experiments for sessions that go on, for stale ones, and for many windows and keys: [EXP-0044](experiments/EXP-0044.toml) to 0047. EXP-0008, 0009, 0010 and 0027 have more arms.
 - `cc-report table` gives runs, metrics, samples, events and experiments to other programs, as CSV or as JSON lines.
@@ -23,6 +24,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Changed
 
+- **`cc-bench` no longer leaves the conversation in the folder of a run that has ended.** It is deleted, or encrypted for `encrypt_to`. With `--keep-conversation` it stays.
 - **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. All of ours say 0.05 in their files, and the draft of `cc-lab propose` says it too.
 - **`drain_ms` of `cc-term probe terminals` ends with another question to the terminal**, so do not compare it with older numbers.
 - `cc-lab propose` begins with three arms: how it is now, what is proposed, and a third way.

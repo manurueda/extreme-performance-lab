@@ -19,7 +19,7 @@ Not tokens per second, and not how many agents there are: the time from handing 
 - **A failure is never a fast run.** An arm that is faster and fails more is not adopted, however good its median looks.
 - **Unknown is an answer.** What cannot be seen from outside says so, with the reason, in place of a zero.
 - **What would convince us is written before measuring,** and a person approves before anything of theirs changes.
-- **Prompts and results stay yours.** What is kept is a size and a fingerprint. Fast mode is always off.
+- **What was said in a run goes with it.** When there is a record, the conversation is deleted, or encrypted if you say for whom, and a size and a fingerprint stay. The work that was delivered stays too. [What stays, and where that ends](crates/cc-bench/README.md#what-stays-of-a-run). Fast mode is always off.
 
 And where the time goes, agent by agent, with the path that the end was waiting for:
 
