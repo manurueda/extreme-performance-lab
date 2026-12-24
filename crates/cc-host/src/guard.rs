@@ -40,14 +40,14 @@ extern "C" fn end(signal: libc::c_int) {
 
 /// A group of processes that is running. It leaves the list when this goes.
 #[derive(Debug)]
-pub(crate) struct Group {
+pub struct Group {
     place: usize,
     number: i32,
 }
 
 impl Group {
     /// The group whose first process has this number.
-    pub(crate) fn enter(pid: u32) -> io::Result<Self> {
+    pub fn enter(pid: u32) -> io::Result<Self> {
         let number = i32::try_from(pid).map_err(io::Error::other)?;
         let free = |place: &AtomicI32| place.compare_exchange(0, number, Ordering::SeqCst, Ordering::SeqCst).is_ok();
         match GROUPS.iter().position(free) {
@@ -57,7 +57,7 @@ impl Group {
     }
 
     /// Ends all of it now. Only while nobody has waited for its first process: after that, its number can be of others.
-    pub(crate) fn kill(&self) {
+    pub fn kill(&self) {
         // SAFETY: it takes two numbers.
         unsafe { libc::kill(-self.number, libc::SIGKILL) };
     }

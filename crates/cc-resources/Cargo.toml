@@ -1,0 +1,28 @@
+[package]
+name = "cc-resources"
+description = "Turns for builds and tests, one jobserver for all of them, and shared services. It knows nothing about agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+cc-host = { workspace = true }
+clap = { workspace = true }
+lab-core = { workspace = true }
+libc = { workspace = true }
+regex = { workspace = true }
+rustix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }

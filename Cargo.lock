@@ -156,6 +156,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-resources"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "cc-host",
+ "clap",
+ "lab-core",
+ "libc",
+ "proptest",
+ "regex",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
