@@ -2,14 +2,18 @@
 # Asks the programs what only a Mac can answer, and leaves every answer in a file for a person to look at. A program that
 # fails is said, and the rest goes on.
 #
-#   mac-look.sh OUT
+#   mac-look.sh OUT            everything
+#   mac-look.sh OUT NAME...    only the questions with these names
 set -uo pipefail
 out="${1:?where to}"
+shift
+only=" $* "
 mkdir -p "$out"
 
 ask() { # NAME SECONDS COMMAND...
   local name="$1" limit="$2" began=$SECONDS code
   shift 2
+  [[ "$only" == "  " || "$only" == *" $name "* ]] || return 0
   echo "::group::$name: $*"
   # macOS has no `timeout`, and an alarm goes on when another program takes the place of this one.
   perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$limit" "$@" > "$out/$name.txt" 2> "$out/$name.err.txt"
@@ -73,9 +77,9 @@ ask terminals 1500 cc-term probe terminals --open-windows --rounds 3
 ask terminals-ways 300 cc-term probe terminals --open-windows --only ghostty,apple-terminal --ways pass,render --rounds 2
 kill "$shots" 2> /dev/null
 wait "$shots" 2> /dev/null
-(for shot in 1 2 3 4 5 6 7 8; do sleep 7; screencapture -x -t jpg "$out/windows-$shot.jpg" 2> /dev/null; done) &
+(for shot in $(seq -w 1 30); do sleep 9; screencapture -x -t jpg "$out/windows-$shot.jpg" 2> /dev/null; done) &
 shots=$!
-ask windows 900 cc-term probe terminals --open-windows --only ghostty,alacritty,apple-terminal --windows 1,5 --rounds 1
+ask windows 1800 cc-term probe terminals --open-windows --windows 1,5,10 --rounds 1
 ask keys 300 cc-term probe keys --open-windows --only ghostty,alacritty,apple-terminal --rounds 1 --times 30
 kill "$shots" 2> /dev/null
 wait "$shots" 2> /dev/null

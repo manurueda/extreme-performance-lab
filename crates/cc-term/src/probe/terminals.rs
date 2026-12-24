@@ -20,7 +20,7 @@ use crate::signals;
 use lab_core::measure::{Measure, Unit};
 use rustix::process::Pid;
 use std::fmt;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
@@ -34,6 +34,12 @@ const SETTLE: Duration = Duration::from_millis(1500);
 
 /// How long the system can take to open one window, and the first window of several to be there.
 const TO_OPEN: Duration = Duration::from_secs(30);
+
+/// How much of what a program says when it fails is of use.
+const LAST_WORDS: u64 = 400;
+
+/// If no window comes for so long, those that are missing are asked for again.
+const QUIET: Duration = Duration::from_secs(3);
 
 /// How the output gets to the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,9 +153,10 @@ impl Kind {
     }
 
     /// Whether all the windows that we open are of one process. The others get one process for each window, because from
-    /// the command line there is no other way that needs nobody's permission.
+    /// the command line there is no other way that needs nobody's permission. The Terminal of Apple does not stand that:
+    /// of five that started one after another, two ended with an error.
     pub(crate) fn shares(self) -> bool {
-        matches!(self, Self::Alacritty | Self::TernStencil)
+        matches!(self, Self::Alacritty | Self::TernStencil | Self::AppleTerminal)
     }
 }
 
@@ -519,16 +526,8 @@ impl Ours {
             if signals::stopped().is_some() {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
             }
-            let mut command = if at == 0 { self.command(&inside, size)? } else { self.another(&inside, size)? };
-            as_if_alone(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-            opened.children.push(command.spawn()?);
-            // `open` ends when the system has started the application. So they start one after another, as if a person
-            // did it, and not all in the same moment.
-            // Whoever asks Alacritty for one more window ends too. The program of Stencil may stay.
-            let ends = is_mac || (at > 0 && self.kind.shares());
-            if ends && self.kind != Kind::TernStencil {
-                opened.wait_last(TO_OPEN)?;
-            }
+            let command = if at == 0 { self.command(&inside, size)? } else { self.another(&inside, size)? };
+            self.ask(&mut opened, command, at > 0)?;
             if at == 0 && jobs.len() > 1 && self.kind.shares() {
                 let end = Instant::now() + TO_OPEN;
                 while count_there() == 0 {
@@ -538,7 +537,57 @@ impl Ours {
                 }
             }
         }
+        if self.kind == Kind::Alacritty && jobs.len() > 1 {
+            let (mut there, mut since) = (count_there(), Instant::now());
+            let mut again = QUIET;
+            while there < jobs.len() && since.elapsed() < TO_OPEN {
+                if !signals::pause(Duration::from_millis(10)) {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
+                }
+                let now = count_there();
+                if now > there {
+                    (there, since, again) = (now, Instant::now(), QUIET);
+                } else if since.elapsed() > again {
+                    again += QUIET;
+                    // One too many finds nothing to do, and closes.
+                    self.ask(&mut opened, self.another(&inside, size)?, true)?;
+                }
+            }
+        }
         Ok(opened)
+    }
+
+    /// Starts what opens a window, and waits until it has done so if it ends then.
+    ///
+    /// Alacritty 0.17 on a Mac hangs up on whoever has not said yet what it wants when it looks. Mostly that is an error of
+    /// `alacritty msg`, and then it is asked again. When nobody is told, [`Ours::open`] sees that a window is missing.
+    fn ask(&self, opened: &mut Opened<'_>, mut command: Command, is_one_more: bool) -> io::Result<()> {
+        // `open` ends when the system has started the application. So they start one after another, as if a person did it,
+        // and not all in the same moment. Whoever asks for one more window ends too. The program of Stencil may stay.
+        let ends = (cfg!(target_os = "macos") || (is_one_more && self.kind.shares())) && self.kind != Kind::TernStencil;
+        let words = if ends { Stdio::piped() } else { Stdio::null() };
+        as_if_alone(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(words);
+        let limit = Instant::now() + TO_OPEN;
+        loop {
+            opened.children.push(command.spawn()?);
+            if !ends {
+                return Ok(());
+            }
+            match opened.wait_last(TO_OPEN) {
+                Err(problem)
+                    if is_one_more
+                        && self.kind == Kind::Alacritty
+                        && problem.kind() == io::ErrorKind::Other
+                        && Instant::now() < limit =>
+                {
+                    opened.children.pop();
+                    if !signals::pause(Duration::from_millis(20)) {
+                        return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
+                    }
+                }
+                other => return other,
+            }
+        }
     }
 
     /// The process that has the windows, on a Mac. There has to be one, and no more.
@@ -565,6 +614,14 @@ impl Ours {
 
     /// What opens one more window when there is one.
     fn another(&self, inside: &[PathBuf; 3], size: Size) -> io::Result<Command> {
+        if self.kind == Kind::AppleTerminal {
+            // Whoever opens a file with settings gets a window that has them, in the process that is there.
+            let file = self.folder.join("Bench.terminal");
+            put(&file, apple_document(&apple_profile(&words(inside), size)).as_bytes())?;
+            let mut command = Command::new("/usr/bin/open");
+            command.arg("-a").arg(&self.path).arg(file);
+            return Ok(command);
+        }
         if self.kind != Kind::Alacritty {
             return self.command(inside, size);
         }
@@ -586,7 +643,6 @@ impl Ours {
 
     fn command(&self, inside: &[PathBuf; 3], size: Size) -> io::Result<Command> {
         let conf = self.folder.join("conf");
-        let words: Vec<String> = inside.iter().map(|part| part.to_string_lossy().into_owned()).collect();
         let Size { cols, rows } = size;
         let mut command;
         if cfg!(target_os = "macos") {
@@ -605,7 +661,7 @@ impl Ours {
             Kind::Ghostty => {
                 let text = format!(
                     "font-family = Menlo\nfont-size = 13\nwindow-width = {cols}\nwindow-height = {rows}\nwindow-save-state = never\nauto-update = off\nconfirm-close-surface = false\nquit-after-last-window-closed = true\nshell-integration = none\ninitial-command = direct:{}\n",
-                    words.join(" ")
+                    words(inside)
                 );
                 put(&conf, text.as_bytes())?;
                 args(&mut command);
@@ -653,7 +709,7 @@ impl Ours {
             Kind::AppleTerminal => {
                 let identifier =
                     self.identifier.as_deref().ok_or_else(|| io::Error::other("there is no copy of it"))?;
-                put(&conf, apple_settings(&words.join(" "), size).as_bytes())?;
+                put(&conf, apple_settings(&words(inside), size).as_bytes())?;
                 done(
                     quiet("/usr/bin/defaults").args(["import", identifier]).arg(&conf),
                     "its copy could not be configured",
@@ -698,7 +754,16 @@ impl Opened<'_> {
         loop {
             match child.try_wait()? {
                 Some(status) if status.success() => return Ok(()),
-                Some(status) => return Err(io::Error::other(format!("the system did not open it: {status}"))),
+                Some(status) => {
+                    let mut words = Vec::new();
+                    if let Some(said) = child.stderr.take() {
+                        said.take(LAST_WORDS).read_to_end(&mut words)?;
+                    }
+                    let words = String::from_utf8_lossy(&words);
+                    let words = words.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>();
+                    let words = if words.is_empty() { String::new() } else { format!(": {}", words.join(", ")) };
+                    return Err(io::Error::other(format!("the system did not open it: {status}{words}")));
+                }
                 None if Instant::now() > end => {
                     return Err(io::Error::new(io::ErrorKind::TimedOut, "the system did not open it in time"));
                 }
@@ -734,18 +799,39 @@ impl Drop for Opened<'_> {
     }
 }
 
+/// What a terminal has to run, as one line.
+fn words(inside: &[PathBuf; 3]) -> String {
+    inside.each_ref().map(|part| part.to_string_lossy()).join(" ")
+}
+
 /// The settings of a Terminal that only has our program, and closes with it.
 fn apple_settings(command: &str, size: Size) -> String {
-    let command = command.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
-    let Size { cols, rows } = size;
-    format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
+    let profile = apple_profile(command, size);
+    apple_document(&format!(
+        "<dict>
 <key>Default Window Settings</key><string>Bench</string>
 <key>Startup Window Settings</key><string>Bench</string>
 <key>NSQuitAlwaysKeepsWindows</key><false/>
-<key>Window Settings</key><dict><key>Bench</key><dict>
+<key>Window Settings</key><dict><key>Bench</key>{profile}</dict>
+</dict>"
+    ))
+}
+
+fn apple_document(inside: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">{inside}</plist>
+"#
+    )
+}
+
+/// The settings of its windows.
+fn apple_profile(command: &str, size: Size) -> String {
+    let command = command.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    let Size { cols, rows } = size;
+    format!(
+        "<dict>
   <key>name</key><string>Bench</string>
   <key>type</key><string>Window Settings</string>
   <key>ProfileCurrentVersion</key><real>2.07</real>
@@ -757,9 +843,7 @@ fn apple_settings(command: &str, size: Size) -> String {
   <key>ScrollbackLines</key><integer>10000</integer>
   <key>shellExitAction</key><integer>0</integer>
   <key>warnOnShellCloseAction</key><integer>0</integer>
-</dict></dict>
-</dict></plist>
-"#
+</dict>"
     )
 }
 
@@ -800,6 +884,13 @@ mod tests {
         assert!(first.ends_with(&["-e".into(), "/us".into(), "inside".into(), "/jobs".into()]), "{first:?}");
         let next = words(one.another(&inside, Size::USUAL).unwrap());
         assert_eq!(next, ["msg", "--socket", &socket, "create-window", "-e", "/us", "inside", "/jobs"]);
+        // A copy of the Terminal of Apple that is there opens a file with the settings of the next window.
+        let next = words(ours(Kind::AppleTerminal).another(&inside, Size::USUAL).unwrap());
+        let file = folder.path().join("Bench.terminal");
+        assert_eq!(next, ["-a", "/nowhere/alacritty", &file.to_string_lossy()]);
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains("<key>CommandString</key><string>/us inside /jobs</string>"), "{text}");
+        assert!(!text.contains("Startup Window Settings"), "{text}");
         // The others start again.
         let other = ours(Kind::Rio);
         let [first, next] = [other.command(&inside, Size::USUAL), other.another(&inside, Size::USUAL)];

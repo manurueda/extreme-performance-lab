@@ -468,6 +468,49 @@ fn several_windows_do_the_same_at_once_in_both_ways() {
     }
 }
 
+/// Alacritty on a Mac hangs up on some of those who ask it for a window, and does not always tell them.
+#[test]
+fn a_window_that_nobody_heard_of_is_asked_for_again() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let (path, asked) = (folder.path().join("alacritty"), folder.path().join("asked"));
+    // The first time it says that it failed, and the second one it only looks as if it had not. Five words are of
+    // Alacritty, in both forms, and the others are what to run.
+    let script = format!(
+        r#"#!/bin/sh
+if [ "$1" = msg ]; then
+  echo once >> '{asked}'
+  case "$(wc -l < '{asked}' | tr -d ' ')" in
+    1) echo 'Error: Broken pipe' >&2; exit 1 ;;
+    2) exit 0 ;;
+  esac
+  shift 5
+  '{us}' render --headless --size 120x40 -- "$@" > /dev/null 2>&1 &
+  exit 0
+fi
+shift 5
+exec '{us}' render --headless --size 120x40 -- "$@" > /dev/null
+"#,
+        asked = asked.display(),
+        us = env!("CARGO_BIN_EXE_cc-term")
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = program();
+    command.args(["probe", "terminals", "--open-windows", "--only", "alacritty", "--json", "--windows", "3"]);
+    command.args(["--rounds", "1", "--times", "2", "--round-trips", "2", "--bytes", "300000", "--late-ms", "60000"]);
+    let paths = format!("{}:{}", folder.path().display(), std::env::var("PATH").unwrap());
+    let output = command.env("PATH", paths).env("DISPLAY", ":no-screen").stdin(Stdio::null()).output().unwrap();
+    let all = measures(&good(output));
+    assert!(all.len() == 1 && all[0].failures.is_empty(), "{all:?}");
+    assert_eq!(all[0].metrics["ready_ms"].samples.len(), 3);
+    assert_eq!(std::fs::read_to_string(asked).unwrap().lines().count(), 4);
+}
+
 #[test]
 fn one_window_through_the_renderer_and_without_it() {
     if cfg!(target_os = "macos") {

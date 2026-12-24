@@ -4,12 +4,17 @@ name: mac-look
 # Neural Engine, and each terminal in a window of its own. The machines of GitHub have a screen that nobody uses. They are
 # virtual, so an answer here says that a program works there, and little about how fast a real Mac is.
 #
-# By hand, or `scripts/try.sh NAME+look`. The machines with macOS are few, so nothing else starts it.
+# By hand, or `scripts/try.sh NAME+look`. `NAME+look-windows--keys` asks only those two questions of mac-look.sh. The machines
+# with macOS are few, so nothing else starts it.
 on:
   push:
     # The plus sign means something else there without the bar.
-    branches: ['try/**\+look']
+    branches: ['try/**\+look**']
   workflow_dispatch:
+    inputs:
+      which:
+        description: Which questions, with a space between them. All of them if it is empty
+        default: ""
 
 permissions:
   contents: read
@@ -59,7 +64,14 @@ jobs:
           }
           for one in alacritty/alacritty kaiwencui/tern; do image "$one" || echo "::warning::no $one"; done
       - name: What they say
-        run: .github/mac-look.sh "$RUNNER_TEMP/look"
+        env:
+          WHICH: ${{ inputs.which }}
+          BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          # The names of the questions have hyphens too, so in a branch there are two between them.
+          case "$BRANCH" in *+look-*) WHICH="${BRANCH##*+look-}"; WHICH="${WHICH//--/ }" ;; esac
+          # shellcheck disable=SC2086
+          .github/mac-look.sh "$RUNNER_TEMP/look" $WHICH
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
