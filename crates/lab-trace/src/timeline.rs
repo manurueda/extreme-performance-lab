@@ -452,7 +452,7 @@ impl Maker<'_> {
             for (place, thing) in all.things.of(kind) {
                 let who = thing.who().unwrap_or(Who::Unsaid);
                 let first = thing.best(Sight::firsts);
-                let over = thing.ends().or(thing.failed_between().filter(|_| thing.gave_up()).map(|f| f.1));
+                let over = thing.ends().or(thing.failed_between().filter(|_| thing.ended_badly()).map(|f| f.1));
                 let end = over.or(first).or(thing.begins()).or(thing.failed_between().map(|f| f.0)).unwrap_or(self.end);
                 waiting.entry(who).or_default().push((end, first.unwrap_or(end).min(end), place, kind));
             }
@@ -516,7 +516,7 @@ impl Maker<'_> {
             }
             None => (before, Edge::Estimated("the end of what that agent did before".into())),
         };
-        if end.is_none() && thing.gave_up() {
+        if end.is_none() && thing.ended_badly() {
             end = thing.failed_between().map(|(_, last)| (last, Edge::Said(tries(thing).map_or(Source::Cli, |t| t.0))));
         }
         if end.is_none() && kind == Kind::Permission {
@@ -769,27 +769,25 @@ impl Maker<'_> {
 fn failed(thing: &Thing) -> bool {
     match thing.best(|s| s.ok) {
         Some(ok) => !ok,
-        None => {
-            thing.gave_up()
-                || (thing.only_failures() && thing.sights.values().any(|s| s.failures.iter().any(|f| f.last)))
-        }
+        None => thing.ended_badly(),
     }
 }
 
 fn request(piece: usize, thing: &Thing) -> Request {
     let failed = failed(thing);
-    // What each one saw fail, without the failure that was the end of it.
-    let again =
-        |failures: &[Failure]| failures.len().saturating_sub(usize::from(failed && failures.iter().any(|f| f.last)));
-    let seen = thing.sights.values().map(|s| again(&s.failures)).max().unwrap_or(0) as u32;
+    // What each one saw fail, without the failure that was the end of it. The provider does not know which one that was.
+    let again = |source: Source, failures: &[Failure]| {
+        let has_last = failures.iter().any(|f| f.last) || source == Source::Sim;
+        failures.len().saturating_sub(usize::from(failed && has_last))
+    };
+    let seen = thing.sights.iter().map(|(c, s)| again(c.source, &s.failures)).max().unwrap_or(0) as u32;
+    // Who only tells of the last try says which one it was.
     let attempts =
         thing.sights.values().filter_map(|s| s.attempts.max(s.failures.iter().filter_map(|f| f.attempt).max()));
-    // Who only tells of the last try says which one it was.
     let numbered = attempts.max().unwrap_or(1).saturating_sub(1);
     let retries = seen.max(numbered);
-    let told = tries(thing).map(|t| t.1).unwrap_or_default();
-    let limits =
-        told[..again(told).min(told.len())].iter().filter(|f| matches!(f.status, Some(429 | 529))).count() as u32;
+    let (source, told) = tries(thing).unwrap_or((Source::Cli, &[]));
+    let limits = told[..again(source, told)].iter().filter(|f| matches!(f.status, Some(429 | 529))).count() as u32;
     let usage = join::tokens(thing);
     let ttft = thing.sights.iter().rev().find_map(|(channel, sight)| {
         let from_first = || Some(sight.firsts()?.saturating_sub(sight.begins()?));

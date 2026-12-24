@@ -2,13 +2,14 @@
 
 use crate::agents::{Agent, duplicates, speed, would_be_seen};
 use crate::gather::Gathered;
-use crate::math::{covered, most_at_once, ms, quantile};
+use crate::math::{covered, most_at_once, ms};
 use crate::path::Path;
 use crate::service::{Service, energy};
 use crate::timeline::{Built, Edge, Kind, Phase, Piece, Who};
 use crate::tokens::{Flow, Totals, first_events, gaps, input_speed, peak, spread};
 use lab_core::Observed;
 use lab_core::event::{HostSample, ProcessSample, Source};
+use lab_stats::median;
 use std::collections::BTreeMap;
 
 pub(crate) type Metrics = BTreeMap<String, Observed<f64>>;
@@ -198,7 +199,7 @@ fn subagents(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let first: Vec<f64> = parts.agents.iter().filter_map(|a| a.first_event_ms.value().copied()).collect();
     put(
         "agent_first_event_ms_p50",
-        match quantile(&first, 0.5) {
+        match median(&first) {
             None if lives.is_empty() => Observed::unknown(NO_AGENTS),
             None => Observed::unknown("no source tells when they were launched and what they did first"),
             Some(value) if first.len() < lives.len() => {

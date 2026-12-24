@@ -1612,6 +1612,7 @@ name = "lab-trace"
 version = "0.1.0"
 dependencies = [
  "lab-core",
+ "lab-stats",
  "proptest",
  "serde",
  "serde_json",
