@@ -1,0 +1,1 @@
+Before starting, write down what has to be true at the end, and which parts of the work depend on which. Parts that do not depend on each other can go at the same time. Whoever does a part needs its goal, what it depends on and how to know that it is done. At the end, check the whole against what was asked.

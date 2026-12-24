@@ -1,0 +1,41 @@
+# Cost: 60 runs of the command, of at most 30 min each. From the root of this repository after `cargo fetch`, with
+# sccache installed. No tokens.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-0025"
+title = "The compiler, with and without what others compiled"
+line = "build"
+hypothesis = "sccache asks for each crate whether somebody has already compiled the same. With an empty cache that is only more work. With a full one, most of a build is reading files."
+impact = "low"
+owner = "manurueda"
+risks = ["What it saves here is only of the dependencies"]
+rollback = "Take RUSTC_WRAPPER out of the environment, and delete the folder of sccache."
+
+[workload]
+kind = "command"
+command = [
+  "sh",
+  "-c",
+  'd=$(mktemp -d) && cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[schedule]
+blocks = 10
+cache = ["cold", "warm"]
+rest_s = 5.0
+timeout_s = 1800.0
+
+[[arm]]
+name = "cargo"
+role = "baseline"
+
+[[arm]]
+name = "sccache"
+env = { RUSTC_WRAPPER = "sccache" }
+
+[[arm]]
+name = "not incremental"
+env = { CARGO_INCREMENTAL = "0" }

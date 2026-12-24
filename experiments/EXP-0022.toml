@@ -1,0 +1,41 @@
+# Cost: 80 runs of the command, of at most 10 min each. Run it in the repository that you want to know about. Only on
+# a Mac: `cp -c` is of APFS. No tokens. The time of deleting is inside.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-0022"
+title = "A copy of a repository: a clone of files, a copy, or a worktree"
+line = "filesystem"
+hypothesis = "Each task and many agents need a folder of their own. In APFS, a clone takes no time for the data, only for each file. A worktree writes the files again but has what Git needs."
+impact = "low"
+owner = "manurueda"
+risks = ["A clone has `target` inside and a worktree has not, so they are not the same thing"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = ["sh", "-c", "{how}"]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "io_write_bytes"]
+
+[schedule]
+blocks = 20
+warmup = 2
+timeout_s = 600.0
+
+[[arm]]
+name = "copy"
+role = "baseline"
+vars = { how = 'd=$(mktemp -d) && cp -R . "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }
+
+[[arm]]
+name = "clone of APFS"
+vars = { how = 'd=$(mktemp -d) && cp -cR . "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }
+
+[[arm]]
+name = "worktree"
+vars = { how = 'd=$(mktemp -d) && git worktree add --quiet --detach "$d/copy" && git worktree remove --force "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }
+
+[[arm]]
+name = "git clone, shared"
+vars = { how = 'd=$(mktemp -d) && git clone --quiet --shared . "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }

@@ -1,0 +1,46 @@
+name: A measure
+description: You ran an experiment or a probe, and want to share what came out. Also, and very much, if it found nothing.
+labels: [measurement]
+body:
+  - type: markdown
+    attributes:
+      value: Everybody can read this. Leave out prompts, keys, names of private projects and paths with your name.
+  - type: input
+    id: experiment
+    attributes:
+      label: Which experiment or probe
+      placeholder: EXP-0001, or the whole command
+    validations: { required: true }
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What kind of numbers are they?
+      options: [Whole tasks with the real service, A probe or a command, A simulated provider]
+    validations: { required: true }
+  - type: textarea
+    id: environment
+    attributes:
+      label: Where
+      description: Machine, memory, system, power, version of Claude Code, model and effort. `cc-host environment` says most of it.
+    validations: { required: true }
+  - type: textarea
+    id: numbers
+    attributes:
+      label: What came out
+      description: For each arm, how many runs, how many failed, the median and its interval. The report as it came is best.
+    validations: { required: true }
+  - type: textarea
+    id: odd
+    attributes:
+      label: What went on meanwhile
+      description: Limits, errors, a hot machine, other programs, runs that you stopped. Runs that are left out, and why.
+    validations: { required: true }
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: The rules
+      options:
+        - label: Fast mode was off, and model and effort were the same in every arm.
+          required: true
+        - label: The runs that failed are counted.
+          required: true

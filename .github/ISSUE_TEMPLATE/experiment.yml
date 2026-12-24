@@ -1,0 +1,78 @@
+name: An idea to test
+description: Something that could make Claude Code deliver sooner, written so that it can turn out to be wrong.
+labels: [experiment]
+body:
+  - type: markdown
+    attributes:
+      value: These are the fields of an experiment. What you do not know yet, say so. CONTRIBUTING.md has the way to turn it into a file.
+  - type: textarea
+    id: hypothesis
+    attributes:
+      label: Hypothesis
+      description: What will be better, how much, and why.
+    validations: { required: true }
+  - type: dropdown
+    id: line
+    attributes:
+      label: Line
+      options: [hardware, terminal, runtime, network, tokens, mcp, filesystem, build, distributed, observability, prompts, configuration, tools]
+    validations: { required: true }
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How much it could take off the time to verified completion
+      description: How easy it is does not count.
+      options: [high, medium, low]
+    validations: { required: true }
+  - type: textarea
+    id: baseline
+    attributes:
+      label: Baseline
+      description: What it is compared with, with its exact version.
+    validations: { required: true }
+  - type: textarea
+    id: variant
+    attributes:
+      label: Variant
+      description: The one thing that changes, with its exact version or as a diff.
+    validations: { required: true }
+  - type: textarea
+    id: workload
+    attributes:
+      label: What runs
+      description: Which tasks, or which command, and with which data. Cold caches, warm ones or both.
+    validations: { required: true }
+  - type: textarea
+    id: metrics
+    attributes:
+      label: Metrics
+      description: The one that decides, by its name in docs/metrics.md, and those that are shown next to it.
+    validations: { required: true }
+  - type: textarea
+    id: decision
+    attributes:
+      label: What would convince you, and what would make you drop it
+      description: How much better at least, how much worse the quality may be, and what it may cost.
+    validations: { required: true }
+  - type: input
+    id: repetitions
+    attributes:
+      label: Repetitions
+      placeholder: 10 blocks, in an order that is drawn
+    validations: { required: true }
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks
+      description: What could break if it were adopted.
+    validations: { required: true }
+  - type: textarea
+    id: rollback
+    attributes:
+      label: How to go back
+    validations: { required: true }
+  - type: textarea
+    id: results
+    attributes:
+      label: Raw results, if you already have some
+      description: Say where they come from. Those from before the experiment was written do not count to decide.

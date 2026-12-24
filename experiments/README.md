@@ -1,0 +1,64 @@
+# Experiments
+
+What we want to know, written before measuring it. Each file has the hypothesis, what is compared with what, how many times, what would convince us and how to go back. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-experiment) says how to add one, and [`Experiment`](../crates/lab-core/src/experiment.rs) has every field.
+
+They are in the order of how much they could take off the time to verified completion, and not of how easy they are. The order is a guess until there is a baseline. EXP-0001 is that baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. Numbers never change, so later the table will have an order of its own.
+
+No result is here yet. A hypothesis is what we expect, and not what we found.
+
+| Experiment | What | Line | Impact | What decides |
+|---|---|---|---|---|
+| [EXP-0001](EXP-0001.toml) | What the configuration of today costs, against a standard installation | configuration | high | `tvc_ms` |
+| [EXP-0002](EXP-0002.toml) | Saying goals, dependencies and what counts as done | prompts | high | `tvc_ms` |
+| [EXP-0003](EXP-0003.toml) | Checking what was touched, and everything once at the end | build | high | `tvc_ms` |
+| [EXP-0004](EXP-0004.toml) | Results of the compiler that are shared between copies, in whole tasks | build | high | `tvc_ms` |
+| [EXP-0005](EXP-0005.toml) | Tools of MCP on demand, or all of them from the beginning | mcp | high | `tvc_ms` |
+| [EXP-0006](EXP-0006.toml) | When to summarise a long conversation | tokens | high | `tvc_ms` |
+| [EXP-0007](EXP-0007.toml) | How long the cache of a subagent lasts | tokens | medium | `tvc_ms` |
+| [EXP-0008](EXP-0008.toml) | The same rules, once or several times | prompts | medium | `tvc_ms` |
+| [EXP-0009](EXP-0009.toml) | A guide that is always there, or that is loaded when it is needed | configuration | medium | `tvc_ms` |
+| [EXP-0010](EXP-0010.toml) | A profile for exploring, against the ones that Claude Code brings | tools | medium | `tvc_ms` |
+| [EXP-0011](EXP-0011.toml) | Symbols from rust-analyzer, or text | mcp | medium | `tvc_ms` |
+| [EXP-0012](EXP-0012.toml) | Tools for searching, or the shell | tools | medium | `tvc_ms` |
+| [EXP-0013](EXP-0013.toml) | How much of the output of a command Claude sees | tools | medium | `tvc_ms` |
+| [EXP-0014](EXP-0014.toml) | Who gives the permissions | configuration | medium | `tvc_ms` |
+| [EXP-0015](EXP-0015.toml) | A hook that Claude waits for, or not | runtime | medium | `tvc_ms` |
+| [EXP-0016](EXP-0016.toml) | What changes from one folder to another, out of the system prompt | tokens | medium | `ttft_ms_p50` |
+| [EXP-0017](EXP-0017.toml) | One variable at a time is not enough: context, tools and builds together | observability | medium | `tvc_ms` |
+| [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `wall_ms` |
+| [EXP-0019](EXP-0019.toml) | Telemetry, on and off | observability | medium | `tvc_ms` |
+| [EXP-0020](EXP-0020.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
+| [EXP-0021](EXP-0021.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
+| [EXP-0022](EXP-0022.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
+| [EXP-0023](EXP-0023.toml) | A build with less priority | hardware | low | `wall_ms` |
+| [EXP-0024](EXP-0024.toml) | A folder that Spotlight does not read | filesystem | low | `wall_ms` |
+| [EXP-0025](EXP-0025.toml) | The compiler, with and without what others compiled | build | low | `wall_ms` |
+| [EXP-0026](EXP-0026.toml) | What a shell takes to begin | terminal | low | `wall_ms` |
+| [EXP-0027](EXP-0027.toml) | Looking for text in a repository | tools | low | `wall_ms` |
+| [EXP-0028](EXP-0028.toml) | A connection that is used again | network | low | `wall_ms` |
+| [EXP-0029](EXP-0029.toml) | Who turns names into addresses | network | low | `resolve_ms` |
+| [EXP-0030](EXP-0030.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
+| [EXP-0031](EXP-0031.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
+
+## Before running one
+
+- **Read its first lines.** They say how many runs it is, how long each may take and what is only synthetic. With Claude Code they cost money, or the limits of a subscription.
+- **Whole tasks run with everything allowed**, because nobody is there to say yes. Each run has a copy of its task, but it is no sandbox: use a machine, or a user, where that does not matter.
+- What is faster alone, such as a shell that begins sooner, is a reason to try it in a whole task. It is not a reason to adopt it.
+- `files/` has what the arms put into the copy of the task.
+
+## What is still missing
+
+These are in the programme, and have no file because something does not fit in one yet:
+
+| What | Why |
+|---|---|
+| Resuming a session, against a new one | A run is one prompt. It needs tasks with several |
+| The energy mode of the Mac | Changing it needs root, so a person does it between two rounds. The mode is in the record of each run |
+| Another city, or another machine | The two arms are not in the same place, so they cannot take turns. Run the same experiment in both, and compare with `varies` |
+| One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
+| Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
+
+## Suites
+
+[`suites/`](../suites) has the benchmarks B01 to B12. They are experiments too, always with the same two arms where it makes sense: a standard installation, and things as they are today. They are what is run again after each update, to see whether something got worse.

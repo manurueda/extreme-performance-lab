@@ -1,0 +1,48 @@
+# Cost: 60 runs of Claude Code, of at most 1 h each. The money is these runs times `cost_usd` of the same tasks in
+# EXP-0001.
+# Synthetic: the hook, which only sleeps. The tasks and the service are real.
+id = "EXP-0015"
+title = "A hook that Claude waits for, or not"
+line = "runtime"
+hypothesis = "A hook of one second after each edit, such as one that formats or writes something down, is a second of the critical path each time. If nobody needs its answer, it can run on its own."
+impact = "medium"
+owner = "manurueda"
+risks = ["A hook that checks or protects something has to be waited for. Those stay as they are"]
+rollback = "Take out `async`."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-02"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "phase_hooks_ms",
+]
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "no hook"
+role = "baseline"
+
+[[arm]]
+name = "it waits"
+claude = { settings = { hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks = [{ type = "command", command = "sleep 1" }] }] }, fastMode = false } }
+
+[[arm]]
+name = "it does not"
+claude = { settings = { hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks = [{ type = "command", command = "sleep 1", async = true }] }] }, fastMode = false } }

@@ -1,0 +1,40 @@
+name: Something is wrong
+description: A program fails, a number cannot be, or a document says what is not so.
+labels: [problem]
+body:
+  - type: markdown
+    attributes:
+      value: Everybody can read this. Leave out prompts, keys, names of private projects and paths with your name.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: how
+    attributes:
+      label: How can somebody else see it?
+      description: The command, whole, and the least that is needed. If it is about a number, how you know the right one.
+      render: shell
+    validations: { required: true }
+  - type: textarea
+    id: said
+    attributes:
+      label: What the program said
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+    validations: { required: true }
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      placeholder: macOS 27.0 on an M3 Max, or Ubuntu 26.04 on x86-64
+    validations: { required: true }
+  - type: input
+    id: claude
+    attributes:
+      label: Version of Claude Code
+      description: Only if it has something to do with it.

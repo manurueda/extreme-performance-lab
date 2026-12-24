@@ -1,0 +1,34 @@
+# Cost: 30 runs of the probe, of at most 5 min each. No credential and no tokens.
+# Synthetic: nothing of the network. But no model takes part.
+id = "EXP-0029"
+title = "Who turns names into addresses"
+line = "network"
+hypothesis = "Each new connection begins with a name. A near resolver answers in milliseconds, and the system remembers what it was told, so in a whole task it should not be noticed."
+impact = "low"
+owner = "manurueda"
+risks = ["The address that another resolver gives can be further away"]
+rollback = "Put the resolver of before back in the settings of the network. Changing it needs an approval."
+
+[workload]
+kind = "probe"
+command = ["cc-net", "probe", "dns", "api.anthropic.com", "--resolver", "{resolver}", "--rounds", "20"]
+
+[metrics]
+primary = "resolve_ms"
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "that of the system"
+role = "baseline"
+vars = { resolver = "system" }
+
+[[arm]]
+name = "Cloudflare"
+vars = { resolver = "1.1.1.1" }
+
+[[arm]]
+name = "Quad9"
+vars = { resolver = "9.9.9.9" }

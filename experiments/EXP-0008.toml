@@ -1,0 +1,54 @@
+# Cost: 90 runs of Claude Code, of at most 1 h each. The money is these runs times `cost_usd` of the same tasks in
+# EXP-0001.
+# Synthetic: the instructions, which we wrote for this. The tasks and the service are real. For your own CLAUDE.md,
+# copy this file and change the two paths.
+id = "EXP-0008"
+title = "The same rules, once or several times"
+line = "prompts"
+hypothesis = "Instructions that say the same in three ways, and ask for steps that nobody needs, make Claude write more and decide nothing better. The rules said once should give the same quality with fewer tokens."
+impact = "medium"
+owner = "manurueda"
+risks = ["A rule that seemed superfluous was not"]
+rollback = "Put the longer file back."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-02", "EP-04"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "output_tokens",
+  "input_tokens",
+]
+
+[decision]
+min_improvement = 0.05
+quality_margin = 0.02
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "repeated"
+role = "baseline"
+claude = { files = { "CLAUDE.md" = "files/rules-repeated.md" } }
+
+[[arm]]
+name = "once"
+claude = { files = { "CLAUDE.md" = "files/rules.md" } }
+
+[[arm]]
+name = "none"

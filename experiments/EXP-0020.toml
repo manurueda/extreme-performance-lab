@@ -1,0 +1,45 @@
+# Cost: 40 runs of Claude Code, of at most 1 h each. The money is these runs times `cost_usd` of the same tasks in
+# EXP-0001.
+# Synthetic: the terminal, which is ours and draws nothing on a screen. The tasks and the service are real.
+id = "EXP-0020"
+title = "A person in front, or nobody"
+line = "runtime"
+hypothesis = "In a terminal, Claude Code draws what it does. Drawing takes processor and not time of the model, so a task should take the same in both ways."
+impact = "low"
+owner = "manurueda"
+risks = ["The two do not have the same instructions inside, so a difference is not only of the terminal"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-05"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "cpu_ratio",
+]
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "headless"
+role = "baseline"
+claude = { mode = "headless" }
+
+[[arm]]
+name = "in a terminal"
+claude = { mode = "interactive" }

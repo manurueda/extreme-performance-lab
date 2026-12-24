@@ -1,0 +1,42 @@
+# Cost: 30 runs of the command, of at most 30 min each. Only on a Mac, plugged in, from the root of this repository
+# after `cargo fetch`. No tokens.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-0023"
+title = "A build with less priority"
+line = "hardware"
+hypothesis = "On Apple silicon, what runs with a low quality of service goes to the efficiency cores. A build there leaves the others for what somebody waits for, and takes longer. This says how much longer."
+impact = "low"
+owner = "manurueda"
+risks = ["macOS decides the cores, and promises none"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = [
+  "sh",
+  "-c",
+  'd=$(mktemp -d) && {with} cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "energy_mj"]
+
+[schedule]
+blocks = 10
+warmup = 1
+rest_s = 20.0
+timeout_s = 1800.0
+
+[[arm]]
+name = "usual"
+role = "baseline"
+vars = { with = "" }
+
+[[arm]]
+name = "utility"
+vars = { with = "taskpolicy -c utility" }
+
+[[arm]]
+name = "background"
+vars = { with = "taskpolicy -b" }

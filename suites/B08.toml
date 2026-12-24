@@ -1,0 +1,35 @@
+# Cost: 20 runs of the command, of at most 30 min each. From the root of this repository after `cargo fetch`. No
+# tokens.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-B08"
+title = "Compiling Rust"
+line = "build"
+hypothesis = "A build from nothing is limited by the crates that wait for each other, so half of the processors should take much less than double the time."
+impact = "medium"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = [
+  "sh",
+  "-c",
+  'd=$(mktemp -d) && cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[schedule]
+blocks = 10
+rest_s = 10.0
+timeout_s = 1800.0
+
+[[arm]]
+name = "as many as processors"
+role = "baseline"
+
+[[arm]]
+name = "4 jobs"
+env = { CARGO_BUILD_JOBS = "4" }
