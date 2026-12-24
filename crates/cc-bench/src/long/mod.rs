@@ -13,6 +13,7 @@ mod hear;
 pub mod state;
 
 use crate::claude::cuts::go_on;
+use crate::claude::plugins::{self, Plugin};
 use crate::claude::setup::{self, Own, Setup};
 use crate::claude::survivors::Survivors;
 use crate::claude::{GONE, answer, judge, problems};
@@ -28,7 +29,7 @@ use cc_prompt::recall;
 use hear::{End, Heard};
 use lab_core::clock::{Clock, SystemClock};
 use lab_core::event::{Body, Event, Source};
-use lab_core::experiment::{Arm, Claude, Conversation, Workload};
+use lab_core::experiment::{Arm, Claude, Conversation, Process as Processes, Workload};
 use lab_core::private::scrub;
 use lab_core::run::{Cache, Outcome};
 use lab_core::task::Task;
@@ -56,6 +57,8 @@ const LEAVE: Duration = Duration::from_secs(10);
 const MOST_FAILURES: u32 = 3;
 /// What the names of the files of Claude Code begin with.
 const HOOKS: &str = "hooks.jsonl";
+/// Where the plugins are, in the folder of the session.
+const PLUGINS: &str = "plugins";
 
 /// Where the facts are said.
 const INTRODUCTION: &str = "\
@@ -97,7 +100,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
     let before = before.into_iter().find(|(_, state)| state.order == which.order && state.arm == which.arm);
     let arm_of = &here.loaded.arms[arm].arm;
     let claude = here.loaded.claude(arm);
-    let Workload::Long { tasks: wanted, for_s, cuts_s, facts, .. } = &here.loaded.experiment.workload else {
+    let Workload::Long { tasks: wanted, for_s, cuts_s, facts, pieces, .. } = &here.loaded.experiment.workload else {
         bail!("this is no long session");
     };
     let mut works = Vec::new();
@@ -111,6 +114,8 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
     let version = cc_host::environment::version(&program.to_string_lossy());
     let mut environment = here.environment();
     environment.claude = Some(setup::describe(&claude, arm_of, version, &here.lab.sealer()?)?);
+    let plugins = here.loaded.plugins(arm)?;
+    plugins::note(&mut environment, &plugins);
     let (going, mut state) = match before {
         Some((folder, mut state)) => {
             if state.tasks != prints {
@@ -144,6 +149,8 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
                 introduced: *facts == 0,
                 ran_ms: 0.0,
                 processes: 0,
+                cpu_ms: 0.0,
+                cpu_of: 0,
                 cuts: 0,
                 stops: 0,
                 lost: 0,
@@ -160,6 +167,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
                 let bytes = std::fs::read(file).with_context(|| format!("{} cannot be read", file.display()))?;
                 files::put(&state.place.join("work"), Path::new(name), &bytes, 0o644)?;
             }
+            plugins::put(&plugins, &state.place.join(PLUGINS))?;
             (going, state)
         }
     };
@@ -174,7 +182,9 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
         here,
         arm: arm_of,
         claude: &claude,
+        plugins: &plugins,
         tasks: &works,
+        most: *pieces,
         for_ms: for_s * 1e3,
         cuts_ms: cuts_s.iter().map(|cut| cut * 1e3).collect(),
         facts: *facts,
@@ -214,7 +224,10 @@ struct Session<'a> {
     here: &'a Here<'a>,
     arm: &'a Arm,
     claude: &'a Claude,
+    plugins: &'a [Plugin],
     tasks: &'a [Task],
+    /// How many pieces at most, if somebody said it.
+    most: Option<u32>,
     for_ms: f64,
     cuts_ms: Vec<f64>,
     facts: u32,
@@ -279,7 +292,8 @@ impl Session<'_> {
             }
             if self.state.current.is_none() {
                 // Without a piece there is nothing to say, however slow everything is.
-                if self.state.pieces > 0 && self.ran_ms() >= self.for_ms {
+                let is_late = self.state.pieces > 0 && self.ran_ms() >= self.for_ms;
+                if is_late || self.most.is_some_and(|most| self.state.pieces >= most) {
                     return Ok(Ok(None));
                 }
                 if self.left().is_some_and(|left| left <= 0.0) {
@@ -414,6 +428,9 @@ impl Session<'_> {
         if !self.is_one() {
             self.end_process(false)?;
             self.forget();
+        } else if self.claude.process == Some(Processes::Each) {
+            // The next one takes the conversation up.
+            self.end_process(false)?;
         }
         self.state.pieces = number;
         self.state.current = Some(Current {
@@ -422,6 +439,7 @@ impl Session<'_> {
             before,
             repositories,
             from_ms: self.ran_ms(),
+            first_request_ms: None,
             spent_ms: 0.0,
             cuts: 0,
             announced: false,
@@ -487,7 +505,7 @@ impl Session<'_> {
         let place = self.folder_of(current.number);
         let mut deaths = 0;
         let (outcome, end) = loop {
-            let since = Instant::now();
+            let (since, wanted) = (Instant::now(), SystemClock.now());
             let began = self.start_process()?;
             self.hears().again();
             let goes_on = std::mem::replace(&mut current.announced, true);
@@ -516,6 +534,8 @@ impl Session<'_> {
             self.count();
             {
                 let heard = self.hears();
+                let asked = heard.asked.map(|at| at.since(wanted).as_secs_f64() * 1e3);
+                current.first_request_ms = current.first_request_ms.or(asked);
                 current.requests += heard.requests;
                 current.compactions += heard.compactions;
             }
@@ -612,6 +632,7 @@ impl Session<'_> {
             compactions: current.compactions,
             context_tokens: heard.context_tokens,
             rss_bytes: heard.rss_bytes.filter(|_| delivered),
+            first_request_ms: current.first_request_ms,
         };
         drop(heard);
         jsonl::Writer::open(self.going.folder.join(state::PIECES))?.write(&piece)?;
@@ -749,6 +770,7 @@ impl Session<'_> {
             self.state.session.clear();
         }
         let (work, url) = (self.work(), self.server.as_ref().map(cc_sim::Server::url));
+        let plugins: Vec<_> = self.plugins.iter().map(|one| self.state.place.join(PLUGINS).join(&one.name)).collect();
         let own = Own {
             work: &work,
             next_to_it: &self.state.place,
@@ -757,6 +779,7 @@ impl Session<'_> {
             budget_usd: self.left().map(|left| left.max(0.0001)),
             goes_on: true,
             servers: None,
+            plugins: &plugins,
         };
         let mut setup = Setup::new(self.claude, self.arm, &own)?;
         if self.state.session.is_empty() {
@@ -844,6 +867,11 @@ impl Session<'_> {
         let left = process.survivors.end();
         // Whoever is stopped can still say what it had spent.
         self.count_from(&process.base);
+        let cpu_ms = self.hears().cpu_ms.take();
+        if let Some(cpu_ms) = cpu_ms {
+            self.state.cpu_ms += cpu_ms;
+            self.state.cpu_of += 1;
+        }
         // Anybody could write there, and only what a hook sees is taken.
         let hooks = jsonl::read_all::<Event>(&process.hooks).map(|(all, _)| all).unwrap_or_default();
         process.recorder.record_all(hooks.into_iter().filter(|event| event.source == Source::Hook))?;
@@ -960,8 +988,17 @@ impl Session<'_> {
         found.metric("cuts", self.state.cuts as f64);
         found.metric("lab_stops", f64::from(self.state.stops));
         found.metric("processes", f64::from(self.state.processes));
+        let everybody = self.state.cpu_of == self.state.processes;
+        let cpu_ms = Observed::from_option(
+            everybody.then_some(self.state.cpu_ms),
+            "a process of Claude Code ended without anybody seeing how much processor it had used",
+        );
+        found.metrics.insert("claude_cpu_ms".to_owned(), cpu_ms);
         found.metric("sessions_lost", f64::from(self.state.lost));
         found.problems = problems(&all, None, self.claude, &self.state.environment);
+        if self.claude.plugins.is_some() {
+            found.problems.extend(plugins::wrong(self.plugins, &all));
+        }
         for one in self.state.environment.differences(now, &[]) {
             found.problems.push(format!("{} was {} at the beginning and {} at the end", one.what, one.one, one.other));
         }

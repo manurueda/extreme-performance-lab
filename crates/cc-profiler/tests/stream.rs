@@ -212,6 +212,27 @@ fn the_names_of_the_tools_are_bounded() {
 }
 
 #[test]
+fn a_session_says_which_plugins_somebody_gave_it() {
+    let started = |more: &str| {
+        let line =
+            format!(r#"{{"type": "system", "subtype": "init", "claude_code_version": "2.1.358", "tools": []{more}}}"#);
+        let (events, _) = read(&line);
+        match events.into_iter().next().map(|event| event.body) {
+            Some(Body::SessionStarted(session)) => (session.plugins, session.plugin_names, session.plugin_errors),
+            other => panic!("{other:?}"),
+        }
+    };
+    let built = r#"{"name": "built", "path": "builtin", "source": "built@builtin"}"#;
+    let ours = r#"{"name": "tidy", "path": "/somewhere/tidy", "source": "tidy@inline"}"#;
+    let both = format!(r#", "plugins": [{built}, {ours}], "plugin_errors": [{{"plugin": "tidy", "type": "x"}}]"#);
+    assert_eq!(started(&both), (Some(2), Some(vec!["tidy".to_owned()]), Some(1)));
+    assert_eq!(started(&format!(r#", "plugins": [{built}]"#)), (Some(1), Some(Vec::new()), None));
+    // Not saying it is not the same as having none, and neither is saying it badly.
+    assert_eq!(started(""), (None, None, None));
+    assert_eq!(started(r#", "plugins": [{"path": "/x"}]"#), (Some(1), None, None));
+}
+
+#[test]
 fn an_agent_that_somebody_waited_for_ends_with_its_tool() {
     let text = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{}}]}}
 {"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"t1","task_type":"local_agent"}

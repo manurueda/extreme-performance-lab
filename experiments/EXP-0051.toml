@@ -1,0 +1,55 @@
+# Cost: 20 runs of six tasks each, one after another in the same conversation. The money is about six times `cost_usd` of
+# the same tasks in EXP-0001 for each run, and more towards the end, because the conversation grows.
+# Synthetic: that so many tasks come one after another to the same conversation. The tasks and the service are real.
+# Without a real model, EXP-P21 says what starting and taking up a conversation costs by itself.
+id = "EXP-0051"
+title = "One process that stays, or a new one that takes up the conversation"
+line = "runtime"
+hypothesis = "With a real model, what a new process adds to each task is what it takes to start and read the conversation, which is little next to the task. If the beginning of the request is no longer the same after `--resume`, the cache of the service is lost too, and that costs far more."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "Tasks that come back are easier for whoever remembers them. It is so in both arms",
+]
+rollback = "Start a new process for each message, with `claude -p --resume`."
+
+[workload]
+kind = "long"
+tasks = ["EP-01", "EP-03", "EP-07"]
+for_s = 28800
+pieces = 6
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "piece_tvc_ms_p50"
+secondary = [
+  "piece_first_request_ms_p50",
+  "pieces_accepted",
+  "cache_share",
+  "cost_usd",
+  "ttft_ms_p50",
+  "sessions_lost",
+  "piece_rss_bytes",
+  "claude_cpu_ms",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "a new process for each task"
+role = "baseline"
+claude = { process = "each" }
+
+[[arm]]
+name = "one that stays"
+claude = { process = "one" }

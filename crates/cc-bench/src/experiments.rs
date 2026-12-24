@@ -1,5 +1,6 @@
 //! Where the experiments and the suites of a lab are, and one of them with all that it needs.
 
+use crate::claude::plugins::{self, Plugin};
 use crate::tasks;
 use anyhow::{Context, Result, bail};
 use lab_core::experiment::{Claude, Experiment, Workload};
@@ -50,6 +51,8 @@ pub struct Loaded {
     pub tasks: Vec<Task>,
     /// The time that it says for a run. If it does not, that of the task counts.
     pub timeout_s: Option<f64>,
+    /// The folders of `plugins` in `lab.toml`.
+    pub plugins: Vec<PathBuf>,
 }
 
 /// The files with an experiment, in order. Only those right in `experiments/`, where `cc-report` and `cc-lab` look too:
@@ -127,7 +130,7 @@ impl Loaded {
             Workload::Claude { tasks, .. } => tasks.iter().map(|id| tasks::find(lab, id)).collect::<Result<_>>()?,
             _ => Vec::new(),
         };
-        let loaded = Self { experiment, folder, arms, tasks, timeout_s };
+        let loaded = Self { experiment, folder, arms, tasks, timeout_s, plugins: lab.plugins() };
         loaded.files_are_there(&mut problems);
         if let Workload::Long { tasks, .. } = &loaded.experiment.workload {
             // Its Claude Code is there before any piece, and gets its servers when it starts.
@@ -151,10 +154,20 @@ impl Loaded {
         claude.mcp_config.iter_mut().for_each(whole);
         claude.simulate.iter_mut().for_each(whole);
         claude.sdk.iter_mut().map(|sdk| &mut sdk.folder).for_each(whole);
+        // `@NAME` is one of `lab.toml`.
+        let folders = claude.plugins.iter_mut().flatten();
+        folders.filter(|folder| !folder.to_string_lossy().starts_with('@')).for_each(whole);
         claude.session.iter_mut().flat_map(|session| &mut session.before).for_each(whole);
         // A name without folders is looked for in the PATH.
         claude.program.iter_mut().filter(|program| program.components().count() > 1).for_each(whole);
         claude
+    }
+
+    /// The plugins that an arm says, read now. The error says which one nobody can give to Claude Code, and why.
+    pub fn plugins(&self, arm: usize) -> Result<Vec<Plugin>> {
+        let said = self.claude(arm).plugins.unwrap_or_default();
+        let name = &self.arms[arm].arm.name;
+        plugins::of(&said, &self.plugins).with_context(|| format!("the plugins of the arm `{name}`"))
     }
 
     /// The scenario of our provider for a program that starts Claude Code by itself, with its whole path.
@@ -205,6 +218,14 @@ impl Loaded {
                 if !file.is_file() {
                     problems.push(format!("the arm `{}` needs {}, which is not there", one.arm.name, file.display()));
                 }
+            }
+            let reads_user = claude.setting_sources.as_ref().is_none_or(|all| all.iter().any(|one| one == "user"));
+            if claude.plugins.is_some() && claude.simulate.is_none() && reads_user {
+                problems.push(format!(
+                    "the arm `{}` has `plugins` and reads the settings of whoever measures, that can bring others: say \
+                     `setting_sources` without `user`",
+                    one.arm.name
+                ));
             }
             let named = one.arm.env.keys();
             for name in named.filter(|name| ["CLAUDE_CODE_EFFORT_LEVEL", "ANTHROPIC_MODEL"].contains(&name.as_str())) {

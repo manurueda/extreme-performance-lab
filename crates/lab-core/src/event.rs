@@ -409,6 +409,12 @@ pub struct SessionStarted {
     pub agents: Option<u64>,
     /// How many plugins it has.
     pub plugins: Option<u64>,
+    /// Their names, without those that Claude Code brings. Only if the source says them all.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin_names: Option<Vec<String>>,
+    /// How many things of its plugins could not be loaded.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin_errors: Option<u64>,
 }
 
 /// What Claude Code says of a session at its end.

@@ -1,0 +1,61 @@
+# Cost: 40 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same tasks
+# in EXP-0001. **First say which plugins are yours**, with their folders in `lab.toml`:
+#     plugins = ["../my-plugins/one", "../my-plugins/another"]
+# Until then `plan` says that the second arm has none to load, and `run` begins nothing.
+# Synthetic: nothing. The plugins are those of whoever measures, so what comes out is of them and of nobody else.
+id = "EXP-0050"
+title = "Without plugins, or with the ones that you use"
+line = "configuration"
+hypothesis = "Each plugin puts the descriptions of its commands, skills and agents in front of the model in every request, and its hooks and servers start with the session. A few should cost less than what a task varies by itself. Many can make it slower and dearer, unless one of them is what the task needed."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "With a real task a plugin can also change what Claude does, for better or worse, and that is in the same number",
+  "A plugin that does something outside of the copy of the task does it here too: look at its hooks before",
+  "They are loaded from their folder and not installed, so what is kept between sessions begins empty",
+]
+rollback = "Disable the plugin with /plugin."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-05"]
+
+# Without the settings of the user, because those can bring plugins that no arm has said.
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "tokens_per_accepted",
+  "cache_share",
+  "first_request_ms",
+  "phase_hooks_ms",
+  "phase_runtime_ms",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "no plugins"
+role = "baseline"
+claude = { plugins = [] }
+
+[[arm]]
+name = "all of yours"
+claude = { plugins = ["@*"] }
+
+# To know which one it is, give each its own arm, with the name that its `plugin.json` has:
+# [[arm]]
+# name = "only one of them"
+# claude = { plugins = ["@its-name"] }

@@ -12,6 +12,7 @@ use lab_stats::effects::{Effect, Observation, effects};
 use lab_stats::{Bootstrap, design};
 use lab_store::{Store, Which};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 /// What a factorial says.
 #[derive(Debug, Clone, Serialize)]
@@ -82,6 +83,8 @@ pub fn factorial(
         })
         .collect();
     let levels: Vec<usize> = definition.factors.iter().map(|factor| factor.levels.len()).collect();
+    let (seen, observations) = only_what_was_seen(&levels, observations);
+    let levels: Vec<usize> = seen.iter().map(|(_, levels)| levels.len()).collect();
     let more = report.more_is_better;
     let bootstrap = bootstrap.with_confidence(definition.decision.confidence);
     let (found, why_not) = match effects(&levels, &observations, together, &bootstrap) {
@@ -95,8 +98,9 @@ pub fn factorial(
                 .of
                 .iter()
                 .map(|&(factor, level)| {
-                    let factor = &definition.factors[factor];
-                    format!("{} = {}", factor.name, factor.levels[level].name)
+                    let (factor, levels) = &seen[factor];
+                    let factor = &definition.factors[*factor];
+                    format!("{} = {}", factor.name, factor.levels[levels[level]].name)
                 })
                 .collect();
             let up = match (effect.ratio.low > 1.0, effect.ratio.high < 1.0) {
@@ -114,6 +118,18 @@ pub fn factorial(
         .collect::<Vec<_>>();
 
     let mut notes = Vec::new();
+    let is_seen = |at: usize, level: usize| seen.iter().any(|(of, levels)| *of == at && levels.contains(&level));
+    let unseen: Vec<String> = definition
+        .factors
+        .iter()
+        .enumerate()
+        .flat_map(|(at, factor)| factor.levels.iter().enumerate().map(move |(level, one)| (at, level, factor, one)))
+        .filter(|(at, level, ..)| *level > 0 && !is_seen(*at, *level))
+        .map(|(.., factor, one)| format!("{} = {}", factor.name, one.name))
+        .collect();
+    if !unseen.is_empty() {
+        notes.push(format!("without one accepted run, and so in no effect: {}", unseen.join(", ")));
+    }
     let failed: usize = report.arms.iter().map(|arm| arm.side.runs - arm.side.accepted).sum();
     if failed > 0 {
         notes.push(format!("not accepted, and so in no effect: {}. They are below", say::many(failed, "run")));
@@ -154,6 +170,30 @@ pub fn factorial(
         notes,
         report,
     })
+}
+
+/// The factors that can say something, each with the levels that have some measurement, and the measurements with the
+/// places in those lists. A level can be missing whole: it only runs if somebody asks, or what it needs is not here. If the
+/// first level of a factor is missing there is nothing to compare with, and all stays as it is.
+fn only_what_was_seen(
+    levels: &[usize],
+    mut observations: Vec<Observation>,
+) -> (Vec<(usize, Vec<usize>)>, Vec<Observation>) {
+    let there = |factor: usize| {
+        let seen: BTreeSet<usize> = observations.iter().map(|one| one.levels[factor]).collect();
+        (factor, seen.into_iter().collect::<Vec<_>>())
+    };
+    let seen: Vec<_> = (0..levels.len()).map(there).collect();
+    let compares = seen.iter().any(|(_, levels)| levels.len() > 1);
+    if !compares || seen.iter().any(|(_, levels)| levels.first() != Some(&0)) {
+        return (levels.iter().map(|all| (0..*all).collect()).enumerate().collect(), observations);
+    }
+    let seen: Vec<_> = seen.into_iter().filter(|(_, levels)| levels.len() > 1).collect();
+    for one in &mut observations {
+        let place = |(factor, levels): &(usize, Vec<usize>)| levels.binary_search(&one.levels[*factor]).unwrap_or(0);
+        one.levels = seen.iter().map(place).collect();
+    }
+    (seen, observations)
 }
 
 /// The combination that is the most times better than the baseline, if one is better, in the tasks to develop with if
@@ -217,5 +257,24 @@ impl Factorial {
         }
         doc.table(&say::heading(self.dataset, "Every combination"), table);
         doc
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_that_nobody_ran_takes_nothing_from_the_others() {
+        let one = |levels: &[usize]| Observation { levels: levels.into(), task: String::new(), block: 1, value: 1.0 };
+        // Two of the three levels of the first factor, one of the second, and all of the third.
+        let some = vec![one(&[0, 0, 0]), one(&[2, 0, 1]), one(&[0, 0, 1])];
+        let (seen, moved) = only_what_was_seen(&[3, 2, 2], some);
+        assert_eq!(seen, [(0, vec![0, 2]), (2, vec![0, 1])]);
+        assert_eq!(moved.iter().map(|one| one.levels.clone()).collect::<Vec<_>>(), [[0, 0], [1, 1], [0, 1]]);
+        // Without the usual one there is nothing to compare the others with.
+        let (seen, moved) = only_what_was_seen(&[2, 2], vec![one(&[1, 0]), one(&[1, 1])]);
+        assert_eq!(seen, [(0, vec![0, 1]), (1, vec![0, 1])]);
+        assert_eq!(moved[1].levels, [1, 1]);
     }
 }

@@ -181,6 +181,9 @@ enum Probe {
         /// Yes, open windows. They take the keyboard, so do not type until it is over
         #[arg(long)]
         open_windows: bool,
+        /// Opens nothing, and only says whether all of --only are installed and there is a screen: it ends with 0 or 1
+        #[arg(long, conflicts_with = "open_windows")]
+        installed: bool,
         /// How many times each one is started
         #[arg(long, default_value_t = 5)]
         rounds: u32,
@@ -634,8 +637,27 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
             show_all(&measures, json)?;
             Ok(answer(&measures))
         }
-        Probe::Terminals { open_windows, rounds, times, round_trips, only, ways, windows, late_ms, source } => {
+        Probe::Terminals {
+            open_windows,
+            installed,
+            rounds,
+            times,
+            round_trips,
+            only,
+            ways,
+            windows,
+            late_ms,
+            source,
+        } => {
             let here = what_is_here(&only)?;
+            if installed {
+                let (_, mut missing) = terminals::chosen(&only);
+                if !terminals::has_screen() {
+                    missing.push(terminals::NO_SCREEN.to_owned());
+                }
+                println!("{}", if missing.is_empty() { here } else { missing.join(", ") });
+                return Ok(if missing.is_empty() { ExitCode::SUCCESS } else { NO });
+            }
             if windows.iter().any(|count| !(1..=windows::MOST).contains(count)) {
                 bail!("a level has from 1 to {} windows", windows::MOST);
             }

@@ -139,6 +139,16 @@ fn tool_names(tools: &Value) -> Vec<String> {
     names.filter(|name| !name.is_empty() && name.chars().count() <= LONGEST).take(MOST).collect()
 }
 
+/// The names of the plugins that somebody gave it, without those that it brings. Nothing if it does not say all of them.
+fn plugin_names(plugins: &Value) -> Option<Vec<String>> {
+    const MOST: usize = 512;
+    let all = plugins.as_array().filter(|all| all.len() <= MOST)?;
+    let brought = |one: &&Value| {
+        one["path"] == "builtin" || one["source"].as_str().is_some_and(|source| source.ends_with("@builtin"))
+    };
+    all.iter().filter(|one| !brought(one)).map(|one| name(&one["name"])).collect()
+}
+
 fn count(value: &Value) -> Option<u64> {
     value.as_array().map(|all| all.len() as u64)
 }
@@ -556,6 +566,8 @@ impl Parser {
                     skills: count(&line["skills"]),
                     agents: count(&line["agents"]),
                     plugins: count(&line["plugins"]),
+                    plugin_names: plugin_names(&line["plugins"]),
+                    plugin_errors: count(&line["plugin_errors"]),
                 };
                 say(&names, at, Body::SessionStarted(started));
                 for server in line["mcp_servers"].as_array().into_iter().flatten() {

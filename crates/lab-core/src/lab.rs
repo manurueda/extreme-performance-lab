@@ -35,6 +35,10 @@ pub struct Config {
     pub approvers: Vec<String>,
     /// More folders with tasks, that stay on this computer: those of private projects.
     pub private_fixtures: Vec<PathBuf>,
+    /// Folders with a plugin of Claude Code each, for experiments that say `plugins = ["@*"]` or `["@NAME"]`: those that
+    /// somebody uses, to know what they cost. Nobody installs them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub plugins: Vec<PathBuf>,
     /// How long things are kept.
     pub keep: Keep,
     /// Who can open what is put away encrypted: `age1…`.
@@ -115,6 +119,11 @@ impl Lab {
     pub fn fixtures(&self) -> Vec<PathBuf> {
         let ours = std::iter::once(self.root.join("fixtures"));
         ours.chain(self.config.private_fixtures.iter().map(|folder| self.root.join(folder))).collect()
+    }
+
+    /// The plugins of whoever measures.
+    pub fn plugins(&self) -> Vec<PathBuf> {
+        self.config.plugins.iter().map(|folder| self.root.join(folder)).collect()
     }
 
     /// What was decided.

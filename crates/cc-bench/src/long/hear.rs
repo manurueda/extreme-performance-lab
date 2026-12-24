@@ -32,6 +32,8 @@ pub struct Heard {
     last: Instant,
     /// Whether anything came at all.
     pub anything: bool,
+    /// When the first request of the main agent left.
+    pub asked: Option<Stamp>,
     /// When the first event of an answer came.
     pub first: Option<Stamp>,
     /// Requests of the main agent that were answered.
@@ -42,6 +44,8 @@ pub struct Heard {
     pub context_tokens: Option<u64>,
     /// The last look at the program and all that it has started.
     pub rss_bytes: Option<u64>,
+    /// The processor time of the program and all that it has started, since it began.
+    pub cpu_ms: Option<f64>,
     /// What each session last said that it had used.
     pub said: BTreeMap<String, Used>,
 }
@@ -54,27 +58,31 @@ impl Default for Heard {
             agents: BTreeSet::new(),
             last: Instant::now(),
             anything: false,
+            asked: None,
             first: None,
             requests: 0,
             compactions: 0,
             context_tokens: None,
             rss_bytes: None,
+            cpu_ms: None,
             said: BTreeMap::new(),
         }
     }
 }
 
 impl Heard {
-    /// Somebody asks for something else now. What the sessions have used is not of one question.
+    /// Somebody asks for something else now. What the sessions and the process have used is not of one question.
     pub fn again(&mut self) {
-        let (said, rss_bytes) = (std::mem::take(&mut self.said), self.rss_bytes);
-        *self = Self { said, rss_bytes, ..Self::default() };
+        let (said, rss_bytes, cpu_ms) = (std::mem::take(&mut self.said), self.rss_bytes, self.cpu_ms);
+        *self = Self { said, rss_bytes, cpu_ms, ..Self::default() };
     }
 
     /// Takes note of an event.
     pub fn hear(&mut self, event: &Event) {
         if let Body::ProcessSample(sample) = &event.body {
             self.rss_bytes = sample.rss_bytes;
+            // One that somebody left without waiting for it takes its time away with it.
+            self.cpu_ms = self.cpu_ms.into_iter().chain(sample.cpu_ms).reduce(f64::max);
         }
         if event.source != Source::Cli {
             return;
@@ -82,7 +90,10 @@ impl Heard {
         self.last = Instant::now();
         self.anything = true;
         match &event.body {
-            Body::RequestStarted { .. } if event.main_agent() => self.asking = true,
+            Body::RequestStarted { .. } if event.main_agent() => {
+                self.asking = true;
+                self.asked.get_or_insert(event.at);
+            }
             Body::RequestFirstEvent if event.main_agent() => _ = self.first.get_or_insert(event.at),
             Body::RequestFinished(request) if event.main_agent() => {
                 self.asking = false;
@@ -139,7 +150,7 @@ impl Heard {
 mod tests {
     use super::*;
     use lab_core::clock::{Clock, ManualClock};
-    use lab_core::event::SessionFinished;
+    use lab_core::event::{ProcessSample, SessionFinished};
 
     #[test]
     fn what_ends_late_of_the_piece_before_is_not_the_end_of_this_one() {
@@ -180,7 +191,13 @@ mod tests {
         heard.hear(&agent);
         heard.last -= QUIET;
         assert!(heard.delivered().is_some());
+        assert_eq!(heard.asked, Some(clock.now()));
+        for cpu_ms in [30.0, 20.0] {
+            let sample = ProcessSample { cpu_ms: Some(cpu_ms), rss_bytes: Some(7), ..ProcessSample::default() };
+            heard.hear(&Event::new(clock.now(), Source::Harness, Body::ProcessSample(sample)));
+        }
         heard.again();
+        assert_eq!((heard.asked, heard.cpu_ms, heard.rss_bytes), (None, Some(30.0), Some(7)));
         heard.last -= QUIET;
         assert_eq!(heard.delivered(), None);
     }

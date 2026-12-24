@@ -1,0 +1,22 @@
+# A conversation that gets one small message after another: each one is one command, which is the work, and its end.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "the piece is done"
+expected = true
+when = { agent = "main", after_tool = "Bash" }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }
+
+[[rule]]
+name = "a piece"
+expected = true
+when = { agent = "main", text = "piece of work" }
+answer = [
+  { tool = "Bash", input = { command = 'cd "$(ls -d ${dir}/piece-* | tail -1)" && echo done > work.txt', description = "The work" } },
+]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }

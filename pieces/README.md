@@ -19,11 +19,13 @@ A lab inside of the lab, for what costs no money: what a piece takes, such as a 
 | [EXP-P13](experiments/EXP-P13.toml) | More and more agents at once in one session | runtime | `tvc_ms` |
 | [EXP-P14](experiments/EXP-P14.toml) | Several sessions at once, each with a server of MCP, or with one that they share | mcp | `tvc_ms` |
 | [EXP-P15](experiments/EXP-P15.toml) | Ten files written, with a hook that Claude waits for, or not | runtime | `tvc_ms` |
-| [EXP-P16](experiments/EXP-P16.toml) | Without a person, in a terminal, or through the Agent SDK | runtime | `tvc_ms` |
+| [EXP-P16](experiments/EXP-P16.toml) | What Claude Code prints: a stream, text, JSON, a terminal, or the Agent SDK | runtime | `tvc_ms` |
 | [EXP-P17](experiments/EXP-P17.toml) | One server of MCP by stdio, by HTTP, and with several processes behind the proxy | mcp | `round_ms` |
 | [EXP-P18](experiments/EXP-P18.toml) | A server of MCP as it is, the same one well configured, and one written again in Rust | mcp | `round_ms` |
+| [EXP-P20](experiments/EXP-P20.toml) | Without plugins, with one that is empty, and with five that bring something | configuration | `tvc_ms` |
+| [EXP-P21](experiments/EXP-P21.toml) | Ten messages to a process that stays, or a new process for each one | runtime | `piece_first_request_ms_p50` |
 
-EXP-P10 to EXP-P16 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
+EXP-P10 to EXP-P16, EXP-P20 and EXP-P21 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
 
 ## Running them
 

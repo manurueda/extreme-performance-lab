@@ -1,0 +1,60 @@
+# Cost: 45 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens.
+# Synthetic: the provider, which is ours and answers at once, and the plugins, which we wrote for this and are small. The
+# tokens are an estimate of our provider, from the bytes that Claude Code sends. Claude Code is the real one, and loads
+# them as it would any other.
+id = "EXP-P20"
+title = "Without plugins, with one that is empty, and with five that bring something"
+line = "configuration"
+hypothesis = "A plugin with nothing but its manifest is one file more to read, and nobody notices. Commands, skills and profiles of agents are read at the start and put their descriptions in front of the model, and a hook starts a program each time. With five small ones it should still be less than a tenth of a second."
+impact = "low"
+owner = "manurueda"
+risks = [
+  "The plugins that people use are larger, and some start a server of MCP: EXP-0050 measures those of whoever runs it",
+  "They are loaded from a folder with `--plugin-dir`, and an installed one is looked for in another place",
+]
+rollback = "Nothing to undo: nobody installs them."
+
+[workload]
+kind = "claude"
+tasks = ["SIM-01"]
+
+[workload.claude]
+simulate = "../files/one-word.toml"
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = ["success_rate", "first_request_ms", "phase_runtime_ms", "phase_hooks_ms", "input_tokens"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 15
+warmup = 1
+timeout_s = 120.0
+
+[[arm]]
+name = "no plugins"
+role = "baseline"
+claude = { plugins = [] }
+
+[[arm]]
+name = "an empty one"
+claude = { plugins = ["../files/plugins/empty"] }
+
+[[arm]]
+name = "five that bring something"
+
+[arm.claude]
+plugins = [
+  "../files/plugins/empty",
+  "../files/plugins/commands",
+  "../files/plugins/skills",
+  "../files/plugins/agents",
+  "../files/plugins/hook",
+]

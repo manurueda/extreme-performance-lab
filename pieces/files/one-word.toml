@@ -1,0 +1,24 @@
+# One command, which is the work, and the end. Without `usage`, the tokens are what our provider estimates from what Claude
+# Code sends, so they grow with what a plugin puts in front of the model.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "the work"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Bash", input = { command = "echo done > work.txt", description = "The work" } },
+]
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main" }
+answer = [
+  { text = "It is done." },
+]

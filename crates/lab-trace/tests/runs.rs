@@ -81,6 +81,7 @@ fn one_agent() {
     );
     for (name, expected) in [
         ("tvc_ms", 14000.0),
+        ("first_request_ms", 1000.0),
         ("first_delivery_ms", 12100.0),
         ("validation_ms", 1800.0),
         ("input_tokens", 110.0),

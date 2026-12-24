@@ -407,6 +407,27 @@ fn windows_are_only_opened_for_whoever_asks() {
     assert_eq!(run(&["probe", "terminals", "--only", "xterm"]).status.code(), Some(2));
 }
 
+/// Whoever runs an experiment asks this before each terminal, and leaves out what is missing.
+#[test]
+fn whether_a_terminal_is_installed_is_asked_without_opening_it() {
+    let folder = a_terminal_that_nobody_sees();
+    let ask = |only: &str| {
+        let mut command = program();
+        command.args(["probe", "terminals", "--installed", "--only", only]);
+        let path = std::env::join_paths([folder.path(), Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
+        let output = command.env("PATH", path).env("DISPLAY", ":no-such-screen").output().unwrap();
+        (output.status.code(), String::from_utf8(output.stdout).unwrap())
+    };
+    let (code, said) = ask("alacritty");
+    assert!(code == Some(0) || (code == Some(1) && said.contains("alacritty: not installed")), "{code:?} {said}");
+    // On a Mac an application is looked for by its identifier, so this one that is only a program is not one.
+    if cfg!(target_os = "linux") {
+        assert_eq!(ask("rio").0, Some(0));
+        assert_eq!(ask("rio,apple-terminal"), (Some(1), "apple-terminal: not installed\n".to_owned()));
+    }
+    assert_eq!(ask("xterm").0, Some(2));
+}
+
 #[test]
 fn the_renderer_is_compared_with_nothing() {
     let all = measures(&good(run(&["probe", "render", "--json", "--times", "1", "--bytes", "200000", "--seed", "4"])));

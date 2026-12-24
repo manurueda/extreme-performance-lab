@@ -482,3 +482,65 @@ fn a_program_that_does_not_say_what_decides_does_not_run_for_hours() {
         assert_eq!(lab.records().len(), 3, "it ends after three");
     }
 }
+
+#[test]
+fn what_is_too_much_runs_if_somebody_asks_and_what_is_missing_is_left_out() {
+    let lab = Lab::new();
+    let line = r#"{"v":1,"probe":"some.probe","metrics":{"tls_ms":{"unit":"ms","samples":[2]}}}"#;
+    lab.write("probe.sh", &format!("echo '{line}'\n"));
+    lab.write("needs.sh", "echo looking; [ \"$1\" != pine ] || { echo \"$1: not installed\"; exit 1; }\n");
+    experiment(
+        &lab,
+        "EXP-0004",
+        r#"
+        metrics = { primary = "tls_ms" }
+        schedule = { blocks = 2 }
+        [workload]
+        kind = "probe"
+        command = ["sh", "probe.sh", "{terminal}", "{windows}"]
+        needs = ["sh", "needs.sh", "{terminal}"]
+        [[factor]]
+        name = "terminal"
+        levels = [{ name = "oak", vars = { terminal = "oak" } }, { name = "pine", vars = { terminal = "pine" } }]
+        [[factor]]
+        name = "windows"
+        levels = [
+          { name = "1 window", vars = { windows = "1" } },
+          { name = "5 windows", vars = { windows = "5" } },
+          { name = "100 windows", vars = { windows = "100" }, if_asked = true },
+        ]
+        "#,
+    );
+    let runs = |words: &[&str]| {
+        let (code, plan, why) = lab.bench(&[&["--json", "plan", "EXP-0004"], words].concat());
+        assert_eq!(code, Some(0), "{why}");
+        serde_json::from_str::<serde_json::Value>(&plan).unwrap()["runs"].as_u64().unwrap()
+    };
+    assert_eq!(runs(&[]), 8);
+    assert_eq!(runs(&["--with", "100 windows"]), 12);
+    assert_eq!(runs(&["--with", "oak + 100 windows"]), 10);
+    // Whoever names one has asked for it.
+    assert_eq!(runs(&["--only", "oak + 100 windows"]), 2);
+    let (_, plan, _) = lab.bench(&["plan", "EXP-0004"]);
+    assert!(plan.contains("only if somebody asks, and not in here: --with \"100 windows\""), "{plan}");
+    let (code, _, why) = lab.bench(&["plan", "EXP-0004", "--with", "5 windows"]);
+    assert!(code == Some(2) && why.contains("nothing of EXP-0004 waits"), "{why}");
+
+    // What is not here is said, and is no failure.
+    let (code, said, _) = lab.bench(&["run", "EXP-0004"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("4 runs, 4 accepted"), "{said}");
+    assert!(said.contains("`pine + 5 windows` was left out: pine: not installed"), "{said}");
+    let arms = || lab.records().into_iter().map(|one| one.arm).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(arms().into_iter().collect::<Vec<_>>(), ["oak + 1 window", "oak + 5 windows"]);
+    // Whoever has the memory goes on with what is missing.
+    assert_eq!(lab.bench(&["run", "EXP-0004", "--resume", "--with", "100 windows"]).0, Some(0));
+    assert_eq!((lab.records().len(), arms().contains("oak + 100 windows")), (6, true));
+
+    // Nobody goes on without knowing what is here.
+    let text = fs::read_to_string(lab.path().join("experiments/EXP-0004.toml")).unwrap();
+    let nobody = text.replace("needs = [\"sh\"", "needs = [\"no-such-program\"").replace("EXP-0004", "EXP-0005");
+    lab.write("experiments/EXP-0005.toml", &nobody);
+    let (code, _, why) = lab.bench(&["run", "EXP-0005"]);
+    assert!(code == Some(2) && why.contains("cannot be asked"), "{why}");
+}

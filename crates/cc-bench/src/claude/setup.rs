@@ -101,6 +101,20 @@ pub struct Own<'a> {
     pub goes_on: bool,
     /// The servers that its task brings.
     pub servers: Option<&'a Servers>,
+    /// The folders of the plugins that the arm says.
+    pub plugins: &'a [PathBuf],
+}
+
+/// The first arguments of Claude Code in a mode, which say what it prints. None in a terminal.
+pub(crate) fn printing(mode: Mode) -> &'static [&'static str] {
+    match mode {
+        Mode::Headless | Mode::Sdk => {
+            &["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]
+        }
+        Mode::Text => &["-p", "--output-format", "text"],
+        Mode::Json => &["-p", "--output-format", "json"],
+        Mode::Interactive => &[],
+    }
 }
 
 /// Where the program is.
@@ -127,8 +141,8 @@ impl Setup {
         let mode = claude.mode.unwrap_or_default();
         let mut arguments: Vec<OsString> = Vec::new();
         let mut say = |words: &[&str]| arguments.extend(words.iter().map(OsString::from));
+        say(printing(mode));
         if mode != Mode::Interactive {
-            say(&["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
             say(&["--permission-prompts", "none"]);
         }
         let (Some(model), Some(effort)) = (&claude.model, &claude.effort) else {
@@ -150,6 +164,9 @@ impl Setup {
         }
         if let Some(servers) = own.servers {
             say(&["--allowedTools", &servers.rules().collect::<Vec<_>>().join(",")]);
+        }
+        for folder in own.plugins {
+            say(&["--plugin-dir", folder.to_str().context("the path of a plugin is not text")?]);
         }
         if let Some(tools) = &claude.tools {
             say(&["--tools", &tools.join(",")]);
@@ -310,6 +327,7 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
         files: BTreeMap::new(),
         mcp_config: None,
         simulate: None,
+        plugins: None,
         session,
         // Where it is does not matter, and which one it is does.
         sdk: claude.sdk.clone().map(|sdk| Sdk { folder: PathBuf::new(), ..sdk }),
@@ -348,6 +366,8 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
     }
     let mode = match claude.mode.unwrap_or_default() {
         Mode::Headless => "headless",
+        Mode::Text => "text",
+        Mode::Json => "json",
         Mode::Interactive => "interactive",
         Mode::Sdk => "sdk",
     };
@@ -358,6 +378,8 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
         mode: Some(mode.to_owned()),
         permission_mode: Some(claude.permission_mode.clone().unwrap_or_else(|| PERMISSION_MODE.to_owned())),
         configuration: Some(sealer.fingerprint(serde_json::to_string(&all)?.as_bytes())),
+        // Whoever has read them says which ones there are.
+        plugins: BTreeMap::new(),
     })
 }
 
@@ -381,7 +403,16 @@ mod tests {
     }
 
     fn own<'a>(folder: &'a Path, provider: Option<&'a str>) -> Own<'a> {
-        Own { work: folder, next_to_it: folder, cold: false, provider, budget_usd: None, goes_on: false, servers: None }
+        Own {
+            work: folder,
+            next_to_it: folder,
+            cold: false,
+            provider,
+            budget_usd: None,
+            goes_on: false,
+            servers: None,
+            plugins: &[],
+        }
     }
 
     fn words(setup: &Setup) -> Vec<String> {
@@ -431,6 +462,25 @@ mod tests {
         assert_eq!((session.len(), &session[14..15]), (36, "4"));
         assert!(setup.turn(true, None).ends_with(&["--session-id".into(), session.clone().into()]));
         assert!(setup.turn(false, None).ends_with(&["--resume".into(), session.into()]));
+    }
+
+    #[test]
+    fn each_mode_prints_what_it_says_and_plugins_are_given_one_by_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let of = |mode: &str, own: &Own<'_>| {
+            words(&Setup::new(&claude(&format!("mode = \"{mode}\"")), &Arm::default(), own).unwrap())
+        };
+        let plain = own(folder.path(), None);
+        for mode in ["text", "json"] {
+            let words = of(mode, &plain);
+            assert_eq!(words[..5], ["-p", "--output-format", mode, "--permission-prompts", "none"]);
+            assert!(!words.contains(&"--include-partial-messages".to_owned()));
+        }
+        assert_eq!(of("interactive", &plain)[0], "--model");
+        let two = ["/copy/a".into(), "/copy/b".into()];
+        let words = of("headless", &Own { plugins: &two, ..plain });
+        let given: Vec<_> = words.windows(2).filter(|two| two[0] == "--plugin-dir").map(|two| &two[1]).collect();
+        assert_eq!(given, ["/copy/a", "/copy/b"]);
     }
 
     #[test]

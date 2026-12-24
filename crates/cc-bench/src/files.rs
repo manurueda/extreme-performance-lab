@@ -50,7 +50,7 @@ pub fn inside(path: &Path) -> bool {
 }
 
 /// Whether a link at `path`, in some folder, points to something of the same folder.
-fn link_stays(path: &Path, target: &Path) -> bool {
+pub(crate) fn link_stays(path: &Path, target: &Path) -> bool {
     let mut depth = path.components().count() as i64 - 1;
     target.components().all(|part| {
         match part {
