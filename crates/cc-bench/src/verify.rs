@@ -4,7 +4,7 @@
 //! worked there has ended by now. Whatever has the same name is replaced, and if it is not as it was at the beginning,
 //! that is written down. It is how somebody would pass by changing a test, and it does not work.
 
-use crate::copy::{Copy, command, files_in, open_log};
+use crate::copy::{Copy, command, files_in, hidden_files, open_log};
 use crate::files::{self, fingerprint};
 use crate::program::{self, How};
 use crate::stop::Stop;
@@ -63,12 +63,14 @@ pub struct Place<'a> {
     pub said: &'a Path,
     /// What the names of those files begin with.
     pub prefix: &'a str,
+    /// Where to put what is replaced, so that [`put_back`] finds it. Nothing: it goes.
+    pub aside: Option<&'a Path>,
 }
 
 impl<'a> Place<'a> {
     /// Right where somebody worked.
     pub fn of(copy: &'a Copy, env: &'a BTreeMap<String, String>, said: &'a Path, prefix: &'a str) -> Self {
-        Self { work: &copy.work, before: &copy.before, env, said, prefix }
+        Self { work: &copy.work, before: &copy.before, env, said, prefix, aside: None }
     }
 }
 
@@ -134,9 +136,40 @@ fn put_hidden(hidden: &Path, place: &Place<'_>) -> Result<Vec<PathBuf>> {
         if !as_before && !ours {
             replaced.push(path.clone());
         }
+        if let Some(aside) = place.aside
+            && !aside.join(&path).exists()
+            && !ours
+            && files::is_really_inside(place.work, &path)
+        {
+            let kept = aside.join(&path);
+            fs::create_dir_all(kept.parent().unwrap_or(aside))?;
+            fs::rename(&target, &kept).with_context(|| format!("{} cannot be put aside", target.display()))?;
+        }
         files::put(place.work, &path, &bytes, fs::metadata(&from)?.permissions().mode())?;
     }
     Ok(replaced)
+}
+
+/// Takes the hidden files of a task out of the folder, and puts back what was there before the checks.
+pub fn put_back(task: &Task, work: &Path, aside: &Path) -> Result<()> {
+    for path in hidden_files(task)?.into_keys() {
+        let kept = aside.join(&path);
+        let target = work.join(&path);
+        if fs::symlink_metadata(&kept).is_ok() {
+            files::remove(&target)?;
+            fs::rename(&kept, &target).with_context(|| format!("{} cannot be put back", target.display()))?;
+        } else if place_of_ours(task, &path, &target)? {
+            files::remove(&target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether what is there now is one of the hidden files, and nobody had it before.
+fn place_of_ours(task: &Task, path: &Path, target: &Path) -> Result<bool> {
+    let now = fingerprint(target);
+    let hidden = hidden_files(task)?.remove(path).unwrap_or_default();
+    Ok(now.is_some() && hidden.iter().any(|from| fingerprint(from) == now))
 }
 
 /// A name that can be that of a file.

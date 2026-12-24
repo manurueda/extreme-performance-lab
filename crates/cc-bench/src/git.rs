@@ -72,6 +72,27 @@ pub fn changed(folder: &Path, stop: &Stop) -> Result<Vec<String>> {
     Ok(said.lines().map(|line| line.get(3..).unwrap_or(line).to_owned()).collect())
 }
 
+/// Everything that has changed since a commit, as a patch in this file. What `.gitignore` leaves out is not in it.
+pub fn patch(folder: &Path, since: &str, to: &Path, stop: &Stop) -> Result<()> {
+    // With an index of its own: the one of the copy is of whoever worked there.
+    let index = tempfile::tempdir()?;
+    let with_index = || {
+        let mut git = git(folder);
+        git.env("GIT_INDEX_FILE", index.path().join("index"));
+        git
+    };
+    ask(with_index(), &["read-tree", since], stop)?;
+    ask(with_index(), &["add", "--all"], stop)?;
+    let mut diff = with_index();
+    diff.args(["diff", "--cached", "--binary", "--no-color", "--no-ext-diff", since]);
+    let (out, err) = (std::fs::File::create(to)?, tempfile::tempfile()?);
+    let ended = program::run(diff, out, err, LOCAL, stop)?;
+    if !ended.how.ok() {
+        bail!("`git diff` {}", ended.how);
+    }
+    Ok(())
+}
+
 /// Changes the files in this folder as a patch says, whether it is in a repository or not.
 pub fn apply(folder: &Path, patch: &Path, stop: &Stop) -> Result<()> {
     let mut git = git(folder);

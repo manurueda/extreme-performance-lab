@@ -13,10 +13,21 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+cc-host = { workspace = true }
+cc-profiler = { workspace = true }
+cc-prompt = { workspace = true }
+cc-sim = { workspace = true }
+cc-term = { workspace = true }
 clap = { workspace = true }
 lab-core = { workspace = true }
+lab-stats = { workspace = true }
+lab-trace = { workspace = true }
 libc = { workspace = true }
 rustix = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+toml = { workspace = true }

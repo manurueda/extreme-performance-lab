@@ -484,13 +484,22 @@ name = "cc-bench"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cc-host",
+ "cc-profiler",
+ "cc-prompt",
+ "cc-sim",
+ "cc-term",
  "clap",
  "lab-core",
+ "lab-stats",
+ "lab-trace",
  "libc",
  "rustix",
  "serde",
  "serde_json",
  "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]

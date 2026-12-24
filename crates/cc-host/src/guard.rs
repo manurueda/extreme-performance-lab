@@ -8,7 +8,7 @@ use std::io;
 use std::sync::atomic::{AtomicI32, Ordering};
 
 /// The groups that are running. A signal can come at any moment, so there are no locks here, only numbers.
-static GROUPS: [AtomicI32; 128] = [const { AtomicI32::new(0) }; 128];
+static GROUPS: [AtomicI32; 4096] = [const { AtomicI32::new(0) }; 4096];
 
 /// Ends every command that we have started when this program gets `SIGINT`, `SIGTERM` or `SIGHUP`, and then ends it with
 /// 128 plus the signal, which for Ctrl-C is 130.
@@ -52,7 +52,7 @@ impl Group {
         let free = |place: &AtomicI32| place.compare_exchange(0, number, Ordering::SeqCst, Ordering::SeqCst).is_ok();
         match GROUPS.iter().position(free) {
             Some(place) => Ok(Self { place, number }),
-            None => Err(io::Error::other("128 commands are running already")),
+            None => Err(io::Error::other("4096 commands are running already")),
         }
     }
 

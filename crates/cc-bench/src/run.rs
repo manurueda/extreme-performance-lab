@@ -1,0 +1,588 @@
+//! Runs an experiment: one place of its order after another, writing down each run when it ends, whatever its end was.
+
+use crate::claude;
+use crate::command::{self, Place};
+use crate::copy::Places;
+use crate::experiments::Loaded;
+use crate::load::{self, Climb};
+use crate::plan::{Plan, ladder, slots};
+use crate::record::{self, EXPERIMENT, Found, Going, Which};
+use crate::stop::Stop;
+use anyhow::{Context, Result, bail};
+use cc_host::Sampler;
+use lab_core::ExperimentId;
+use lab_core::clock::{Clock, SystemClock};
+use lab_core::environment::Environment;
+use lab_core::event::{Body, HostSample};
+use lab_core::experiment::{Arm, Experiment, Schedule, Workload, fill};
+use lab_core::lab::Lab;
+use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
+use lab_stats::design::Slot;
+use rustix::fs::{FlockOperation, flock};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// With less room than this on the disk, what a run says is about the disk.
+const LEAST_DISK: u64 = 1 << 30;
+/// The tools whose version is written down, if they are there and somebody uses them or could.
+const TOOLS: [&str; 20] = [
+    "git",
+    "rustc",
+    "cargo",
+    "node",
+    "python3",
+    "go",
+    "rg",
+    "zsh",
+    "bash",
+    "fish",
+    "nu",
+    "tmux",
+    "zellij",
+    "sccache",
+    "cargo-nextest",
+    "rust-analyzer",
+    "ast-grep",
+    "fd",
+    "hyperfine",
+    "uv",
+];
+/// Without these no task runs, so they are always written down.
+const ALWAYS: usize = 5;
+/// What is not the same in two arms because that is what an arm is.
+const OF_THE_ARM: [&str; 3] = ["claude.configuration", "claude.mode", "claude.permission_mode"];
+/// The number that says that a climb is over, and with how many at once.
+const CLIMB_ENDED: &str = "climb_ended_at_copies";
+
+/// What somebody who runs an experiment says.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Go on with what is missing.
+    pub resume: bool,
+    /// Only these arms or tasks. All of them if it is empty.
+    pub only: Vec<String>,
+    /// Somebody said that they want to pay.
+    pub spend: bool,
+    /// How much at most, in all the runs of this time.
+    pub limit_usd: Option<f64>,
+}
+
+/// What happened with an experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct Summary {
+    /// Which one.
+    pub experiment: ExperimentId,
+    /// Whether the real provider answered.
+    pub dataset: Dataset,
+    /// How many runs were written down now.
+    pub runs: u64,
+    /// Those that were accepted.
+    pub accepted: u64,
+    /// Those that cannot be compared with the others.
+    pub with_problems: u64,
+    /// How many were there already.
+    pub before: u64,
+    /// Why it ended before its end, if it did.
+    pub ended_early: Option<String>,
+    /// What was spent now, as far as it is known.
+    pub spent_usd: f64,
+    /// How many runs do not say what they cost. For the limit they count as much as the dearest one.
+    pub unknown_costs: u64,
+}
+
+/// What everybody who runs something needs.
+#[derive(Debug)]
+pub(crate) struct Here<'a> {
+    pub lab: &'a Lab,
+    pub loaded: &'a Loaded,
+    pub places: &'a Places,
+    pub stop: &'a Stop,
+    pub dataset: Dataset,
+    tools: Vec<&'static str>,
+}
+
+impl Here<'_> {
+    /// Where we are, now.
+    pub fn environment(&self) -> Environment {
+        cc_host::environment(self.lab, &self.tools)
+    }
+
+    /// The folder where runs go. Those to warm up go somewhere that is thrown away.
+    pub fn begin(&self, which: &Which, warmup: Option<&Path>) -> Result<Going> {
+        match warmup {
+            Some(folder) => Going::begin_in(folder, which.clone(), &self.loaded.experiment),
+            None => Going::begin(self.lab, which.clone(), &self.loaded.experiment),
+        }
+    }
+}
+
+/// What is the same in all the runs of an experiment, or has to be said.
+#[derive(Debug, Default)]
+struct Seen {
+    first: Option<Environment>,
+    of_arm: BTreeMap<String, Environment>,
+}
+
+impl Seen {
+    /// Why a run cannot be compared with those before it: something is not the same, and nobody said that it would not.
+    fn differences(&mut self, arm: &str, now: &Environment, varies: &[String]) -> Vec<String> {
+        let mut allowed: Vec<&str> = varies.iter().map(String::as_str).collect();
+        let mut problems = BTreeSet::new();
+        let mut look = |before: &Environment, whose: &str, allowed: &[&str]| {
+            for one in before.differences(now, allowed) {
+                problems.insert((
+                    one.what.clone(),
+                    format!("{} is {} and was {} in the first run {whose}", one.what, one.other, one.one),
+                ));
+            }
+        };
+        if let Some(before) = self.of_arm.get(arm) {
+            look(before, "of this arm", &allowed);
+        }
+        allowed.extend(OF_THE_ARM);
+        if let Some(before) = &self.first {
+            look(before, "of all", &allowed);
+        }
+        self.remember(arm, now);
+        // One line for each thing.
+        let mut said = BTreeSet::new();
+        problems.into_iter().filter(|(what, _)| said.insert(what.clone())).map(|(_, text)| text).collect()
+    }
+
+    fn remember(&mut self, arm: &str, environment: &Environment) {
+        self.first.get_or_insert_with(|| environment.clone());
+        self.of_arm.entry(arm.to_owned()).or_insert_with(|| environment.clone());
+    }
+}
+
+/// What was spent, for those who do not want to spend more.
+#[derive(Debug)]
+struct Purse {
+    limit: Option<f64>,
+    spent: f64,
+    dearest: f64,
+    unknown: u64,
+}
+
+impl Purse {
+    fn pay(&mut self, record: &RunRecord) {
+        match record.cost_usd.value() {
+            Some(cost) => {
+                self.spent += cost;
+                self.dearest = self.dearest.max(*cost);
+            }
+            None => self.unknown += 1,
+        }
+    }
+
+    /// What is left. If some run does not say what it cost, it could have been as much as the dearest one.
+    fn left(&self) -> Option<f64> {
+        self.limit.map(|limit| limit - self.spent - self.unknown as f64 * self.dearest)
+    }
+}
+
+/// Runs what is missing of an experiment. `tell` hears each record as soon as it is written.
+pub fn run(
+    lab: &Lab,
+    loaded: &Loaded,
+    places: &Places,
+    options: &Options,
+    stop: &Stop,
+    mut tell: impl FnMut(&RunRecord),
+) -> Result<Summary> {
+    let plan = Plan::of(loaded)?;
+    let experiment = &loaded.experiment;
+    if plan.costs {
+        if !options.spend {
+            bail!("{} asks the real provider, and somebody pays. If that is what you want, say --spend", experiment.id);
+        }
+        if options.limit_usd.is_none() {
+            bail!("say how much {} may cost at most, with --limit-usd", experiment.id);
+        }
+    }
+    let names: BTreeSet<&str> = loaded.arms.iter().map(|one| one.arm.name.as_str()).collect();
+    let tasks: BTreeSet<&str> = loaded.tasks.iter().map(|task| task.id.as_str()).collect();
+    if let Some(nobody) = options.only.iter().find(|one| !names.contains(one.as_str()) && !tasks.contains(one.as_str()))
+    {
+        bail!("{} has no arm and no task called `{nobody}`", experiment.id);
+    }
+    if let Workload::Claude { .. } = experiment.workload {
+        let cold = experiment.schedule.cache.contains(&Cache::Cold);
+        (0..loaded.arms.len()).try_for_each(|arm| claude::preflight(&loaded.claude(arm), cold))?;
+    }
+    let _alone = alone(lab)?;
+
+    let records = record::of(lab, &experiment.id)?;
+    if !records.is_empty() && !options.resume {
+        bail!("{} has {} runs already. --resume goes on with what is missing", experiment.id, records.len());
+    }
+    let mut seen = Seen::default();
+    for (folder, record) in &records {
+        same_experiment(folder, experiment)?;
+        if record.valid() {
+            seen.remember(&record.arm, &record.environment);
+        }
+    }
+    let done: Vec<&RunRecord> = records.iter().map(|(_, record)| record).filter(|one| is_done(one)).collect();
+
+    let here = Here { lab, loaded, places, stop, dataset: plan.dataset, tools: tools(loaded) };
+    let mut purse = Purse { limit: options.limit_usd.filter(|_| plan.costs), spent: 0.0, dearest: 0.0, unknown: 0 };
+    let mut summary = Summary {
+        experiment: experiment.id.clone(),
+        dataset: plan.dataset,
+        runs: 0,
+        accepted: 0,
+        with_problems: 0,
+        before: done.len() as u64,
+        ended_early: None,
+        spent_usd: 0.0,
+        unknown_costs: 0,
+    };
+    let wanted = |arm: &str, task: Option<&str>| {
+        let (arms, tasks): (Vec<_>, Vec<_>) = options.only.iter().partition(|one| names.contains(one.as_str()));
+        (arms.is_empty() || arms.iter().any(|one| *one == arm))
+            && (tasks.is_empty() || task.is_some_and(|task| tasks.iter().any(|one| *one == task)))
+    };
+    let order: Vec<Slot> = slots(loaded)?
+        .into_iter()
+        .filter(|slot| {
+            wanted(&loaded.arms[slot.arm].arm.name, loaded.tasks.get(slot.task).map(|task| task.id.as_str()))
+        })
+        .collect();
+    let missing = |slot: &Slot| slot.warmup || !levels(loaded, slot, &done).is_empty();
+    // Whoever has nothing left to measure does not warm up either.
+    let nothing_left = !order.iter().any(|slot| !slot.warmup && missing(slot));
+    let mut sampler = Sampler::new(lab.root());
+    let (mut in_a_row, mut rested) = (0_u32, true);
+    for slot in order.iter().filter(|slot| !nothing_left && missing(slot)) {
+        if !std::mem::take(&mut rested) {
+            rest(Duration::from_secs_f64(experiment.schedule.rest_s), stop);
+        }
+        let why = if stop.asked() {
+            Some("somebody said stop".to_owned())
+        } else if purse.left().is_some_and(|left| left <= 0.0) {
+            Some(format!("the {:.2} USD are spent", purse.limit.unwrap_or_default()))
+        } else {
+            full(&sampler.sample()).map(|why| format!("{why}, so what it measured would be about that"))
+        };
+        if why.is_some() {
+            summary.ended_early = why;
+            break;
+        }
+        let left_usd = purse.left();
+        let mut finish = |going: Going, mut found: Found| -> Result<Outcome> {
+            let arm = &loaded.arms[slot.arm].arm.name;
+            if !slot.warmup {
+                found.problems.extend(seen.differences(arm, &found.environment, &experiment.varies));
+            }
+            let outcome = found.outcome.clone();
+            let at = SystemClock.now();
+            // The end of the work itself is said by whoever saw it.
+            if !matches!(experiment.workload, Workload::Claude { .. }) {
+                going.event(at, Body::RunFinished { outcome: outcome.clone() })?;
+            }
+            let record = going.finish(found)?;
+            if plan.costs {
+                purse.pay(&record);
+            }
+            if !slot.warmup {
+                summary.runs += 1;
+                summary.accepted += u64::from(record.outcome.accepted());
+                summary.with_problems += u64::from(!record.problems.is_empty());
+                tell(&record);
+            }
+            Ok(outcome)
+        };
+        let ends = slot_ends(&here, slot, &done, left_usd, &mut finish)?;
+        for outcome in &ends.outcomes {
+            in_a_row = if matches!(outcome, Outcome::Failed { .. }) { in_a_row + 1 } else { 0 };
+        }
+        let most = experiment.schedule.stop_after_failures.max(1);
+        if stop.asked() {
+            summary.ended_early = Some("somebody said stop".to_owned());
+        } else if in_a_row >= most {
+            let why = ends.outcomes.iter().rev().find_map(|outcome| match outcome {
+                Outcome::Failed { why } => Some(why.as_str()),
+                _ => None,
+            });
+            let why = why.unwrap_or_default();
+            summary.ended_early =
+                Some(format!("{in_a_row} runs in a row failed for something that is not their work: {why}"));
+        }
+        if summary.ended_early.is_some() {
+            break;
+        }
+    }
+    summary.spent_usd = purse.spent;
+    summary.unknown_costs = purse.unknown;
+    Ok(summary)
+}
+
+/// How what was in one place of the order ended.
+struct Ends {
+    outcomes: Vec<Outcome>,
+}
+
+/// Runs what is in one place of the order.
+fn slot_ends(
+    here: &Here<'_>,
+    slot: &Slot,
+    done: &[&RunRecord],
+    left_usd: Option<f64>,
+    finish: &mut dyn FnMut(Going, Found) -> Result<Outcome>,
+) -> Result<Ends> {
+    let loaded = here.loaded;
+    let arm = &loaded.arms[slot.arm].arm;
+    let scratch = here.places.scratch()?;
+    let warmup = scratch.path().join("warmup");
+    let warmup = slot.warmup.then_some(warmup.as_path());
+    let cold = scratch.path().join("caches");
+    if slot.cache == Cache::Cold {
+        std::fs::create_dir(&cold)?;
+    }
+    let cold = (slot.cache == Cache::Cold).then_some(cold.as_path());
+    let task = loaded.tasks.get(slot.task);
+    let which = |copies: u32, repetition: u32| Which {
+        experiment: loaded.experiment.id.clone(),
+        dataset: here.dataset,
+        arm: arm.name.clone(),
+        task: task.map(|task| (task.id.clone(), task.split)),
+        block: slot.block,
+        repetition,
+        order: slot.order,
+        cache: slot.cache,
+        copies,
+        horizon_s: loaded.horizon_s(task),
+    };
+    let limit = Duration::from_secs_f64(loaded.horizon_s(task));
+    let place = Place { folder: here.lab.root(), env: &arm.env, cold };
+    let mut outcomes = Vec::new();
+    match &loaded.experiment.workload {
+        Workload::Command { command, prepare, expect } => {
+            let going = here.begin(&which(1, slot.block), warmup)?;
+            let environment = here.environment();
+            let log = going.folder.join("prepare.txt");
+            let ready = command::prepare(&fill(prepare, &arm.vars), &place, &log, limit, here.stop);
+            let started = SystemClock.now();
+            let mut found = Found::new(Outcome::Accepted, started, environment);
+            found.outcome = match ready {
+                Ok(()) => {
+                    let words = fill(command, &arm.vars);
+                    let (outcome, measure) = command::once(&words, *expect, &place, &going.folder, limit, here.stop)?;
+                    numbers(&mut found, &[measure], &going)?;
+                    outcome
+                }
+                Err(outcome) => outcome,
+            };
+            outcomes.push(finish(going, found)?);
+        }
+        Workload::Probe { command, prepare } => {
+            let going = here.begin(&which(1, slot.block), warmup)?;
+            let environment = here.environment();
+            let log = going.folder.join("prepare.txt");
+            let ready = command::prepare(&fill(prepare, &arm.vars), &place, &log, limit, here.stop);
+            let started = SystemClock.now();
+            let mut found = Found::new(Outcome::Accepted, started, environment);
+            found.outcome = match ready {
+                Ok(()) => {
+                    let words = fill(command, &arm.vars);
+                    let (outcome, measures) = command::probe(&words, &place, &going.folder, limit, here.stop)?;
+                    numbers(&mut found, &measures, &going)?;
+                    outcome
+                }
+                Err(outcome) => outcome,
+            };
+            outcomes.push(finish(going, found)?);
+        }
+        Workload::Load { command, .. } => {
+            let words = fill(command, &arm.vars);
+            let mut climb = Climb::default();
+            let mut enough: Option<(u32, String)> = None;
+            for copies in levels(loaded, slot, done) {
+                let going = here.begin(&which(copies, slot.block), warmup)?;
+                let mut found = Found::new(Outcome::Accepted, SystemClock.now(), here.environment());
+                if let Some((at, why)) = &enough {
+                    // The first level that nobody tried says why, and there is no need for the others to say it too.
+                    found.outcome = Outcome::Stopped { why: why.clone() };
+                    found.metric(CLIMB_ENDED, f64::from(*at));
+                    finish(going, found)?;
+                    break;
+                }
+                let level = load::level(&words, copies, &place, &going.folder, limit, here.stop)?;
+                numbers(&mut found, std::slice::from_ref(&level.measure), &going)?;
+                going.event(SystemClock.now(), Body::HostSample(level.machine.clone()))?;
+                found.outcome = level.outcome.clone();
+                outcomes.push(finish(going, found)?);
+                let most = loaded.experiment.schedule.stop_after_failures;
+                enough = climb.after(copies, &level, most).map(|why| (copies, why));
+                if here.stop.asked() {
+                    break;
+                }
+            }
+            // Programs that fail because there are too many of them are what a climb looks for. Only if none ever ran is
+            // something wrong with all of it.
+            if outcomes.iter().any(Outcome::accepted) {
+                outcomes = vec![Outcome::Accepted];
+            }
+        }
+        Workload::Claude { .. } => {
+            let task = task.context("there is no task")?;
+            let all: Vec<_> =
+                (0..slot.copies).map(|copy| which(slot.copies, slot.block * slot.copies + copy)).collect();
+            for (going, found) in claude::slot(here, slot.arm, task, &all, warmup, left_usd)? {
+                outcomes.push(finish(going, found)?);
+            }
+        }
+    }
+    Ok(Ends { outcomes })
+}
+
+/// Writes down what was measured, and one number for each metric.
+fn numbers(found: &mut Found, measures: &[lab_core::measure::Measure], going: &Going) -> Result<()> {
+    going.measures(measures)?;
+    for (name, value) in command::numbers(measures) {
+        found.metric(&name, value);
+    }
+    Ok(())
+}
+
+/// How many at once are missing in this place of the order: one number, or for load those that nobody tried.
+fn levels(loaded: &Loaded, slot: &Slot, done: &[&RunRecord]) -> Vec<u32> {
+    let mut here = done.iter().filter(|record| record.order == slot.order);
+    match &loaded.experiment.workload {
+        Workload::Load { copies, .. } => {
+            let tried: Vec<_> = here.collect();
+            if !slot.warmup && tried.iter().any(|record| record.metrics.contains_key(CLIMB_ENDED)) {
+                return Vec::new();
+            }
+            let missing = |copies: &u32| slot.warmup || !tried.iter().any(|record| record.copies == *copies);
+            ladder(copies).into_iter().filter(missing).collect()
+        }
+        _ if !slot.warmup && here.by_ref().count() >= slot.copies as usize => Vec::new(),
+        _ => vec![slot.copies],
+    }
+}
+
+/// Whether a run does not have to be done again. One that we stopped has to, if it was not the end of a climb.
+fn is_done(record: &RunRecord) -> bool {
+    record.outcome.counts() || record.metrics.contains_key(CLIMB_ENDED)
+}
+
+/// Nobody goes on with an experiment that is another one now. That there are more blocks is fine: those that were there
+/// stay the same.
+fn same_experiment(folder: &Path, now: &Experiment) -> Result<()> {
+    let path = folder.join(EXPERIMENT);
+    // Raw results go before the record does, and then nobody can tell.
+    let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
+    let before: Experiment =
+        serde_json::from_str(&text).with_context(|| format!("{} is not an experiment", path.display()))?;
+    let same = |one: &Experiment| Experiment {
+        title: String::new(),
+        hypothesis: String::new(),
+        owner: String::new(),
+        risks: Vec::new(),
+        rollback: String::new(),
+        schedule: Schedule { blocks: 1, rest_s: 0.0, stop_after_failures: 1, ..one.schedule.clone() },
+        ..one.clone()
+    };
+    if same(&before) != same(now) {
+        bail!(
+            "{} has changed since the run {}: what was measured is of another experiment. Give the new one another id",
+            now.id,
+            folder.file_name().unwrap_or_default().to_string_lossy()
+        );
+    }
+    Ok(())
+}
+
+/// Two experiments at once would measure each other.
+fn alone(lab: &Lab) -> Result<std::fs::File> {
+    let path = lab.data().join("bench.lock");
+    std::fs::create_dir_all(lab.data()).with_context(|| format!("{} cannot be made", lab.data().display()))?;
+    let file = std::fs::File::options().create(true).append(true).open(&path)?;
+    match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Ok(file),
+        Err(rustix::io::Errno::WOULDBLOCK) => {
+            bail!("another experiment is running in this lab, and it would notice us")
+        }
+        Err(problem) => Err(problem).with_context(|| path.display().to_string()),
+    }
+}
+
+/// The tools whose versions matter here: those that tasks use, and those that some arm names. They are the same for all
+/// the arms, so that an arm with another shell is not another environment.
+fn tools(loaded: &Loaded) -> Vec<&'static str> {
+    let words = |arm: &Arm| match &loaded.experiment.workload {
+        Workload::Command { command, .. } | Workload::Probe { command, .. } | Workload::Load { command, .. } => {
+            fill(command, &arm.vars)
+        }
+        Workload::Claude { .. } => Vec::new(),
+    };
+    let named: BTreeSet<String> = loaded.arms.iter().flat_map(|one| words(&one.arm)).collect();
+    let is_named = |tool: &str| named.iter().any(|word| Path::new(word).file_name().is_some_and(|name| name == tool));
+    let tools = TOOLS.iter().enumerate().filter(|(at, tool)| *at < ALWAYS || is_named(tool));
+    tools.map(|(_, tool)| *tool).collect()
+}
+
+/// Why nothing should run now.
+fn full(machine: &HostSample) -> Option<&'static str> {
+    let disk = machine.disk_free_bytes.is_some_and(|free| free < LEAST_DISK);
+    load::full(machine).or(disk.then_some("the disk is full"))
+}
+
+fn rest(time: Duration, stop: &Stop) {
+    let until = Instant::now() + time;
+    while !stop.asked() {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return;
+        }
+        std::thread::sleep(left.min(Duration::from_millis(50)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lab_core::environment::ClaudeSetup;
+
+    #[test]
+    fn what_nobody_said_that_would_change_is_a_problem() {
+        let with = |version: &str, configuration: &str| Environment {
+            load_1m: Some(version.len() as f64),
+            claude: Some(ClaudeSetup {
+                version: Some(version.to_owned()),
+                configuration: Some(configuration.to_owned()),
+                ..ClaudeSetup::default()
+            }),
+            ..Environment::default()
+        };
+        let mut seen = Seen::default();
+        assert_eq!(seen.differences("a", &with("1", "x"), &[]), Vec::<String>::new());
+        // Another arm is set up in another way, and that is what it is for.
+        assert_eq!(seen.differences("b", &with("1", "y"), &[]), Vec::<String>::new());
+        // The same arm is not.
+        let problems = seen.differences("b", &with("1", "z"), &[]);
+        assert_eq!(problems, ["claude.configuration is z and was y in the first run of this arm"]);
+        let problems = seen.differences("a", &with("2", "x"), &[]);
+        assert_eq!(problems.len(), 1);
+        assert!(problems[0].starts_with("claude.version is 2 and was 1"), "{problems:?}");
+        assert_eq!(seen.differences("a", &with("2", "x"), &["claude.version".to_owned()]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_run_that_does_not_say_its_cost_is_not_free() {
+        let mut purse = Purse { limit: Some(10.0), spent: 0.0, dearest: 0.0, unknown: 0 };
+        let mut record = lab_core::run::example("a", 1.0);
+        for cost in [1.0, 3.0] {
+            record.cost_usd = lab_core::Observed::Known(cost);
+            purse.pay(&record);
+        }
+        assert_eq!(purse.left(), Some(6.0));
+        record.cost_usd = lab_core::Observed::unknown("it was stopped");
+        purse.pay(&record);
+        assert_eq!((purse.left(), purse.spent), (Some(3.0), 4.0));
+    }
+}

@@ -1,12 +1,20 @@
 //! The command line of `cc-bench`.
 
 use crate::check::{self, Looks};
+use crate::claude::terminal;
 use crate::copy::Places;
+use crate::experiments::{self, Loaded};
+use crate::plan::Plan;
+use crate::run::{self, Options, Summary};
 use crate::stop::Stop;
-use crate::tasks;
+use crate::{record, tasks};
 use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand};
+use lab_core::experiment::Experiment;
 use lab_core::lab::Lab;
+use lab_core::run::{Outcome, RunRecord};
+use lab_core::task::Task;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -38,6 +46,53 @@ struct Common {
 enum Command {
     /// Says whether tasks are good for measuring: the beginning alone fails, and with the reference everything passes.
     Check(CheckArguments),
+    /// Says which experiments, suites and tasks there are.
+    List,
+    /// Says what an experiment would run: in which order, how long and how much at most.
+    Plan {
+        /// Experiments or suites, by their id or their file.
+        #[arg(required = true)]
+        experiments: Vec<String>,
+        /// How much it may cost at most.
+        #[arg(long, value_name = "USD", value_parser = money)]
+        limit_usd: Option<f64>,
+    },
+    /// Runs experiments, and writes down each run when it ends.
+    Run {
+        /// Experiments or suites, by their id or their file.
+        #[arg(required = true)]
+        experiments: Vec<String>,
+        /// Goes on with what is missing, in the same order.
+        #[arg(long)]
+        resume: bool,
+        /// Only this arm or this task. It can be said several times.
+        #[arg(long, value_name = "ARM|TASK")]
+        only: Vec<String>,
+        /// Asks the real provider, which somebody pays. Without this, only what costs nothing runs.
+        #[arg(long)]
+        spend: bool,
+        /// Stops when this much is spent, in all the experiments of this time together.
+        #[arg(long, value_name = "USD", value_parser = money)]
+        limit_usd: Option<f64>,
+    },
+    /// For the harness: runs Claude Code in a terminal until it delivers.
+    #[command(hide = true)]
+    InsideTerminal {
+        #[arg(long)]
+        delivered: PathBuf,
+        #[arg(long)]
+        screen: PathBuf,
+        #[arg(last = true, required = true)]
+        words: Vec<OsString>,
+    },
+    /// For Claude Code: a hook that writes down that it has delivered.
+    #[command(hide = true)]
+    Delivered { file: PathBuf },
+}
+
+fn money(text: &str) -> Result<f64, String> {
+    let amount = text.parse::<f64>().ok().filter(|amount| amount.is_finite() && *amount > 0.0);
+    amount.ok_or_else(|| "it is an amount of dollars, more than nothing".to_owned())
 }
 
 #[derive(Debug, Args)]
@@ -71,7 +126,27 @@ pub fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let done = run(arguments, &stop);
+    // These two are started by others, and end as those expect.
+    match &arguments.command {
+        Command::InsideTerminal { delivered, screen, words } => {
+            return match terminal::drive(words, delivered, screen, &stop) {
+                Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+                Err(problem) => {
+                    eprintln!("cc-bench: {problem:#}");
+                    ExitCode::from(2)
+                }
+            };
+        }
+        Command::Delivered { file } => {
+            if let Err(problem) = terminal::delivered(file) {
+                eprintln!("cc-bench: {problem:#}");
+            }
+            // With another end, it would have a say in what Claude Code does.
+            return ExitCode::SUCCESS;
+        }
+        _ => {}
+    }
+    let done = answer(arguments, &stop);
     if stop.asked() {
         eprintln!("cc-bench: stopped");
         return ExitCode::from(130);
@@ -86,11 +161,166 @@ pub fn main() -> ExitCode {
     }
 }
 
-fn run(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool> {
+fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool> {
     let lab = Lab::find(common.lab.as_deref())?;
     match command {
         Command::Check(arguments) => check_tasks(&lab, &common, &arguments, stop),
+        Command::List => list(&lab, common.json),
+        Command::Plan { experiments, limit_usd } => {
+            for loaded in load(&lab, &experiments)? {
+                let plan = Plan::of(&loaded)?;
+                if common.json {
+                    println!("{}", serde_json::to_string(&plan)?);
+                } else {
+                    println!("{}", plan.say(true, limit_usd));
+                }
+            }
+            Ok(true)
+        }
+        Command::Run { experiments, resume, only, spend, limit_usd } => {
+            run_all(&lab, &common, &experiments, Options { resume, only, spend, limit_usd }, stop)
+        }
+        Command::InsideTerminal { .. } | Command::Delivered { .. } => bail!("somebody else starts these"),
     }
+}
+
+/// All of them are read before the first one runs.
+fn load(lab: &Lab, said: &[String]) -> Result<Vec<Loaded>> {
+    let mut paths = Vec::new();
+    for one in said {
+        for path in experiments::meant(lab, one)? {
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths.iter().map(|path| Loaded::read(lab, path)).collect()
+}
+
+fn list(lab: &Lab, json: bool) -> Result<bool> {
+    #[derive(serde::Serialize)]
+    struct One {
+        kind: &'static str,
+        id: String,
+        title: String,
+        /// How many runs of it there are.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        runs: Option<usize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        problem: Option<String>,
+    }
+    let mut all = Vec::new();
+    for path in experiments::files(lab)? {
+        all.push(match lab_core::read_toml::<Experiment>(&path) {
+            Ok(experiment) => {
+                let problems = experiment.problems();
+                One {
+                    kind: "experiment",
+                    id: experiment.id.to_string(),
+                    title: experiment.title,
+                    runs: Some(record::of(lab, &experiment.id)?.len()),
+                    problem: (!problems.is_empty()).then(|| problems.join("; ")),
+                }
+            }
+            Err(problem) => One {
+                kind: "experiment",
+                id: path.display().to_string(),
+                title: String::new(),
+                runs: None,
+                problem: Some(problem.to_string()),
+            },
+        });
+    }
+    for (_, suite) in experiments::suites(lab)? {
+        let title = format!("{} ({})", suite.title, suite.experiments.join(", "));
+        all.push(One { kind: "suite", id: suite.id, title, runs: None, problem: None });
+    }
+    for folder in tasks::folders(lab)? {
+        all.push(match Task::read(&folder) {
+            Ok(task) => One { kind: "task", id: task.id.to_string(), title: task.title, runs: None, problem: None },
+            Err(problem) => One {
+                kind: "task",
+                id: folder.display().to_string(),
+                title: String::new(),
+                runs: None,
+                problem: Some(problem.to_string()),
+            },
+        });
+    }
+    for one in all {
+        if json {
+            println!("{}", serde_json::to_string(&one)?);
+            continue;
+        }
+        let runs = one.runs.filter(|runs| *runs > 0).map(|runs| format!("  [{runs} runs]")).unwrap_or_default();
+        let problem = one.problem.map(|problem| format!("  problem: {problem}")).unwrap_or_default();
+        println!("{:<10}  {:<10}  {}{runs}{problem}", one.kind, one.id, one.title);
+    }
+    Ok(true)
+}
+
+fn run_all(lab: &Lab, common: &Common, said: &[String], mut options: Options, stop: &Stop) -> Result<bool> {
+    let all = load(lab, said)?;
+    let places = Places::new(common.work.as_deref(), lab.data().join("git"))?;
+    let mut whole = true;
+    for loaded in &all {
+        let plan = Plan::of(loaded)?;
+        eprint!("{}", plan.say(false, options.limit_usd));
+        let mut at = 0;
+        let summary = run::run(lab, loaded, &places, &options, stop, |record| {
+            at += 1;
+            eprintln!("  {at:>4}  {}", line(record));
+        })?;
+        if common.json {
+            println!("{}", serde_json::to_string(&summary)?);
+        } else {
+            println!("{}", words(&summary));
+        }
+        whole &= summary.ended_early.is_none();
+        options.limit_usd = options.limit_usd.map(|limit| (limit - summary.spent_usd).max(f64::MIN_POSITIVE));
+        if stop.asked() {
+            break;
+        }
+    }
+    Ok(whole)
+}
+
+/// A run in one line, for whoever watches.
+fn line(record: &RunRecord) -> String {
+    let task = record.task.as_ref().map(|task| format!(" · {task}")).unwrap_or_default();
+    let copies = if record.copies > 1 { format!(" · {} at once", record.copies) } else { String::new() };
+    let mut text = format!("{}{task}{copies}: {}", record.arm, record.outcome.word());
+    let time = record.tvc_ms.or_else(|| record.metrics.get("wall_ms")?.value().copied());
+    match &record.outcome {
+        Outcome::Accepted => text += &time.map(|ms| format!(" in {:.3} s", ms / 1e3)).unwrap_or_default(),
+        Outcome::Rejected { failed } => text += &format!(" ({})", failed.join(", ")),
+        Outcome::Failed { why } | Outcome::Stopped { why } => text += &format!(" ({why})"),
+        Outcome::TimedOut => {}
+    }
+    for problem in &record.problems {
+        text += &format!("\n        cannot be compared: {problem}");
+    }
+    text
+}
+
+fn words(summary: &Summary) -> String {
+    let mut text = format!("{}: {} runs, {} accepted", summary.experiment, summary.runs, summary.accepted);
+    if summary.before > 0 {
+        text += &format!(", and {} that were there", summary.before);
+    }
+    if summary.with_problems > 0 {
+        text += &format!(", {} that cannot be compared", summary.with_problems);
+    }
+    if summary.spent_usd > 0.0 || summary.unknown_costs > 0 {
+        text += &format!(", {:.2} USD", summary.spent_usd);
+    }
+    if summary.unknown_costs > 0 {
+        text += &format!(" and what {} runs cost that do not say it", summary.unknown_costs);
+    }
+    if let Some(why) = &summary.ended_early {
+        text += &format!("\n  it ended early: {why}. --resume goes on");
+    }
+    text
 }
 
 fn check_tasks(lab: &Lab, common: &Common, arguments: &CheckArguments, stop: &Stop) -> Result<bool> {

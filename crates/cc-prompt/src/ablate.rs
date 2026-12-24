@@ -196,6 +196,7 @@ pub fn experiment(document: &Document, variants: &[Variant], change: Change, pla
             tasks: plan.tasks.iter().map(|task| task.as_str().into()).collect(),
             claude: Claude { model: Some(plan.model.clone()), effort: Some(plan.effort.clone()), ..Claude::default() },
             copies: vec![1],
+            send_back: 0,
         },
         metrics: Metrics {
             primary: "tvc_ms".to_owned(),

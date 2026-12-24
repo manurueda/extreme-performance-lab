@@ -168,6 +168,10 @@ pub enum Workload {
         /// Claude to decide, and for us to count.
         #[serde(default = "one_copy")]
         copies: Vec<u32>,
+        /// How many times Claude Code is told which checks failed, and goes on in the same session. None: what it first
+        /// says that it has finished is what counts.
+        #[serde(default)]
+        send_back: u32,
     },
 }
 
@@ -205,6 +209,34 @@ pub struct Claude {
     pub arguments: Vec<String>,
     /// The simulated provider and the scenario that it plays. Then the results are `simulated`, and nobody pays.
     pub simulate: Option<PathBuf>,
+    /// What was said before the task. Nothing: the task is the first thing of a new session.
+    pub session: Option<Session>,
+}
+
+/// What was said before the task, to compare a new session with one that goes on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    /// The files with what is said, one turn each, from where the experiment is. The clock does not run yet.
+    pub before: Vec<PathBuf>,
+    /// How the task comes after them.
+    pub then: Then,
+    /// So many facts that nobody could guess go into the first of those turns. After the work was checked somebody asks
+    /// for them, and `facts_right_ratio` is how many came back.
+    #[serde(default)]
+    pub facts: u32,
+}
+
+/// How a task comes after what was said before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Then {
+    /// In another session, that only finds what is in the folder.
+    Fresh,
+    /// In the same session, that another process takes up.
+    Resume,
+    /// The same, once the conversation has been summarised.
+    Compact,
 }
 
 /// How Claude Code is started.
@@ -406,9 +438,13 @@ impl Experiment {
                 say(copies.is_empty() || copies.contains(&0), "`copies` says how many at once, from 1".to_owned());
                 self.unknown_names(command.iter(), &mut problems);
             }
-            Workload::Claude { tasks, claude, copies } => {
+            Workload::Claude { tasks, claude, copies, send_back } => {
                 say(tasks.is_empty(), "there is no task".to_owned());
                 say(copies.is_empty() || copies.contains(&0), "`copies` says how many at once, from 1".to_owned());
+                say(
+                    *send_back > 100,
+                    "`send_back` is how many times at most, and more than 100 is a mistake".to_owned(),
+                );
                 claude.problems("workload.claude", &mut problems);
                 let names = || self.arms.iter().chain(self.factors.iter().flat_map(|factor| &factor.levels));
                 for arm in names() {
@@ -461,6 +497,7 @@ impl Claude {
             files: self.files.iter().chain(&change.files).map(|(name, file)| (name.clone(), file.clone())).collect(),
             arguments: self.arguments.iter().chain(&change.arguments).cloned().collect(),
             simulate: either(&change.simulate, &self.simulate),
+            session: either(&change.session, &self.session),
         }
     }
 
@@ -469,6 +506,9 @@ impl Claude {
         let fast = |settings: &serde_json::Value| settings.get("fastMode").is_some_and(|value| value != false);
         if self.settings.as_ref().is_some_and(fast) {
             problems.push(format!("`{whose}` turns fast mode on, and here it is always off"));
+        }
+        if self.session.as_ref().is_some_and(|session| session.before.is_empty()) {
+            problems.push(format!("`{whose}` has a session where nothing is said before the task"));
         }
         // `opus` is whatever is the latest one that day.
         if let Some(model) = self.model.as_ref().filter(|model| !model.contains('-')) {
@@ -590,6 +630,18 @@ mod tests {
         let problems = sneaky.problems();
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].contains("fast mode") && problems[1].contains("--model"));
+    }
+
+    #[test]
+    fn a_session_says_what_came_before() {
+        let text = "session = { before = [\"facts.md\"], then = \"compact\", facts = 20 }";
+        let claude: Claude = toml::from_str(text).unwrap();
+        let session = Session { before: vec!["facts.md".into()], then: Then::Compact, facts: 20 };
+        assert_eq!(claude.session, Some(session.clone()));
+        assert_eq!(claude.with(&Claude::default()).session, Some(session));
+        let mut problems = Vec::new();
+        toml::from_str::<Claude>("session = { before = [], then = \"resume\" }").unwrap().problems("a", &mut problems);
+        assert_eq!(problems.len(), 1);
     }
 
     #[test]
