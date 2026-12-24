@@ -79,7 +79,7 @@ linger_ms = 0                         # how long it stays without anybody
 ```
 
 ```sh
-cc-resources services with collector -- cc-bench run EXP-0001
+cc-resources services with collector -- cc-bench run EXP-0018
 cc-resources services list
 ```
 

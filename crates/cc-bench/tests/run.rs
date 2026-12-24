@@ -280,6 +280,18 @@ fn a_command_that_starts_claude_code_costs_money_too() {
     assert_eq!(code, Some(1), "{said}");
     assert!(said.contains("nobody can hold the limit"), "{said}");
     assert_eq!(asked(), 4);
+
+    // And if it asks nobody before it does something, that has to be said too.
+    for flag in ["--dangerously-skip-permissions", "--permission-mode bypassPermissions"] {
+        experiment(&lab, "EXP-0008", &arms.replace("FORMAT", &format!("--output-format json {flag}")));
+        let (code, _, why) = lab.bench(&["run", "EXP-0008", "--spend", "--limit-usd", "9"]);
+        assert_eq!(code, Some(2));
+        assert!(why.contains("--without-permissions") && why.contains("not a sandbox"), "{why}");
+        assert_eq!(asked(), 4);
+    }
+    let words = ["run", "EXP-0008", "--spend", "--limit-usd", "9", "--without-permissions"];
+    assert_eq!(lab.bench(&words).0, Some(0));
+    assert_eq!(asked(), 10);
 }
 
 #[test]

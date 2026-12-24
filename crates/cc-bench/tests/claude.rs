@@ -217,6 +217,92 @@ fn work_that_is_right_has_a_time_and_work_that_is_wrong_has_none() {
     assert!(folders.iter().all(|folder| !fs::exists(folder).unwrap()), "{folders:?}");
 }
 
+/// It does not run without `--without-permissions`, whatever else somebody says, and `plan` says why.
+fn wants_to_be_told(lab: &Lab) {
+    let (code, plan, _) = lab.bench(&["plan", "EXP-0001"]);
+    assert!(code == Some(0) && plan.contains("DANGER") && plan.contains("--without-permissions"), "{plan}");
+    let (code, _, why) = lab.bench(&PAY);
+    assert_eq!(code, Some(2), "{why}");
+    for words in
+        ["--without-permissions", "not a sandbox", "runs as you", "container", "virtual machine", "user of its own"]
+    {
+        assert!(why.contains(words), "{words}: {why}");
+    }
+    assert!(lab.records().is_empty());
+    assert_eq!(saw(lab, "arguments."), "");
+}
+
+fn and_without_permissions(more: &[&'static str]) -> Vec<&'static str> {
+    [&PAY[..], &["--without-permissions"], more].concat()
+}
+
+#[test]
+fn nobody_lets_claude_code_do_anything_without_knowing() {
+    // Every way in which an arm can say it.
+    let bypass = "permission_mode = \"bypassPermissions\"";
+    let field = workload("", "", 1).replace("permission_mode = \"acceptEdits\"", bypass);
+    let ways = [
+        field.clone(),
+        workload(", arguments = [\"--dangerously-skip-permissions\"]", "", 1),
+        workload(", arguments = [\"--allow-dangerously-skip-permissions\"]", "", 1),
+        workload(", arguments = [\"--permission-mode\", \"bypassPermissions\"]", "", 1),
+        workload(", arguments = [\"--permission-mode=bypassPermissions\"]", "", 1),
+        workload(", settings = { permissions = { defaultMode = \"bypassPermissions\" } }", "", 1),
+        workload(", files = { \".claude/agents/a.md\" = \"agent.md\" }", "", 1),
+    ];
+    for way in ways {
+        eprintln!("{way}");
+        let lab = lab(&["good", "wrong"], &way);
+        lab.write("experiments/agent.md", "---\nname: a\npermissionMode: bypassPermissions\n---\n");
+        wants_to_be_told(&lab);
+    }
+
+    // Saying it is not paying, and to go on it has to be said again.
+    let lab = lab(&["good", "wrong"], &field);
+    let (code, _, why) = lab.bench(&["run", "EXP-0001", "--without-permissions"]);
+    assert!(code == Some(2) && why.contains("--spend"), "{why}");
+    assert_eq!(lab.bench(&and_without_permissions(&["--only", "good"])).0, Some(0));
+    assert_eq!(lab.records().len(), 1);
+    let (code, _, why) = lab.bench(&[&PAY[..], &["--resume"]].concat());
+    assert!(code == Some(2) && why.contains("--without-permissions"), "{why}");
+    assert_eq!(lab.records().len(), 1);
+    assert_eq!(lab.bench(&and_without_permissions(&["--resume"])).0, Some(0));
+    assert_eq!(lab.records().len(), 2);
+}
+
+#[test]
+fn only_the_arms_that_run_and_the_real_provider_need_it() {
+    // One arm says it, by a variable of its own, and the other one does not.
+    let more = workload("", "", 1);
+    let one = lab(&["good", "wrong"], &more);
+    let path = one.path().join("experiments/EXP-0001.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    let text = text
+        .replace("env = { DOES = \"wrong\"", "env = { FLAGS = \"--dangerously-skip-permissions\", DOES = \"wrong\"");
+    fs::write(&path, text).unwrap();
+    let (code, _, why) = one.bench(&PAY);
+    assert!(code == Some(2) && why.contains("in `wrong`."), "{why}");
+    assert_eq!(one.bench(&[&PAY[..], &["--only", "good"]].concat()).0, Some(0));
+
+    // With our provider, what runs is what the scenario says.
+    let bypass = "permission_mode = \"bypassPermissions\"";
+    let more = workload(", simulate = \"scenario.toml\"", "", 1).replace("permission_mode = \"acceptEdits\"", bypass);
+    let simulated = lab(&["good", "wrong"], &more);
+    simulated.write("experiments/scenario.toml", "[[rule]]\nname = \"hello\"\nanswer = [{ text = \"Hello.\" }]\n");
+    assert!(!simulated.bench(&["plan", "EXP-0001"]).1.contains("DANGER"));
+    assert_eq!(simulated.bench(&["run", "EXP-0001"]).0, Some(0));
+
+    // Nothing of a suite runs if one of its experiments cannot.
+    let suite = lab(&["good", "wrong"], &workload("", "", 1));
+    let text = fs::read_to_string(suite.path().join("experiments/EXP-0001.toml")).unwrap();
+    let text = text.replace("EXP-0001", "EXP-0002").replace("permission_mode = \"acceptEdits\"", bypass);
+    suite.write("experiments/EXP-0002.toml", &text);
+    suite.write("suites/b99.toml", "id = \"B99\"\ntitle = \"Two\"\nexperiments = [\"EXP-0001\", \"EXP-0002\"]\n");
+    let (code, _, why) = suite.bench(&["run", "B99", "--spend", "--limit-usd", "100"]);
+    assert!(code == Some(2) && why.contains("EXP-0002 does not run"), "{why}");
+    assert!(suite.records().is_empty());
+}
+
 #[test]
 fn whatever_goes_wrong_is_written_down() {
     let arms = ["crash", "error", "late", "fast", "cheat", "links"];

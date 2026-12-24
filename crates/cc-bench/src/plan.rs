@@ -1,7 +1,7 @@
 //! What will run, in which order, for how long at most and for how much at most.
 
 use crate::experiments::Loaded;
-use crate::spends;
+use crate::{permissions, spends};
 use anyhow::Result;
 use lab_core::experiment::{Mode, Schedule, Workload};
 use lab_core::run::{Cache, Dataset};
@@ -44,6 +44,8 @@ pub struct Plan {
     pub dataset: Dataset,
     /// Whether it starts Claude Code with the real provider, which somebody pays.
     pub costs: bool,
+    /// The arms that ask the real provider and let Claude Code do anything on this computer without asking.
+    pub without_permissions: Vec<String>,
     /// How many runs there are, with those to warm up.
     pub runs: u64,
     /// The longest that all of it can take, with the rests and without the preparation of each run.
@@ -143,6 +145,7 @@ impl Plan {
             title: experiment.title.clone(),
             dataset,
             costs: asks && dataset == Dataset::Real,
+            without_permissions: permissions::without(loaded),
             runs: runs.sum(),
             longest_s: order.iter().map(|line| line.longest_s + rest_s).sum(),
             warnings,
@@ -169,6 +172,10 @@ impl Plan {
                 None => "  nobody can say how much it costs at most without --limit-usd".to_owned(),
             };
             let _ = writeln!(text, "{most}");
+        }
+        if !self.without_permissions.is_empty() {
+            let (what, option) = (permissions::meaning(&self.without_permissions), permissions::OPTION);
+            let _ = writeln!(text, "  DANGER: {what}. It only runs with {option}");
         }
         for warning in &self.warnings {
             let _ = writeln!(text, "  warning: {warning}");

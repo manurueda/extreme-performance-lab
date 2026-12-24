@@ -33,7 +33,7 @@ $ cc-report experiment EXP-0033
 $ cc-bench plan EXP-0001 --limit-usd 40
 ```
 
-Whole tasks run Claude Code with everything allowed. Each run has a copy of its task, and a copy is no sandbox: read [this](experiments/README.md#before-running-one) before.
+Whole tasks run Claude Code with everything allowed. Each run has a copy of its task, and a copy is no sandbox, so with the real provider they also want `--without-permissions`. Use a container, a virtual machine or a user of its own, and read [this](experiments/README.md#before-running-one) before.
 
 | Where | What |
 |---|---|

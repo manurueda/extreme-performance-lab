@@ -41,9 +41,10 @@ Tasks are said by their id or their folder. Without any, all those in `fixtures/
 ```console
 $ cc-bench list                                      # the experiments, the suites and the tasks
 $ cc-bench plan EXP-0001 --limit-usd 40              # the order, how long and how much at most, without running anything
-$ cc-bench run EXP-0001                              # what costs nothing: programs of this machine, or our provider
-$ cc-bench run EXP-0001 --spend --limit-usd 40       # the real provider, which somebody pays
-$ cc-bench run EXP-0001 --resume                     # goes on with what is missing, in the same order
+$ cc-bench run EXP-0033                              # what costs nothing: programs of this machine, or our provider
+$ cc-bench run EXP-0020 --spend --limit-usd 40       # the real provider, which somebody pays
+$ cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions   # and Claude Code may do anything: read below
+$ cc-bench run EXP-0033 --resume                     # goes on with what is missing, in the same order
 $ cc-bench run B01 --only "zsh -f"                   # a suite, and only one arm; it takes tasks too
 ```
 
@@ -52,6 +53,12 @@ An experiment is a TOML file in `experiments/` ([its fields](../lab-core/src/exp
 Each run has a folder, `data/runs/<run>/`. `run.json` is written last, so a folder without one is of a run that nobody finished. Runs that fail, that do not end in time and that somebody stops are written down too.
 
 **A command can cost money too.** If one starts `claude` by itself, as in `sh -c "claude -p …"`, it also wants `--spend` and `--limit-usd`. It has to print JSON (`--output-format json` or `stream-json`), because that is where Claude Code says what it cost, and if a run does not say it, the experiment ends there. Fast mode is off for it too.
+
+**A copy of a task is no sandbox.** Most experiments with tasks have `permission_mode = "bypassPermissions"`, because nobody is there to say yes. Then whatever the model decides runs as you, and it can read, change, delete or send anything that you can, also outside of the copy. So with the real provider such an arm does not run unless you say `--without-permissions` as well as `--spend`. `plan` says which arms they are, and `--resume` asks again.
+
+Do it in a container, in a virtual machine, or as a user of its own that has nothing of yours. There, give Claude Code a login that you can take away.
+
+It is asked for the mode wherever an arm says it: in its field, its arguments, its settings, its variables, a profile that it puts in `.claude/`, and in a command that starts `claude` by itself. A simulated run does not need it, because there what runs is what the scenario says.
 
 Only the files right in `experiments/` are experiments. What is in folders inside is of one of them.
 
@@ -92,6 +99,7 @@ A real run uses the login that you have, as Claude Code finds it by itself. We n
 
 ## What it cannot know
 
+- **Every way to allow everything.** `--without-permissions` is asked for `bypassPermissions` and `--dangerously-skip-permissions`. A rule that allows all of `Bash`, a hook that says yes to everything, a profile that a task brings, or your own settings when a command starts `claude` without `--permission-mode`, can give as much, and nobody asks you then.
 - **What a real run costs before it runs.** So it wants a limit. Claude Code gets what is left as its own limit, and the last answers can go over it. A run that does not say what it cost counts as much as the dearest one.
 - **Whether two runs had the same instructions**, if somebody changed their own configuration meanwhile and the size and the date of its files stayed the same. It never looks inside.
 - **When the main agent delivered, if agents of the background went on.** Headless, Claude Code says it only when they have ended. Then `first_delivery_ms` is also among the metrics, as an estimate.
