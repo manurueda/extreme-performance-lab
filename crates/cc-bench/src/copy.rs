@@ -220,7 +220,11 @@ pub(crate) fn command(words: &[String], work: &Path, folder: &Path, env: &BTreeM
 
 /// What Cargo, Git, the tests and our own programs say to who runs inside of them. For whoever we start it would be a lie.
 pub(crate) fn is_ours(name: &str) -> bool {
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 13] = [
+        lab_core::lab::VARIABLE,
+        cc_profiler::setup::EVENTS,
+        cc_profiler::setup::RUN,
+        cc_profiler::setup::KEY,
         "CC_CACHE_DIR",
         "CARGO",
         "CARGO_TARGET_DIR",
@@ -239,7 +243,6 @@ pub(crate) fn is_ours(name: &str) -> bool {
         "CARGO_PRIMARY_",
         "NEXTEST",
         "GIT_",
-        "CC_LAB_",
         "CC_RESOURCES_",
     ];
     NAMES.contains(&name) || begins.iter().any(|begin| name.starts_with(begin))
