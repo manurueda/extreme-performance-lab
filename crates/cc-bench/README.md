@@ -119,6 +119,24 @@ t0 is when it gets the prompt, and t1 is when the last check has passed. Both ar
 
 A real run uses the login that you have, as Claude Code finds it by itself. We never read it. A simulated run, and a cold one, have a folder of configuration of their own. In there is no login, so a cold real run needs one in a variable, such as `CLAUDE_CODE_OAUTH_TOKEN`.
 
+### The lab of a run
+
+What runs inside of a run can use our programs: Claude Code, the servers of a task, its setup and its checks. All of them hear this, the same in every arm, whatever an arm says:
+
+| Variable | What it says |
+|---|---|
+| `CC_LAB_HOME` | An empty lab that is only of this run, in a folder apart from the copy |
+| `CC_RESOURCES_LAB` | Who gives the turns to all the copies that run at once |
+| `CC_LAB_RUN_ID` | Which run it is |
+
+- **`cc-cache` and `cc-index` are cold in each run, and shared inside of it.** What one agent built the others find, and the next run does not. The copies that run at once do not see each other's. An arm that wants them warm has to warm them in the setup of the task.
+- **The turns are of the machine.** With `copies = [4]` the four copies ask the same server of [`cc-resources`](../cc-resources), as they would on the computer of somebody who has four windows open. It has all the processors, it is new each time, also with one copy, and it is a part of `cc-bench`. A command only has to say `cc-resources run -- cargo test`, without `--lab`.
+- **When the run ends**, what the server said of it goes to its `events.jsonl`, so `queue_ms` is how long its builds waited. Only the turns that were asked for between the prompt and the last check count, and those of the setup do not. If nothing asked for a turn, `queue_ms` is unknown.
+- **Then whoever listens in that lab is ended**, with all that they started, also a server that had left its group. The folder goes, and so do the sockets.
+- **A session of hours** has one lab for all of it, through its cuts, and also when `--resume` goes on another day. Who gives the turns is new each time that `cc-bench` starts. If `cc-bench` itself is killed, the turns of that time are lost.
+- **`cc-bench check`** gives a lab of its own to each copy too.
+- **A `command`, a `probe` and a `load`** run in the folder of the lab that measures, and find that one, because what they measure can be about it. They do not get these variables.
+
 ### A task that is interrupted
 
 An arm can say at which lines of a file of the copy Claude Code is killed:
@@ -176,7 +194,7 @@ One process of Claude Code stays, with one conversation, and gets each task as a
 - **What a real run costs before it runs.** So it wants a limit. Claude Code gets what is left as its own limit, and the last answers can go over it. A run that does not say what it cost counts as much as the dearest one.
 - **Whether two runs had the same instructions**, if somebody changed their own configuration meanwhile and the size and the date of its files stayed the same. It never looks inside.
 - **When the main agent delivered, if agents of the background went on.** Headless, Claude Code says it only when they have ended. Then `first_delivery_ms` is also among the metrics, as an estimate.
-- **Who a check leaves behind outside of its group.** Of the setup and the checks only the group of processes is ended, so a service that they start in another one goes on.
+- **Who a check leaves behind outside of its group.** Of the setup and the checks only the group of processes is ended, so a service that they start in another one goes on, unless it listens in the lab of the run.
 - **Whoever left between two looks.** We look four times a second at what Claude Code has started. A program that left its group and its parent sooner than that is not ended.
 - **How the network was during a run.** We look before and after it, and what answers a handshake is the door of the provider. An address that your own settings bring is not seen, because we do not open them.
 - **What a clever cheat did around the hidden files.** They are replaced, and what is next to them is not. What decides how tests run, such as their configuration, should be hidden too.

@@ -5,9 +5,10 @@ mod common;
 use common::Lab;
 use lab_core::run::{Outcome, RunRecord};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
@@ -194,12 +195,32 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     assert_eq!(numbers, (1..=all.len() as u64).collect::<Vec<_>>());
     // Whoever is told of a piece for the second time hears that it was stopped.
     let saw = lines(lab.path().join("saw/pieces"));
-    let mut heard = std::collections::BTreeSet::new();
+    let mut heard = BTreeSet::new();
     for one in &saw {
         let first = heard.insert(one["piece"].to_string());
         assert!(first || one["again"] == true, "{saw:?}");
     }
     assert!(saw.iter().any(|one| one["again"] == true), "{saw:?}");
+    // Its lab is the same one every day, who gives the turns is another one each time, and nothing of them stays.
+    let different = |name: &str| -> BTreeSet<&str> { saw.iter().map(|one| one[name].as_str().unwrap()).collect() };
+    assert_eq!((different("lab").len(), different("turns").len()), (1, 3), "{saw:?}");
+    for folder in different("lab").into_iter().chain(different("turns")) {
+        let folder = Path::new(folder);
+        assert!(!folder.exists() && !lab_core::lab::sockets_of(folder).exists(), "{}", folder.display());
+    }
+    if common::built("cc-resources") {
+        // Each server counts from one, and the run has no ticket twice.
+        let events = lines(lab.folder_of(one).join("events.jsonl"));
+        let of = |kind: &str| -> Vec<u64> {
+            let queued = events.iter().filter(|event| event["kind"] == kind);
+            queued.map(|event| event["ticket"].as_u64().unwrap()).collect()
+        };
+        let queued = of("build_queued");
+        assert_eq!(queued.iter().collect::<BTreeSet<_>>().len(), queued.len(), "{queued:?}");
+        // One for each piece, but for those of the time when nobody could say goodbye.
+        assert!(queued.len() >= 2 && of("build_finished").len() >= 2, "{queued:?}");
+        assert!(one.metrics["queue_ms"].measured().is_some(), "{:?}", one.metrics["queue_ms"]);
+    }
     // The time without the lab is not of the session.
     let (ran, most) = (number(one, "ran_ms"), with_the_lab.as_secs_f64() * 1e3);
     assert!((12_000.0..most).contains(&ran), "{ran} of {most}");

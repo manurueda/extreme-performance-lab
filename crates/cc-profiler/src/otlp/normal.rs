@@ -202,7 +202,7 @@ fn of_log(log: &LogRecord, anchor: Anchor, out: &mut Vec<Event>) {
         "tool_result" => {
             let output = attributes.count("tool_result_size_bytes").map(Sealed::size_only);
             let ok = attributes.flag("success");
-            say(at, Body::ToolFinished { tool: attributes.tool(), ok, duration_ms, output });
+            say(at, Body::ToolFinished { tool: attributes.tool(), ok, duration_ms, output, exit_code: None });
         }
         "tool_decision" => {
             let allowed = attributes.text("decision").as_deref() == Some("accept");
@@ -368,7 +368,7 @@ mod tests {
         assert!((cost - 0.07128).abs() < 1e-9, "{cost}");
         // Written as texts, and numbers all the same.
         let tool = all.iter().find_map(|event| match &event.body {
-            Body::ToolFinished { tool, ok, duration_ms, output } => Some((tool, ok, duration_ms, output)),
+            Body::ToolFinished { tool, ok, duration_ms, output, .. } => Some((tool, ok, duration_ms, output)),
             _ => None,
         });
         assert_eq!(tool, Some((&"Write".to_owned(), &Some(true), &Some(3.0), &Some(Sealed::size_only(121)))));

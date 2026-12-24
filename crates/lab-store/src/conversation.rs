@@ -29,6 +29,8 @@ pub const GONE: &str = "gone.jsonl";
 const SESSION: &str = "long.json";
 /// How the names of our folders outside of the lab begin.
 pub const SCRATCH: &str = "cc-bench-";
+/// The lab that a run has for itself, in the folder of a session of many hours. The others have a folder apart.
+pub const OWN_LAB: &str = "lab";
 
 /// A file that went before the run had a record.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -239,7 +241,10 @@ fn scratches(lab: &Lab, sends: bool, needed: Option<&BTreeSet<PathBuf>>, found: 
             stay.push(path);
             continue;
         }
-        if sends && let Err(why) = take_away(&path) {
+        // If one of them is a lab, it has a folder for its sockets that is somewhere else.
+        let sockets = [path.clone(), path.join(OWN_LAB)].map(|lab| lab_core::lab::sockets_of(&lab));
+        let goes = || sockets.iter().chain([&path]).try_for_each(|folder| take_away(folder));
+        if sends && let Err(why) = goes() {
             found.problems.push(format!("{} cannot be taken away: {why}", path.display()));
             stay.push(path);
             continue;

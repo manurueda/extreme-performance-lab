@@ -4,8 +4,8 @@ use crate::gather::{Gathered, launches};
 use crate::join;
 use crate::math::{Span, union};
 use crate::thing::{Channel, Failure, Sight, Thing};
-use lab_core::AgentId;
 use lab_core::event::{Source, Usage};
+use lab_core::{AgentId, Observed};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -167,6 +167,9 @@ pub struct Piece {
     pub joined: Option<String>,
     /// Whether it went well, if anybody says so.
     pub ok: Option<bool>,
+    /// What the command ended with. Nothing if this is not a command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<Observed<i32>>,
 }
 
 impl Piece {
@@ -369,6 +372,7 @@ impl Maker<'_> {
             t.ids.iter().find(|id| !made_up(id)).cloned()
         });
         Piece {
+            exit_code: exit_code(kind, thing, &end.1),
             kind,
             name: thing.and_then(Thing::name).unwrap_or_default(),
             id,
@@ -794,6 +798,28 @@ impl Maker<'_> {
         }
         built
     }
+}
+
+/// What a command ended with, or why nobody knows it. Nothing for what is not a command.
+fn exit_code(kind: Kind, thing: Option<&Thing>, end: &Edge) -> Option<Observed<i32>> {
+    let name = thing.and_then(Thing::name).unwrap_or_default();
+    let is_command = match kind {
+        Kind::Tool => matches!(name.as_str(), "Bash" | "PowerShell"),
+        Kind::Build | Kind::Check => true,
+        _ => false,
+    };
+    if !is_command {
+        return None;
+    }
+    let said = thing.and_then(|thing| thing.best(|sight| sight.exit_code.clone()));
+    let ok = thing.and_then(|thing| thing.best(|sight| sight.ok));
+    Some(said.unwrap_or_else(|| {
+        Observed::unknown(match (end, ok) {
+            (Edge::Open, _) => "nobody saw it end",
+            (_, Some(true)) => "it went well, and Claude Code says a return code only when a command fails",
+            _ => "no source says it",
+        })
+    }))
 }
 
 /// Whether nobody got an answer in the end.

@@ -1,8 +1,8 @@
 //! What the sources have in common: names of tools, and what is private.
 
-use lab_core::Stamp;
 use lab_core::event::{Body, Event, Source};
 use lab_core::private::{Sealed, Sealer};
+use lab_core::{Observed, Stamp};
 use serde_json::Value;
 
 /// The server in the name of a tool, as Claude Code writes it: `mcp__server__tool`.
@@ -66,6 +66,23 @@ pub fn name(value: &Value) -> Option<String> {
     Some(lab_core::private::scrub(text))
 }
 
+/// What a command ended with, from what Claude Code answers when it fails: `Exit code 3`, alone on the first line. It has
+/// no field for it, and says nothing of one that did not fail. Only for the tools that run a command: what another one
+/// answers can begin with the same words.
+pub fn exit_code(tool: &str, answer: &Value) -> Option<Observed<i32>> {
+    if !matches!(tool, "Bash" | "PowerShell") {
+        return None;
+    }
+    let text = answer.as_str().or_else(|| {
+        let first = answer.as_array()?.first()?;
+        first["text"].as_str().filter(|_| first["type"] == "text")
+    })?;
+    let digits = text.split('\n').next()?.strip_prefix("Exit code ")?;
+    let is_number = (1..=3).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit());
+    let code = digits.parse().ok().filter(|code| is_number && *code <= 255)?;
+    Some(Observed::estimated(code, "read from the words with which Claude Code tells that a command failed"))
+}
+
 /// The names of the one that all of these events are about.
 #[derive(Debug, Clone, Default)]
 pub struct Names {
@@ -105,6 +122,34 @@ mod tests {
         assert_eq!(canonical(&one), r#"{"a":2.5,"b":[1,{"x":null,"y":"\""}]}"#);
         assert_eq!(canonical(&json!("as it is")), "as it is");
         assert_eq!(seal(None, &json!("four")), Sealed::size_only(4));
+    }
+
+    #[test]
+    fn a_return_code_is_only_read_where_it_is_said() {
+        let code = |tool: &str, answer: Value| exit_code(tool, &answer).and_then(|code| code.value().copied());
+        assert_eq!(code("Bash", json!("Exit code 3\nno such file")), Some(3));
+        assert_eq!(code("PowerShell", json!("Exit code 255")), Some(255));
+        assert_eq!(code("Bash", json!([{ "type": "text", "text": "Exit code 1\n" }])), Some(1));
+        // Known by its words is not known.
+        assert_eq!(exit_code("Bash", &json!("Exit code 3")).unwrap().measured(), None);
+        for other in [
+            "",
+            "Exit code ",
+            "Exit code 3 or so",
+            "Exit code 3: no",
+            "Exit code -1",
+            "Exit code +1",
+            "Exit code 256",
+            "Exit code 0003",
+            "exit code 3",
+            " Exit code 3",
+            "It said:\nExit code 3",
+            "Command timed out after 2m",
+        ] {
+            assert_eq!(code("Bash", json!(other)), None, "{other}");
+        }
+        assert_eq!(code("Read", json!("Exit code 3")), None);
+        assert_eq!(code("Bash", json!({ "stdout": "Exit code 3" })), None);
     }
 
     #[test]

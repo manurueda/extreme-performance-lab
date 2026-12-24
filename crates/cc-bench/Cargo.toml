@@ -17,6 +17,7 @@ cc-host = { workspace = true }
 cc-net = { workspace = true }
 cc-profiler = { workspace = true }
 cc-prompt = { workspace = true }
+cc-resources = { workspace = true }
 cc-sim = { workspace = true }
 cc-term = { workspace = true }
 clap = { workspace = true }

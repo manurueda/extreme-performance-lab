@@ -174,14 +174,19 @@ impl Lab {
 
     /// The folder for sockets. Their paths cannot have more than 104 bytes on a Mac, so it is not inside of the lab.
     pub fn sockets(&self) -> PathBuf {
-        let tag = &crate::private::sha256(self.root.as_os_str().as_encoded_bytes())[..12];
-        PathBuf::from(format!("/tmp/cc-lab-{}-{tag}", rustix::process::getuid().as_raw()))
+        sockets_of(&self.root)
     }
 
     /// Seals what is private with the key of this lab.
     pub fn sealer(&self) -> Result<Sealer, Error> {
         Sealer::open(&self.private().join("seal.key"))
     }
+}
+
+/// The folder for the sockets of the lab with this whole path, whatever is there now.
+pub fn sockets_of(root: &Path) -> PathBuf {
+    let tag = &crate::private::sha256(root.as_os_str().as_encoded_bytes())[..12];
+    PathBuf::from(format!("/tmp/cc-lab-{}-{tag}", rustix::process::getuid().as_raw()))
 }
 
 /// Where the lab is of whoever never said anything.

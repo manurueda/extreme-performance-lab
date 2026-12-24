@@ -104,7 +104,7 @@ impl Usage {
                             (None, None) => {}
                         }
                     }
-                    Body::ToolFinished { tool, ok, output, duration_ms } => {
+                    Body::ToolFinished { tool, ok, output, duration_ms, .. } => {
                         let Some(call) = event.tool_call_id else { continue };
                         let seen = seen.entry(call).or_default();
                         seen.which = seen.which.take().or_else(|| which(&tool, None));
@@ -276,6 +276,7 @@ mod tests {
             ok: Some(ok),
             duration_ms: None,
             output: Some(Sealed::size_only(10)),
+            exit_code: None,
         };
         write(Source::Cli, Some("1"), started("mcp__my_docs__search", None));
         write(Source::Hook, Some("1"), started("search", Some("my docs")));
@@ -313,6 +314,7 @@ mod tests {
             ok,
             duration_ms,
             output: bytes.map(Sealed::size_only),
+            exit_code: None,
         };
         let started = |tool: &str| Body::ToolStarted { tool: tool.into(), mcp_server: None, input: None };
         for number in 1..=20u32 {

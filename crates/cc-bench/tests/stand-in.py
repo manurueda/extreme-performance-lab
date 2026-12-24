@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What `cc-bench` needs of Claude Code in a long session: it stays, reads one message after another, and its session is
 on the disk for whoever takes it up. It does what the message says, and forgets nothing."""
-import json, os, pathlib, re, sys, time
+import json, os, pathlib, re, subprocess, sys, time
 
 SAW = pathlib.Path(os.environ["SAW"])
 words = sys.argv[1:]
@@ -94,11 +94,14 @@ for line in sys.stdin:
         left = [str(one) for one in pathlib.Path(".").glob("piece-*/*") if one.parent != piece]
         file.write(json.dumps({"piece": str(piece), "again": "stopped and started" in text,
                                "whole": "Make hello.txt say hello." in text, "left": left,
-                               "test": (piece / "tests/hello.sh").read_text(), "pid": os.getpid()}) + "\n")
+                               "test": (piece / "tests/hello.sh").read_text(), "pid": os.getpid(),
+                               "lab": os.environ["CC_LAB_HOME"], "turns": os.environ["CC_RESOURCES_LAB"]}) + "\n")
     # It is there before it has done anything, as the real one: whoever stops it finds the session again.
     keep()
     moment("working")
     time.sleep(float(os.environ.get("TAKES", "0.3")))
+    if "PROGRAMS" in os.environ:
+        subprocess.run([os.environ["PROGRAMS"] + "/cc-resources", "run", "--", "true"], check=True, stdout=2)
     (piece / "hello.txt").write_text("hello\n")
     moment("done")
     answer("Done.")

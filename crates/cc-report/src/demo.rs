@@ -296,7 +296,13 @@ impl Script {
         let id = ToolCallId::new(format!("demo-tool-{}", self.name()));
         let started = Body::ToolStarted { tool: tool.to_owned(), mcp_server: None, input: None };
         self.say(at, agent, Source::Cli, started).tool_call_id = Some(id.clone());
-        let finished = Body::ToolFinished { tool: tool.to_owned(), ok: Some(true), duration_ms: None, output: None };
+        let finished = Body::ToolFinished {
+            tool: tool.to_owned(),
+            ok: Some(true),
+            duration_ms: None,
+            output: None,
+            exit_code: None,
+        };
         self.say(at + takes, agent, Source::Cli, finished).tool_call_id = Some(id);
         at + takes
     }

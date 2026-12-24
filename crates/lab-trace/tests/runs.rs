@@ -823,3 +823,46 @@ fn reasoning_is_counted_apart_only_if_somebody_does() {
     measured(&end(Some(40)), "thinking_tokens", 40.0);
     unknown(&end(None), "thinking_tokens");
 }
+
+#[test]
+fn a_command_says_what_it_ended_with_or_why_nobody_knows() {
+    let failed = |source, code| {
+        let exit_code = Some(Observed::estimated(code, "its words"));
+        let body =
+            Body::ToolFinished { tool: "Bash".into(), ok: Some(false), duration_ms: None, output: None, exit_code };
+        saw(2000, source, body).tool("t-1")
+    };
+    let queue = |at, body| saw(at, Source::Resources, body);
+    let label = || "cargo build".to_owned();
+    let trace = Trace::of(&[
+        prompt(),
+        started(1000, Source::Cli, "t-1", "Bash"),
+        failed(Source::Cli, 3),
+        started(3000, Source::Cli, "t-2", "Bash"),
+        ended(4000, Source::Cli, "t-2", "Bash"),
+        started(4500, Source::Cli, "t-3", "Read"),
+        ended(4600, Source::Cli, "t-3", "Read"),
+        queue(5000, Body::BuildQueued { ticket: 1, label: label() }),
+        queue(5100, Body::BuildStarted { ticket: 1, label: label(), cpus: 1, memory_bytes: 0 }),
+        queue(6000, Body::BuildFinished { ticket: 1, label: label(), exit_code: Some(101) }),
+        saw(7000, Source::Harness, Body::CheckStarted { check: "tests".into() }),
+        saw(8000, Source::Harness, Body::CheckFinished { check: "tests".into(), passed: false, exit_code: None }),
+        accepted(9000),
+    ]);
+    let of = |kind, n: usize| trace.timeline.of(kind).nth(n).unwrap().1.exit_code.clone();
+    let failed = of(Kind::Tool, 0).unwrap();
+    assert_eq!((failed.value(), failed.measured()), (Some(&3), None));
+    let Some(Observed::Unknown(why)) = of(Kind::Tool, 1) else { panic!("somebody knows it") };
+    assert!(why.contains("only when a command fails"), "{why}");
+    assert_eq!(of(Kind::Tool, 2), None);
+    assert_eq!(of(Kind::Queue, 0), None);
+    assert_eq!(of(Kind::Build, 0), Some(Observed::Known(101)));
+    assert!(matches!(of(Kind::Check, 0), Some(Observed::Unknown(_))));
+    let drawn = trace.view(100);
+    let codes = drawn.lanes.iter().flat_map(|lane| &lane.pieces).filter(|piece| piece.exit_code.is_some()).count();
+    assert_eq!(codes, 4);
+    // What was written before there was a return code is still read.
+    let old = r#"{"v":1,"mono_ns":1,"utc":"2026-12-24T00:00:00Z","source":"cli","kind":"tool_finished","tool":"Bash","ok":false,"duration_ms":null,"output":null}"#;
+    let old: Event = serde_json::from_str(old).unwrap();
+    assert!(matches!(old.body, Body::ToolFinished { exit_code: None, .. }));
+}

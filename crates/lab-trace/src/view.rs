@@ -73,6 +73,9 @@ pub struct Block {
     pub sure: bool,
     /// Whether it went well, if somebody says so.
     pub ok: Option<bool>,
+    /// What the command ended with. Nothing if this is not a command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<Observed<i32>>,
 }
 
 /// A part of the critical path.
@@ -211,6 +214,7 @@ pub(crate) fn view(timeline: &Timeline, path: &Path, agents: &[Agent], series: &
             end_ms: from(piece.end_ns),
             sure: piece.sure(),
             ok: piece.ok,
+            exit_code: piece.exit_code.clone(),
         });
     }
     let mut lanes: Vec<Lane> = agents

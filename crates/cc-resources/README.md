@@ -38,6 +38,10 @@ does not wait, because the one above has the turn.
 `resources.jsonl` in `data/` has an [event](../lab-core/src/event.rs) when somebody asks, begins and ends. If the variable
 `CC_LAB_RUN_ID` is there, they are of that run.
 
+The lab is the one of `--lab`, of `CC_LAB_HOME`, or the nearest one above. If `CC_RESOURCES_LAB` has the folder of another
+lab, that one gives the turns and holds the services, and all the rest, such as the logs, stays in the first one. So
+`cc-bench` gives each run a lab of its own, and the same turns to those that run at once. `--lab` wins over both.
+
 ## Less to read
 
 ```sh

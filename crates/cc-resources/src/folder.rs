@@ -68,6 +68,35 @@ fn peer(stream: &UnixStream) -> Option<u32> {
     (status == 0).then_some(user)
 }
 
+/// Which process listens at this socket. Nothing if nobody does, or if it cannot be known at once.
+pub fn listener(socket: &Path) -> Option<u32> {
+    use rustix::net::{AddressFamily, SocketAddrUnix, SocketType, connect, socket as open};
+    let address = SocketAddrUnix::new(socket).ok()?;
+    let ours = open(AddressFamily::UNIX, SocketType::STREAM, None).ok()?;
+    rustix::io::fcntl_setfd(&ours, rustix::io::FdFlags::CLOEXEC).ok()?;
+    // Whoever has a long line and serves nobody must not hold us.
+    rustix::io::ioctl_fionbio(&ours, true).ok()?;
+    connect(&ours, &address).ok()?;
+    peer_process(&UnixStream::from(ours)).filter(|pid| *pid > 1)
+}
+
+#[cfg(target_os = "linux")]
+fn peer_process(stream: &UnixStream) -> Option<u32> {
+    let peer = rustix::net::sockopt::socket_peercred(stream).ok()?;
+    u32::try_from(peer.pid.as_raw_pid()).ok()
+}
+
+#[cfg(target_os = "macos")]
+fn peer_process(stream: &UnixStream) -> Option<u32> {
+    let mut pid: libc::pid_t = 0;
+    let mut size = size_of::<libc::pid_t>() as libc::socklen_t;
+    let socket = std::os::fd::AsRawFd::as_raw_fd(stream);
+    // SAFETY: the socket is open, and there is room for what it writes, whose size we say.
+    let status =
+        unsafe { libc::getsockopt(socket, libc::SOL_LOCAL, libc::LOCAL_PEERPID, (&raw mut pid).cast(), &raw mut size) };
+    (status == 0).then(|| u32::try_from(pid).ok())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +130,12 @@ mod tests {
     fn we_are_ourselves() {
         let (one, _other) = UnixStream::pair().unwrap();
         assert!(same_user(&one));
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.sock");
+        assert_eq!(listener(&path), None);
+        let listens = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        assert_eq!(listener(&path), Some(std::process::id()));
+        drop(listens);
+        assert_eq!(listener(&path), None);
     }
 }

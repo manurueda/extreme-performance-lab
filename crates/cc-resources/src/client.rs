@@ -19,6 +19,10 @@ pub const INSIDE: &str = "CC_RESOURCES_TICKET";
 /// The variable with the run of the lab that a command is of, for the events.
 pub const RUN: &str = "CC_LAB_RUN_ID";
 
+/// The variable with the lab that gives the turns, if that is not the lab where everything else is. So those who may not
+/// share a cache can still share one machine.
+pub const TURNS: &str = "CC_RESOURCES_LAB";
+
 /// What somebody asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {

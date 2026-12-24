@@ -9,6 +9,7 @@
 //! - [`run`]: runs an experiment, one place of its order after another.
 //! - [`claude`]: Claude Code with a task, and how it is set up.
 //! - [`long`]: Claude Code for hours, with one piece of work after another, cuts and all.
+//! - `own_lab`: the empty lab that each run has for itself, and who gives the turns to all that run at once.
 //! - [`network`]: how far the provider was just before a run and just after it.
 //! - [`permissions`]: arms where Claude Code may do anything, which somebody has to want.
 //! - [`spends`]: commands that start Claude Code by themselves, which somebody pays.
@@ -29,6 +30,7 @@ pub mod git;
 pub mod load;
 pub mod long;
 pub mod network;
+pub(crate) mod own_lab;
 pub mod permissions;
 pub mod plan;
 pub mod program;

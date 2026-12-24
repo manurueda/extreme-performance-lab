@@ -498,6 +498,7 @@ dependencies = [
  "cc-net",
  "cc-profiler",
  "cc-prompt",
+ "cc-resources",
  "cc-sim",
  "cc-term",
  "clap",

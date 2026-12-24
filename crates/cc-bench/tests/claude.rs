@@ -3,9 +3,9 @@
 
 mod common;
 
-use common::Lab;
+use common::{Lab, built};
 use lab_core::Observed;
-use lab_core::event::{Body, Event};
+use lab_core::event::{Body, Event, Source};
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -47,6 +47,15 @@ case "$DOES" in
     echo "{\"v\":1,\"mono_ns\":1,\"utc\":\"2026-12-24T00:00:00Z\",\"source\":\"$who\",\"kind\":\"note\",\"text\":\"said by $who\"}"
     done >> "$CC_LAB_EVENTS" ;;
   fast) echo hello > hello.txt; fast=on ;;
+  builds) echo hello > hello.txt
+    "$PROGRAMS/cc-resources" run -- sleep 0.2 || exit 1
+    for time in 1 2; do
+      "$PROGRAMS/cc-cache" --json run --any-commit --any-folder --any-text --check-every 0 --input hello.txt \
+        -- sh -c 'echo made' >> "$SAW/cache.$$" || exit 1
+    done
+    # One that nobody asks for a turn, and that begins by itself in the lab of this run.
+    "$PROGRAMS/cc-resources" --lab "$CC_LAB_HOME" serve --background --idle-exit-s 600 || exit 1
+    "$PROGRAMS/cc-resources" --lab "$CC_LAB_HOME" --json status > "$SAW/server.$$" || exit 1 ;;
   cheat) printf 'exit 0\n' > tests/hello.sh ;;
   links) rm -r tests; mkdir "$SAW/mine"; ln -s "$SAW/mine" tests; echo hello > hello.txt ;;
   leaves) echo hello > hello.txt; set -m; sleep 600 & echo $! > "$SAW/left"; sleep 1 ;;
@@ -425,6 +434,81 @@ fn several_at_once_and_the_money_that_there_is() {
     assert_eq!(different.len(), 12);
     assert!(records.iter().all(|record| record.copies == 2));
     assert!(saw(&lab, "arguments.").contains("--max-budget-usd\n0.4500\n"));
+}
+
+#[test]
+fn each_run_has_a_lab_of_its_own_and_those_at_once_share_the_turns() {
+    if !built("cc-resources") || !built("cc-cache") {
+        eprintln!("skipped: cc-resources and cc-cache were not built. `--workspace` builds them");
+        return;
+    }
+    let lab = lab(&["builds", "good"], &workload("", "copies = [2]", 2));
+    // The checks hear the same as Claude Code.
+    let hidden = "printf '%s ' \"$CC_LAB_RUN_ID\" \"$CC_LAB_HOME\" \"$CC_RESOURCES_LAB\" > \"$SAW/check.$$\"\n\
+                  test \"$(cat hello.txt)\" = hello\n";
+    lab.write("fixtures/ep-90/hidden/tests/hello.sh", hidden);
+    let mut bench = lab.command(&PAY);
+    // What whoever measures has for every day is for nobody here.
+    let mine = lab.path().join("mine");
+    bench.env("CC_LAB_HOME", &mine).env("CC_RESOURCES_LAB", &mine);
+    bench.env("CC_CACHE_DIR", mine.join("cache")).env("CC_LAB_RUN_ID", "r-mine").env("CC_RESOURCES_TICKET", "7");
+    let (code, _, _) = common::said(bench.output().unwrap(), &PAY);
+    assert_eq!(code, Some(0));
+    assert!(!mine.exists());
+    let records = lab.records();
+    assert_eq!(records.len(), 8);
+    for record in &records {
+        assert_eq!((&record.outcome, record.problems.clone()), (&Outcome::Accepted, Vec::new()));
+        let turns: Vec<_> = events(&lab, record).into_iter().filter(|one| one.source == Source::Resources).collect();
+        assert!(turns.iter().all(|event| event.run_id.as_ref() == Some(&record.run_id)));
+        let waited = &record.metrics["queue_ms"];
+        if record.arm == "good" {
+            assert!(turns.is_empty() && matches!(waited, Observed::Unknown(_)), "{waited:?}");
+            continue;
+        }
+        assert!(waited.measured().is_some(), "{waited:?}");
+        // One asked, had its turn and gave it back.
+        assert_eq!(turns.len(), 3, "{turns:?}");
+        assert!(matches!(turns[2].body, Body::BuildFinished { exit_code: Some(0), .. }), "{turns:?}");
+    }
+
+    // Nothing of a run is there for the next one, nor for the one at its side, and all of it is there for itself.
+    let files = |name: &str| {
+        let read = fs::read_dir(lab.path().join("saw")).unwrap().map(|entry| entry.unwrap().path());
+        let ours = read.filter(|path| path.file_name().unwrap().to_string_lossy().starts_with(name));
+        ours.map(|path| fs::read_to_string(path).unwrap()).collect::<Vec<_>>()
+    };
+    let caches = files("cache.");
+    assert_eq!(caches.len(), 4);
+    for cache in caches {
+        let states: Vec<_> = cache
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["state"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(states, ["miss", "hit"], "{cache}");
+    }
+
+    let heard = files("check.");
+    let heard: Vec<Vec<&str>> = heard.iter().map(|line| line.split_whitespace().collect()).collect();
+    let different = |at: usize| heard.iter().map(|one| one[at]).collect::<std::collections::BTreeSet<_>>();
+    // Eight runs with a lab each, and four times that two of them ran at once.
+    assert_eq!((heard.len(), different(0).len(), different(1).len(), different(2).len()), (8, 8, 8, 4));
+    assert!(records.iter().all(|record| different(0).contains(record.run_id.as_str())));
+    for folder in different(1).into_iter().chain(different(2)) {
+        let sockets = lab_core::lab::sockets_of(Path::new(folder));
+        assert!(!Path::new(folder).exists() && !sockets.exists(), "{folder} {}", sockets.display());
+    }
+    let servers = files("server.");
+    assert_eq!(servers.len(), 4);
+    for server in servers {
+        let pid = serde_json::from_str::<serde_json::Value>(&server).unwrap()["pid"].as_i64().unwrap();
+        let pid = rustix::process::Pid::from_raw(pid as i32).unwrap();
+        let until = Instant::now() + Duration::from_secs(10);
+        while rustix::process::test_kill_process(pid).is_ok() {
+            assert!(Instant::now() < until, "the server {pid:?} is still there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
 }
 
 #[test]

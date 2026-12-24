@@ -13,6 +13,7 @@ pub mod terminal;
 use crate::copy::{Copy, Prepared};
 use crate::files;
 use crate::network::Road;
+use crate::own_lab::{OwnLab, Turns};
 use crate::program::How;
 use crate::record::{EVENTS, Found, Going, Which};
 use crate::run::Here;
@@ -74,6 +75,7 @@ pub(crate) fn slot(
     let sealer = here.lab.sealer()?;
     let mut environment = here.environment();
     environment.claude = Some(setup::describe(&claude, arm_of, version, &sealer)?);
+    let turns = Turns::begin(here.places)?;
     let together = Barrier::new(which.len());
     std::thread::scope(|scope| {
         let all: Vec<_> = which
@@ -87,6 +89,7 @@ pub(crate) fn slot(
                     send_back,
                     budget_usd: budget_usd.map(|budget| budget / which.copies as f64),
                     environment: &environment,
+                    turns: &turns,
                 };
                 let together = &together;
                 scope.spawn(move || run.whole(which, warmup, together))
@@ -105,11 +108,15 @@ struct One<'a> {
     send_back: u32,
     budget_usd: Option<f64>,
     environment: &'a Environment,
+    /// Who gives the turns to all that run at once.
+    turns: &'a Turns,
 }
 
 /// What is ready before the clock starts.
 struct Ready {
     copy: Copy,
+    /// The lab of this run, with nothing of any other one.
+    own: OwnLab,
     setup: Setup,
     /// The servers that the task brings.
     servers: Option<Servers>,
@@ -197,6 +204,9 @@ impl One<'_> {
             let all = command::caches(caches.path()).into_iter();
             env.extend(all.map(|(name, folder)| (name.to_owned(), folder.to_string_lossy().into_owned())));
         }
+        // After what the arm says: it is the same in all of them.
+        let own = OwnLab::new(self.here.places)?;
+        env.extend(own.variables(self.turns, &going.id).map(|(name, value)| (name.to_owned(), value)));
         let log = going.folder.join("setup.txt");
         let copy = match Copy::prepare(self.task, &self.claude.files, &env, self.here.places, &log, stop) {
             Ok(Prepared::Ready(copy)) => copy,
@@ -242,7 +252,7 @@ impl One<'_> {
         };
         let road = Road::of(self.claude, self.arm, &copy.work);
         let url = server.as_ref().map(cc_sim::Server::url);
-        let own = Own {
+        let around = Own {
             work: &copy.work,
             next_to_it: &copy.next_to_it("."),
             cold,
@@ -251,9 +261,9 @@ impl One<'_> {
             goes_on: self.send_back > 0 || self.claude.session.is_some() || !watched.is_empty(),
             servers: servers.as_ref(),
         };
-        let setup = Setup::new(self.claude, self.arm, &own)?;
+        let setup = Setup::new(self.claude, self.arm, &around)?;
         let before = Spent::default();
-        let mut ready = Ready { copy, setup, servers, env, server, runtime, key: None, before, watch, road };
+        let mut ready = Ready { copy, own, setup, servers, env, server, runtime, key: None, before, watch, road };
         if let Err(outcome) = self.say_before(going, which, &mut ready)? {
             return Ok(Err(outcome));
         }
@@ -375,6 +385,9 @@ impl One<'_> {
             jsonl::replace(&going.folder.join("sim-report.json"), &serde_json::to_vec_pretty(report)?)?;
         }
 
+        // Whoever listens there can have a turn too.
+        ready.own.close();
+        let unknown_turns = going.turns(self.turns, 0, Some((started, ended)))?;
         let (all, broken) = jsonl::read_all::<Event>(&going.folder.join(EVENTS))?;
         let trace = Trace::of(&all);
         let mut found = Found::new(outcome, started, self.environment.clone());
@@ -397,6 +410,7 @@ impl One<'_> {
             let written = since.map(|usage| usage.output).max();
             found.metrics.insert("tps_task".into(), speed_since(written, found.tvc_ms));
         }
+        found.metrics.extend(unknown_turns);
         self.add_what_was_around(&mut found, &ready, &recalled);
         found.metrics.extend(ready.road.metrics());
         let watch = ready.watch.take().map(RefCell::into_inner);
@@ -647,6 +661,9 @@ impl One<'_> {
         let hooks = ready.copy.next_to_it(&format!("{}.hooks.jsonl", say.name));
         what.variables.push((cc_profiler::setup::EVENTS.into(), Some(hooks.clone().into())));
         what.variables.push((cc_profiler::setup::KEY.into(), None));
+        // Nor the lab that whoever measures has for every day: what one run leaves there another one would find.
+        let own = ready.own.variables(self.turns, &going.id);
+        what.variables.extend(own.map(|(name, value)| (name.into(), Some(value.into()))));
         what.limit = Some(say.limit);
         what.own_group = true;
         let stop = self.here.stop;

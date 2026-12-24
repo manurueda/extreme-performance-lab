@@ -5,6 +5,7 @@
 //! [`lab_store::conversation`].
 
 use crate::files;
+use crate::own_lab::Turns;
 use anyhow::{Context, Result};
 use lab_core::clock::{Clock, SystemClock};
 use lab_core::environment::Environment;
@@ -171,6 +172,27 @@ impl Going {
         let event = Event { run_id: Some(self.id.clone()), host_id: self.host.clone(), ..Event::new(at, source, body) };
         self.events.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).write(&event)?;
         Ok(())
+    }
+
+    /// Writes down the turns that the builds of this run had, and only those that were asked for in `between`, if somebody
+    /// says it. If nobody can know all of them, it gives the metric that says so.
+    pub(crate) fn turns(
+        &self,
+        turns: &Turns,
+        last: u64,
+        between: Option<(Stamp, Stamp)>,
+    ) -> Result<Option<(String, Observed<f64>)>> {
+        match turns.of(&self.id, last, between) {
+            Ok(events) => {
+                let mut file = self.events.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                events.iter().try_for_each(|event| file.write(event))?;
+                Ok(None)
+            }
+            Err(why) => {
+                self.event(SystemClock.now(), Body::Note { text: why.clone() })?;
+                Ok(Some(("queue_ms".to_owned(), Observed::unknown(why))))
+            }
+        }
     }
 
     /// Writes down what probes said.

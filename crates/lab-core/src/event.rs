@@ -15,6 +15,7 @@
 
 use crate::clock::Stamp;
 use crate::id::{AgentId, HostId, RequestId, RunId, SessionId, ToolCallId};
+use crate::observed::Observed;
 use crate::private::Sealed;
 use crate::run::Outcome;
 use serde::{Deserialize, Serialize};
@@ -238,6 +239,9 @@ pub enum Body {
         duration_ms: Option<f64>,
         /// What it answered.
         output: Option<Sealed>,
+        /// What the command ended with, if the tool is one that runs a command and somebody says it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exit_code: Option<Observed<i32>>,
     },
     /// Somebody has to say whether a tool may run.
     PermissionAsked {

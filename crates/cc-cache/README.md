@@ -62,4 +62,6 @@ cc-cache probe --samples 50 --files 1000
 
 What a command leaves running when it ends is stopped, because a result has to be whole. A service that has to go on needs to be started apart.
 
+Inside of a run of [`cc-bench`](../cc-bench#the-lab-of-a-run) the lab is an empty one that is only of that run, so the cache is cold when it begins, and shared by the agents in it.
+
 The results are in `data/cache` of the lab, or where `--cache` or `CC_CACHE_DIR` say, and only their owner can open them. They have what the commands made and printed. Variables and commands are there only as fingerprints with a key of that cache, and the command also as text without what looks like a secret.

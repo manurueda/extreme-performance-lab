@@ -376,6 +376,22 @@ fn it_follows_a_run_while_it_goes_on() {
         .write(&Event::new(start.plus(Duration::from_secs(2)), Source::Cli, Body::RequestStarted { model: None }))
         .unwrap();
     browser.until("document.body.innerText.includes('A run that goes on')");
+    // A test that asks nobody for a turn is a build all the same, and how long it waited nobody knows.
+    let says = serde_json::json!({ "tool_name": "Bash", "tool_use_id": "t-1", "bash_command_class": "test" });
+    let test = Body::Span(lab_core::event::Span {
+        name: "claude_code.tool".into(),
+        trace_id: "trace".into(),
+        span_id: "s-1".into(),
+        parent_span_id: None,
+        duration_ns: 60_000_000_000,
+        failed: false,
+        attributes: says.as_object().unwrap().clone().into_iter().collect(),
+    });
+    events.write(&Event::new(start.plus(Duration::from_secs(3)), Source::Otel, test)).unwrap();
+    browser.until(
+        "[...document.querySelectorAll('.tiles div')].some((tile) => \
+         /^Builds now~1waited /.test(tile.textContent))",
+    );
     write(&lab, &[run("r-live", "EXP-0001", "A", 0, 5000.0)]);
     browser.until("document.body.innerText.includes('Time to verified completion')");
     browser.until("!document.body.innerText.includes('A run that goes on')");
