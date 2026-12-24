@@ -390,10 +390,13 @@ fn a_request_that_failed_for_good() {
     unknown(&trace, "tvc_ms");
 }
 
+fn summary(duration_ms: Option<f64>, ok: Option<bool>) -> Body {
+    Body::CompactionFinished { trigger: None, tokens_before: None, tokens_after: None, duration_ms, ok }
+}
+
 #[test]
 fn a_summary_that_three_saw_is_one_and_explains_the_cache() {
-    let done =
-        |duration_ms| Body::CompactionFinished { trigger: None, tokens_before: None, tokens_after: None, duration_ms };
+    let done = |duration_ms| summary(duration_ms, None);
     let events = vec![
         prompt(),
         llm("req_1", (100, 1900), 100, [10, 5, 0, 5000]),
@@ -413,6 +416,65 @@ fn a_summary_that_three_saw_is_one_and_explains_the_cache() {
     let Observed::Known(lost) = &trace.service.cache_lost else { panic!("the cache was told") };
     assert_eq!(lost.len(), 1);
     assert_eq!((lost[0].expected, lost[0].read, lost[0].after_compaction), (5000, 100, true));
+}
+
+#[test]
+fn a_summary_that_failed_took_time_and_is_none() {
+    // The hook that says it began has none for this end, and another one says that something went wrong.
+    let failed = |status| Body::RequestFailed(RequestFailed { status, last: true, ..Default::default() });
+    let events = vec![
+        prompt(),
+        llm("req_1", (100, 1900), 100, [10, 5, 0, 5000]),
+        saw(2000, Source::Hook, Body::CompactionStarted { trigger: None }),
+        saw(2100, Source::Otel, Body::RequestStarted { model: None }).request("req_2"),
+        saw(2500, Source::Otel, failed(Some(400))).request("req_2"),
+        saw(2550, Source::Hook, failed(None)),
+        saw(2600, Source::Cli, summary(None, Some(false))),
+        saw(2600, Source::Otel, summary(Some(600.0), Some(false))),
+        llm("req_3", (3000, 4000), 100, [10, 5, 5000, 10]),
+        accepted(5000),
+    ];
+    let trace = Trace::of(&events);
+    whole(&trace);
+    measured(&trace, "compactions", 0.0);
+    measured(&trace, "compaction_ms", 600.0);
+    measured(&trace, "requests", 3.0);
+    measured(&trace, "requests_failed", 1.0);
+}
+
+#[test]
+fn an_error_that_only_a_hook_tells_of_is_no_request() {
+    // The model refused, or had no room to end: the provider answered all the same.
+    let error = || saw(2100, Source::Hook, Body::RequestFailed(RequestFailed { last: true, ..Default::default() }));
+    let trace = Trace::of(&[prompt(), llm("req_1", (100, 2000), 100, [10, 5, 0, 0]), error(), accepted(3000)]);
+    whole(&trace);
+    measured(&trace, "requests", 1.0);
+    measured(&trace, "requests_failed", 0.0);
+    // The stream says nothing of what a subagent asks, so there the hook is all that there is.
+    let started = saw(100, Source::Cli, Body::RequestStarted { model: None }).request("req_1");
+    let of_main = [prompt(), started, finished(2000, Source::Cli, "req_1", [10, 5, 0, 0])];
+    let with = |more: Event| Trace::of(&[of_main.to_vec(), vec![more, accepted(3000)]].concat());
+    measured(&with(error()), "requests_failed", 0.0);
+    assert_eq!(value(&with(error().agent("a")), "requests_failed"), 1.0);
+}
+
+#[test]
+fn a_hook_that_decides_is_over_when_it_has_decided() {
+    // Claude Code never says that it ended, and what comes after it is not of hooks.
+    let hook = Body::HookStarted { hook_event: "PermissionRequest".into(), name: None };
+    let inside = |name: &str, id: &str, when| span(name, id, Some("s-toolu_1"), when, json!({"decision": "accept"}));
+    let trace = Trace::of(&[
+        prompt(),
+        tool("toolu_1", "Bash", (1000, 4000)),
+        inside("tool.blocked_on_user", "s-b", (1000, 2500)),
+        saw(1010, Source::Otel, hook),
+        inside("tool.execution", "s-e", (2500, 4000)),
+        accepted(5000),
+    ]);
+    whole(&trace);
+    measured(&trace, "phase_permission_ms", 1500.0);
+    measured(&trace, "phase_tools_ms", 1500.0);
+    measured(&trace, "phase_hooks_ms", 0.0);
 }
 
 #[test]

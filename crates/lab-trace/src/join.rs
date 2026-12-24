@@ -6,7 +6,7 @@
 use crate::thing::{Channel, Sight, Thing, Things};
 use crate::timeline::{Kind, Who};
 use lab_core::AgentId;
-use lab_core::event::Usage;
+use lab_core::event::{Source, Usage};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far apart two sources can say that the same thing happened: a line that waits in a pipe, a hook that starts.
@@ -159,6 +159,25 @@ pub(crate) fn attach_failures(things: &mut Things) {
             things.forget_answer(i);
             things.join(i, j, "tries that failed, of the request that went on then or ended next");
         }
+    }
+}
+
+/// Forgets the failures that only a hook tells of, if somebody who tells of each request has none that fits. The hook only
+/// knows that the turn ended with an error, and that can be an answer that the model refused or that had no room for its
+/// end.
+pub(crate) fn forget_echoes(things: &mut Things) {
+    let tells = |source: Source| things.of(Kind::Request).any(|(_, t)| t.sights.keys().any(|c| c.source == source));
+    let of_all = tells(Source::Otel) || tells(Source::Sim);
+    // The stream does not say what subagents ask.
+    let of_main = of_all || tells(Source::Cli);
+    let echoes: Vec<usize> = things
+        .of(Kind::Request)
+        .filter(|(_, t)| t.ids.is_empty() && t.only_failures() && t.sights.keys().all(|c| c.source == Source::Hook))
+        .filter(|(_, t)| if t.who() == Some(Who::Main) { of_main } else { of_all })
+        .map(|(place, _)| place)
+        .collect();
+    for place in echoes {
+        things.forget(place);
     }
 }
 

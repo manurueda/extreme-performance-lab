@@ -280,7 +280,7 @@ pub enum Body {
         /// `auto` or `manual`.
         trigger: Option<String>,
     },
-    /// It has been summarised.
+    /// It has been summarised, or could not be.
     CompactionFinished {
         /// `auto` or `manual`.
         trigger: Option<String>,
@@ -290,6 +290,8 @@ pub enum Body {
         tokens_after: Option<u64>,
         /// How long it took.
         duration_ms: Option<f64>,
+        /// Whether there is a summary at last. Nothing if the source only tells of those that went well.
+        ok: Option<bool>,
     },
     /// What the provider says of the limits of the account.
     RateLimit {

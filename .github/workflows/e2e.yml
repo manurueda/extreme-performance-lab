@@ -75,7 +75,7 @@ jobs:
             echo "::warning::there is no Agent SDK $sdk, so nobody looks at that mode"
           fi
       - name: What it does with our scenarios
-        run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler -p cc-mcp --test claude --locked --no-fail-fast --profile ci
+        run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler -p cc-mcp --test claude --test seen --locked --no-fail-fast --profile ci
       - name: An experiment of two arms, one of which fails
         if: ${{ !cancelled() }}
         run: cargo --config .github/cargo.toml nextest run -p cc-bench --test e2e --locked --no-fail-fast --profile ci

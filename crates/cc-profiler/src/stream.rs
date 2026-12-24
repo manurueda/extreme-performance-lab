@@ -11,6 +11,9 @@
 //!   says here what a request of a subagent used, and we do not either.
 //! - An answer that was cut gets an ending that the provider never sent, marked with `abandoned_blocks`.
 //! - There is one result for each turn, and one more each time that an agent of the background ends.
+//! - A turn that the provider ended with an error says `success` in its subtype, and `is_error`. What went wrong is in
+//!   the line before.
+//! - An answer without room for its end, or that the model refused, comes as an error of the turn. No request failed.
 
 use crate::moment::{Anchor, before, between, duration};
 use crate::words::{Names, mcp_server, name, seal};
@@ -25,6 +28,9 @@ use std::collections::BTreeMap;
 
 /// How many things without an end we remember at once.
 const MOST: usize = 100_000;
+
+/// How many limits of an account we take from one line. It has two or three.
+const MOST_LIMITS: usize = 16;
 
 /// What the times mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +111,8 @@ pub struct Parser {
     agents: BTreeMap<String, Option<String>>,
     ended: BTreeMap<String, Stamp>,
     hooks: BTreeMap<String, Stamp>,
+    /// What Claude Code calls that which ended the turn.
+    error: Option<String>,
 }
 
 /// Keeps it, if there is room.
@@ -125,6 +133,11 @@ fn either<'a>(value: &'a Value, one: &str, other: &str) -> &'a Value {
 
 fn count(value: &Value) -> Option<u64> {
     value.as_array().map(|all| all.len() as u64)
+}
+
+/// What the provider answered to the request that ended this turn.
+fn status_of(line: &Value) -> Option<u16> {
+    line["api_error_status"].as_u64().and_then(|status| u16::try_from(status).ok())
 }
 
 /// The tokens, as the API writes them.
@@ -175,6 +188,7 @@ impl Parser {
             agents: BTreeMap::new(),
             ended: BTreeMap::new(),
             hooks: BTreeMap::new(),
+            error: None,
         }
     }
 
@@ -366,8 +380,18 @@ impl Parser {
         }
         let names = Names { agent: agent.clone(), request, ..self.names() };
         if let Some(error) = name(&line["error"]) {
-            let failed = RequestFailed { error: Some(error), last: true, ..Default::default() };
-            out.push(names.event(at, Source::Cli, Body::RequestFailed(failed)));
+            // The provider did answer, and the request that ended with it has said so.
+            let refused = line["message"]["stop_reason"] == "refusal";
+            let answered = refused || error == "max_output_tokens";
+            if agent.is_none() {
+                let closer = name(&line["api_error"]).unwrap_or_else(|| error.clone());
+                self.error = Some(if refused { "refusal".to_owned() } else { closer });
+            }
+            if !answered {
+                let status = status_of(line);
+                let failed = RequestFailed { status, error: Some(error), last: true, ..Default::default() };
+                out.push(names.event(at, Source::Cli, Body::RequestFailed(failed)));
+            }
         }
         for block in line["message"]["content"].as_array().into_iter().flatten() {
             if block["type"] != "tool_use" {
@@ -441,7 +465,15 @@ impl Parser {
 
     fn result(&mut self, line: &Value, at: Stamp, out: &mut Vec<Event>) {
         let failed = line["is_error"].as_bool().unwrap_or(false) || line["subtype"] != "success";
-        let reason = name(&line["terminal_reason"]).filter(|_| !failed).or_else(|| name(&line["subtype"]));
+        let status = status_of(line);
+        let error = self.error.take().filter(|_| failed);
+        // What is `success` and failed says what it was in other fields.
+        let ended = name(&line["terminal_reason"]).filter(|_| !failed || line["subtype"] == "success");
+        let reason = ended.or_else(|| name(&line["subtype"])).map(|mut reason| {
+            reason.extend(error.map(|error| format!(": {error}")));
+            reason.extend(status.filter(|_| failed).map(|status| format!(" ({status})")));
+            reason
+        });
         self.fast(line, at, out);
         self.seen.turns.push(Turn {
             at,
@@ -475,13 +507,22 @@ impl Parser {
 
     fn limit(&mut self, line: &Value, at: Stamp, out: &mut Vec<Event>) {
         let info = &line["rate_limit_info"];
-        let body = Body::RateLimit {
-            limit: name(either(info, "rateLimitType", "rate_limit_type")),
-            status: name(&info["status"]),
-            used: info["utilization"].as_f64(),
-            resets_at: either(info, "resetsAt", "resets_at").as_i64(),
+        let windows = info["unifiedWindows"].as_object();
+        let limit = name(either(info, "rateLimitType", "rate_limit_type"));
+        // When nothing more goes through, only the window itself says how much of it is used.
+        let own = limit.as_ref().and_then(|limit| windows?.get(limit)).unwrap_or(&Value::Null);
+        let mut say = |limit: Option<String>, status: &Value, used: Option<f64>, resets_at: Option<i64>| {
+            let body = Body::RateLimit { limit, status: name(status), used, resets_at };
+            out.push(self.names().event(at, Source::Cli, body));
         };
-        out.push(self.names().event(at, Source::Cli, body));
+        let used = info["utilization"].as_f64().or(own["utilization"].as_f64());
+        say(limit.clone(), &info["status"], used, either(info, "resetsAt", "resets_at").as_i64());
+        // It speaks of the limit that is nearest, and says how the others are too.
+        let others = windows.into_iter().flatten().filter(|(other, _)| Some(*other) != limit.as_ref());
+        for (other, window) in others.take(MOST_LIMITS) {
+            let other = name(&Value::from(other.as_str()));
+            say(other, &window["status"], window["utilization"].as_f64(), window["resetsAt"].as_i64());
+        }
     }
 
     fn system(&mut self, kind: &str, line: &Value, at: Stamp, out: &mut Vec<Event>) {
@@ -518,6 +559,17 @@ impl Parser {
             "status" => match line["status"].as_str() {
                 Some("requesting") => self.asking = Some(at),
                 Some("compacting") => say(&names, at, Body::CompactionStarted { trigger: None }),
+                // One that goes well has a line of its own.
+                _ if line["compact_result"] == "failed" => {
+                    let body = Body::CompactionFinished {
+                        trigger: None,
+                        tokens_before: None,
+                        tokens_after: None,
+                        duration_ms: None,
+                        ok: Some(false),
+                    };
+                    say(&names, at, body);
+                }
                 _ => {}
             },
             "api_retry" => self.retry(line, &names, at, out),
@@ -528,8 +580,14 @@ impl Parser {
                     tokens_before: about["pre_tokens"].as_u64(),
                     tokens_after: about["post_tokens"].as_u64(),
                     duration_ms: about["duration_ms"].as_f64(),
+                    ok: Some(true),
                 };
                 say(&names, at, body);
+            }
+            "model_refusal_fallback" => {
+                let model = |field: &str| name(&line[field]).unwrap_or_else(|| "?".to_owned());
+                let (from, to) = (model("original_model"), model("fallback_model"));
+                say(&names, at, Body::Note { text: format!("{from} refused, and {to} goes on in its place") });
             }
             "permission_denied" => {
                 let tool = name(&line["tool_name"]).unwrap_or_else(|| "?".to_owned());
@@ -609,6 +667,7 @@ impl Parser {
             | "plugin_install"
             | "local_command_output"
             | "memory_recall"
+            | "model_refusal_no_fallback"
             | "auth_status" => {}
             other => self.unknown(&format!("system/{other}")),
         }

@@ -21,9 +21,9 @@ pub struct Service {
     pub statuses: BTreeMap<String, u64>,
     /// The time in which some request waited before it was tried again.
     pub backoff_ms: Observed<f64>,
-    /// How many times a conversation was summarised.
+    /// How many times a conversation was summarised. One that failed left no summary.
     pub compactions: Observed<f64>,
-    /// How long that took.
+    /// How long that took, also what failed.
     pub compaction_ms: Observed<f64>,
     /// Requests that did not find in the cache what the one before them had left there.
     pub cache_lost: Observed<Vec<CacheLoss>>,
@@ -87,7 +87,7 @@ pub(crate) fn of(timeline: &Timeline, tells: &Observed<()>, compactions_told: bo
     let nobody = "no source tells when a conversation is summarised";
     let compactions = match (summaries.len(), compactions_told) {
         (0, false) => Observed::unknown(nobody),
-        (n, _) => Observed::Known(n as f64),
+        _ => Observed::Known(summaries.iter().filter(|p| p.ok != Some(false)).count() as f64),
     };
     let compaction_ms = match summaries.len() {
         0 if !compactions_told => Observed::unknown(nobody),

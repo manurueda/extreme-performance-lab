@@ -531,12 +531,14 @@ impl One<'_> {
             let text = format!("{left} programs that Claude Code had started were still there, and we ended them");
             going.event(SystemClock.now(), Body::Note { text })?;
         }
+        // In a terminal there is no stream to say how a turn ended.
+        let error = (!say.headless).then(|| terminal::failure(&delivered)).flatten();
         let delivered = if say.headless {
             finished.first_delivery().map(|at| (at, had_background(&going.folder.join(say.events))))
         } else {
             terminal::deliveries(&delivered).first().map(|one| (one.at, false))
         };
-        let failed = self.why_nothing(going, say, &finished, delivered.is_some());
+        let failed = self.why_nothing(going, say, &finished, delivered.is_some(), error);
         Ok(Turn { finished, delivered, failed })
     }
 
@@ -550,17 +552,24 @@ impl One<'_> {
     }
 
     /// Why there is nothing to check after a turn. Nothing if there is.
-    fn why_nothing(&self, going: &Going, say: &Say<'_>, finished: &Finished, delivered: bool) -> Option<Outcome> {
+    fn why_nothing(
+        &self,
+        going: &Going,
+        say: &Say<'_>,
+        finished: &Finished,
+        delivered: bool,
+        error: Option<String>,
+    ) -> Option<Outcome> {
         match finished.stopped {
             Some(Stopped::Asked) => return Some(stopped()),
             Some(Stopped::TooLong) => return Some(Outcome::TimedOut),
             None => {}
         }
         let last = finished.stream.as_ref().and_then(|seen| seen.turns.last());
-        if last.is_some_and(|turn| turn.ok) || (!say.headless && delivered) {
+        if last.is_some_and(|turn| turn.ok) || (!say.headless && delivered && error.is_none()) {
             return None;
         }
-        let reason = last.and_then(|turn| turn.reason.clone());
+        let reason = last.and_then(|turn| turn.reason.clone()).or(error);
         if reason.as_deref().is_some_and(|reason| reason.contains("budget")) {
             return Some(Outcome::Stopped { why: "it reached the limit of what may be spent".to_owned() });
         }

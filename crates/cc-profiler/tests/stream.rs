@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 const AGENTS: &str = include_str!("data/stream.jsonl");
 const RETRIES: &str = include_str!("data/retries.jsonl");
+/// Lines of several runs, of what seldom happens. Results without what is long and says nothing here.
+const SELDOM: &str = include_str!("data/seldom.jsonl");
 
 fn read(text: &str) -> (Vec<Event>, Seen) {
     let mut parser = Parser::new(Time::Saved, Some(Sealer::new([3; 32])));
@@ -135,8 +137,51 @@ fn what_is_tried_again() {
 }
 
 #[test]
+fn what_seldom_happens() {
+    let (events, seen) = read(SELDOM);
+    assert_eq!((seen.broken, &seen.unknown), (0, &BTreeMap::new()));
+    let of =
+        |pick: fn(&Body) -> Option<String>| events.iter().filter_map(|event| pick(&event.body)).collect::<Vec<_>>();
+    let summaries = of(|body| match body {
+        Body::CompactionFinished { trigger, tokens_before, tokens_after, duration_ms, ok } => {
+            Some(format!("{trigger:?} {tokens_before:?} {tokens_after:?} {duration_ms:?} {ok:?}"))
+        }
+        _ => None,
+    });
+    let failed = "None None None None Some(false)";
+    assert_eq!(summaries, [r#"Some("auto") Some(96021) Some(2669) Some(464.0) Some(true)"#, failed]);
+    let limits = of(|body| match body {
+        Body::RateLimit { limit, status, used, .. } => {
+            Some(format!("{} {} {}", limit.as_ref()?, status.as_ref()?, used.unwrap()))
+        }
+        _ => None,
+    });
+    let (full, week) = ("five_hour rejected 1", "seven_day allowed 0.42");
+    assert_eq!(limits, ["five_hour allowed_warning 0.91", week, full, week, full, week]);
+    // Of an answer that the model refused, or without room for its end, no request failed.
+    let failures = of(|body| match body {
+        Body::RequestFailed(failed) => Some(format!("{} {:?}", failed.error.as_ref()?, failed.status)),
+        _ => None,
+    });
+    assert_eq!(failures, ["rate_limit Some(429)", "server_error Some(529)"]);
+    let ends: Vec<_> = seen.turns.iter().map(|turn| (turn.ok, turn.reason.as_deref().unwrap())).collect();
+    let reasons = [
+        "api_error: usage_limit_reached (429)",
+        "api_error: server_error (529)",
+        "api_error: refusal",
+        "api_error: max_output_tokens",
+    ];
+    assert_eq!(ends, reasons.map(|reason| (false, reason)));
+    let notes = of(|body| match body {
+        Body::Note { text } => Some(text.clone()),
+        _ => None,
+    });
+    assert_eq!(notes, ["claude-opus-5-6 refused, and claude-opus-4-8 goes on in its place"]);
+}
+
+#[test]
 fn nothing_private_is_in_the_events() {
-    for text in [AGENTS, RETRIES] {
+    for text in [AGENTS, RETRIES, SELDOM] {
         let written = serde_json::to_string(&read(text).0).unwrap();
         for private in ["hello from", "PART-", "/tmp", "Look at", "wc -c", "Three agents", "Here it is"] {
             assert!(!written.contains(private), "{private}");

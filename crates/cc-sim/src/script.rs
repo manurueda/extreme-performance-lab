@@ -170,6 +170,7 @@ fn nobody_expects_this() -> Rule {
         expected: false,
         answer: vec![Block { text: Some("cc-sim: no rule expects this request.".into()), ..Default::default() }],
         stop_reason: None,
+        stop_details: None,
         fail: None,
         usage: Default::default(),
         first_event_ms: None,

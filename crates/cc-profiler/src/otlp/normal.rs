@@ -247,6 +247,7 @@ fn of_log(log: &LogRecord, anchor: Anchor, out: &mut Vec<Event>) {
                 tokens_before: attributes.count("pre_tokens"),
                 tokens_after: attributes.count("post_tokens"),
                 duration_ms,
+                ok: attributes.flag("success"),
             };
             say(at, body);
         }
