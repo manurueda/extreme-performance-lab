@@ -167,7 +167,8 @@ fn the_files_that_an_arm_needs_are_there() {
     let mut used = BTreeSet::new();
     for (path, _, experiment) in everything() {
         let said = |arm: &Arm| arm.claude.session.iter().flat_map(|session| session.before.clone()).collect::<Vec<_>>();
-        let files = arms(&experiment).flat_map(|arm| arm.claude.files.values().cloned().chain(said(arm)));
+        let files = arms(&experiment)
+            .flat_map(|arm| arm.claude.files.values().cloned().chain(arm.claude.mcp_config.clone()).chain(said(arm)));
         for file in files.chain(started(&experiment)) {
             let file = path.parent().unwrap().join(file);
             assert!(file.is_file(), "{} wants {}", path.display(), file.display());

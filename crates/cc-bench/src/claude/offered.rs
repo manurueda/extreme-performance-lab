@@ -129,6 +129,8 @@ pub(super) fn uses(offers: &[String], seen: &Seen, events: &[Event]) -> Observed
 fn starts(command: &str, program: &str) -> bool {
     let is_it = |word: &str| word.rsplit('/').next() == Some(program);
     // What is between quotes counts too: `bash -c 'cc-cache run'` starts it.
+    // In `NAME="value"` they only hold the value.
+    let command = command.replace("=\"", "=").replace("='", "=");
     let plain: String = command.chars().map(|c| if matches!(c, '\'' | '"') { ' ' } else { c }).collect();
     plain.replace("\\\n", " ").split([';', '|', '&', '\n', '(', ')', '`', '{', '}']).any(|part| {
         // Whether the next word is the name of a program.
