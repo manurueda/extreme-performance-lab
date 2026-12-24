@@ -103,7 +103,9 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Worktrees that begin warm and do not share `target/` | `cc-disk worktree add --warm` | **works**: `a_worktree_is_warm_and_shares_nothing_that_changes` |
 | Services that are shared, and end when nobody needs them | `cc-resources services` | **works**: `a_service_is_one_for_all_and_ends_with_the_last` |
 | Tools on other machines, and from when it is worth it | [`cc-remote`](../crates/cc-remote) | **works**: `it_goes_and_comes_back_whole`, `a_real_server`. **Unseen** between two Macs |
-| A build spread over several machines at once | | **missing**: one command goes to one machine. It is worth it only if a build is on the critical path, which nobody has measured |
+| Tests that are built once and run in parts on several machines | `cc-remote spread tests` | **works**: `nextest_shares_an_archive`, `test_programs_run_on_all_of_them_and_once`, `a_machine_that_dies_gives_its_part_to_another`, `two_real_servers` |
+| A build spread over several machines at once | `cc-remote spread build`, [EXP-0037](../experiments/EXP-0037.toml) | **works** for whole programs: `programs_made_elsewhere_are_good_here`, `a_program_with_a_place_inside_is_made_here`. **Unseen** between two Macs. **To measure** whether it is worth it |
+| Single crates of a build on several machines | | **missing**, and on purpose: Cargo has no safe way to take a library that another machine compiled. [Its README](../crates/cc-remote/README.md#why-not-single-crates) says why |
 
 ## What is configured
 

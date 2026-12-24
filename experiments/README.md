@@ -44,6 +44,7 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 | [EXP-0032](EXP-0032.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
 | [EXP-0033](EXP-0033.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
 | [EXP-0036](EXP-0036.toml) | The Agent SDK, or the program itself | runtime | low | `tvc_ms` |
+| [EXP-0037](EXP-0037.toml) | The programs of a workspace, made on one machine or on several | build | low | `wall_ms` |
 
 ## Before running one
 
@@ -64,7 +65,7 @@ These are in the programme, and have no file because something does not fit in o
 | One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
 
-Some programs compare several things by themselves, in one go and taking turns, so they need no file: `cc-term probe mux` for multiplexers, `cc-term probe scale` for more and more terminals, `cc-term probe render` for the light renderer, `cc-disk probe io` for disks, `cc-mcp probe start` for servers alone and shared, `cc-index compare` for ways to search, `cc-resources probe contention` for turns, `cc-net probe http` for connections and `cc-net compare` for ways out.
+Some programs compare several things by themselves, in one go and taking turns, so they need no file: `cc-term probe mux` for multiplexers, `cc-term probe scale` for more and more terminals, `cc-term probe render` for the light renderer, `cc-disk probe io` for disks, `cc-mcp probe start` for servers alone and shared, `cc-index compare` for ways to search, `cc-resources probe contention` for turns, `cc-remote spread tests --compare` for tests on several machines, `cc-net probe http` for connections and `cc-net compare` for ways out.
 
 ## Suites
 
