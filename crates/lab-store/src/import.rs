@@ -398,12 +398,16 @@ impl<F: Fn(rusqlite::Error) -> Error> Reading<'_, F> {
 /// Every number of a record by its name in `docs/metrics.md`, those that have a field of their own too.
 pub(crate) fn metrics(record: &RunRecord) -> BTreeMap<String, Observed<f64>> {
     let mut all = record.metrics.clone();
+    // What the record says that is an estimate, with its method, does not become a measurement here.
+    let estimated =
+        |name: &str| record.metrics.get(name).filter(|value| matches!(value, Observed::Estimated { .. })).cloned();
     let mut put = |name: &str, value: Observed<f64>| all.insert(name.to_owned(), value);
     let not_accepted = || format!("the work was not accepted: {}", record.outcome.word());
     let tvc = if record.outcome.accepted() { record.tvc_ms } else { None };
     let why = if record.outcome.accepted() { "nobody measured it".to_owned() } else { not_accepted() };
     put("tvc_ms", Observed::from_option(tvc, why));
-    put("first_delivery_ms", Observed::from_option(record.first_delivery_ms, "nothing was delivered"));
+    let delivered = || Observed::from_option(record.first_delivery_ms, "nothing was delivered");
+    put("first_delivery_ms", estimated("first_delivery_ms").unwrap_or_else(delivered));
     put("validation_ms", Observed::from_option(record.validation_ms, "no check ran"));
     put("cost_usd", record.cost_usd.clone());
     for (name, tokens) in [
@@ -466,4 +470,19 @@ struct Words {
 /// SQLite has whole numbers until 2⁶³. A machine takes 292 years to get there in nanoseconds.
 fn whole_number(number: u64) -> i64 {
     i64::try_from(number).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_estimate_does_not_become_a_measurement() {
+        let mut record = lab_core::run::example("A", 100.0);
+        record.first_delivery_ms = Some(80.0);
+        assert_eq!(metrics(&record)["first_delivery_ms"], Observed::Known(80.0));
+        let heard = Observed::estimated(80.0, "when we heard it");
+        record.metrics.insert("first_delivery_ms".into(), heard.clone());
+        assert_eq!(metrics(&record)["first_delivery_ms"], heard);
+    }
 }
