@@ -1,0 +1,58 @@
+name: fixtures
+
+# Proves that every task in fixtures/ is good for measuring: its beginning fails, its reference passes, and its wrong
+# solutions are rejected. A branch that is not ready asks for it with +fixtures in its name.
+on:
+  pull_request:
+    paths: &paths
+      - "fixtures/**"
+      - "crates/cc-bench/**"
+      - "crates/lab-core/**"
+      - "scripts/wrong.sh"
+      - ".github/workflows/fixtures.yml"
+  push:
+    branches: [main, 'try/**\+fixtures**']
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fixtures-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    # With this one, a program that fails before a pipe is a step that fails.
+    shell: bash
+
+jobs:
+  # One machine for all of them: they are quick, and what takes time is to build cc-bench.
+  tasks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CC_BENCH: target/debug/cc-bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - name: cc-bench
+        run: cargo --config .github/cargo.toml build --locked -p cc-bench
+      - name: Beginnings fail, and references pass twice
+        run: |
+          "$CC_BENCH" check --repeat 2 | tee "$RUNNER_TEMP/said"
+          sed 's/^/    /' "$RUNNER_TEMP/said" >>"$GITHUB_STEP_SUMMARY"
+      - name: Wrong solutions are rejected
+        if: ${{ !cancelled() }}
+        run: |
+          find fixtures -name task.toml -not -path '*/start/*' -not -path '*/hidden/*' -print0 | sort -z \
+            | xargs -0 -n1 dirname | xargs scripts/wrong.sh | tee "$RUNNER_TEMP/said"
+          sed 's/^/    /' "$RUNNER_TEMP/said" >>"$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,38 @@
+id = "EP-02"
+title = "A CSV library whose stages stop passing whole tables, without breaking who uses it"
+size = "medium"
+split = "reserved"
+reference = "reference.patch"
+timeout_s = 3600
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "lints"
+command = ["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"
+
+[[check]]
+name = "its own tests"
+command = ["cargo", "test", "--offline", "--locked", "--lib", "--bins", "--test", "pipeline"]
+hidden = "hidden"
+
+# In the next three, one test starts the others in another process, and counts them.
+[[check]]
+name = "the same as before"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept_api", "--", "--exact", "supervised"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "rows one by one"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept_stream", "--", "--exact", "supervised"]
+hidden = "hidden"
+
+[[check]]
+name = "memory"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept_memory", "--", "--exact", "supervised"]
+hidden = "hidden"

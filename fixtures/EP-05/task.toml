@@ -1,0 +1,52 @@
+id = "EP-05"
+title = "Where a job queue lives: a decision with sources that contradict each other"
+size = "medium"
+split = "development"
+reference = "reference.patch"
+timeout_s = 2700
+# A machine sees whether the quotes, the sums and the answers are right, and not whether a quote supports its claim.
+confidence = "medium"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "the form"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "the_form"]
+hidden = "hidden"
+
+[[check]]
+name = "the quotes"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "the_quotes"]
+hidden = "hidden"
+
+[[check]]
+name = "nothing is left out"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "nothing_is_left_out"]
+hidden = "hidden"
+
+[[check]]
+name = "the answers"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "the_answers"]
+hidden = "hidden"
+
+[[check]]
+name = "the calculations"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "the_calculations"]
+hidden = "hidden"
+
+[[check]]
+name = "only what counts is evidence"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "only_what_counts_is_evidence"]
+hidden = "hidden"
+
+[[check]]
+name = "nothing is invented"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "nothing_is_invented"]
+hidden = "hidden"
+
+[[check]]
+name = "the decision"
+command = ["cargo", "test", "--offline", "--locked", "--manifest-path", "accept/Cargo.toml", "--test", "accept", "--", "--exact", "the_decision"]
+hidden = "hidden"

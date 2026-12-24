@@ -1,0 +1,752 @@
+Half a transaction is skipped when the log is read, but it stays in the file, and what is written after it is lost.
+Rejected by: on the disk
+
+diff --git a/README.md b/README.md
+index 3f93d53..7ad5db5 100644
+--- a/README.md
++++ b/README.md
+@@ -21,13 +21,21 @@ Empty lines and lines that begin with `#` are skipped.
+ | `DEL key` | `1` if it was there, `0` if not |
+ | `INCR key [by]` | The new number. A key that is not there counts as 0 |
+ | `SELECT what FROM pattern [WHERE field op literal] [ORDER BY field [DESC]] [LIMIT n]` | See below |
+-| `SNAPSHOT` | `OK`. Writes everything to `snapshot` and begins a new log |
++| `SNAPSHOT` | `OK`. Writes everything to `snapshot` and begins a new log. Not inside of a transaction |
++| `BEGIN` | `OK`. From here on, what changes is only seen here until `COMMIT` |
++| `COMMIT` | `OK`, when all of it is on the disk |
++| `ROLLBACK` | `OK`. Everything is as it was at `BEGIN` |
++| `SAVEPOINT name` | `OK` |
++| `ROLLBACK TO name` | `OK`. Everything is as it was at the newest savepoint with this name, which stays |
+ 
+ `what` is `keys`, `values`, `pairs`, `count` or `sum`. `pattern` is a key, or the beginning of keys with a `*` at the end.
+ `field` is `key` or `value`, and `op` is `=`, `!=`, `<`, `<=`, `>` or `>=`. Two whole numbers are compared as numbers and
+ everything else as text, with numbers before texts. Without `ORDER BY` rows are in the order of their keys. If there are no rows the answer is
+ `(empty)`. An answer never has a line break inside: it is written as `\n`, and a `\` as `\\`.
+ 
++A command that fails inside of a transaction does not end it. If the commands end before `COMMIT`, nothing is kept, and
++that counts as a command that failed.
++
+ A command that fails answers `error: ` and why, and the next one is read. The program ends with 0 if every command went
+ well, 1 if one did not, and 2 if the database cannot be opened or written.
+ 
+@@ -37,13 +45,14 @@ Numbers are little-endian.
+ 
+ - `log`: the 8 bytes `KVLOG001`, the generation (u64), and then records. A record is the length of its body (u32), the
+   CRC-32 of its body (u32), and its body. The first byte of a body is what it is: 1 sets a key (length of the key as u32,
+-  the key, the value), and 2 deletes one (the key). A body has at most 1 MiB.
++  the key, the value), 2 deletes one (the key), 3 begins a
++  transaction and 4 ends it, both with nothing else. A body has at most 1 MiB, and a transaction any number of records.
+ - `snapshot`: the 8 bytes `KVSNAP01`, the generation (u64), how many keys there are (u64), each key and each value with
+   its length (u32) in front, and the CRC-32 of everything before.
+ 
+ A log belongs to the snapshot with the same generation, and to no snapshot if it is 0. A command is answered when its
+-record is on the disk. If the machine stops in the middle of a write, the last record is not whole, and it is dropped the
+-next time that the database is opened. Damage anywhere else is an error: we do not guess.
++record is on the disk. If the machine stops in the middle of a write, the last record is not whole, or the last transaction
++has no end, and it is dropped the next time that the database is opened. Damage anywhere else is an error: we do not guess.
+ 
+ ## Where things are
+ 
+@@ -51,6 +60,7 @@ next time that the database is opened. Damage anywhere else is an error: we do n
+ |---|---|
+ | `src/lang.rs` | From a line to a `Command` |
+ | `src/store.rs` | The keys in memory |
++| `src/transaction.rs` | What a transaction has changed, on top of the keys |
+ | `src/select.rs` | Runs a `SELECT` over the keys |
+ | `src/log.rs`, `src/snapshot.rs`, `src/bytes.rs` | The files |
+ | `src/engine.rs` | Puts them together: a command in, an answer out |
+diff --git a/src/engine.rs b/src/engine.rs
+index 3393e99..2b31efa 100644
+--- a/src/engine.rs
++++ b/src/engine.rs
+@@ -3,7 +3,8 @@
+ use crate::Error;
+ use crate::lang::Command;
+ use crate::log::{self, Log};
+-use crate::store::{Change, Store};
++use crate::store::{Change, Keys, Store};
++use crate::transaction::Transaction;
+ use crate::{select, snapshot};
+ use std::path::{Path, PathBuf};
+ 
+@@ -17,12 +18,15 @@ pub enum Reply {
+     Rows(Vec<String>),
+ }
+ 
++const NO_TRANSACTION: Error = Error::Transaction("there is no transaction");
++
+ /// A database that is open.
+ pub struct Engine {
+     folder: PathBuf,
+     generation: u64,
+     store: Store,
+     log: Log,
++    transaction: Option<Transaction>,
+ }
+ 
+ impl Engine {
+@@ -44,27 +48,63 @@ impl Engine {
+             }
+             None => Log::create(&path, generation)?,
+         };
+-        Ok(Self { folder: folder.to_owned(), generation, store, log })
++        Ok(Self { folder: folder.to_owned(), generation, store, log, transaction: None })
++    }
++
++    /// Forgets the transaction that is open, if there is one, and says whether there was.
++    pub fn abandon(&mut self) -> bool {
++        self.transaction.take().is_some()
+     }
+ 
+     pub fn run(&mut self, command: Command) -> Result<Reply, Error> {
+         match command {
++            Command::Begin => {
++                if self.transaction.is_some() {
++                    return Err(Error::Transaction("there is a transaction already"));
++                }
++                self.transaction = Some(Transaction::default());
++                Ok(Reply::Done)
++            }
++            Command::Commit => {
++                let changes = self.transaction.take().ok_or(NO_TRANSACTION)?.into_changes(&self.store);
++                if !changes.is_empty() {
++                    self.log.append_together(&changes)?;
++                }
++                changes.into_iter().for_each(|change| self.store.apply(change));
++                Ok(Reply::Done)
++            }
++            Command::Rollback => {
++                if self.abandon() {
++                    Ok(Reply::Done)
++                } else {
++                    Err(NO_TRANSACTION)
++                }
++            }
++            Command::Savepoint { name } => {
++                self.transaction.as_mut().ok_or(NO_TRANSACTION)?.savepoint(name);
++                Ok(Reply::Done)
++            }
++            Command::RollbackTo { name } => {
++                if self.transaction.as_mut().ok_or(NO_TRANSACTION)?.back_to(&name) {
++                    Ok(Reply::Done)
++                } else {
++                    Err(Error::NoSavepoint { name })
++                }
++            }
+             Command::Set { key, value } => {
+                 self.change(Change::Set { key, value })?;
+                 Ok(Reply::Done)
+             }
+-            Command::Get { key } => {
+-                Ok(self.store.get(&key).map_or(Reply::Nothing, |value| Reply::Text(value.to_owned())))
+-            }
++            Command::Get { key } => Ok(self.get(&key).map_or(Reply::Nothing, |value| Reply::Text(value.to_owned()))),
+             Command::Del { key } => {
+-                let there = self.store.get(&key).is_some();
++                let there = self.get(&key).is_some();
+                 if there {
+                     self.change(Change::Delete { key })?;
+                 }
+                 Ok(Reply::Number(there.into()))
+             }
+             Command::Incr { key, by } => {
+-                let before = match self.store.get(&key).map(str::parse::<i64>) {
++                let before = match self.get(&key).map(str::parse::<i64>) {
+                     None => 0,
+                     Some(Ok(number)) => number,
+                     Some(Err(_)) => return Err(Error::NotANumber { key }),
+@@ -73,7 +113,13 @@ impl Engine {
+                 self.change(Change::Set { key, value: after.to_string() })?;
+                 Ok(Reply::Number(after))
+             }
+-            Command::Select(select) => select::run(&select, &self.store),
++            Command::Select(select) => match &self.transaction {
++                Some(transaction) => select::run(&select, &transaction.over(&self.store)),
++                None => select::run(&select, &self.store),
++            },
++            Command::Snapshot if self.transaction.is_some() => {
++                Err(Error::Transaction("there is no snapshot inside of a transaction"))
++            }
+             Command::Snapshot => {
+                 let generation = self.generation + 1;
+                 snapshot::write(&self.folder.join("snapshot"), generation, &self.store)?;
+@@ -84,8 +130,21 @@ impl Engine {
+         }
+     }
+ 
+-    /// First on the disk, then in memory.
++    fn get(&self, key: &str) -> Option<&str> {
++        match self.transaction.as_ref().and_then(|transaction| transaction.changed(key)) {
++            Some(changed) => changed,
++            None => self.store.get(key),
++        }
++    }
++
++    /// First on the disk, then in memory. In a transaction it waits for the `COMMIT`.
+     fn change(&mut self, change: Change) -> Result<(), Error> {
++        if let Some(transaction) = &mut self.transaction {
++            // Whoever writes too much hears it now and not at the end.
++            log::check(&change)?;
++            transaction.apply(change);
++            return Ok(());
++        }
+         self.log.append(&change)?;
+         self.store.apply(change);
+         Ok(())
+diff --git a/src/error.rs b/src/error.rs
+index e64aa31..5071a1f 100644
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -19,6 +19,10 @@ pub enum Error {
+     TooLargeNumber,
+     /// A key and its value do not fit in a record.
+     TooLargeRecord { bytes: usize },
++    /// It cannot be done inside of a transaction, or outside of one.
++    Transaction(&'static str),
++    /// Nobody made this savepoint, or it is gone.
++    NoSavepoint { name: String },
+ }
+ 
+ impl Error {
+@@ -41,6 +45,8 @@ impl fmt::Display for Error {
+             Self::NotANumber { key } => write!(f, "the value of `{key}` is not a whole number"),
+             Self::TooLargeNumber => write!(f, "the result does not fit in 64 bits"),
+             Self::TooLargeRecord { bytes } => write!(f, "{bytes} bytes are too many for one key and its value"),
++            Self::Transaction(what) => write!(f, "{what}"),
++            Self::NoSavepoint { name } => write!(f, "there is no savepoint `{name}`"),
+         }
+     }
+ }
+diff --git a/src/lang.rs b/src/lang.rs
+index d099ad2..451373d 100644
+--- a/src/lang.rs
++++ b/src/lang.rs
+@@ -10,6 +10,11 @@ pub enum Command {
+     Incr { key: String, by: i64 },
+     Select(Select),
+     Snapshot,
++    Begin,
++    Commit,
++    Rollback,
++    Savepoint { name: String },
++    RollbackTo { name: String },
+ }
+ 
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -230,6 +235,11 @@ pub fn parse(line: &str) -> Result<Command, Error> {
+         }
+         "SELECT" => Command::Select(parser.select()?),
+         "SNAPSHOT" => Command::Snapshot,
++        "BEGIN" => Command::Begin,
++        "COMMIT" => Command::Commit,
++        "ROLLBACK" if parser.keyword("TO") => Command::RollbackTo { name: parser.text("the name of the savepoint")? },
++        "ROLLBACK" => Command::Rollback,
++        "SAVEPOINT" => Command::Savepoint { name: parser.text("the name of the savepoint")? },
+         _ => return syntax(format!("`{name}` is not a command")),
+     };
+     parser.end()?;
+@@ -253,6 +263,16 @@ mod tests {
+         assert_eq!(command, Command::Select(expected));
+     }
+ 
++    #[test]
++    fn transactions() {
++        assert_eq!(parse("rollback").unwrap(), Command::Rollback);
++        assert_eq!(parse("rollback to a").unwrap(), Command::RollbackTo { name: "a".into() });
++        assert_eq!(parse("savepoint \"to do\"").unwrap(), Command::Savepoint { name: "to do".into() });
++        for line in ["BEGIN now", "COMMIT 1", "ROLLBACK a", "ROLLBACK TO", "SAVEPOINT", "SAVEPOINT a b"] {
++            assert!(matches!(parse(line), Err(Error::Syntax(_))), "{line}");
++        }
++    }
++
+     #[test]
+     fn what_is_not_a_command() {
+         for line in [
+diff --git a/src/lib.rs b/src/lib.rs
+index 9981cf6..0d99a69 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -9,6 +9,7 @@ pub mod select;
+ pub mod shell;
+ pub mod snapshot;
+ pub mod store;
++pub mod transaction;
+ 
+ pub use engine::{Engine, Reply};
+ pub use error::Error;
+diff --git a/src/log.rs b/src/log.rs
+index c74bdd5..d8e7dbe 100644
+--- a/src/log.rs
++++ b/src/log.rs
+@@ -17,6 +17,8 @@ pub const MAX_BODY: usize = 1 << 20;
+ 
+ const SET: u8 = 1;
+ const DELETE: u8 = 2;
++const BEGIN: u8 = 3;
++const COMMIT: u8 = 4;
+ 
+ pub struct Log {
+     path: PathBuf,
+@@ -25,11 +27,20 @@ pub struct Log {
+     end: u64,
+ }
+ 
++/// What a record says.
++#[derive(Debug, PartialEq, Eq)]
++enum Record {
++    Change(Change),
++    /// From here to the `Commit`, all or nothing.
++    Begin,
++    Commit,
++}
++
+ /// What was in a log.
+ pub struct Read {
+     pub generation: u64,
+     pub changes: Vec<Change>,
+-    /// Up to where it is good. After that there is a record that is not whole.
++    /// Up to where it is good. After that there is a record or a transaction that is not whole.
+     end: u64,
+ }
+ 
+@@ -50,24 +61,37 @@ pub fn read(path: &Path) -> Result<Option<Read>, Error> {
+     }
+     let generation = reader.u64().ok_or_else(|| damaged(MAGIC.len(), "it has no generation"))?;
+     let mut changes = Vec::new();
+-    loop {
++    // Where the transaction that is open began, and how many changes there were then.
++    let mut open: Option<(usize, usize)> = None;
++    let end = loop {
+         let offset = bytes.len() - reader.rest.len();
+         let whole = (|| Some((reader.u32()? as usize, reader.u32()?)))();
+-        let Some((length, crc)) = whole else { return Ok(Some(Read { generation, changes, end: offset as u64 })) };
++        let Some((length, crc)) = whole else { break offset };
+         if length > MAX_BODY {
+             return Err(damaged(offset, "a record is too long"));
+         }
+-        let Some(body) = reader.take(length) else {
+-            return Ok(Some(Read { generation, changes, end: offset as u64 }));
+-        };
++        let Some(body) = reader.take(length) else { break offset };
+         if crc32(body) != crc {
+             if reader.rest.is_empty() {
+-                return Ok(Some(Read { generation, changes, end: offset as u64 }));
++                break offset;
+             }
+             return Err(damaged(offset, "a record is not what was written"));
+         }
+-        changes.push(decode(body).ok_or_else(|| damaged(offset, "nobody knows what this record is"))?);
+-    }
++        match decode(body).ok_or_else(|| damaged(offset, "nobody knows what this record is"))? {
++            Record::Change(change) => changes.push(change),
++            Record::Begin if open.is_none() => open = Some((offset, changes.len())),
++            Record::Commit if open.is_some() => open = None,
++            Record::Begin | Record::Commit => return Err(damaged(offset, "a transaction begins or ends twice")),
++        }
++    };
++    let end = match open {
++        Some((_, before)) => {
++            changes.truncate(before);
++            end
++        }
++        None => end,
++    };
++    Ok(Some(Read { generation, changes, end: end as u64 }))
+ }
+ 
+ impl Log {
+@@ -93,21 +117,31 @@ impl Log {
+ 
+     /// Writes a change, and comes back when it is on the disk.
+     pub fn append(&mut self, change: &Change) -> Result<(), Error> {
+-        let body = encode(change);
+-        if body.len() > MAX_BODY {
+-            return Err(Error::TooLargeRecord { bytes: body.len() });
++        let mut records = Vec::new();
++        put(&mut records, &encode(change))?;
++        self.write(&records)
++    }
++
++    /// Writes changes that go together, and comes back when they are on the disk. After a stop all of them are there, or
++    /// none.
++    pub fn append_together(&mut self, changes: &[Change]) -> Result<(), Error> {
++        let mut records = Vec::new();
++        put(&mut records, &[BEGIN])?;
++        for change in changes {
++            put(&mut records, &encode(change))?;
+         }
+-        let mut record = Vec::with_capacity(FRAME + body.len());
+-        record.extend_from_slice(&(body.len() as u32).to_le_bytes());
+-        record.extend_from_slice(&crc32(&body).to_le_bytes());
+-        record.extend_from_slice(&body);
+-        let written = self.file.write_all(&record).and_then(|()| self.file.sync_data());
++        put(&mut records, &[COMMIT])?;
++        self.write(&records)
++    }
++
++    fn write(&mut self, records: &[u8]) -> Result<(), Error> {
++        let written = self.file.write_all(records).and_then(|()| self.file.sync_data());
+         if let Err(error) = written {
+             // What was answered with an error must not be there tomorrow. If this fails too, there is nothing left to try.
+             let _ = self.cut();
+             return Err(Error::io(&self.path, error));
+         }
+-        self.end += record.len() as u64;
++        self.end += records.len() as u64;
+         Ok(())
+     }
+ 
+@@ -119,6 +153,28 @@ impl Log {
+     }
+ }
+ 
++/// Adds a record with this body.
++fn put(records: &mut Vec<u8>, body: &[u8]) -> Result<(), Error> {
++    check_size(body.len())?;
++    records.reserve(FRAME + body.len());
++    records.extend_from_slice(&(body.len() as u32).to_le_bytes());
++    records.extend_from_slice(&crc32(body).to_le_bytes());
++    records.extend_from_slice(body);
++    Ok(())
++}
++
++/// Whether this change fits in a record.
++pub fn check(change: &Change) -> Result<(), Error> {
++    check_size(match change {
++        Change::Set { key, value } => 1 + 4 + key.len() + value.len(),
++        Change::Delete { key } => 1 + key.len(),
++    })
++}
++
++fn check_size(bytes: usize) -> Result<(), Error> {
++    if bytes > MAX_BODY { Err(Error::TooLargeRecord { bytes }) } else { Ok(()) }
++}
++
+ fn encode(change: &Change) -> Vec<u8> {
+     let mut body = Vec::new();
+     match change {
+@@ -135,12 +191,14 @@ fn encode(change: &Change) -> Vec<u8> {
+     body
+ }
+ 
+-fn decode(body: &[u8]) -> Option<Change> {
++fn decode(body: &[u8]) -> Option<Record> {
+     let (kind, rest) = body.split_first()?;
+     let mut reader = Reader { rest };
+     match *kind {
+-        SET => Some(Change::Set { key: reader.text()?, value: to_text(reader.rest)? }),
+-        DELETE => Some(Change::Delete { key: to_text(rest)? }),
++        SET => Some(Record::Change(Change::Set { key: reader.text()?, value: to_text(reader.rest)? })),
++        DELETE => Some(Record::Change(Change::Delete { key: to_text(rest)? })),
++        BEGIN if rest.is_empty() => Some(Record::Begin),
++        COMMIT if rest.is_empty() => Some(Record::Commit),
+         _ => None,
+     }
+ }
+@@ -156,9 +214,10 @@ mod tests {
+             Change::Set { key: String::new(), value: "ñ\n".into() },
+             Change::Delete { key: "a b".into() },
+         ] {
+-            assert_eq!(decode(&encode(&change)), Some(change));
++            assert_eq!(decode(&encode(&change)), Some(Record::Change(change)));
+         }
+         assert_eq!(decode(&[9, 1]), None);
++        assert_eq!(decode(&[BEGIN, 1]), None);
+         assert_eq!(decode(&[]), None);
+     }
+ }
+diff --git a/src/select.rs b/src/select.rs
+index a0ab2e0..643a2fd 100644
+--- a/src/select.rs
++++ b/src/select.rs
+@@ -3,15 +3,15 @@
+ use crate::Error;
+ use crate::engine::Reply;
+ use crate::lang::{Condition, Field, Op, Pattern, Select, What};
+-use crate::store::Store;
++use crate::store::Keys;
+ use std::cmp::Ordering;
+ 
+ type Row<'a> = (&'a str, &'a str);
+ 
+-pub fn run(select: &Select, store: &Store) -> Result<Reply, Error> {
++pub fn run(select: &Select, keys: &impl Keys) -> Result<Reply, Error> {
+     let mut rows: Vec<Row<'_>> = match &select.from {
+-        Pattern::Exact(key) => store.get(key).map(|value| (key.as_str(), value)).into_iter().collect(),
+-        Pattern::Prefix(prefix) => store.with_prefix(prefix).collect(),
++        Pattern::Exact(key) => keys.get(key).map(|value| (key.as_str(), value)).into_iter().collect(),
++        Pattern::Prefix(prefix) => keys.with_prefix(prefix).collect(),
+     };
+     if let Some(condition) = &select.condition {
+         rows.retain(|row| holds(condition, row));
+diff --git a/src/shell.rs b/src/shell.rs
+index 3def99f..a751437 100644
+--- a/src/shell.rs
++++ b/src/shell.rs
+@@ -41,6 +41,12 @@ pub fn run(engine: &mut Engine, input: impl BufRead, mut output: impl Write) ->
+         .and_then(|()| output.flush())
+         .map_err(Stop::Terminal)?;
+     }
++    if engine.abandon() {
++        end = End::SomeFailed;
++        writeln!(output, "error: the commands ended inside of a transaction, and nothing of it is kept")
++            .and_then(|()| output.flush())
++            .map_err(Stop::Terminal)?;
++    }
+     Ok(end)
+ }
+ 
+diff --git a/src/snapshot.rs b/src/snapshot.rs
+index 3c7c92a..5dffb85 100644
+--- a/src/snapshot.rs
++++ b/src/snapshot.rs
+@@ -2,7 +2,7 @@
+ 
+ use crate::Error;
+ use crate::bytes::{Reader, crc32, put_text};
+-use crate::store::{Change, Store};
++use crate::store::{Change, Keys, Store};
+ use std::fs::File;
+ use std::io::Write;
+ use std::path::Path;
+diff --git a/src/store.rs b/src/store.rs
+index 0078394..fced255 100644
+--- a/src/store.rs
++++ b/src/store.rs
+@@ -1,4 +1,4 @@
+-//! The keys in memory, in order.
++//! The keys in memory, in order, and what can be asked of them.
+ 
+ use std::collections::BTreeMap;
+ use std::ops::Bound;
+@@ -10,6 +10,14 @@ pub enum Change {
+     Delete { key: String },
+ }
+ 
++/// Keys that can be read: those of the database, or those that a transaction sees.
++pub trait Keys {
++    fn get(&self, key: &str) -> Option<&str>;
++
++    /// The keys that begin like this, in order.
++    fn with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)>;
++}
++
+ /// All the keys and their values.
+ #[derive(Debug, Default, Clone, PartialEq, Eq)]
+ pub struct Store {
+@@ -17,10 +25,6 @@ pub struct Store {
+ }
+ 
+ impl Store {
+-    pub fn get(&self, key: &str) -> Option<&str> {
+-        self.keys.get(key).map(String::as_str)
+-    }
+-
+     pub fn apply(&mut self, change: Change) {
+         match change {
+             Change::Set { key, value } => {
+@@ -39,12 +43,21 @@ impl Store {
+     pub fn is_empty(&self) -> bool {
+         self.keys.is_empty()
+     }
++}
+ 
+-    /// The keys that begin like this, in order.
+-    pub fn with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
+-        self.keys
+-            .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+-            .take_while(move |(key, _)| key.starts_with(prefix))
+-            .map(|(key, value)| (key.as_str(), value.as_str()))
++impl Keys for Store {
++    fn get(&self, key: &str) -> Option<&str> {
++        self.keys.get(key).map(String::as_str)
+     }
++
++    fn with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
++        prefixed(&self.keys, prefix).map(|(key, value)| (key, value.as_str()))
++    }
++}
++
++/// The part of a map whose keys begin like this.
++pub fn prefixed<'a, V>(map: &'a BTreeMap<String, V>, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a V)> {
++    map.range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
++        .map(|(key, value)| (key.as_str(), value))
++        .take_while(move |(key, _)| key.starts_with(prefix))
+ }
+diff --git a/src/transaction.rs b/src/transaction.rs
+new file mode 100644
+index 0000000..cf6b1b1
+--- /dev/null
++++ b/src/transaction.rs
+@@ -0,0 +1,114 @@
++//! What a transaction has changed and nobody else sees yet.
++
++use crate::store::{Change, Keys, Store, prefixed};
++use std::collections::BTreeMap;
++
++/// What is new for each key: its value, or nothing if it is deleted.
++type Changes = BTreeMap<String, Option<String>>;
++
++#[derive(Debug, Default)]
++pub struct Transaction {
++    changes: Changes,
++    /// How it was at each savepoint, from the oldest to the newest.
++    savepoints: Vec<(String, Changes)>,
++}
++
++impl Transaction {
++    pub fn apply(&mut self, change: Change) {
++        match change {
++            Change::Set { key, value } => self.changes.insert(key, Some(value)),
++            Change::Delete { key } => self.changes.insert(key, None),
++        };
++    }
++
++    pub fn savepoint(&mut self, name: String) {
++        self.savepoints.push((name, self.changes.clone()));
++    }
++
++    /// Goes back to the newest savepoint with this name. It says whether there is one.
++    pub fn back_to(&mut self, name: &str) -> bool {
++        let Some(index) = self.savepoints.iter().rposition(|(other, _)| other == name) else { return false };
++        self.savepoints.truncate(index + 1);
++        self.changes = self.savepoints[index].1.clone();
++        true
++    }
++
++    /// The changes to write. What was set and deleted again is not worth a record, if it was not in the database.
++    pub fn into_changes(self, store: &Store) -> Vec<Change> {
++        let change = |(key, value)| match value {
++            Some(value) => Some(Change::Set { key, value }),
++            None if store.get(&key).is_some() => Some(Change::Delete { key }),
++            None => None,
++        };
++        self.changes.into_iter().filter_map(change).collect()
++    }
++
++    /// What this transaction did to a key: nothing, a new value, or deleting it.
++    pub fn changed(&self, key: &str) -> Option<Option<&str>> {
++        self.changes.get(key).map(Option::as_deref)
++    }
++
++    /// The database as this transaction sees it.
++    pub fn over<'a>(&'a self, store: &'a Store) -> View<'a> {
++        View { store, changes: &self.changes }
++    }
++}
++
++/// The database with some changes on top.
++pub struct View<'a> {
++    store: &'a Store,
++    changes: &'a Changes,
++}
++
++impl Keys for View<'_> {
++    fn get(&self, key: &str) -> Option<&str> {
++        match self.changes.get(key) {
++            Some(value) => value.as_deref(),
++            None => self.store.get(key),
++        }
++    }
++
++    fn with_prefix<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a str)> {
++        let mut old = self.store.with_prefix(prefix).peekable();
++        let mut new = prefixed(self.changes, prefix).peekable();
++        // Both are in order. Of two with the same key, the new one counts.
++        std::iter::from_fn(move || {
++            loop {
++                let Some(&(changed, value)) = new.peek() else { return old.next() };
++                if let Some(same) = old.next_if(|(key, _)| *key < changed) {
++                    return Some(same);
++                }
++                old.next_if(|(key, _)| *key == changed);
++                new.next();
++                if let Some(value) = value {
++                    return Some((changed, value));
++                }
++            }
++        })
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn it_sees_the_database_with_its_changes_on_top() {
++        let set = |key: &str, value: &str| Change::Set { key: key.into(), value: value.into() };
++        let mut store = Store::default();
++        for key in ["a1", "a3", "a5", "b1"] {
++            store.apply(set(key, "old"));
++        }
++        let mut transaction = Transaction::default();
++        transaction.apply(set("a2", "new"));
++        transaction.apply(set("a3", "new"));
++        transaction.apply(set("a6", "new"));
++        transaction.apply(Change::Delete { key: "a5".into() });
++        transaction.apply(Change::Delete { key: "a7".into() });
++        let view = transaction.over(&store);
++        let rows: Vec<_> = view.with_prefix("a").collect();
++        assert_eq!(rows, [("a1", "old"), ("a2", "new"), ("a3", "new"), ("a6", "new")]);
++        assert_eq!((view.get("a5"), view.get("b1")), (None, Some("old")));
++        assert_eq!(transaction.into_changes(&store).len(), 4);
++    }
++}
+diff --git a/tests/transactions.rs b/tests/transactions.rs
+new file mode 100644
+index 0000000..ee005f6
+--- /dev/null
++++ b/tests/transactions.rs
+@@ -0,0 +1,52 @@
++//! Transactions, from outside.
++
++mod common;
++
++use common::{Folder, good, run};
++
++#[test]
++fn a_transaction_is_seen_inside_and_kept_at_the_end() {
++    let folder = Folder::new();
++    good(&folder.0, "SET a 1\nSET b 2");
++    let lines = good(&folder.0, "BEGIN\nDEL a\nINCR b\nSET c 9\nSELECT pairs FROM *\nROLLBACK\nSELECT pairs FROM *");
++    assert_eq!(lines[4..], ["b = 3", "c = 9", "OK", "a = 1", "b = 2"]);
++    good(&folder.0, "BEGIN\nDEL a\nINCR b\nCOMMIT");
++    assert_eq!(good(&folder.0, "SELECT pairs FROM *"), ["b = 3"]);
++}
++
++#[test]
++fn a_savepoint_can_be_used_twice() {
++    let folder = Folder::new();
++    let lines = good(
++        &folder.0,
++        "BEGIN\nSET a 1\nSAVEPOINT s\nSET a 2\nROLLBACK TO s\nGET a\nSET a 3\nROLLBACK TO s\nGET a\nCOMMIT\nGET a",
++    );
++    assert_eq!([&lines[5], &lines[8], &lines[10]], ["1", "1", "1"]);
++}
++
++#[test]
++fn wherever_it_is_cut_it_is_all_or_nothing() {
++    let folder = Folder::new();
++    good(&folder.0, "SET a 1");
++    let before = std::fs::read(folder.file("log")).unwrap().len();
++    good(&folder.0, "BEGIN\nSET a 2\nSET b 2\nCOMMIT");
++    let whole = std::fs::read(folder.file("log")).unwrap();
++    for end in before..whole.len() {
++        std::fs::write(folder.file("log"), &whole[..end]).unwrap();
++        assert_eq!(
++            good(&folder.0, "SELECT pairs FROM *\nBEGIN\nSET c 3\nCOMMIT"),
++            ["a = 1", "OK", "OK", "OK"],
++            "{end}"
++        );
++        assert_eq!(good(&folder.0, "SELECT pairs FROM *"), ["a = 1", "c = 3"], "{end}");
++    }
++}
++
++#[test]
++fn what_is_not_ended_is_not_kept() {
++    let folder = Folder::new();
++    let (lines, code) = run(&folder.0, "BEGIN\nSET a 1\nSNAPSHOT\nBEGIN");
++    assert!(lines[2].starts_with("error: ") && lines[3].starts_with("error: "), "{lines:?}");
++    assert_eq!(code, 1);
++    assert_eq!(good(&folder.0, "GET a"), ["(nil)"]);
++}

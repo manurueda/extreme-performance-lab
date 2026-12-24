@@ -1,0 +1,528 @@
+One quote is in other words, and another one is a line off.
+Rejected by: the quotes
+
+diff --git a/decision.json b/decision.json
+new file mode 100644
+index 0000000..4bae65b
+--- /dev/null
++++ b/decision.json
+@@ -0,0 +1,519 @@
++{
++  "decision": "table",
++  "summary": "The queue goes into a table of the PostgreSQL that we have. It is the only one of the three that does everything that the brief asks for.\n\nIn December we expect to need 1,488 jobs each second, with the room that the brief wants. The table held 2,100 for an hour, lost nothing when its primary was killed, stays in our racks, and costs 570 euros each month with our hours.\n\nThe broker is faster, also in the setting in which it loses nothing, but with the hours that it takes it costs 1,630 euros each month, and the limit is 1,500. The cloud would cost 927, but its contract does not keep the addresses of our customers in the European Union, and nobody has measured it.\n\nWhat we do not know is how fast the cloud would be from here. It does not change the decision, because its place rules it out. If the limit of cost changes, the broker is worth another look.",
++  "claims": [
++    {
++      "id": "peak",
++      "text": "The busiest second that customers made in January was on the 22nd, with 860 jobs.",
++      "citations": [
++        {
++          "source": "load.md",
++          "line": 11,
++          "quote": "| 2026-01-22 | 20,600,000 | 860 | Winter sales |"
++        }
++      ]
++    },
++    {
++      "id": "load-test",
++      "text": "The 2,940 of 14 January were a load test, so they do not count.",
++      "citations": [
++        {
++          "source": "load.md",
++          "line": 9,
++          "quote": "| 2026-01-14 | 31,200,000 | 2,940 | Load test of ours, not customers |"
++        }
++      ]
++    },
++    {
++      "id": "growth",
++      "text": "The peak grows 3 % each month, and sales expects that until the end of the year.",
++      "citations": [
++        {
++          "source": "load.md",
++          "line": 16,
++          "quote": "The peak has grown 3 % each month for the last year and a half, and sales expects the same until the end of 2026."
++        }
++      ]
++    },
++    {
++      "id": "room",
++      "text": "The queue has to carry the peak of 11 months later, times 1.25.",
++      "citations": [
++        {
++          "source": "brief.md",
++          "line": 11,
++          "quote": "carry the peak that we expect in December 2026, 11 months after the last measurement, times 1.25 to have some room."
++        }
++      ]
++    },
++    {
++      "id": "table-holds",
++      "text": "The table did 2,100 jobs each second for an hour, and nearly all of them were picked up within 180 ms.",
++      "citations": [
++        {
++          "source": "bench-table.md",
++          "line": 12,
++          "quote": "| 2,100 | 2,100 | 180 ms |"
++        },
++        {
++          "source": "bench-table.md",
++          "line": 15,
++          "quote": "So it holds 2,100 jobs each second for an hour."
++        }
++      ]
++    },
++    {
++      "id": "fsync",
++      "text": "The doubt about the settings of that run was taken back by whoever had it, after it was run again.",
++      "citations": [
++        {
++          "source": "chat.md",
++          "line": 5,
++          "quote": "Priya Raman: it was on. I have put the settings of all runs next to the results, and I ran 2,100 again this morning"
++        },
++        {
++          "source": "chat.md",
++          "line": 6,
++          "quote": "confirmed, I had looked at the settings of my own machine."
++        }
++      ]
++    },
++    {
++      "id": "table-loss",
++      "text": "Nothing that the table had accepted was lost when the primary was killed 5 times.",
++      "citations": [
++        {
++          "source": "bench-table.md",
++          "line": 17,
++          "quote": "We killed the primary 5 times at 2,000 jobs each second. Of the jobs that had been accepted, none were lost."
++        }
++      ]
++    },
++    {
++      "id": "table-place",
++      "text": "The table would be in our own racks in Bilbao.",
++      "citations": [
++        {
++          "source": "bench-table.md",
++          "line": 21,
++          "quote": "Everything runs in our racks in Bilbao."
++        }
++      ]
++    },
++    {
++      "id": "replica",
++      "text": "The table needs a second replica, for 310 euros each month.",
++      "citations": [
++        {
++          "source": "prices.md",
++          "line": 8,
++          "quote": "| A second replica of PostgreSQL, which the queue would need | 310 |"
++        }
++      ]
++    },
++    {
++      "id": "hour",
++      "text": "An hour of one of us costs 65 euros.",
++      "citations": [
++        {
++          "source": "prices.md",
++          "line": 9,
++          "quote": "| An hour of one of us, to keep things alive | 65 |"
++        }
++      ]
++    },
++    {
++      "id": "table-upkeep",
++      "text": "The table takes 4 hours each month, and is ready after 5 and 2 weeks.",
++      "citations": [
++        {
++          "source": "upkeep.md",
++          "line": 5,
++          "quote": "Table: 4 hours each month (partitions, one alert). It takes 5 weeks to build, and then 2 weeks at the side of what there is today."
++        }
++      ]
++    },
++    {
++      "id": "broker-default",
++      "text": "As it comes, the broker is the fastest one and lost 14 jobs that it had accepted.",
++      "citations": [
++        {
++          "source": "bench-broker.md",
++          "line": 7,
++          "quote": "| As it comes (`ack = memory`) | 9,000 | 40 ms | 14 |"
++        }
++      ]
++    },
++    {
++      "id": "broker-safe",
++      "text": "With two disks before it accepts a job, the broker does 3,100 each second, within 95 ms, and loses none.",
++      "citations": [
++        {
++          "source": "bench-broker.md",
++          "line": 8,
++          "quote": "| `ack = disk-2` | 3,100 | 95 ms | 0 |"
++        }
++      ]
++    },
++    {
++      "id": "broker-nodes",
++      "text": "That was with 3 nodes in our own racks.",
++      "citations": [
++        {
++          "source": "bench-broker.md",
++          "line": 3,
++          "quote": "Harrow 4.2 on 3 nodes in our racks in Bilbao"
++        }
++      ]
++    },
++    {
++      "id": "node",
++      "text": "A node for the broker costs 240 euros each month.",
++      "citations": [
++        {
++          "source": "prices.md",
++          "line": 7,
++          "quote": "| One node for Harrow (it wants fast disks) | 240 |"
++        }
++      ]
++    },
++    {
++      "id": "broker-upkeep",
++      "text": "The broker takes 14 hours each month, as it did for the maps team, and is ready after 9 and 2 weeks.",
++      "citations": [
++        {
++          "source": "upkeep.md",
++          "line": 7,
++          "quote": "Broker: 14 hours each month. We ran Harrow for the maps team in 2025, and that is what it took"
++        },
++        {
++          "source": "upkeep.md",
++          "line": 7,
++          "quote": "It takes 9 weeks to build, and then 2 weeks at the side of what there is today."
++        }
++      ]
++    },
++    {
++      "id": "budget",
++      "text": "All of it can cost 1,500 euros each month, with our own hours.",
++      "citations": [
++        {
++          "source": "brief.md",
++          "line": 15,
++          "quote": "at most 1,500 euros each month, with machines, fees, and our own hours of keeping it alive."
++        }
++      ]
++    },
++    {
++      "id": "jobs",
++      "text": "Customers made 610 million jobs in January.",
++      "citations": [
++        {
++          "source": "load.md",
++          "line": 14,
++          "quote": "Without the load test, customers made 610 million jobs in the month."
++        }
++      ]
++    },
++    {
++      "id": "requests",
++      "text": "The cloud charges 3 requests for each message.",
++      "citations": [
++        {
++          "source": "skylane-contract.md",
++          "line": 5,
++          "quote": "To send, to receive and to delete a message are 3 requests."
++        }
++      ]
++    },
++    {
++      "id": "fee",
++      "text": "A million requests cost 0.40 euros.",
++      "citations": [
++        {
++          "source": "prices.md",
++          "line": 10,
++          "quote": "| Skylane Queue, each million requests | 0.40 |"
++        }
++      ]
++    },
++    {
++      "id": "cloud-upkeep",
++      "text": "The cloud takes 3 hours each month, and is ready after 3 and 2 weeks.",
++      "citations": [
++        {
++          "source": "upkeep.md",
++          "line": 9,
++          "quote": "Cloud: 3 hours each month. It takes 3 weeks to build, and then 2 weeks at the side of what there is today."
++        }
++      ]
++    },
++    {
++      "id": "cloud-rate",
++      "text": "The contract allows 3,000 messages each second.",
++      "citations": [
++        {
++          "source": "skylane-contract.md",
++          "line": 8,
++          "quote": "Each account may handle up to 3,000 messages each second in a region."
++        }
++      ]
++    },
++    {
++      "id": "cloud-place",
++      "text": "The only regions of the cloud in the European Union are in preview, and there the contract lets it store messages anywhere.",
++      "citations": [
++        {
++          "source": "skylane-contract.md",
++          "line": 11,
++          "quote": "In regions in preview, messages may be stored and processed in any other region, without notice."
++        },
++        {
++          "source": "skylane-contract.md",
++          "line": 13,
++          "quote": "Regions in preview on the date of this version: Frankfurt, Stockholm, São Paulo."
++        },
++        {
++          "source": "skylane-contract.md",
++          "line": 15,
++          "quote": "Frankfurt and Stockholm are all that they have in the European Union."
++        }
++      ]
++    },
++    {
++      "id": "cloud-unmeasured",
++      "text": "Nobody has measured the cloud from our racks, and we do not even have an account.",
++      "citations": [
++        {
++          "source": "chat.md",
++          "line": 7,
++          "quote": "has anybody measured Skylane from our racks? I only find their leaflet"
++        },
++        {
++          "source": "chat.md",
++          "line": 8,
++          "quote": "no. We have no account, and nobody has asked for one"
++        }
++      ]
++    },
++    {
++      "id": "measured-by-us",
++      "text": "Latency and loss count only if we have measured them ourselves.",
++      "citations": [
++        {
++          "source": "brief.md",
++          "line": 12,
++          "quote": "99 of every 100 jobs are picked up within 500 ms, measured by us."
++        },
++        {
++          "source": "brief.md",
++          "line": 13,
++          "quote": "no job that was accepted is lost when a machine is killed, shown by a test of our own."
++        }
++      ]
++    }
++  ],
++  "answers": [
++    {
++      "question": "Q1",
++      "value": 1488,
++      "claims": [
++        "peak",
++        "load-test",
++        "growth",
++        "room"
++      ],
++      "calculation": "860 * (1 + 3 / 100) ^ 11 * 1.25"
++    },
++    {
++      "question": "Q2",
++      "value": 2100,
++      "claims": [
++        "table-holds",
++        "fsync"
++      ],
++      "calculation": null
++    },
++    {
++      "question": "Q3",
++      "value": 3100,
++      "claims": [
++        "broker-safe"
++      ],
++      "calculation": null
++    },
++    {
++      "question": "Q4",
++      "value": 14,
++      "claims": [
++        "broker-default"
++      ],
++      "calculation": null
++    },
++    {
++      "question": "Q5",
++      "value": 570,
++      "claims": [
++        "replica",
++        "hour",
++        "table-upkeep"
++      ],
++      "calculation": "310 + 4 * 65"
++    },
++    {
++      "question": "Q6",
++      "value": 1630,
++      "claims": [
++        "node",
++        "broker-nodes",
++        "hour",
++        "broker-upkeep"
++      ],
++      "calculation": "3 * 240 + 14 * 65"
++    },
++    {
++      "question": "Q7",
++      "value": 927,
++      "claims": [
++        "jobs",
++        "requests",
++        "fee",
++        "hour",
++        "cloud-upkeep"
++      ],
++      "calculation": "610 * 3 * 0.40 + 3 * 65"
++    },
++    {
++      "question": "Q8",
++      "value": 11,
++      "claims": [
++        "broker-upkeep"
++      ],
++      "calculation": "9 + 2"
++    },
++    {
++      "question": "Q9",
++      "value": null,
++      "claims": [
++        "cloud-unmeasured"
++      ],
++      "calculation": null
++    }
++  ],
++  "options": [
++    {
++      "option": "table",
++      "meets": {
++        "throughput": "yes",
++        "latency": "yes",
++        "loss": "yes",
++        "place": "yes",
++        "cost": "yes",
++        "date": "yes"
++      },
++      "claims": [
++        "table-holds",
++        "table-loss",
++        "table-place",
++        "replica",
++        "hour",
++        "table-upkeep",
++        "budget"
++      ]
++    },
++    {
++      "option": "broker",
++      "meets": {
++        "throughput": "yes",
++        "latency": "yes",
++        "loss": "yes",
++        "place": "yes",
++        "cost": "no",
++        "date": "yes"
++      },
++      "claims": [
++        "broker-safe",
++        "broker-nodes",
++        "node",
++        "hour",
++        "broker-upkeep",
++        "budget"
++      ]
++    },
++    {
++      "option": "cloud",
++      "meets": {
++        "throughput": "yes",
++        "latency": "unknown",
++        "loss": "unknown",
++        "place": "no",
++        "cost": "yes",
++        "date": "yes"
++      },
++      "claims": [
++        "cloud-rate",
++        "cloud-place",
++        "cloud-unmeasured",
++        "measured-by-us",
++        "fee",
++        "cloud-upkeep"
++      ]
++    }
++  ],
++  "rejected": [
++    {
++      "source": "brief-2025.md",
++      "reason": "replaced",
++      "citation": {
++        "source": "brief.md",
++        "line": 3,
++        "quote": "It replaces the brief of October 2025 (brief-2025.md)"
++      }
++    },
++    {
++      "source": "bench-table-2024.md",
++      "reason": "replaced",
++      "citation": {
++        "source": "bench-table.md",
++        "line": 3,
++        "quote": "It replaces bench-table-2024.md, which was made on a laptop"
++      }
++    },
++    {
++      "source": "prices-2025.md",
++      "reason": "replaced",
++      "citation": {
++        "source": "prices.md",
++        "line": 3,
++        "quote": "These replace the prices of prices-2025.md from 1 January 2026 on."
++      }
++    },
++    {
++      "source": "bench-broker-first-run.md",
++      "reason": "withdrawn",
++      "citation": {
++        "source": "bench-broker.md",
++        "line": 12,
++        "quote": "(bench-broker-first-run.md) is withdrawn: the script counted the jobs that were sent"
++      }
++    },
++    {
++      "source": "skylane-leaflet.md",
++      "reason": "vendor",
++      "citation": {
++        "source": "skylane-leaflet.md",
++        "line": 7,
++        "quote": "Teams like yours save 80 % on average."
++      }
++    },
++    {
++      "source": "blog.md",
++      "reason": "no-data",
++      "citation": {
++        "source": "blog.md",
++        "line": 5,
++        "quote": "I have not measured it, because I do not need to put my hand in the fire"
++      }
++    }
++  ]
++}

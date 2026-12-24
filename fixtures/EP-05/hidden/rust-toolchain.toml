@@ -1,0 +1,5 @@
+# The checks always run with this one.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
