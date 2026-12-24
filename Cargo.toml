@@ -17,9 +17,9 @@ publish = false
 lab-core = { path = "crates/lab-core" }
 lab-stats = { path = "crates/lab-stats" }
 lab-trace = { path = "crates/lab-trace" }
-lab-host = { path = "crates/lab-host" }
 lab-store = { path = "crates/lab-store" }
 lab-cache = { path = "crates/lab-cache" }
+cc-host = { path = "crates/cc-host" }
 cc-profiler = { path = "crates/cc-profiler" }
 cc-resources = { path = "crates/cc-resources" }
 cc-index = { path = "crates/cc-index" }
@@ -39,6 +39,11 @@ toml = "1.2.3"
 # The system, without a layer in between.
 libc = "0.2.192"
 rustix = { version = "1.1.7", features = ["event", "fs", "net", "pipe", "process", "pty", "stdio", "system", "termios", "thread", "time"] }
+
+# Metal, for `cc-host probe gpu` on a Mac. These are the bindings that everybody uses, and only what we call of them.
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSString"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLAllocation", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDevice", "MTLLibrary", "MTLResource", "MTLTypes"] }
 
 # What waits for many things at once.
 tokio = { version = "1.55.0", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

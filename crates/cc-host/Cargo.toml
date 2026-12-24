@@ -1,0 +1,29 @@
+[package]
+name = "cc-host"
+description = "The machine: processors, memory, heat, energy, priorities, and what one program costs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+lab-core = { workspace = true }
+libc = { workspace = true }
+rustix = { workspace = true, features = ["param"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = { workspace = true }
+objc2-foundation = { workspace = true }
+objc2-metal = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
