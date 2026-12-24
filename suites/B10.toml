@@ -1,0 +1,5 @@
+# With more runs at once, more tasks are done in an hour until the machine or the service is full.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B10.toml.
+id = "B10"
+title = "More and more at once"
+experiments = ["EXP-B10"]

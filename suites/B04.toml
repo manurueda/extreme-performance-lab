@@ -1,0 +1,5 @@
+# With tens of thousands of tokens in front, reading them is most of the time to the first event.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B04.toml.
+id = "B04"
+title = "A large context, new and remembered"
+experiments = ["EXP-B04"]

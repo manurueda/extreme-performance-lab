@@ -1,0 +1,53 @@
+# Cost: 700 runs of the command, of at most 10 s each. Seconds, and no tokens. Take out the shells that you do not
+# have.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-0028"
+title = "What a shell takes to begin"
+line = "terminal"
+hypothesis = "A shell that reads no configuration begins in a small part of the time. Whoever starts hundreds of shells in a task would save that each time. It does not change which shell Claude Code uses."
+impact = "low"
+owner = "manurueda"
+risks = ["fish and nushell do not understand the same commands"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = ["{shell}", "{flag}", "true"]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[schedule]
+blocks = 100
+warmup = 10
+timeout_s = 10.0
+
+[[arm]]
+name = "zsh"
+role = "baseline"
+vars = { shell = "zsh", flag = "-c" }
+
+[[arm]]
+name = "zsh -f"
+vars = { shell = "zsh", flag = "-fc" }
+
+[[arm]]
+name = "bash"
+vars = { shell = "bash", flag = "-c" }
+
+[[arm]]
+name = "dash"
+vars = { shell = "dash", flag = "-c" }
+
+[[arm]]
+name = "fish"
+vars = { shell = "fish", flag = "-c" }
+
+[[arm]]
+name = "nushell"
+vars = { shell = "nu", flag = "-c" }
+
+[[arm]]
+name = "the program itself"
+vars = { shell = "env", flag = "--" }

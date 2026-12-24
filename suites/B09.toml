@@ -1,0 +1,5 @@
+# This is what counts.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B09.toml.
+id = "B09"
+title = "Whole tasks, with tests and a review"
+experiments = ["EXP-B09"]

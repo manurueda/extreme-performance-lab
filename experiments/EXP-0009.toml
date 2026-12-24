@@ -1,0 +1,45 @@
+# Cost: 60 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001.
+# Synthetic: the guide, which we wrote for this. The tasks and the service are real.
+id = "EXP-0009"
+title = "A guide that is always there, or that is loaded when it is needed"
+line = "configuration"
+hypothesis = "What is in CLAUDE.md is in front of the model in each request, and of each subagent. The same text as a skill is there only when somebody needs it. It should cost less, if Claude does load it."
+impact = "medium"
+owner = "manurueda"
+risks = ["Claude does not load it, and nobody notices"]
+rollback = "Put the text back into CLAUDE.md."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-03", "EP-05"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "input_tokens",
+]
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "in CLAUDE.md"
+role = "baseline"
+claude = { files = { "CLAUDE.md" = "files/guide-inside.md" } }
+
+[[arm]]
+name = "as a skill"
+claude = { files = { "CLAUDE.md" = "files/guide-pointer.md", ".claude/skills/guide/SKILL.md" = "files/guide-skill.md" } }

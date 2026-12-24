@@ -1,0 +1,57 @@
+name: stack
+
+# The stack of deploy/, started from nothing on one of these machines: does what Claude Code would send arrive, does what is
+# of a person stay out, and has every panel an answer.
+on:
+  pull_request:
+    paths: &paths ["deploy/**", ".github/workflows/stack.yml"]
+  push:
+    # The plus sign means something else there without the bar.
+    branches: [main, 'try/**\+stack']
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stack-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The files say something that can be
+        run: |
+          docker compose -f deploy/compose.yaml config --quiet
+          if grep -E '^\s+image:' deploy/compose.yaml | grep -v '@sha256:'; then echo "an image without its digest"; exit 1; fi
+          if docker compose -f deploy/compose.yaml config --format json | jq -e '[.services[].ports[]? | select(.host_ip != "127.0.0.1")] | length > 0'; then echo "a port for everybody"; exit 1; fi
+          docker compose -f deploy/compose.yaml run --rm --no-deps otel-collector validate --config /etc/otelcol-contrib/config.yaml
+          docker compose -f deploy/compose.yaml run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yml
+      - name: Start
+        run: docker compose -f deploy/compose.yaml up -d --wait --wait-timeout 180
+      - name: Check
+        run: python3 deploy/check.py
+      - name: Nothing private in what they print
+        run: |
+          if docker compose -f deploy/compose.yaml logs --no-color | grep 'planted-'; then exit 1; fi
+      # Traces and metrics are for more than one day, so they have to be there after a restart.
+      - name: It is still there after a restart
+        run: |
+          docker compose -f deploy/compose.yaml down
+          docker compose -f deploy/compose.yaml up -d --wait --wait-timeout 180
+          for _ in $(seq 60); do
+            if curl -fsS http://127.0.0.1:16686/api/v3/services | jq -e '.services | index("claude-code")' > /dev/null &&
+              curl -fsS -G http://127.0.0.1:9090/api/v1/query --data-urlencode 'query=last_over_time(claude_code_session_count_total[1h])' | jq -e '.data.result | length > 0' > /dev/null
+            then echo "it is"; exit 0; fi
+            sleep 1
+          done
+          echo "what was there before is gone"; exit 1
+      - name: What they said
+        if: failure()
+        run: docker compose -f deploy/compose.yaml ps -a; docker compose -f deploy/compose.yaml logs --no-color --tail 150

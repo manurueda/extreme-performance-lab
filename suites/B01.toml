@@ -1,0 +1,5 @@
+# The first time, nothing is in memory and nobody has the prompt.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B01.toml.
+id = "B01"
+title = "Starting for the first time"
+experiments = ["EXP-B01"]

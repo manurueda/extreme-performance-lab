@@ -1,0 +1,5 @@
+# A task that is a loop of reading, changing and testing pays for each round: a request, a tool, hooks and permissions..
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B05.toml.
+id = "B05"
+title = "Many small steps with tools"
+experiments = ["EXP-B05"]

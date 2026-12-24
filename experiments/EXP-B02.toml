@@ -1,0 +1,44 @@
+# Cost: 40 runs of the command, of at most 2 min each. Each run is one short request.
+# Synthetic: nothing. But it is one request and no work.
+id = "EXP-B02"
+title = "Starting again"
+line = "runtime"
+hypothesis = "The second time, the program is in memory and the provider remembers the prompt. What is left is what each session pays."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = [
+  "claude",
+  "-p",
+  "Answer with the word ok.",
+  "--model",
+  "claude-opus-5-6",
+  "--effort",
+  "medium",
+  "--settings",
+  '{"fastMode":false}',
+  "--setting-sources",
+  "{sources}",
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[schedule]
+blocks = 20
+warmup = 2
+timeout_s = 120.0
+
+[[arm]]
+name = "standard"
+role = "baseline"
+vars = { sources = "project" }
+
+[[arm]]
+name = "as it is today"
+role = "current"
+vars = { sources = "user,project,local" }

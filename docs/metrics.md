@@ -85,6 +85,45 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 
 A probe can have others, and its own documentation says what they are. They follow the same rules: a unit at the end, and every sample in the measure.
 
+## In Prometheus
+
+[`deploy/`](../deploy) has other names for some of these, because Prometheus wants a unit in the middle and `_total` at the end of a sum. They are of everything that sends telemetry to it, and not of one run.
+
+Those of Claude Code have the names [that it gives them](https://code.claude.com/docs/en/monitoring-usage), added up over all sessions:
+
+| Name | What it is |
+|---|---|
+| `claude_code_token_usage_tokens_total` | Tokens, by `type`: `input`, `output`, `cacheRead` and `cacheCreation` |
+| `claude_code_cost_usage_USD_total` | What it cost, as Claude Code estimates it |
+| `claude_code_session_count_total` | Sessions that began |
+| `claude_code_active_time_seconds_total` | Time in which somebody typed or Claude Code worked, by `type` |
+| `claude_code_lines_of_code_count_total` | Lines added and removed |
+
+Those that the Collector works out from the events of Claude Code:
+
+| Name | What it is |
+|---|---|
+| `cc_lab_request_ttft_seconds` | From sending a request to its first event. A histogram |
+| `cc_lab_request_duration_seconds` | From sending a request to the end of its answer. A histogram |
+| `cc_lab_request_generation_seconds_total`, `cc_lab_request_output_tokens_total` | Time in which answers were being written, and their tokens. One divided by the other is `tps_active` |
+| `cc_lab_requests_total` | Requests that ended, by `request_status` |
+| `cc_lab_request_errors_total` | Requests that Claude Code gave up on, by `status_code` |
+| `cc_lab_tool_duration_seconds` | What tools took. A histogram |
+| `cc_lab_subagents_finished_total`, `cc_lab_compactions_total` | Subagents that ended, and conversations that were summarised |
+
+Those that [`feed.py`](../deploy/feed.py) sends, from what our own programs say:
+
+| Name | What it is |
+|---|---|
+| `cc_lab_agents_active` | Agents that are alive now, the main one too |
+| `cc_lab_host_cpu_ratio`, `cc_lab_host_gpu_ratio` | How busy the machine is, from 0 to 1 |
+| `cc_lab_host_memory_used_bytes`, `cc_lab_host_swap_used_bytes` | Of the whole machine |
+| `cc_lab_builds_active`, `cc_lab_builds_waiting` | Builds that run, and that wait for their turn |
+| `cc_lab_builds_granted_total`, `cc_lab_build_waited_seconds_total` | Builds that got their turn, and how long they waited for it, all together |
+| `cc_lab_build_longest_wait_seconds` | How long the build that has waited most has been waiting |
+| `cc_lab_tasks_total` | Runs of a task that ended with the real provider, by `outcome` |
+| `cc_lab_tasks_cost_usd_total` | What they cost, failures too |
+
 ## Rules for publishing
 
 - A percentile needs samples beyond it. We show p95 from 20 samples and p99 from 100, because with fewer it is only the largest one.

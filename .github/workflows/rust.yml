@@ -57,13 +57,21 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings -A rustdoc::private-intra-doc-links
         run: cargo --config .github/cargo.toml doc --workspace --no-deps --document-private-items --locked
-
-  dependencies:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      # What is only for macOS is linted here too, with nobody who compiles C. That it works, only a Mac can say: mac.yml.
+      - name: Lints for macOS
+        if: ${{ !cancelled() }}
+        env:
+          CC_aarch64_apple_darwin: ${{ github.workspace }}/.github/pretend.sh
+          CXX_aarch64_apple_darwin: ${{ github.workspace }}/.github/pretend.sh
+          AR_aarch64_apple_darwin: ${{ github.workspace }}/.github/pretend.sh
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: ${{ github.workspace }}/.github/pretend.sh
+          SDKROOT: ${{ github.workspace }}/.github
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo --config .github/cargo.toml clippy --workspace --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+      - name: Links and metrics in the documents
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest scripts/test_check_docs.py && python3 scripts/check_docs.py
       - name: Licences, known vulnerabilities and where dependencies come from
+        if: ${{ !cancelled() }}
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5

@@ -1,0 +1,5 @@
+# To answer a question about code, Claude reads more than it writes.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B06.toml.
+id = "B06"
+title = "Exploring and explaining"
+experiments = ["EXP-B06"]

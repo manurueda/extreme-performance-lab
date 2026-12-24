@@ -1,0 +1,5 @@
+# In a session of hours, conversations are summarised, caches are forgotten and something fails.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B11.toml.
+id = "B11"
+title = "A session of many hours"
+experiments = ["EXP-B11"]

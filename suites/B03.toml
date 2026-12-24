@@ -1,0 +1,5 @@
+# When the model only writes, the configuration should not matter: the provider decides how fast.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B03.toml.
+id = "B03"
+title = "Only writing"
+experiments = ["EXP-B03"]

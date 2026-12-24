@@ -1,0 +1,49 @@
+# Cost: 90 runs of the command, of at most 10 min each. Each run is a short conversation that reads some files. Run it
+# from the root of this repository. `cc-bench` always listens, so this has no harness around Claude Code. Without
+# paying, `cc-profiler probe overhead` does the same with any command.
+# Synthetic: nothing. But it is a question and no work, so nobody checks the answer.
+id = "EXP-0020"
+title = "What measuring costs: Claude Code with cc-profiler and without it"
+line = "observability"
+hypothesis = "Measuring takes time too. If telemetry and hooks make Claude Code more than 1% slower, every number that we have is of a slower one, and we have to say it."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "The model does not answer the same twice, and that is more than 1%. If the interval has the 1% inside, that is what the answer says",
+]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = [
+  "sh",
+  "-c",
+  "{with} claude -p 'List the crates of this repository and say in one line what each one is for. Read their README files.' --model claude-opus-5-6 --effort medium --setting-sources project --permission-mode dontAsk --allowedTools Read 'Bash(ls *)' --output-format stream-json --verbose --include-partial-messages",
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[decision]
+min_improvement = 0.0
+
+[schedule]
+blocks = 30
+timeout_s = 600.0
+
+[[arm]]
+name = "alone"
+role = "baseline"
+vars = { with = "" }
+env = { CLAUDE_CODE_DISABLE_FAST_MODE = "1" }
+
+[[arm]]
+name = "cc-profiler"
+vars = { with = "cc-profiler run --" }
+env = { CLAUDE_CODE_DISABLE_FAST_MODE = "1" }
+
+[[arm]]
+name = "cc-profiler with hooks"
+vars = { with = "cc-profiler run --hooks --" }
+env = { CLAUDE_CODE_DISABLE_FAST_MODE = "1" }

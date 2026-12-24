@@ -1,0 +1,56 @@
+# Cost: 50 runs of the probe, of at most 5 min each. Only on a Mac. **It opens windows that take the keyboard**, for
+# some minutes. No tokens. Take out the terminals that you do not have.
+# Synthetic: the output, which is invented and always the same.
+id = "EXP-0027"
+title = "Which terminal reads fastest"
+line = "terminal"
+hypothesis = "A model writes a few kilobytes in a second and any terminal reads megabytes, so nobody should notice in a task. In many sessions at once, the processor that a terminal takes is not there for a build."
+impact = "low"
+owner = "manurueda"
+risks = ["What the authors of a terminal publish is of their computer and of their recording"]
+rollback = "Open the other terminal."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-term",
+  "--json",
+  "probe",
+  "terminals",
+  "--open-windows",
+  "--only",
+  "{terminal}",
+  "--rounds",
+  "1",
+  "--seed",
+  "1",
+]
+
+[metrics]
+primary = "drain_ms"
+secondary = ["start_ms", "cpu_ms", "memory_after_bytes", "throughput_bytes_per_s"]
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "Terminal of Apple"
+role = "baseline"
+vars = { terminal = "apple-terminal" }
+
+[[arm]]
+name = "Ghostty"
+vars = { terminal = "ghostty" }
+
+[[arm]]
+name = "Rio"
+vars = { terminal = "rio" }
+
+[[arm]]
+name = "Tern"
+vars = { terminal = "tern" }
+
+[[arm]]
+name = "Alacritty"
+vars = { terminal = "alacritty" }

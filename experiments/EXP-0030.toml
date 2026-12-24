@@ -1,0 +1,33 @@
+# Cost: 60 runs of the command, of at most 30 s each. No credential and no tokens. `cc-net probe http` says the same
+# step by step, and has no second start of a program inside.
+# Synthetic: nothing of the network, which is the real one. But no model answers, and the connections are ours and not
+# those of Claude Code.
+id = "EXP-0030"
+title = "A connection that is used again"
+line = "network"
+hypothesis = "Opening a connection takes several trips: TCP and TLS. Used again, only the one of the request is left. Claude Code decides whether it uses them again, so this says how much there is to win and not how to win it."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = ["sh", "-c", "{how}"]
+
+[metrics]
+primary = "wall_ms"
+
+[schedule]
+blocks = 30
+warmup = 2
+timeout_s = 30.0
+rest_s = 1.0
+
+[[arm]]
+name = "two connections"
+role = "baseline"
+vars = { how = "curl --silent --show-error --output /dev/null https://api.anthropic.com/ && curl --silent --show-error --output /dev/null https://api.anthropic.com/" }
+
+[[arm]]
+name = "the same one twice"
+vars = { how = "curl --silent --show-error --output /dev/null https://api.anthropic.com/ --output /dev/null https://api.anthropic.com/" }

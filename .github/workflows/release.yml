@@ -1,0 +1,118 @@
+name: release
+
+# With a tag `v*`: builds the programs on machines of GitHub, says where they come from in a way that anybody can check,
+# and leaves a draft that a person publishes. By hand it builds and packs the same and publishes
+# nothing. A branch `try/NAME+release` does that only for Linux, because the machines with macOS are few.
+on:
+  push:
+    tags: ["v*"]
+    # The plus sign means something else there without the bar.
+    branches: ['try/**\+release']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  # A draft that is half made is worse than a slow one.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The oldest Ubuntu that there is, because programs do not run with a libc that is older than theirs.
+        machine: ${{ fromJSON(startsWith(github.ref, 'refs/heads/try/') && github.event_name == 'push' && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest"]') }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No cache of other jobs: what is published comes from this commit and from Cargo.lock alone.
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - name: The tag is the version
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(cargo metadata --format-version 1 --no-deps --locked | jq -r '[.packages[].version] | unique | join(" ")')"
+          [ "$TAG" = "v$version" ] || { echo "the tag is $TAG and the packages are $version"; exit 1; }
+      - name: Build and pack
+        run: python3 scripts/package.py dist
+      - name: What was packed starts
+        run: |
+          mkdir unpacked
+          tar -xzf dist/*.tar.gz -C unpacked
+          for program in $(python3 scripts/package.py --list); do
+            unpacked/*/"$program" --help > /dev/null || { echo "$program does not start"; exit 1; }
+            echo "$program starts"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.machine }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  together:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Three archives, and their sums
+        run: |
+          cd dist
+          cat ./*.sha256 > SHA256SUMS
+          rm ./*.sha256
+          sha256sum --check SHA256SUMS
+          [ "$(wc -l < SHA256SUMS)" -eq 3 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only this job can write, and it runs nothing that is ours.
+  draft:
+    if: github.ref_type == 'tag'
+    needs: together
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - name: Draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<END
+          What changed is in [CHANGELOG.md](https://github.com/$GH_REPO/blob/$TAG/CHANGELOG.md).
+
+          Every archive has all the programs, for macOS on Apple silicon and for Linux with glibc 2.39 or newer. To check that one was built here from this commit:
+
+              gh attestation verify cc-lab-*.tar.gz --repo $GH_REPO
+
+          They are not signed by Apple. A browser marks what it downloads, and macOS does not open it then. \`gh release download $TAG --repo $GH_REPO\` does not mark it.
+          END
+          gh release create "$TAG" --draft --verify-tag --title "$TAG" --notes-file notes.md dist/*

@@ -1,0 +1,5 @@
+# The second time, the program is in memory and the provider remembers the prompt.
+# What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B02.toml.
+id = "B02"
+title = "Starting again"
+experiments = ["EXP-B02"]

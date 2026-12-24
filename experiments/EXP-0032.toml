@@ -1,0 +1,32 @@
+# Cost: 20 runs of the probe, of at most 5 min each. No credential and no tokens. `cc-net how` says what your
+# interfaces are called: write them here. For a VPN, or another city, do the same.
+# Synthetic: nothing of the network. But no model takes part.
+id = "EXP-0032"
+title = "The way out: cable or Wi-Fi"
+line = "network"
+hypothesis = "A cable has less jitter and loses less than Wi-Fi. A request is small, so what counts is the distance and the bad moments. It is the tail that should get better, and not the median."
+impact = "low"
+owner = "manurueda"
+rollback = "Pull out the cable."
+varies = ["network"]
+
+[workload]
+kind = "probe"
+command = ["cc-net", "probe", "path", "api.anthropic.com", "--interface", "{interface}", "--rounds", "100"]
+
+[metrics]
+primary = "rtt_ms"
+secondary = ["jitter_ms", "loss_ratio", "stable_ratio"]
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "Wi-Fi"
+role = "baseline"
+vars = { interface = "en0" }
+
+[[arm]]
+name = "cable"
+vars = { interface = "en7" }

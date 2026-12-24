@@ -4,7 +4,8 @@ name: try
 # what the change can break is tested.
 on:
   push:
-    branches: ["try/**"]
+    # Those with a plus sign at the end ask for something else: stack.yml and release.yml.
+    branches: ["try/**", '!try/**\+stack', '!try/**\+release']
 
 permissions:
   contents: read
@@ -60,3 +61,19 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings -A rustdoc::private-intra-doc-links
         run: cargo --config .github/cargo.toml doc $PACKAGES --no-deps --document-private-items --locked
+      # What is only for macOS is linted here too, with nobody who compiles C. That it works, only a Mac can say: mac.yml.
+      - name: Lints for macOS
+        if: ${{ !cancelled() }}
+        env:
+          CC_aarch64_apple_darwin: ${{ github.workspace }}/.github/pretend.sh
+          CXX_aarch64_apple_darwin: ${{ github.workspace }}/.github/pretend.sh
+          AR_aarch64_apple_darwin: ${{ github.workspace }}/.github/pretend.sh
+          CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: ${{ github.workspace }}/.github/pretend.sh
+          SDKROOT: ${{ github.workspace }}/.github
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked --target aarch64-apple-darwin -- -D warnings
+      # Other parts can be on their way in other branches.
+      - name: Links and metrics in the documents
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest scripts/test_check_docs.py && python3 scripts/check_docs.py --building

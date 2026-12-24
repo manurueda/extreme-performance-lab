@@ -1,0 +1,41 @@
+# Cost: 450 starts of the program, of at most 30 min each. Run it from the root of this repository, after `cargo
+# fetch`. No tokens.
+# Synthetic: everything. These are programs that begin at once because we say so, and not agents.
+id = "EXP-0018"
+title = "Several builds at once, with all the processors or with a part of them"
+line = "build"
+hypothesis = "Each Cargo thinks that the machine is its own. With four at once there are four times as many compilers as processors, and they take the memory from each other. With fewer jobs for each, all of them should end before."
+impact = "medium"
+owner = "manurueda"
+risks = ["One build alone gets slower"]
+rollback = "Take CARGO_BUILD_JOBS out of the environment."
+
+[workload]
+kind = "load"
+command = [
+  "sh",
+  "-c",
+  'd=$(mktemp -d) && cargo build --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+]
+copies = [1, 2, 4, 8]
+
+[metrics]
+primary = "runs_per_s"
+secondary = ["wall_ms", "max_rss_bytes", "swap_used_bytes", "cpu_ratio"]
+
+[schedule]
+blocks = 10
+rest_s = 10.0
+timeout_s = 1800.0
+
+[[arm]]
+name = "as many as processors"
+role = "baseline"
+
+[[arm]]
+name = "4 jobs"
+env = { CARGO_BUILD_JOBS = "4" }
+
+[[arm]]
+name = "2 jobs"
+env = { CARGO_BUILD_JOBS = "2" }

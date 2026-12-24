@@ -1,0 +1,41 @@
+# Cost: 200 runs of the command, of at most 1 min each. Seconds, and no tokens. Run it in the repository that you want
+# to know about, with ripgrep and ast-grep installed.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-0029"
+title = "Looking for text in a repository"
+line = "tools"
+hypothesis = "ripgrep looks with all the processors and leaves out what Git leaves out. For a repository that fits in memory all of them end in milliseconds, and a round of the model takes seconds."
+impact = "low"
+owner = "manurueda"
+risks = ["ast-grep understands the code and finds something else, so it is not only faster or slower"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = ["sh", "-c", "{how} > /dev/null"]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms"]
+
+[schedule]
+blocks = 50
+warmup = 5
+timeout_s = 60.0
+
+[[arm]]
+name = "grep"
+role = "baseline"
+vars = { how = "grep -rn --exclude-dir=target --exclude-dir=.git 'fn main' ." }
+
+[[arm]]
+name = "git grep"
+vars = { how = "git grep -n 'fn main'" }
+
+[[arm]]
+name = "ripgrep"
+vars = { how = "rg -n 'fn main' ." }
+
+[[arm]]
+name = "ast-grep"
+vars = { how = "ast-grep run --lang rust --pattern 'fn main() { $$$ }' ." }
