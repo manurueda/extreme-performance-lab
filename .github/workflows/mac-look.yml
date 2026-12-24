@@ -1,0 +1,57 @@
+name: mac-look
+
+# What the programs say on a Mac, for a person to read: the hardware, APFS, Spotlight, priorities, the graphics processor, the
+# Neural Engine, and each terminal in a window of its own. The machines of GitHub have a screen that nobody uses. They are
+# virtual, so an answer here says that a program works there, and little about how fast a real Mac is.
+#
+# By hand, or `scripts/try.sh NAME+look`. The machines with macOS are few, so nothing else starts it.
+on:
+  push:
+    # The plus sign means something else there without the bar.
+    branches: ['try/**\+look']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-look
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  look:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Clones and worktrees are of a repository with its history.
+          fetch-depth: 0
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: The programs, as they are released
+        run: |
+          cargo --config .github/cargo.toml build --release --locked --bins
+          echo "$PWD/target/release" >> "$GITHUB_PATH"
+      # Whatever is the newest: what they say goes with their version. One that is not there is said, and that is all.
+      - name: Terminals, shells and multiplexers
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+        run: |
+          for one in ghostty rio alacritty; do brew install --quiet --cask "$one" || echo "::warning::no $one"; done
+          brew install --quiet tmux zellij fish nushell || echo "::warning::not all the shells"
+      - name: What they say
+        run: .github/mac-look.sh "$RUNNER_TEMP/look"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: look
+          path: ${{ runner.temp }}/look
+          retention-days: 30

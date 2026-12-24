@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Asks the programs what only a Mac can answer, and leaves every answer in a file for a person to look at. A program that
+# fails is said, and the rest goes on.
+#
+#   mac-look.sh OUT
+set -uo pipefail
+out="${1:?where to}"
+mkdir -p "$out"
+
+ask() { # NAME SECONDS COMMAND...
+  local name="$1" limit="$2" began=$SECONDS code
+  shift 2
+  echo "::group::$name: $*"
+  # macOS has no `timeout`, and an alarm goes on when another program takes the place of this one.
+  perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$limit" "$@" > "$out/$name.txt" 2> "$out/$name.err.txt"
+  code=$?
+  head -c 7000 "$out/$name.txt"
+  echo
+  head -c 3000 "$out/$name.err.txt"
+  echo "::endgroup::"
+  echo "$name ended with $code after $((SECONDS - began)) s" | tee -a "$out/summary.txt"
+}
+
+mkdir -p "$HOME/look"
+repository="$HOME/look/repository"
+git clone --quiet --no-local . "$repository"
+
+# The machine.
+ask sample 30 cc-host sample
+ask environment 60 cc-host environment --tools rustc,cargo,git,node,zsh,tmux
+ask inventory 120 cc-host inventory
+ask audit-machine 120 cc-audit machine
+ask audit-claude 60 cc-audit claude --project .
+ask how 30 cc-net how
+ask gpu 300 cc-host probe gpu
+ask neural 600 cc-host probe neural
+ask qos 300 cc-host probe qos
+ask sustained 120 cc-host probe sustained --seconds 45
+ask memory 300 cc-host probe memory
+
+# The disk.
+ask io 300 cc-disk probe io "$HOME/look" --size 256m --rounds 5
+ask clone 600 cc-disk probe clone "$repository" --rounds 5
+ask worktrees 600 cc-disk probe worktree "$repository" --at-once 1,2,4 --rounds 5
+ask search 180 cc-disk probe search "$HOME/look" --files 3000 --watch 20s
+cp -cR "$repository" "$HOME/look/clone"
+ask space 60 cc-disk space "$repository" "$HOME/look/clone"
+
+# The network, that here is the one of a data centre.
+ask path 180 cc-net probe path github.com --rounds 100 --every 100ms
+ask tls 120 cc-net probe tls github.com
+
+# Shells, multiplexers and terminals.
+ask shells 300 cc-term probe shells
+ask shells-interactive 300 cc-term probe shells --interactive --rounds 20
+ask mux 600 cc-term probe mux --rounds 3
+ask scale 600 cc-term probe scale --until 100 --seconds 5
+ask render 300 cc-term probe render
+ask terminals-here 60 cc-term probe terminals
+# What is on the screen while they are there, to see that each one draws and that nothing asks a question.
+(for shot in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 7; screencapture -x -t jpg "$out/screen-$(printf %02d "$shot").jpg" 2> /dev/null; done) &
+shots=$!
+ask terminals 1500 cc-term probe terminals --open-windows --rounds 3
+kill "$shots" 2> /dev/null
+wait "$shots" 2> /dev/null
+ps -Ao pid,ppid,etime,command | grep -E 'Bench.app|cc-term|cc-host' | grep -v grep > "$out/left-behind.txt"
+rm -rf "$HOME/look"
+echo
+cat "$out/summary.txt"
