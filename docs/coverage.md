@@ -73,6 +73,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Distance, jitter, losses, stability | `cc-net probe path`, `cc-net watch` | **works**: `round_trips_have_a_distance_and_a_loss` |
 | Cable, Wi-Fi, VPN, resolvers, taking turns | `cc-net compare`, [EXP-0031](../experiments/EXP-0031.toml), [EXP-0032](../experiments/EXP-0032.toml) | **unseen** on a Mac with several ways out, and then **to measure** |
 | The first token by each way out, taking turns with whole requests of Claude Code | `cc-net tunnel`, [EXP-0042](../experiments/EXP-0042.toml) | **works**: `a_tunnel_carries_everything_and_only_to_where_it_may`, `a_program_goes_through_the_tunnel_and_says_how_it_ends`. **To measure** |
+| How far the provider was, before and after each run | `rtt_ms` and `jitter_ms` in the record | **works**, always as an estimate: `a_run_says_how_far_the_provider_was`. **Unseen** with the real provider: with our own one there is nothing to ask |
 | Two cities | `site` in `lab.toml`, `varies`, [EXP-0042](../experiments/EXP-0042.toml) | **to measure**: it needs somebody in each one |
 | Writing, sending and reading an answer in pieces | `cc-net probe stream`, `probe upload` | **works**: `every_event_of_a_stream_is_seen_and_gathering_shows`. **Measured on Linux**: [EXP-0033](../results/2026-12-github-linux/EXP-0033.md) |
 | Time to the first event, gaps, and how sure they are | `ttft_ms_*`, `chunk_gap_ms_*` | **works**: `three_sources_of_one_run_are_one_run` |
@@ -157,6 +158,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Taking out or moving one instruction for each arm | `cc-prompt ablate`, and `cc-bench` runs what it writes | **works**: `the_experiment_can_run_and_points_to_the_variants` |
 | Goals and criteria without a number of agents | [EXP-0002](../experiments/EXP-0002.toml) | **to measure** |
 | Reviews without knowing whose the work is | `cc-prompt review collect`, `make`, `open` | **works**: `what_both_delivered_is_there_and_the_rest_is_said`, `nothing_that_the_reviewer_gets_says_whose_it_is`. A person has to look |
+| A review that an experiment cannot do without | `review` in `[decision]`, [EXP-B09](../experiments/EXP-B09.toml) | **works**: `an_experiment_that_wants_a_review_is_not_whole_without_it`. Nobody has reviewed anything yet |
 | Tasks to develop with, and tasks kept apart | `cc-prompt split`, `split` in a task | **works**: `each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict` |
 | Versions, changes and the way back | `cc-prompt version`, `cc-lab rollback` | **works**: `a_version_goes_there_and_back`, `from_an_idea_to_its_place_and_back` |
 
@@ -214,6 +216,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | B01 to B12 | [`suites/`](../suites) | **to measure**, apart from B08, that asks no model. That each one can run is a test: `every_one_can_run_as_it_is_written` |
 | EP-01 to EP-05: a feature, a refactoring, several bugs, an application, and a decision with its sources | [`fixtures/`](../fixtures) | **works** as a task: on GitHub, a [workflow](../.github/workflows/fixtures.yml) sees that where each one begins fails, that its reference passes twice, and that wrong solutions are rejected. No model has done them |
 | EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | [`fixtures/`](../fixtures) | **works** as a task, as the first ones. No model has done them |
+| A job of hours that is interrupted, and goes on | `cuts` in an arm, [EXP-0043](../experiments/EXP-0043.toml) | **works**, with the real Claude Code and our provider: `a_task_that_is_cut_goes_on`. With the real one, **to measure** |
 | Tasks of real repositories, with a commit that does not move | [`task.toml`](../crates/lab-core/src/task.rs), `private_fixtures` | **works**: `a_commit_comes_once_and_leaves_no_history`. One is of a public repository, for [EXP-0041](../experiments/EXP-0041.toml). Those of private ones are for whoever has them |
 | 1, 2, 4… 128 programs or runs at once, until something is full | `load`, `copies` | **works**: `load_grows_until_programs_fail`, `several_at_once_and_the_money_that_there_is`. **To measure** |
 | Sessions of 8 to 24 hours, with cuts, and what changes with their time | `kind = "long"`, [B11](../suites/B11.toml) | **works** in seconds: `long`, with the real Claude Code and our provider, `the_lab_can_be_stopped_in_any_way_and_goes_on`, `a_session_that_gets_slower_is_told_from_tasks_that_are_longer`. **Unseen** for hours, and then **to measure** |

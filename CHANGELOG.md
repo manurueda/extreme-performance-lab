@@ -15,6 +15,9 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-term probe terminals` opens many windows of a terminal at once (`--windows`), puts our renderer in them (`--ways`), and says how busy the graphics are (`gpu_ratio`). `cc-term probe keys` times a key until the program has it.
 - `cc-mcp audit` says how each tool was used and what each server needs. `cc-mcp proxy` can keep several processes of a server, and `cc-mcp probe session` measures one by stdio and by HTTP ([EXP-P17](pieces/experiments/EXP-P17.toml), [EXP-P18](pieces/experiments/EXP-P18.toml)).
 - A task can say which servers of MCP it brings. A run without them does not count.
+- Each run with the real provider says how far it was, before and after: `rtt_ms` and `jitter_ms`.
+- An arm can interrupt a task at a line of a file (`cuts`), and take it up again. [EXP-0043](experiments/EXP-0043.toml) does it with a job of hours.
+- An experiment can ask for a review by somebody who does not know whose the work is (`review` in `[decision]`). `cc-report` says whether it is there, and `cc-lab` waits for it.
 - `cc-audit` says what skills and plugins need, and which tools Claude Code itself has.
 - `cc-lab incident` writes down when the service, the network or the machine was wrong, and `cc-report` says which runs were in it.
 - `cc-prompt` can change facts that it planted and count the old values that come back, and move a part of the instructions to a rule for some files.
