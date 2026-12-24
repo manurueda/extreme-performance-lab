@@ -165,6 +165,11 @@ pub(crate) fn chip_energy_uj() -> Option<u64> {
         .fold(None, |sum, one| Some(sum.unwrap_or(0) + one))
 }
 
+/// There is only the counter.
+pub(crate) fn power_w() -> Option<f64> {
+    None
+}
+
 pub(crate) fn on_battery() -> Option<bool> {
     let supplies = folders("/sys/class/power_supply");
     let kind = |supply: &PathBuf| text(supply.join("type"));

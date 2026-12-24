@@ -573,7 +573,7 @@ pub struct HostSample {
     pub thermal: Option<Thermal>,
     /// The temperature of the processor, in degrees Celsius.
     pub temperature_c: Option<f64>,
-    /// What the whole chip draws, in watts.
+    /// What the processors draw, in watts. On a Mac, what the whole machine does.
     pub power_w: Option<f64>,
     /// Whether it runs from its battery.
     pub on_battery: Option<bool>,

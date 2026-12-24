@@ -143,6 +143,11 @@ pub(crate) fn chip_energy_uj() -> Option<u64> {
     None
 }
 
+/// What the whole machine draws now, with its screen and all that is in it.
+pub(crate) fn power_w() -> Option<f64> {
+    smc::power()
+}
+
 pub(crate) fn on_battery() -> Option<bool> {
     match iokit::power_source()?.as_str() {
         "AC Power" => Some(false),

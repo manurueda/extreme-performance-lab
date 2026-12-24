@@ -103,7 +103,8 @@ impl Sampler {
     }
 
     fn power(&mut self) -> Option<f64> {
-        let (now, before) = (energy()?, self.energy);
+        let Some(now) = energy() else { return sys::power_w() };
+        let before = self.energy;
         self.energy = Some(now);
         let (began, then) = before?;
         let seconds = now.0.duration_since(began).as_secs_f64();

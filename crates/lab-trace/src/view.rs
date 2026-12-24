@@ -115,7 +115,7 @@ pub struct HostPoint {
     pub memory_used_bytes: Option<u64>,
     /// Swap in use.
     pub swap_used_bytes: Option<u64>,
-    /// What the whole chip drew.
+    /// What the processors drew, in watts. On a Mac, what the whole machine did.
     pub power_w: Option<f64>,
 }
 

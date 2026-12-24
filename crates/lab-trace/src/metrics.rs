@@ -339,7 +339,9 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
         "energy_mj",
         match (sum(&|s| s.energy_mj), energy(&draw, from, to)) {
             (Some(energy), _) => Observed::Known(energy),
-            (None, Some(energy)) => Observed::estimated(energy, "what the whole chip drew, other programs too"),
+            (None, Some(energy)) => {
+                Observed::estimated(energy, "what the processors drew, or a whole Mac, with other programs too")
+            }
             (None, None) => Observed::unknown(nobody),
         },
     );
