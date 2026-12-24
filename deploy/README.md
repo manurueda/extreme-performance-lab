@@ -27,6 +27,14 @@ export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 [The official document](https://code.claude.com/docs/en/monitoring-usage) has every variable. There is no need to turn on any of those that begin with `OTEL_LOG_`: they send content, and it is thrown away here.
 
+And in another terminal, so that the machine, the builds and the tasks are there too:
+
+```console
+$ python3 deploy/feed.py --lab .
+```
+
+It asks `cc-host` and `cc-resources`, looks at the runs of the lab, and sends numbers and nothing else.
+
 To stop it: `docker compose -f deploy/compose.yaml down`. With `-v`, what it kept goes too.
 
 ## What it keeps
@@ -46,7 +54,9 @@ The ports are of this computer only and have no password. Whoever has a user in 
 - Claude Code reports its metrics once a minute, so rates are means of five minutes. The peaks of one second are in `cc-report`, from the stream.
 - p50 and p95 come from a histogram, so they are somewhere between two of its limits. For an answer, use an experiment.
 
-A panel that says nothing means that nobody sends that. Agents and the machine come from `cc-profiler`, builds from `cc-resources` and tasks from `cc-bench`.
+A panel that says nothing means that nobody sends that. Agents, the machine, builds and tasks come through [`feed.py`](feed.py). Active agents are those of the runs that `cc-bench` has going, because Claude Code only says when a subagent has ended.
+
+`cc-profiler` has a page `/metrics` of its own, and can send on what it gets to this Collector. Do not do both with the same Prometheus: the tokens would be there twice.
 
 The Jaeger of Grafana only opens a trace by its number: with this version of Jaeger, [its search does not work](https://github.com/grafana/grafana-jaeger-datasource/issues/87). To search, use Jaeger.
 

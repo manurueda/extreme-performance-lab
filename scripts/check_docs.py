@@ -2,11 +2,10 @@
 """Checks what the documents say of the repository: that links lead somewhere and that metrics are the ones we have.
 
     python3 scripts/check_docs.py             every Markdown file that Git knows, or would
-    python3 scripts/check_docs.py --building  a part that docs/architecture.md announces may still not be there
+    python3 scripts/check_docs.py --building  what docs/architecture.md announces may still not be there
 
 - A relative link leads to a file or folder of the repository, and `#something` to a heading of it.
-- A metric that is named in `docs/`, `deploy/` or a file of the root is in docs/metrics.md. A crate can have others, and
-  its own README says what they are.
+- A metric that is named in a document is in docs/metrics.md, or in the README of a crate, which can have others.
 
 It needs nothing but Python and Git, and asks nobody outside. It ends with 0, or with 1 and a line for each problem.
 """
@@ -103,7 +102,10 @@ def check(root, files, building=False):
     problems, known = [], {}
     pending = announced(root) if building else set()
     metrics_file = root / "docs/metrics.md"
-    listed = {name for _, name in metrics(metrics_file.read_text(encoding="utf-8"))} if metrics_file.exists() else set()
+    listed = set()
+    for path in [metrics_file, *(root / "crates").glob("*/README.md")]:
+        if path.exists():
+            listed.update(name for _, name in metrics(path.read_text(encoding="utf-8")))
     for path in files:
         text = path.read_text(encoding="utf-8")
         where = path.relative_to(root)
@@ -130,8 +132,10 @@ def check(root, files, building=False):
                     say(number, f"{place}: there is no such heading")
         if where.parts[0] != "crates" and path != metrics_file:
             for number, name in metrics(text):
-                if name not in listed:
-                    say(number, f"`{name}` is not in docs/metrics.md")
+                # A part that is not here yet can have it in its README. The ones of Prometheus are nobody else's.
+                later = any(not one.exists() for one in pending) and not name.startswith(("cc_lab_", "claude_code_"))
+                if name not in listed and not later:
+                    say(number, f"`{name}` is not in docs/metrics.md, nor in the README of a crate")
     return problems
 
 

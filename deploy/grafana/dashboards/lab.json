@@ -155,7 +155,7 @@
       "id": 4,
       "type": "stat",
       "title": "Tasks that were not accepted",
-      "description": "Of all that ended. Look at it before any time.",
+      "description": "Of all that ended, without those that we stopped ourselves. Look at it before any time.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -173,7 +173,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(sum(increase(cc_lab_tasks_total{outcome!=\"accepted\"}[$__range])) or vector(0)) / sum(increase(cc_lab_tasks_total[$__range]))",
+          "expr": "(sum(increase(cc_lab_tasks_total{outcome!~\"accepted|stopped\"}[$__range])) or vector(0)) / sum(increase(cc_lab_tasks_total{outcome!=\"stopped\"}[$__range]))",
           "legendFormat": "",
           "instant": true,
           "range": false,
@@ -1078,7 +1078,7 @@
       "id": 18,
       "type": "timeseries",
       "title": "Waiting for a turn",
-      "description": "How long builds waited until they began.",
+      "description": "How long builds waited until they began, as a mean of 5 minutes, and how long the first one in the queue has been there.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1096,8 +1096,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(cc_lab_build_wait_seconds_bucket[5m])))",
-          "legendFormat": "p50",
+          "expr": "sum(rate(cc_lab_build_waited_seconds_total[5m])) / (sum(rate(cc_lab_builds_granted_total[5m])) > 0)",
+          "legendFormat": "those that began, on average",
           "instant": false,
           "range": true,
           "format": "time_series"
@@ -1108,8 +1108,8 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(cc_lab_build_wait_seconds_bucket[5m])))",
-          "legendFormat": "p95",
+          "expr": "max(cc_lab_build_longest_wait_seconds)",
+          "legendFormat": "the one that waits most now",
           "instant": false,
           "range": true,
           "format": "time_series"
@@ -1136,7 +1136,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "p50"
+              "options": "those that began, on average"
             },
             "properties": [
               {
@@ -1151,7 +1151,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "p95"
+              "options": "the one that waits most now"
             },
             "properties": [
               {

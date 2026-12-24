@@ -56,11 +56,13 @@ class Documents(unittest.TestCase):
         self.assertEqual(self.problems(docs__metrics=listed, a='`tvc_ms`, `cc_lab_requests_total{a="b"}`, `timeout_s`'), [])
         found = self.problems(docs__metrics=listed, a="`tvc_s_ms` and `cc_lab_nothing`", crates__x__README="`own_ms`")
         self.assertEqual(len(found), 2, found)
+        self.assertEqual(self.problems(docs__metrics=listed, a="`own_ms`", crates__x__README="`own_ms`"), [])
 
     def test_a_part_that_is_announced_can_be_missing_while_building(self):
         architecture = "| [`cc-new`](../crates/cc-new) | x |\n[y](../crates/cc-typo)"
         self.assertEqual(len(self.problems(docs__architecture=architecture)), 2)
         self.assertEqual(len(self.problems(building=True, docs__architecture=architecture)), 1)
+        self.assertEqual(self.problems(building=True, docs__architecture=architecture.split("\n")[0], a="`its_ms`"), [])
 
 
 if __name__ == "__main__":

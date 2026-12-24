@@ -107,7 +107,7 @@ Those that the Collector works out from the events of Claude Code:
 | `cc_lab_tool_duration_seconds` | What tools took. A histogram |
 | `cc_lab_subagents_finished_total`, `cc_lab_compactions_total` | Subagents that ended, and conversations that were summarised |
 
-Those of our own programs:
+Those that [`feed.py`](../deploy/feed.py) sends, from what our own programs say:
 
 | Name | What it is |
 |---|---|
@@ -115,8 +115,9 @@ Those of our own programs:
 | `cc_lab_host_cpu_ratio`, `cc_lab_host_gpu_ratio` | How busy the machine is, from 0 to 1 |
 | `cc_lab_host_memory_used_bytes`, `cc_lab_host_swap_used_bytes` | Of the whole machine |
 | `cc_lab_builds_active`, `cc_lab_builds_waiting` | Builds that run, and that wait for their turn |
-| `cc_lab_build_wait_seconds` | How long a build waited. A histogram |
-| `cc_lab_tasks_total` | Tasks that ended, by `outcome` |
+| `cc_lab_builds_granted_total`, `cc_lab_build_waited_seconds_total` | Builds that got their turn, and how long they waited for it, all together |
+| `cc_lab_build_longest_wait_seconds` | How long the build that has waited most has been waiting |
+| `cc_lab_tasks_total` | Runs of a task that ended with the real provider, by `outcome` |
 | `cc_lab_tasks_cost_usd_total` | What they cost, failures too |
 
 ## Rules for publishing

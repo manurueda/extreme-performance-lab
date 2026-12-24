@@ -8,10 +8,13 @@ It sends invented telemetry, so run it on a stack that you will throw away (`doc
 one that you use. It ends with 0 if everything is as it should be, and says what is not.
 """
 
+import contextlib
 import json
 import os
 import pathlib
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -168,13 +171,13 @@ def logs(session):
     return {"resourceLogs": [{"resource": resource(), "scopeLogs": [{"logRecords": records}]}]}
 
 
-def total(name, unit, points, kind=1):
-    """A sum. Claude Code says what is new (1), and others say what there is since they began (2)."""
+def total(name, unit, points):
+    """A sum of what is new since the last time, as Claude Code sends it."""
     return {
         "name": name,
         "unit": unit,
         "sum": {
-            "aggregationTemporality": kind,
+            "aggregationTemporality": 1,
             "isMonotonic": True,
             "dataPoints": [
                 {
@@ -205,44 +208,54 @@ def claude_metrics(session):
 TYPES = ["input", "output", "cacheRead", "cacheCreation"]
 
 
-def lab_metrics():
-    """What our own programs say: docs/metrics.md has the list."""
+RESOURCES = {
+    "up_s": 60.0,
+    "active": [{"ticket": 1, "for_s": 5.0}, {"ticket": 2, "for_s": 4.0}],
+    "waiting": [{"ticket": 3, "for_s": 2.5}],
+    "totals": {"granted": 3, "waited_s": 6.0},
+}
+HOST = {"v": 1, "kind": "host_sample", "cpu": 0.5, "gpu": 0.1, "memory_used_bytes": 2**34, "swap_used_bytes": 0}
 
-    def now(name, unit, value):
-        point = {"asDouble": float(value), "timeUnixNano": nanoseconds(), "attributes": attributes(PERSONAL)}
-        return {"name": name, "unit": unit, "gauge": {"dataPoints": [point]}}
 
-    waits = {
-        "name": "cc_lab.build.wait",
-        "unit": "s",
-        "histogram": {
-            "aggregationTemporality": 2,
-            "dataPoints": [
-                {
-                    "count": "3",
-                    "sum": 6.0,
-                    "explicitBounds": [1.0, 5.0],
-                    "bucketCounts": ["1", "1", "1"],
-                    "startTimeUnixNano": nanoseconds(60),
-                    "timeUnixNano": nanoseconds(),
-                    "attributes": attributes(PERSONAL),
-                }
-            ],
-        },
-    }
-    metrics = [
-        now("cc_lab.agents.active", "", 3),
-        now("cc_lab.builds.active", "", 2),
-        now("cc_lab.builds.waiting", "", 1),
-        now("cc_lab.host.cpu_ratio", "", 0.5),
-        now("cc_lab.host.gpu_ratio", "", 0.1),
-        now("cc_lab.host.memory_used", "By", 2**34),
-        now("cc_lab.host.swap_used", "By", 0),
-        total("cc_lab.tasks", "", [({"outcome": "accepted"}, 3), ({"outcome": "rejected"}, 1)], 2),
-        total("cc_lab.tasks.cost_usd", "", [({}, 1.5)], 2),
-        waits,
-    ]
-    return {"resourceMetrics": [{"resource": resource(), "scopeMetrics": [{"metrics": metrics}]}]}
+@contextlib.contextmanager
+def feeding():
+    """`feed.py` with a lab that is made up, and programs that always answer the same."""
+    with tempfile.TemporaryDirectory() as folder:
+        folder = pathlib.Path(folder)
+        programs, runs = folder / "bin", folder / "data/runs"
+        programs.mkdir()
+        for name, body in {
+            "cc-host": f"while :; do echo '{json.dumps(HOST)}'; sleep 1; done",
+            "cc-resources": f"echo '{json.dumps(RESOURCES)}'",
+        }.items():
+            (programs / name).write_text(f"#!/bin/sh\n{body}\n")
+            (programs / name).chmod(0o755)
+        # One run goes on, with the main agent and one of its two subagents.
+        (runs / "r-1").mkdir(parents=True)
+        events = [
+            {"kind": "prompt_sent"},
+            {"kind": "agent_started", "agent_id": "a", "source": "cli"},
+            {"kind": "agent_started", "agent_id": "b", "source": "cli"},
+            {"kind": "agent_finished", "agent_id": "a", "source": "hook"},
+            {"kind": "agent_started", "agent_id": "a", "source": "otel"},
+            {"kind": "note", "text": SECRET},
+        ]
+        (runs / "r-1/events.jsonl").write_text("".join(json.dumps(one) + "\n" for one in events) + '{"kind": "agent_st')
+        path = f"{programs}{os.pathsep}{os.environ['PATH']}"
+        command = [sys.executable, str(HERE / "feed.py"), "--lab", str(folder), "--every", "1"]
+        child = subprocess.Popen(command, env={**os.environ, "PATH": path})
+        try:
+            wait("the feed says how many agents are alive", lambda: query("cc_lab_agents_active")[0][1] == 2)
+            for number, (dataset, outcome) in enumerate(
+                [("real", "accepted"), ("real", "accepted"), ("real", "rejected"), ("simulated", "accepted")], 2
+            ):
+                (runs / f"r-{number}").mkdir()
+                record = {"dataset": dataset, "task": "EP-01", "outcome": {"is": outcome}, "cost_usd": {"known": 0.5}}
+                (runs / f"r-{number}/run.json").write_text(json.dumps(record))
+            yield
+        finally:
+            child.terminate()
+            child.wait()
 
 
 def query(expression):
@@ -257,7 +270,6 @@ def check_arrival():
     for session in ("s-1", "s-2"):
         ask(f"{COLLECTOR}/v1/metrics", claude_metrics(session))
         ask(f"{COLLECTOR}/v1/logs", logs(session))
-    ask(f"{COLLECTOR}/v1/metrics", lab_metrics())
 
     def whole():
         found = ask(f"{JAEGER}/api/v3/traces/{trace_id}")
@@ -293,6 +305,23 @@ def check_arrival():
         "what is said only once counts as an increase",
         lambda: query("sum(increase(claude_code_cost_usage_USD_total[10m]))")[0][1] > 0,
     )
+
+
+def check_feed():
+    for name, value in {
+        'cc_lab_tasks_total{outcome="accepted"}': 2,
+        'cc_lab_tasks_total{outcome="rejected"}': 1,
+        "cc_lab_tasks_cost_usd_total": 1.5,
+        "cc_lab_builds_active": 2,
+        "cc_lab_builds_waiting": 1,
+        "cc_lab_build_longest_wait_seconds": 2.5,
+        "cc_lab_builds_granted_total": 3,
+        "cc_lab_build_waited_seconds_total": 6,
+        "cc_lab_host_cpu_ratio": 0.5,
+        "cc_lab_host_memory_used_bytes": 2**34,
+        "cc_lab_host_swap_used_bytes": 0,
+    }.items():
+        wait(f"{name} is {value}", lambda: abs(query(f"sum({name})")[0][1] - value) < 1e-6)
 
 
 def check_privacy():
@@ -345,8 +374,10 @@ def main():
     if problems:
         return 1
     check_arrival()
-    check_privacy()
-    check_grafana()
+    with feeding():
+        check_feed()
+        check_privacy()
+        check_grafana()
     print(f"\n{len(problems)} wrong" if problems else "\nEverything is as it should be.")
     for problem in problems:
         print(f"- {problem}")
