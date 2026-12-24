@@ -2,9 +2,48 @@
 
 **How long does Claude Code take to deliver work that is right, and what makes it faster?**
 
-> **Status: being built.** The first version is on its way, in the open.
+Not tokens per second, and not how many agents there are: the time from handing over a task until tests that Claude never saw say that it is done. We call it **TVC**, time to verified completion. This is a lab to measure it, to try one change at a time, and to find out whether the change helped or we only wanted it to.
 
-No result is published here yet. [What there is, how sure we are of it and what is missing](docs/coverage.md) is written down, part by part.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dashboard-dark.png">
+  <img src="docs/images/dashboard-light.png" alt="The dashboard with invented data: the answer with its reasons, the scoreboard with how many runs were accepted, and every single run">
+</picture>
+
+<sub>Invented data, as the page itself says. It took 12 minutes in place of 31 and the answer is still *not enough to tell*: ten runs do not show that the work is as good.</sub>
+
+> **Status: the first version, and very young.** Every part is written and tested on Linux, with the real Claude Code against [a provider that we simulate](crates/cc-sim). Nobody has published a measurement with the real one yet, and [some things only a Mac can prove](docs/mac.md). [What there is and what is missing](docs/coverage.md), one by one.
+
+## What makes it different
+
+- **It never steers Claude.** How many agents there are, and what each does, is for Claude to decide and for us to count.
+- **A failure is never a fast run.** An arm that is faster and fails more is not adopted, however good its median looks.
+- **Unknown is an answer.** What cannot be seen from outside says so, with the reason, in place of a zero.
+- **What would convince us is written before measuring,** and a person approves before anything of theirs changes.
+- **Prompts and results stay yours.** What is kept is a size and a fingerprint. Fast mode is always off.
+
+And where the time goes, agent by agent, with the path that the end was waiting for:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/timeline-dark.png">
+  <img src="docs/images/timeline-light.png" alt="Invented data: one line for each of 48 agents, what each did at each moment, and the critical path above">
+</picture>
+
+## The programs
+
+| | |
+|---|---|
+| [`cc-bench`](crates/cc-bench) | Runs experiments: tasks with hidden checks, commands, load. Real or simulated |
+| [`cc-profiler`](crates/cc-profiler) | What happens inside of a run: the stream, hooks, OpenTelemetry and the machine, in one file |
+| [`cc-report`](crates/cc-report) | Answers, comparisons, regressions and the dashboard |
+| [`cc-lab`](crates/cc-lab) | The register: who approved what, adopting a change and going back |
+| [`cc-resources`](crates/cc-resources) | Turns for builds, so that many agents do not start 200 compilers |
+| [`cc-audit`](crates/cc-audit) | What Claude Code has configured, where it comes from and what wins |
+| [`cc-prompt`](crates/cc-prompt) | Takes instructions away one by one, and prepares blind reviews |
+| [`cc-mcp`](crates/cc-mcp) | Measures, audits, compares and shares MCP servers, and is one |
+| [`cc-index`](crates/cc-index) | One index of the code for each revision, against ripgrep, ast-grep and rust-analyzer |
+| [`cc-cache`](crates/cc-cache), [`cc-remote`](crates/cc-remote) | Results that are not worked out twice, and tools on other machines |
+| [`cc-host`](crates/cc-host), [`cc-disk`](crates/cc-disk), [`cc-net`](crates/cc-net), [`cc-term`](crates/cc-term) | The machine, disks and worktrees, the network, terminals and shells |
+| [`cc-sim`](crates/cc-sim) | A provider that plays a script, to test the real Claude Code for nothing |
 
 ## The first five minutes
 
@@ -42,6 +81,10 @@ Whole tasks run Claude Code with everything allowed. Each run has a copy of its 
 | [docs/programme.md](docs/programme.md) | In which order we look for speed, and who decides |
 | [experiments/](experiments) | What we want to know, written before measuring |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to add a probe, an experiment, a task or a result |
+
+## How it is made
+
+In Rust, compiled with [Chispa](https://github.com/manurueda/chispa), and written by Claude Code with many agents at once. Every test runs on GitHub's machines and none on anybody's computer.
 
 ## Licence
 

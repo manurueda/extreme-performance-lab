@@ -8,6 +8,6 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
-- The first version: what the lab measures, with what, and how it decides. [docs/architecture.md](docs/architecture.md) has the parts.
+- The first version: sixteen programs that measure, compare and decide, ten tasks with hidden checks, twelve benchmarks and an initial list of experiments. [docs/architecture.md](docs/architecture.md) has the parts, and [docs/coverage.md](docs/coverage.md) what is missing.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main
