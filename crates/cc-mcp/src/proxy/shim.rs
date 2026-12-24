@@ -10,6 +10,7 @@ use crate::queue;
 use crate::rpc::{Failure, Id, Kind, Message, code, field};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
+use std::io::ErrorKind;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -22,6 +23,8 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How many daemons can die in a minute before the shim gives up.
 const DEATHS: usize = 5;
+/// How many times in a row a daemon can hang up before it has said anything.
+const TRIES: usize = 5;
 
 /// What a shim needs to know.
 #[derive(Debug, Clone)]
@@ -61,8 +64,30 @@ pub async fn run(settings: &Settings) -> Result<()> {
 type Connection = (BufReader<OwnedReadHalf>, OwnedWriteHalf);
 
 /// Connects to the daemon, and starts one if there is none.
+///
+/// One that is about to end still lets somebody in, and hangs up without a word. It has done nothing then, so whoever
+/// came asks again, and finds the next one.
 async fn connect(settings: &Settings, want: &Want) -> Result<Connection> {
-    let stream = match UnixStream::connect(&settings.socket).await {
+    let mut tries = 0;
+    loop {
+        let problem = match greet(reach(settings).await?, want).await {
+            Ok(connection) => return Ok(connection),
+            Err(problem) => problem,
+        };
+        tries += 1;
+        let hung_up = problem.downcast_ref::<std::io::Error>().is_some_and(|problem| {
+            matches!(problem.kind(), ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof)
+        });
+        if !hung_up || tries == TRIES {
+            return Err(problem);
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+/// A connection to the daemon, that nobody has said anything in.
+async fn reach(settings: &Settings) -> Result<UnixStream> {
+    Ok(match UnixStream::connect(&settings.socket).await {
         Ok(stream) => stream,
         Err(problem) => {
             let Some((program, args)) = &settings.daemon else { return Err(problem).context("there is no daemon") };
@@ -84,7 +109,11 @@ async fn connect(settings: &Settings, want: &Want) -> Result<Connection> {
                 tokio::time::sleep(Duration::from_millis(5)).await;
             }
         }
-    };
+    })
+}
+
+/// Says who we are and what we want, and hears whether we get it.
+async fn greet(stream: UnixStream, want: &Want) -> Result<Connection> {
     if stream.peer_cred()?.uid() != rustix::process::getuid().as_raw() {
         bail!("the daemon is of somebody else");
     }
@@ -94,7 +123,8 @@ async fn connect(settings: &Settings, want: &Want) -> Result<Connection> {
     hello.push(b'\n');
     write.write_all(&hello).await?;
     let line = tokio::time::timeout(PATIENCE, read_line(&mut read, LARGEST)).await.context("it says nothing")??;
-    let welcome: Welcome = serde_json::from_slice(&line.context("it hung up")?).context("it says something else")?;
+    let line = line.ok_or_else(|| std::io::Error::new(ErrorKind::UnexpectedEof, "it hung up"))?;
+    let welcome: Welcome = serde_json::from_slice(&line).context("it says something else")?;
     match welcome.no {
         Some(no) => bail!(no),
         None => Ok((read, write)),
@@ -177,8 +207,9 @@ impl Shim<'_> {
             (read, write) = connect(self.settings, &self.want).await?;
             if let Some(hello) = &self.hello {
                 self.swallow = hello.id.clone();
-                write.write_all(&hello.line()).await?;
-                write.write_all(&Message::notification("notifications/initialized", None).line()).await?;
+                // If this one has died too, whoever reads from it notices.
+                let ready = Message::notification("notifications/initialized", None);
+                let _ = write.write_all(&[hello.line(), ready.line()].concat()).await;
             }
         }
     }

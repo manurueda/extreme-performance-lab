@@ -335,6 +335,24 @@ async fn a_shim_starts_a_daemon_and_survives_it() {
 }
 
 #[tokio::test]
+async fn a_daemon_that_is_about_to_end_is_not_the_last_one() {
+    let lab = Lab::new(&[("docs", &[], "")]);
+    let socket = lab.socket();
+    let mut private = std::fs::DirBuilder::new();
+    std::os::unix::fs::DirBuilderExt::mode(&mut private, 0o700);
+    private.create(socket.parent().unwrap()).unwrap();
+    // It lets somebody in and hangs up, as one does that ends at that moment. Its socket stays there.
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let last = std::thread::spawn(move || drop(listener.accept().unwrap()));
+    let args = lab.args(&["shim", "docs"]);
+    let shim = common::start(&args.iter().map(String::as_str).collect::<Vec<_>>(), &[]);
+    let client = Client::start(&shim, &only(Era::Modern)).await.unwrap();
+    last.join().unwrap();
+    assert_eq!(say(&client, "echo", json!({"text": "here"})).await["text"], "here");
+    assert_eq!(lab.status().await.sessions, 1);
+}
+
+#[tokio::test]
 async fn without_a_daemon_the_shim_is_the_server() {
     let lab = Lab::new(&[("docs", &[], "env = ['WHO']")]);
     let client =
