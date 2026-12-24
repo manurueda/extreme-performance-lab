@@ -462,7 +462,7 @@ fn slot_ends(
                     let (outcome, measure) = watched(here.lab.root(), &mut found, once)?;
                     found.environment.program = here.programs.print(&place.command(&words));
                     numbers(&mut found, &[measure], &going)?;
-                    found.cost_usd = what_it_cost(&words, &going);
+                    hear(&mut found, &words, &going);
                     outcome
                 }
                 Err(outcome) => outcome,
@@ -498,7 +498,7 @@ fn slot_ends(
                     if let Some(ratio) = command::failed_ratio(&measures) {
                         found.metrics.entry("failed_ratio".to_owned()).or_insert(Observed::Known(ratio));
                     }
-                    found.cost_usd = what_it_cost(&words, &going);
+                    hear(&mut found, &words, &going);
                     outcome
                 }
                 Err(outcome) => outcome,
@@ -629,12 +629,15 @@ fn filled(labels: &BTreeMap<String, String>, arm: &Arm) -> BTreeMap<String, Stri
     labels.iter().map(|(name, value)| (name.clone(), fill(std::slice::from_ref(value), &arm.vars).concat())).collect()
 }
 
-/// What a program that starts Claude Code by itself says that it cost.
-fn what_it_cost(words: &[String], going: &Going) -> Observed<f64> {
+/// What Claude Code says of itself, if the program started it.
+fn hear(found: &mut Found, words: &[String], going: &Going) {
     if spends::starts_claude(words) {
-        spends::cost(&going.folder.join("stdout.txt"))
-    } else {
-        Observed::unknown("no model took part")
+        let said = spends::said(&going.folder.join("stdout.txt"));
+        (found.cost_usd, found.usage) = (said.cost_usd, said.usage);
+        for (name, value) in said.metrics {
+            // What a probe has measured by itself stays.
+            found.metrics.entry(name).or_insert(value);
+        }
     }
 }
 

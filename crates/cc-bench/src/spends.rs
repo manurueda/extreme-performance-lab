@@ -5,6 +5,7 @@
 //! only: it may ask for `--spend` where nobody would pay.
 
 use crate::experiments::Loaded;
+use lab_core::event::Usage;
 use lab_core::experiment::{Arm, Workload, fill};
 use lab_core::{Observed, jsonl};
 use serde_json::Value;
@@ -92,10 +93,23 @@ pub fn warnings(loaded: &Loaded) -> Vec<String> {
     all
 }
 
-/// What the program cost, by the last word of each session of Claude Code in what it printed.
-pub fn cost(printed: &Path) -> Observed<f64> {
+/// What Claude Code says of itself, for a program that starts it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Said {
+    /// What it cost.
+    pub cost_usd: Observed<f64>,
+    /// The tokens of all its agents.
+    pub usage: Observed<Usage>,
+    /// What comes from both, and from its times if it asked the model only once.
+    pub metrics: BTreeMap<String, Observed<f64>>,
+}
+
+/// The last word of each session of Claude Code in what the program printed.
+pub fn said(printed: &Path) -> Said {
+    let nothing =
+        |why: &str| Said { cost_usd: Observed::unknown(why), usage: Observed::unknown(why), metrics: BTreeMap::new() };
     let Ok((lines, _)) = jsonl::read_all::<Value>(printed) else {
-        return Observed::unknown("what the program printed cannot be read");
+        return nothing("what the program printed cannot be read");
     };
     let mut sessions = BTreeMap::new();
     for line in lines {
@@ -103,14 +117,72 @@ pub fn cost(printed: &Path) -> Observed<f64> {
             Value::Array(all) => all,
             one => vec![one],
         };
-        for one in all.iter().filter(|one| one["type"] == "result") {
+        for one in all.into_iter().filter(|one| one["type"] == "result") {
             if let Some(cost) = one["total_cost_usd"].as_f64().filter(|cost| cost.is_finite() && *cost >= 0.0) {
-                sessions.insert(one["session_id"].as_str().unwrap_or_default().to_owned(), cost);
+                sessions.insert(one["session_id"].as_str().unwrap_or_default().to_owned(), (cost, one));
             }
         }
     }
-    let known = !sessions.is_empty();
-    Observed::from_option(known.then(|| sessions.values().sum()), "Claude Code did not say what it cost")
+    if sessions.is_empty() {
+        return nothing("Claude Code did not say what it cost");
+    }
+    let cost_usd = Observed::Known(sessions.values().map(|(cost, _)| cost).sum());
+    let Some(usage) = sessions.values().map(|(_, one)| tokens_in(one)).sum::<Option<Usage>>() else {
+        return Said { cost_usd, ..nothing("Claude Code did not say how many tokens there were") };
+    };
+    let known = |value: u64| Observed::Known(value as f64);
+    let mut metrics = BTreeMap::from([
+        ("input_tokens".to_owned(), known(usage.input)),
+        ("output_tokens".to_owned(), known(usage.output)),
+        ("cache_read_tokens".to_owned(), known(usage.cache_read)),
+        ("cache_write_tokens".to_owned(), known(usage.cache_write)),
+        ("cache_share".to_owned(), Observed::from_option(usage.cache_share(), "the model had nothing in front of it")),
+    ]);
+    if let [(_, one)] = sessions.values().collect::<Vec<_>>()[..]
+        && one["num_turns"] == 1
+    {
+        metrics.extend(of_one_request(one, usage.output));
+    }
+    Said { cost_usd, usage: Observed::Known(usage), metrics }
+}
+
+/// The tokens of all models, that has those of the subagents in it. Older versions only say those of the main agent.
+fn tokens_in(result: &Value) -> Option<Usage> {
+    // What was written is always there. The others are left out when there is nothing to say.
+    let read = |from: &Value, names: [&str; 4]| {
+        let [input, output, cache_read, cache_write] = names.map(|name| from[name].as_u64());
+        let or_none = Option::unwrap_or_default;
+        Some(Usage {
+            input: or_none(input),
+            output: output?,
+            cache_read: or_none(cache_read),
+            cache_write: or_none(cache_write),
+        })
+    };
+    match result["modelUsage"].as_object().filter(|models| !models.is_empty()) {
+        Some(models) => models
+            .values()
+            .map(|one| read(one, ["inputTokens", "outputTokens", "cacheReadInputTokens", "cacheCreationInputTokens"]))
+            .sum(),
+        None => read(
+            &result["usage"],
+            ["input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"],
+        ),
+    }
+}
+
+/// How soon the answer to a single request began, and how fast it came: from the times that Claude Code has since it
+/// began, until it sends the request and until the first event of the answer.
+fn of_one_request(result: &Value, output: u64) -> BTreeMap<String, Observed<f64>> {
+    let time = |name: &str| result[name].as_f64().filter(|ms| ms.is_finite() && *ms >= 0.0);
+    let first = time("ttft_stream_ms").zip(time("time_to_request_ms")).map(|(first, sent)| first - sent);
+    let Some(first) = first.filter(|ms| *ms >= 0.0) else { return BTreeMap::new() };
+    let how = "from the last line of Claude Code, for its only request";
+    let mut found = BTreeMap::from([("ttft_ms_p50".to_owned(), Observed::estimated(first, how))]);
+    if let Some(writing) = time("duration_api_ms").map(|all| all - first).filter(|ms| *ms > 0.0) {
+        found.insert("tps_active".to_owned(), Observed::estimated(output as f64 / (writing / 1000.0), how));
+    }
+    found
 }
 
 #[cfg(test)]
@@ -152,10 +224,45 @@ mod tests {
             serde_json::json!({ "type": "result", "session_id": session, "total_cost_usd": cost }).to_string()
         };
         std::fs::write(&file, "Hello.\n").unwrap();
-        assert_eq!(cost(&file).value(), None);
+        assert_eq!(said(&file).cost_usd.value(), None);
         let lines = ["not json".to_owned(), result("a", 0.25), result("a", 0.5), format!("[{}]", result("b", 1.0))];
         std::fs::write(&file, lines.join("\n") + "\n").unwrap();
-        assert_eq!(cost(&file), Observed::Known(1.5));
-        assert_eq!(cost(&folder.path().join("nothing")).value(), None);
+        let all = said(&file);
+        assert_eq!((all.cost_usd, all.usage.value()), (Observed::Known(1.5), None));
+        assert_eq!(said(&folder.path().join("nothing")).cost_usd.value(), None);
+    }
+
+    #[test]
+    fn tokens_and_times_come_from_the_last_word_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("stdout.txt");
+        // As 2.1.358 says it: `usage` is of the main agent, and `modelUsage` has the subagents in it.
+        let mut result = serde_json::json!({
+            "type": "result", "session_id": "a", "total_cost_usd": 0.07, "num_turns": 1,
+            "duration_ms": 2100, "duration_api_ms": 2044, "ttft_ms": 135, "ttft_stream_ms": 86, "time_to_request_ms": 42,
+            "usage": { "input_tokens": 3, "output_tokens": 100, "cache_read_input_tokens": 600 },
+            "modelUsage": { "claude-opus-5-6": {
+                "inputTokens": 100, "outputTokens": 400, "cacheReadInputTokens": 700, "cacheCreationInputTokens": 200,
+            } },
+        });
+        let ask = |result: &Value| {
+            std::fs::write(&file, result.to_string()).unwrap();
+            said(&file)
+        };
+        let all = ask(&result);
+        let usage = Usage { input: 100, output: 400, cache_read: 700, cache_write: 200 };
+        assert_eq!(all.usage, Observed::Known(usage));
+        assert_eq!(all.metrics["cache_share"], Observed::Known(0.7));
+        assert_eq!(all.metrics["ttft_ms_p50"].value(), Some(&44.0));
+        assert_eq!(all.metrics["tps_active"].value(), Some(&200.0));
+        assert!(matches!(all.metrics["tps_active"], Observed::Estimated { .. }));
+        // With several requests nobody can tell which time is of which.
+        result["num_turns"] = 6.into();
+        let several = ask(&result);
+        assert_eq!(several.metrics["output_tokens"], Observed::Known(400.0));
+        assert!(!several.metrics.contains_key("tps_active") && !several.metrics.contains_key("ttft_ms_p50"));
+        // Versions before `modelUsage`.
+        result.as_object_mut().unwrap().remove("modelUsage");
+        assert_eq!(ask(&result).usage.value().map(|usage| usage.all_input()), Some(603));
     }
 }
