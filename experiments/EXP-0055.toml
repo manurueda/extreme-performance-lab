@@ -36,7 +36,7 @@ secondary = [
   "agents",
   "agents_peak",
   "agent_first_event_ms_p50",
-  "phase_build_ms",
+  "phase_tools_ms",
   "phase_hooks_ms",
   "io_write_bytes",
   "offered_uses",

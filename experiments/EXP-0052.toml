@@ -36,7 +36,6 @@ secondary = [
   "agents_peak",
   "goodput_per_h",
   "queue_ms",
-  "phase_build_ms",
   "memory_pressure_worst",
   "swap_used_bytes",
   "offered_uses",

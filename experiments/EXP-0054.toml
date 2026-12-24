@@ -12,7 +12,7 @@ risks = [
   "The index goes by name, and Claude takes two functions with the same name for one",
   "Three more tools change the prefix of every request",
 ]
-rollback = "Take the server out of the configuration, and delete `data/index` of the lab."
+rollback = "Take the server out of the configuration. Whoever used it also deletes `data/index` of the lab that `cc-mcp` finds."
 
 [workload]
 kind = "claude"

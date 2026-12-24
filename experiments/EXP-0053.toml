@@ -11,7 +11,7 @@ risks = [
   "What was left out was what mattered, and Claude does not look for it in the file",
   "A warning that nobody shows goes into the work",
 ]
-rollback = "Take the paragraph out of CLAUDE.md, and delete `data/logs` of the lab."
+rollback = "Take the paragraph out of CLAUDE.md. Whoever used it also deletes `data/logs` of the lab that `cc-resources` finds, where the whole outputs are."
 
 [workload]
 kind = "claude"
@@ -37,7 +37,6 @@ secondary = [
   "requests",
   "compactions",
   "duplicate_tools",
-  "phase_build_ms",
   "offered_uses",
 ]
 
