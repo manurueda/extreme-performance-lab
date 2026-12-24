@@ -12,7 +12,7 @@ The words of the verdicts are those of `cc-report`. *Reject* means that somethin
 - **sccache** took longer with nothing in it, 0.87x [0.83x to 0.89x], and less when it had everything, 1.45x [1.40x to 1.49x]. The first build pays for the others.
 - **tmux takes the same output eight times slower** than no multiplexer, 0.13x. Zellij takes 0.97x [0.94x to 0.98x], with 110 MiB in place of 16.5 MiB. When hidden, its terminal was of 50x50 and not of 120x40, so that arm does not do quite the same.
 - **Our own light renderer loses here**: 0.65x [0.65x to 0.65x]. It writes 1.29 MiB in place of 4.77 MiB and the terminal has less to do (16.5 ms in place of 52.9 ms), but it takes 65 ms itself. That terminal is ours and draws nothing, so a real window or a slow connection may say something else. Nobody has measured that.
-- **2,000 terminals at once work.** The answer takes 0.554 ms and not 0.117 ms, and the machine has 3.1 GiB in use and not 1. Starting them takes 20.2 s, and starting 500 takes 1.55 s: each one takes longer than the one before. We have not looked for the reason. With 10 or 100 the answer comes sooner than with one, probably because the processor does not go to sleep in between.
+- **2,000 terminals at once work.** The answer takes 0.728 ms and not 0.106 ms, and the machine has 2.86 GiB in use and not 1. With 10 or 100 the answer comes sooner than with one, probably because the processor does not go to sleep in between. Starting the 2,000 takes 2.85 s, 1.4 ms for each. In [an earlier run](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) it took 20.2 s, and that was us: the probe made a screen of its own for each terminal before it started the next one, and to start a program the system copies the tables of all the memory that we have.
 - **Being sure that something is written cost nothing in the median**, 0.99x [0.98x to 1.01x], and 0.145 ms in place of 0.082 ms in the slowest 5 %. This disk is virtual, and we do not know what it promises. Do not take that to another machine.
 - **A worktree of Git** was ready 3.49x [3.44x to 3.55x] as fast as a copy on ext4. On Btrfs, 1.05x [1.03x to 1.08x], and with only one folder of it 1.65x [1.59x to 1.67x]. A clone of files there took 8.1 MiB of new space, and a copy 30.7 MiB.
 - **Eight worktrees at once** are all ready after 3.17 s, and one alone after 431 ms: about the same for each. Making them at once gains little.
@@ -66,12 +66,12 @@ And with Claude Code itself, when our provider answers at once:
 |  | Zellij, hidden | 8 of 8 | 62.4 ms [61.5 ms to 62.8 ms] | 0.89x [0.87x to 0.91x], at 98.8% | reject |
 | [EXP-P02](EXP-P02.md) The light renderer, or everything as it comes, `total_ms` | as it comes | 20 of 20 | 52.9 ms [52.8 ms to 53 ms] |  | the baseline |
 |  | the light renderer | 20 of 20 | 81.5 ms [81.2 ms to 81.7 ms] | 0.65x [0.65x to 0.65x], at 95.0% | reject |
-| [EXP-P03](EXP-P03.md) More and more terminals at once, `round_trip_ms_p50` | one | 8 of 8 | 0.117 ms [0.097 ms to 0.126 ms] |  | the baseline |
-|  | 10 at once | 8 of 8 | 0.075 ms [0.071 ms to 0.085 ms] | 1.56x [1.24x to 1.80x], at 99.0% | not enough to tell |
-|  | 100 at once | 8 of 8 | 0.061 ms [0.06 ms to 0.066 ms] | 1.90x [1.51x to 2.21x], at 99.0% | not enough to tell |
-|  | 500 at once | 8 of 8 | 0.112 ms [0.11 ms to 0.123 ms] | 1.05x [0.82x to 1.18x], at 99.0% | not enough to tell |
-|  | 1000 at once | 8 of 8 | 0.204 ms [0.196 ms to 0.217 ms] | 0.57x [0.45x to 0.62x], at 99.0% | reject |
-|  | 2000 at once | 8 of 8 | 0.554 ms [0.541 ms to 0.578 ms] | 0.21x [0.17x to 0.23x], at 99.0% | reject |
+| [EXP-P03](EXP-P03.md) More and more terminals at once, `round_trip_ms_p50` | one | 8 of 8 | 0.106 ms [0.103 ms to 0.119 ms] |  | the baseline |
+|  | 10 at once | 8 of 8 | 0.079 ms [0.077 ms to 0.084 ms] | 1.34x [1.26x to 1.52x], at 99.0% | not enough to tell |
+|  | 100 at once | 8 of 8 | 0.085 ms [0.081 ms to 0.09 ms] | 1.25x [1.16x to 1.47x], at 99.0% | not enough to tell |
+|  | 500 at once | 8 of 8 | 0.151 ms [0.147 ms to 0.16 ms] | 0.70x [0.65x to 0.82x], at 99.0% | reject |
+|  | 1000 at once | 8 of 8 | 0.262 ms [0.256 ms to 0.283 ms] | 0.41x [0.39x to 0.44x], at 99.0% | reject |
+|  | 2000 at once | 8 of 8 | 0.728 ms [0.691 ms to 0.804 ms] | 0.15x [0.13x to 0.18x], at 99.0% | reject |
 | [EXP-P04](EXP-P04.md) Being sure that something is written, and doing several things at once on the disk, `latency_ms_p50` | write | 10 of 10 | 0.057 ms [0.057 ms to 0.058 ms] |  | the baseline |
 |  | write and be sure | 10 of 10 | 0.058 ms [0.057 ms to 0.058 ms] | 0.99x [0.98x to 1.01x], at 99.0% | reject |
 |  | write, eight at once | 10 of 10 | 0.065 ms [0.064 ms to 0.068 ms] | 0.88x [0.83x to 0.90x], at 99.0% | reject |
@@ -133,9 +133,10 @@ These are never to be put in the table above. The provider answers at once with 
 
 | Group | Experiments | Processor | Commit | Run |
 |---|---|---|---|---|
-| pieces | EXP-0023, 0028, 0029, 0033, P01 to P08 | AMD EPYC 9V74 | `745d470` | [51655087031](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) |
+| pieces | EXP-0023, 0028, 0029, 0033, P01, P02, P04 to P08 | AMD EPYC 9V74 | `745d470` | [51655087031](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) |
 | claude | EXP-P10 to P16 | AMD EPYC 9V74 | `745d470` | the same |
 | builds | EXP-B08, 0026, P09 | AMD EPYC 9V74 | `745d470` | the same |
+| scale | EXP-P03 | AMD EPYC 7763 | `840ad9b` | [51666073788](https://github.com/manurueda/extreme-performance-lab/actions/runs/51666073788) |
 | load | EXP-0018 | Intel Xeon 6973P-C | `681685a` | [51646580574](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) |
 
 Those commits are of a branch of work, and it may not be there any more. What they measured came to `main` with this folder.
@@ -154,7 +155,7 @@ All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0.0-1024-azure, ext4, 
 
 ## What went wrong, and what we changed
 
-There was a first round of everything at `681685a`, and only EXP-0018 is published from it. The other groups ran again because of what it found, or because it was cheap to have both. Where the arms are clearly apart, their order was the same in both, though the processors were not. It was not for EXP-P04, nor for 500 terminals against one.
+There was a first round of everything at `681685a`, and only EXP-0018 is published from it. The other groups ran again because of what it found, or because it was cheap to have both. Where the arms are clearly apart, their order was the same in both, though the processors were not. It was not for EXP-P04, nor for 500 terminals against one. EXP-P03 ran once more by itself, when we knew why so many terminals took so long to start.
 
 - **A lab that is said with a relative path** did not find patches, servers of MCP or its own folder from inside of a task. EXP-P14 did not run, and in EXP-P16 no run in a terminal was accepted. `lab-core` now makes the path whole.
 - **`git worktree add` failed in 1 of 10 runs with eight at once**, because Git reads what another one has half made. `cc-disk` now tries again, and leaves no branch behind when it fails.
