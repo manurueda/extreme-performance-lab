@@ -63,7 +63,8 @@ impl Drop for Object {
 
 impl Object {
     fn new(port: Port) -> Option<Self> {
-        (port != 0).then_some(Self(port))
+        // Only made if there is something: whatever is made is released, and releasing nothing ends the program.
+        (port != 0).then(|| Self(port))
     }
 
     /// What is at this path.
@@ -128,7 +129,8 @@ impl Drop for Value {
 
 impl Value {
     fn new(value: Ref) -> Option<Self> {
-        (!value.is_null()).then_some(Self(value))
+        // Only made if there is something: whatever is made is released, and releasing nothing ends the program.
+        (!value.is_null()).then(|| Self(value))
     }
 
     fn name(text: &str) -> Option<Self> {
