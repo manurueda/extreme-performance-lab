@@ -9,6 +9,10 @@ set -euo pipefail
 name="${1:?which name? scripts/try.sh NAME}"
 sha="$(git rev-parse HEAD)"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+if git merge-base --is-ancestor HEAD origin/main; then
+  echo "there is nothing here that is not on main: commit first" >&2
+  exit 2
+fi
 [ -z "$(git status --porcelain --untracked-files=no)" ] || echo "warning: what is not committed is not tested" >&2
 git push --quiet --force origin "HEAD:refs/heads/try/$name" 2> >(grep -v '^remote:' >&2)
 
