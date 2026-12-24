@@ -41,11 +41,10 @@ GAUGES = {
 class Machine:
     """The last thing that `cc-host watch` said."""
 
-    def __init__(self, program, every):
+    def __init__(self, program, home, every):
         self.sample, self.when = {}, 0.0
-        self.child = subprocess.Popen(
-            [program, "watch", "--every-ms", str(int(every * 1000))], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL
-        )
+        command = [program, "--lab", str(home), "watch", "--every-ms", str(int(every * 1000))]
+        self.child = subprocess.Popen(command, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
         threading.Thread(target=self.listen, daemon=True).start()
 
     def listen(self):
@@ -148,10 +147,11 @@ class Runs:
         return out
 
 
-def builds(program):
-    """What `cc-resources` says, if it is there and somebody has started it."""
+def builds(program, home):
+    """What the `cc-resources` of this lab says, if it is there and somebody has started it."""
+    command = [program, "--lab", str(home), "status", "--json"]
     try:
-        said = subprocess.run([program, "status", "--json"], capture_output=True, timeout=5, check=True).stdout
+        said = subprocess.run(command, capture_output=True, timeout=5, check=True).stdout
         status = json.loads(said)
         waiting, totals = status["waiting"], status["totals"]
         began = time.time() - status["up_s"]
@@ -214,7 +214,7 @@ def main():
 
     machine = None
     if host := shutil.which("cc-host"):
-        machine = Machine(host, said.every)
+        machine = Machine(host, home, said.every)
     else:
         print("cc-host is not in the PATH, so nothing is said of the machine", file=sys.stderr)
     resources = shutil.which("cc-resources")
@@ -226,7 +226,7 @@ def main():
             runs.look()
             metrics = runs.metrics(began)
             metrics += machine.metrics(said.every) if machine else []
-            metrics += builds(resources) if resources else []
+            metrics += builds(resources, home) if resources else []
             try:
                 send(said.to, metrics)
                 if down:

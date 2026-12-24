@@ -27,7 +27,7 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 | [EXP-0017](EXP-0017.toml) | One variable at a time is not enough: context, tools and builds together | observability | medium | `tvc_ms` |
 | [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `runs_per_s` |
 | [EXP-0019](EXP-0019.toml) | Results of builds and tests that agents share | build | medium | `tvc_ms` |
-| [EXP-0020](EXP-0020.toml) | Telemetry, on and off | observability | medium | `tvc_ms` |
+| [EXP-0020](EXP-0020.toml) | What measuring costs: telemetry, on and off | observability | medium | `tvc_ms` |
 | [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
 | [EXP-0022](EXP-0022.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
 | [EXP-0023](EXP-0023.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |

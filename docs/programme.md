@@ -2,7 +2,7 @@
 
 Everything here has one purpose: that Claude Code delivers work that is right in less time, with the same model, the same effort and its own way of organising itself. Not more tokens, and not more agents. This is the order in which we look for it, what each phase has to show before it counts as finished, and who decides.
 
-Phases overlap. The lines of research inside of the second one can all go at the same time.
+`cc-lab status` says how far each phase is and what is missing. Phases overlap. The lines of research inside of the second one can all go at the same time.
 
 ## Phase 0: measure
 
@@ -10,7 +10,7 @@ Nothing is improved until there are numbers that can be compared.
 
 | Finished when | It is shown by |
 |---|---|
-| We know what is installed and configured, and which file wins | [`cc-audit`](../crates/cc-audit) |
+| We know what is installed and configured, and which file wins | `cc-audit claude`, and `cc-audit export` to keep it |
 | We know the machine, and each run says where it was | `cc-host environment` |
 | Each task fails without the work and passes with its reference | `cc-bench check` |
 | The arithmetic is right where the answer is known | The tests against [`cc-sim`](../crates/cc-sim), on GitHub |
@@ -50,13 +50,13 @@ Only where phase 1 shows that a part is on the critical path, and that nothing t
 | What wins alone also wins with the others | [A design with every combination](../experiments/EXP-0017.toml) |
 | It wins too in tasks that nobody looked at | The reserved tasks |
 | Nothing got worse, and nothing critical fails | [B12](../suites/B12.toml) |
-| Somebody else gets the same | The same files, on another machine and by another person |
-| It can go back, and somebody has tried it | [`cc-lab`](../crates/cc-lab) |
-| A person has said yes | The folder `decisions/`, in Git |
+| Somebody else gets the same | `cc-lab reproduced EXP`, with runs from another computer or by another person |
+| It can go back, and somebody has tried it | `cc-lab rollback EXP` |
+| A person has said yes | `cc-lab approve EXP`, that writes it into `decisions/`, in Git |
 
 ## Phase 4: go on
 
-It never finishes. The baseline runs again when Claude Code, macOS, the model or a tool changes, because any of them can undo an improvement or make it unnecessary. [`suites/`](../suites) is what runs. What got worse is a problem like any other, and an experiment that found nothing stays where it is, so that nobody does it again without knowing.
+It never finishes. `cc-audit diff` says what changed between two inventories. The baseline runs again when Claude Code, macOS, the model or a tool changes, because any of them can undo an improvement or make it unnecessary. [`suites/`](../suites) is what runs. What got worse is a problem like any other, and an experiment that found nothing stays where it is, so that nobody does it again without knowing.
 
 ## Who decides
 
@@ -64,9 +64,9 @@ It never finishes. The baseline runs again when Claude Code, macOS, the model or
 |---|---|
 | Whoever proposes | Writes the experiment, with its thresholds, before measuring |
 | Somebody else | Does it again, from the same files |
-| Those who are in `approvers`, in [`lab.toml`](../crates/lab-core/src/lab.rs) | See the change, the numbers, the risks and the way back, and say yes or no |
+| Those who are in `approvers`, in [`lab.toml`](../crates/lab-core/src/lab.rs) | See the change, the numbers, the risks and the way back, and say yes or no, with `cc-lab approve` or `cc-lab reject` |
 | Claude Code | How many agents, which ones and for what. Nobody here does that for it |
 
-No program adopts anything by itself, and no agent can approve in the place of a person. What touches security, the network or the configuration of a whole computer needs a yes of its own.
+No program adopts anything by itself, and no agent may approve in the place of a person. [What stops it, and what does not](../crates/cc-lab/README.md#what-this-protects-from-and-what-not), is written down. What touches security, the network or the configuration of a whole computer needs a yes of its own.
 
 The criterion is always the same: whole tasks are faster by at least what was written before, with the whole interval beyond it; the quality is not worse by more than what was written before; no critical check fails; and an accepted task does not cost more than what was written before. Tokens per second, or a bench of one piece, never decide.

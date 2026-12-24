@@ -2,13 +2,14 @@
 # tasks in EXP-0001. It needs the stack of deploy/, or anything else that listens there.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0020"
-title = "Telemetry, on and off"
+title = "What measuring costs: telemetry, on and off"
 line = "observability"
 hypothesis = "Measuring takes time too. If sending telemetry makes a task more than 1% slower, every number that we have is of a slower Claude Code, and we have to say it."
 impact = "medium"
 owner = "manurueda"
 risks = [
   "The noise of a whole task is larger than 1%. If the interval has it inside, that is what the answer says",
+  "The harness reads the stream in both arms, so what that costs is not here",
 ]
 rollback = "Nothing to undo: it only measures."
 
@@ -34,9 +35,9 @@ min_improvement = 0.0
 blocks = 20
 
 [[arm]]
-name = "off"
+name = "without cc-profiler"
 role = "baseline"
 
 [[arm]]
-name = "on"
+name = "with what cc-profiler asks for"
 env = { CLAUDE_CODE_ENABLE_TELEMETRY = "1", CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = "1", OTEL_METRICS_EXPORTER = "otlp", OTEL_LOGS_EXPORTER = "otlp", OTEL_TRACES_EXPORTER = "otlp", OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf", OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:4318" }
