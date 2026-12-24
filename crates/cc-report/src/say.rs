@@ -1,6 +1,8 @@
 //! Numbers as people read them. `page/page.js` does the same for the dashboard, and a test keeps both together.
 
 use lab_core::Observed;
+use lab_core::measure::digits;
+pub use lab_core::measure::time;
 use lab_core::run::Dataset;
 use lab_stats::Interval;
 
@@ -59,27 +61,6 @@ pub fn number(metric: &str, value: f64) -> String {
     }
 }
 
-/// Milliseconds, in what people would say.
-pub fn time(ms: f64) -> String {
-    if ms < 0.0 {
-        return format!("-{}", time(-ms));
-    }
-    // What would be rounded up to the next unit is said in it.
-    if ms < 999.5 {
-        return format!("{} ms", digits(ms));
-    }
-    if ms < 59_950.0 {
-        return format!("{} s", digits(ms / 1000.0));
-    }
-    let seconds = (ms / 1000.0).round() as u64;
-    if seconds < 3600 {
-        format!("{}m {:02}s", seconds / 60, seconds % 60)
-    } else {
-        let minutes = (ms / 60_000.0).round() as u64;
-        format!("{}h {:02}m", minutes / 60, minutes % 60)
-    }
-}
-
 fn bytes(value: f64) -> String {
     let mut value = value;
     for unit in ["B", "KiB", "MiB", "GiB"] {
@@ -121,22 +102,6 @@ pub fn count(value: f64) -> String {
         text.push(digit);
     }
     if value < 0.0 { format!("-{text}") } else { text }
-}
-
-/// Three digits that mean something, without zeros at the end.
-fn digits(value: f64) -> String {
-    let size = value.abs();
-    let places = if size >= 99.95 {
-        0
-    } else if size >= 9.995 {
-        1
-    } else if size >= 0.9995 || size == 0.0 {
-        2
-    } else {
-        3
-    };
-    let text = format!("{value:.places$}");
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
 }
 
 /// So many of something, whose name takes an `s` when it is not one.

@@ -140,6 +140,43 @@ impl Unit {
     }
 }
 
+/// Milliseconds, in what people would say: `0.39 ms`, `46.5 s`, `12m 40s` or `1h 05m`.
+pub fn time(ms: f64) -> String {
+    if ms < 0.0 {
+        return format!("-{}", time(-ms));
+    }
+    // What would be rounded up to the next unit is said in it.
+    if ms < 999.5 {
+        return format!("{} ms", digits(ms));
+    }
+    if ms < 59_950.0 {
+        return format!("{} s", digits(ms / 1000.0));
+    }
+    let seconds = (ms / 1000.0).round() as u64;
+    if seconds < 3600 {
+        format!("{}m {:02}s", seconds / 60, seconds % 60)
+    } else {
+        let minutes = (ms / 60_000.0).round() as u64;
+        format!("{}h {:02}m", minutes / 60, minutes % 60)
+    }
+}
+
+/// Three digits that mean something, without zeros at the end.
+pub fn digits(value: f64) -> String {
+    let size = value.abs();
+    let places = if size >= 99.95 {
+        0
+    } else if size >= 9.995 {
+        1
+    } else if size >= 0.9995 || size == 0.0 {
+        2
+    } else {
+        3
+    };
+    let text = format!("{value:.places$}");
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +194,21 @@ mod tests {
             r#"{"v":1,"probe":"net.tls","labels":{"host":"example.com"},"metrics":{"handshake_ms":{"unit":"ms","samples":[12.5,11.0]}},"failures":{"timed out":2}}"#
         );
         assert_eq!(serde_json::from_str::<Measure>(&text).unwrap(), measure);
+    }
+
+    #[test]
+    fn times_are_said_as_people_say_them() {
+        for (ms, said) in [
+            (0.0, "0 ms"),
+            (0.39, "0.39 ms"),
+            (999.4, "999 ms"),
+            (999.6, "1 s"),
+            (59_960.0, "1m 00s"),
+            (760_000.0, "12m 40s"),
+            (3_599_600.0, "1h 00m"),
+            (-46_500.0, "-46.5 s"),
+        ] {
+            assert_eq!(time(ms), said, "{ms}");
+        }
     }
 }

@@ -284,6 +284,8 @@ fn the_demo_says_that_it_is_invented_wherever_it_is() {
     for time in ["71.2 s", "29.4 s", "18.2 s", "12.1 s", "6.4 s", "3.1 s", "1.9 s", "500.0 ms", "142.8 s"] {
         assert!(run.contains(time), "{time}\n{run}");
     }
+    let answer = said(&lab, &["experiment", "EXP-DEMO"], 0);
+    assert!(answer.contains("takes 12m 40s on average, against 33m 54s of the baseline"), "{answer}");
     let board = said(&lab, &["scoreboard"], 0);
     for part in ["31m 00s", "12m 40s", "2.45x", "9 of 10", "10 of 10", "48", "2,840/s"] {
         assert!(board.contains(part), "{part}\n{board}");
