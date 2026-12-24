@@ -127,6 +127,9 @@ async fn two_sessions_share_a_server_and_the_profiler_sees_it() {
     let (together, (one, two)) = tokio::join!(tokio::time::timeout(Duration::from_secs(100), most), both);
     let after = lab.status().await;
     eprintln!("together: {together:#?}\nafter: {after:#?}");
+    if let Some(out) = std::env::var_os("CC_E2E_OUT") {
+        std::fs::write(Path::new(&out).join("mcp-status.json"), serde_json::to_vec_pretty(&after).unwrap()).unwrap();
+    }
     let together = together.expect("the two sessions were there at once");
     let shared: Vec<_> = after.servers.iter().filter(|one| one.requests > 0).collect();
     assert_eq!(shared.len(), 1, "both speak the same age and share one process");

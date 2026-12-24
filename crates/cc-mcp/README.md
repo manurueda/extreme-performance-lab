@@ -130,6 +130,8 @@ $ cc-mcp catalog --config servers.json --start all
 $ cc-mcp compare files-old files --config servers.json
 ```
 
+[`real-tools.yml`](../../.github/workflows/real-tools.yml) does this and more each week, with the servers of both ages, over programs and over HTTP. `tests/claude.rs` starts two sessions of the real Claude Code against [`cc-sim`](../cc-sim), that share a server through the shim, [on GitHub too](../../.github/workflows/e2e.yml).
+
 The time of `npx` has the download in it. To measure a server, install it first and start it with `node`.
 
 ## What it cannot know
