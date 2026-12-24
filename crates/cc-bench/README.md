@@ -109,7 +109,7 @@ t0 is when it gets the prompt, and t1 is when the last check has passed. Both ar
 - **Work goes back** only if the workload says `send_back`: Claude Code is told which checks failed, with the end of what they wrote. Those checks run in another copy, so that nothing hidden stays where it goes on.
 - **Nobody tells it where the lab is.** The hidden checks and the records are there. If its settings have the hook of `cc-profiler`, that writes next to the copy, and we take it from there.
 - **If the money ends in the middle of a run**, that run does not count and the experiment ends there. With less and less for each run, only the cheap ones would be left. Whatever ran at once with a run that we stopped runs again with it.
-- **A task that changes is another task.** Its fingerprint is in each record, and `--resume` does not go on with another one.
+- **A task that changes is another task.** Its fingerprint is in each record, and `--resume` does not go on with another one. The same goes for the program that a `command`, a `probe` or a `load` starts: if somebody builds it again halfway, the runs of the new one are left out, and they say why. It is the file of the program, and not what it reads or starts.
 - **Critical checks.** Each record has the checks that its task calls `critical`, and they decide in every experiment, also in one whose `decision.critical_checks` does not name them.
 - **What was said before** the task goes in `session = { before = ["a.md"], then = "resume" }`, or `compact`, or `fresh`. With `facts = 20`, so many facts that nobody could guess are planted there, and `facts_right_ratio` says how many came back after the work.
 

@@ -2,7 +2,9 @@
 
 Every change is tested on Linux, and what is only for a Mac is compiled and linted there too. That it works, only a Mac can say. The workflow [`mac`](../.github/workflows/mac.yml) runs all the tests on one, when a person asks for it before a release.
 
-It has happened once, on 24 December 2026, before several parts were finished: 392 of 398 tests passed. The six that failed were all of `cc-host`, which ended when the hardware did not have some property. That is mended, and **no Mac has confirmed it yet**.
+The last time was on 24 December 2026, at `1224189`: [all 1,055 tests passed](https://github.com/manurueda/extreme-performance-lab/actions/runs/51658149321), on macOS 26 with an Apple processor. The two times before were worth it, because they found what Linux cannot: `cc-host` ended when the hardware did not have some property, the shared jobserver of `cc-resources` thought that its pipe was always empty, and `cc-term` found no terminal at all.
+
+It is a virtual machine. It has no battery, no fan that we hear, one way to the network, and somebody else on the same hardware. So a test that passes there says that the code works, and nothing about how fast a real Mac is.
 
 ## What the tests look at there
 

@@ -7,14 +7,16 @@ use crate::simulate::Client;
 use crate::stop::Stop;
 use anyhow::{Context, Result};
 use cc_host::Finished;
+use lab_core::folder::Mark;
 use lab_core::measure::{self, Measure, Unit};
 use lab_core::run::Outcome;
 use lab_stats::describe::median;
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, channel};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 /// How many times we start a program that does nothing, to know what starting one costs.
@@ -63,6 +65,44 @@ impl Place<'_> {
         // Whoever starts Claude Code from a command gets it as everybody does here.
         command.env("CLAUDE_CODE_DISABLE_FAST_MODE", "1");
         command
+    }
+}
+
+/// The file of the program that this starts, found as the system finds it. Nothing if there is none.
+pub fn file_of(command: &Command) -> Option<PathBuf> {
+    let program = Path::new(command.get_program());
+    let good = |path: &PathBuf| path.is_file() && rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok();
+    if program.components().count() > 1 || program.is_absolute() {
+        let here = command.get_current_dir().unwrap_or(Path::new("."));
+        return Some(here.join(program)).filter(good);
+    }
+    let own = command.get_envs().find(|(name, _)| *name == "PATH").map(|(_, value)| value.map(ToOwned::to_owned));
+    let path = own.unwrap_or_else(|| std::env::var_os("PATH"))?;
+    std::env::split_paths(&path).map(|folder| folder.join(program)).find(good)
+}
+
+/// What programs are, by their content: the name and the beginning of a SHA-256. A program that somebody builds again in
+/// the middle of an experiment says the same version and is another one.
+#[derive(Debug, Default)]
+pub struct Programs(Mutex<BTreeMap<PathBuf, (Mark, String)>>);
+
+impl Programs {
+    /// The program that this starts. Nothing if there is none, or if nobody may read it.
+    ///
+    /// It is read once, and then only looked at. To ask before the first run would bring it into the memory of the
+    /// system, so whoever measures how it starts asks afterwards.
+    pub fn print(&self, command: &Command) -> Option<String> {
+        let path = file_of(command)?;
+        let mut file = std::fs::File::open(&path).ok()?;
+        let mark = Mark::of(&file).ok()?;
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, print)) = known.get(&path).filter(|(same, _)| *same == mark) {
+            return Some(print.clone());
+        }
+        let hash = lab_core::private::sha256_of(&mut file).ok()?;
+        let print = format!("{} {}", path.file_name().unwrap_or_default().to_string_lossy(), &hash[..16]);
+        known.insert(path, (mark, print.clone()));
+        Some(print)
     }
 }
 
@@ -328,6 +368,36 @@ mod tests {
         assert!(matches!(gone, Outcome::Failed { .. }));
         stop.ask();
         assert!(matches!(run("sleep 60", 0, long, &stop).0, Outcome::Stopped { .. }));
+    }
+
+    #[test]
+    fn a_program_that_is_built_again_is_another_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let place = |env| Place { folder: folder.path(), env, cold: None, simulated: None };
+        let make = |name: &str, text: &str| {
+            let path = folder.path().join(name);
+            // Another file with the same name, as a compiler leaves it.
+            let _ = std::fs::remove_file(&path);
+            std::fs::write(&path, text).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        make("tool", "#!/bin/sh\necho 1\n");
+        let programs = Programs::default();
+        let nothing = BTreeMap::new();
+        let print = |word: &str| programs.print(&place(&nothing).command(&words(&[word])));
+        let first = print("./tool").unwrap();
+        assert!(first.starts_with("tool ") && first.len() == "tool ".len() + 16, "{first}");
+        assert_eq!(print("./tool").as_deref(), Some(first.as_str()));
+        assert_eq!(print(folder.path().join("tool").to_str().unwrap()).as_deref(), Some(first.as_str()));
+        make("tool", "#!/bin/sh\necho 2\n");
+        assert_ne!(print("./tool").unwrap(), first);
+        // Found as the system finds it, with the `PATH` of whoever is started.
+        assert!(print("sh").unwrap().starts_with("sh "));
+        let own = BTreeMap::from([("PATH".to_owned(), folder.path().to_str().unwrap().to_owned())]);
+        let find = |word: &str| programs.print(&place(&own).command(&words(&[word])));
+        assert_eq!(find("tool"), print("./tool"));
+        assert_eq!((find("sh"), print("no-such-program"), print("./missing")), (None, None, None));
     }
 
     #[test]

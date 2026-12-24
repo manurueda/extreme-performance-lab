@@ -20,10 +20,8 @@ lab-trace = { path = "crates/lab-trace" }
 lab-store = { path = "crates/lab-store" }
 cc-host = { path = "crates/cc-host" }
 cc-cache = { path = "crates/cc-cache" }
-cc-remote = { path = "crates/cc-remote" }
 cc-profiler = { path = "crates/cc-profiler" }
 cc-prompt = { path = "crates/cc-prompt" }
-cc-resources = { path = "crates/cc-resources" }
 cc-index = { path = "crates/cc-index" }
 cc-term = { path = "crates/cc-term" }
 cc-report = { path = "crates/cc-report" }

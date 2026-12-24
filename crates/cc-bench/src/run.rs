@@ -1,7 +1,7 @@
 //! Runs an experiment: one place of its order after another, writing down each run when it ends, whatever its end was.
 
 use crate::claude;
-use crate::command::{self, Place};
+use crate::command::{self, Place, Programs};
 use crate::copy::Places;
 use crate::experiments::Loaded;
 use crate::files::Scratch;
@@ -125,6 +125,8 @@ pub(crate) struct Here<'a> {
     tasks: BTreeMap<TaskId, String>,
     /// Where the folder of configuration is of programs that start Claude Code with our provider.
     configuration: Scratch,
+    /// What the programs are that somebody measures.
+    programs: Programs,
 }
 
 impl Here<'_> {
@@ -299,6 +301,7 @@ pub fn run(
         tools: tools(loaded),
         tasks: prints,
         configuration: places.scratch()?,
+        programs: Programs::default(),
     };
     let mut purse = Purse { limit: options.limit_usd.filter(|_| plan.costs), spent: 0.0, dearest: 0.0, unknown: 0 };
     let mut summary = Summary {
@@ -478,6 +481,7 @@ fn slot_ends(
                     let words = fill(command, &arm.vars);
                     let once = || command::once(&words, *expect, &place, &going.folder, limit, here.stop);
                     let (outcome, measure) = watched(here.lab.root(), &mut found, once)?;
+                    found.environment.program = here.programs.print(&place.command(&words));
                     numbers(&mut found, &[measure], &going)?;
                     found.cost_usd = what_it_cost(&words, &going);
                     outcome
@@ -503,6 +507,7 @@ fn slot_ends(
                     let words = fill(command, &arm.vars);
                     let once = || command::probe(&words, &place, &going.folder, limit, here.stop);
                     let (mut outcome, printed) = watched(here.lab.root(), &mut found, once)?;
+                    found.environment.program = here.programs.print(&place.command(&words));
                     let labels = filled(select, arm);
                     let measures = command::select(printed, &labels);
                     if outcome.accepted() && measures.is_empty() {
@@ -539,6 +544,7 @@ fn slot_ends(
                     break;
                 }
                 let level = load::level(&words, copies, &place, &going.folder, limit, here.stop)?;
+                found.environment.program = here.programs.print(&place.command(&words));
                 numbers(&mut found, std::slice::from_ref(&level.measure), &going)?;
                 going.event(SystemClock.now(), Body::HostSample(level.machine.clone()))?;
                 found.outcome = level.outcome.clone();

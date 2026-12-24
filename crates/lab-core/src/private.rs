@@ -106,6 +106,19 @@ pub fn sha256(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
+/// The same for something that may be too large to have it whole in memory, such as a program.
+pub fn sha256_of(from: &mut impl Read) -> std::io::Result<String> {
+    let (mut hash, mut some) = (Sha256::new(), vec![0; 1 << 16]);
+    loop {
+        match from.read(&mut some) {
+            Ok(0) => return Ok(hex(&hash.finalize())),
+            Ok(length) => hash.update(&some[..length]),
+            Err(problem) if problem.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(problem) => return Err(problem),
+        }
+    }
+}
+
 /// Bytes in hexadecimal.
 pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
@@ -190,6 +203,13 @@ mod tests {
             hex(&hmac(&key, b"what do ya want for nothing?")),
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
+    }
+
+    #[test]
+    fn a_stream_has_the_print_of_its_bytes() {
+        let bytes: Vec<u8> = (0..200_000_u32).map(|n| (n % 251) as u8).collect();
+        assert_eq!(sha256_of(&mut bytes.as_slice()).unwrap(), sha256(&bytes));
+        assert_eq!(sha256_of(&mut std::io::empty()).unwrap(), sha256(b""));
     }
 
     #[test]

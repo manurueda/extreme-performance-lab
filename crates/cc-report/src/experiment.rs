@@ -482,13 +482,13 @@ pub fn report(
     }
 }
 
-/// The fingerprint of everything that sets Claude Code up.
-const CONFIGURATION: &str = "claude.configuration";
+/// What makes an arm what it is: how Claude Code is set up, or which program it is.
+const ARM: [&str; 2] = ["claude.configuration", "program"];
 
 /// Finds runs that were not made in the same place or with the same versions as the others, says so in their
 /// `problems`, and so leaves them out. What most of the runs have is what is right.
 pub(crate) fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], notes: &mut Vec<String>) {
-    let common = definition.map_or_else(|| vec![CONFIGURATION], Experiment::may_differ);
+    let common = definition.map_or_else(|| ARM.to_vec(), Experiment::may_differ);
     // Inside of one arm with one task nothing is another arm.
     let own: Vec<&str> = definition.iter().flat_map(|one| &one.varies).map(String::as_str).collect();
     let everybody: Vec<usize> = (0..runs.len()).filter(|&at| runs[at].valid()).collect();

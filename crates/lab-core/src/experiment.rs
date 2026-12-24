@@ -460,8 +460,8 @@ impl Experiment {
     /// what `varies` says. Whoever runs, reports or decides asks here, so that all of them leave out the same runs.
     pub fn may_differ(&self) -> Vec<&str> {
         let mut all: Vec<&str> = self.varies.iter().map(String::as_str).collect();
-        // Each arm is a configuration.
-        all.push("claude.configuration");
+        // Each arm is a configuration, or a program.
+        all.extend(["claude.configuration", "program"]);
         let common = self.workload.claude().cloned().unwrap_or_default();
         let levels = self.factors.iter().flat_map(|factor| &factor.levels);
         let setups: Vec<Claude> = self.arms.iter().chain(levels).map(|arm| common.with(&arm.claude)).collect();
@@ -855,9 +855,9 @@ mod tests {
             )
         };
         let same = experiment(&text("append_system_prompt = \"Be brief.\""));
-        assert_eq!(same.may_differ(), ["network", "claude.configuration"]);
+        assert_eq!(same.may_differ(), ["network", "claude.configuration", "program"]);
         let two = experiment(&text("program = \"claude-next\""));
-        assert_eq!(two.may_differ(), ["network", "claude.configuration", "claude.version"]);
+        assert_eq!(two.may_differ(), ["network", "claude.configuration", "program", "claude.version"]);
         let own = experiment(&text("arguments = [\"--max-budget-usd\", \"0.5\"]")).problems();
         assert!(own.len() == 1 && own[0].contains("--max-budget-usd"), "{own:?}");
     }

@@ -110,6 +110,54 @@ fn it_goes_on_where_it_was_and_not_with_another_experiment() {
 }
 
 #[test]
+fn a_program_that_is_built_again_halfway_is_not_what_was_measured() {
+    use std::os::unix::fs::PermissionsExt;
+    let lab = Lab::new();
+    let build = |text: &str| {
+        let made = lab.write("new-tool", text);
+        fs::set_permissions(&made, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(made, lab.path().join("tool")).unwrap();
+    };
+    build("#!/bin/sh\nexit 0\n");
+    let two = r#"
+        workload = { kind = "command", command = ["{program}", "x"] }
+        metrics = { primary = "wall_ms" }
+        schedule = { blocks = 1 }
+        [[arm]]
+        name = "sh"
+        role = "baseline"
+        vars = { program = "echo" }
+        [[arm]]
+        name = "tool"
+        vars = { program = "./tool" }
+    "#;
+    experiment(&lab, "EXP-0006", two);
+    assert_eq!(lab.bench(&["run", "EXP-0006"]).0, Some(0));
+    let print = |record: &lab_core::run::RunRecord| record.environment.program.clone().unwrap();
+    // Two arms are two programs, and that is what they are for.
+    let first = lab.records();
+    assert!(first.iter().all(|record| record.problems.is_empty()), "{first:?}");
+    let before = first.iter().find(|record| record.arm == "tool").map(print).unwrap();
+    assert!(before.starts_with("tool "), "{before}");
+
+    build("#!/bin/sh\n# faster\nexit 0\n");
+    experiment(&lab, "EXP-0006", &two.replace("blocks = 1", "blocks = 2"));
+    let (code, said, _) = lab.bench(&["run", "EXP-0006", "--resume"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("2 runs, 2 accepted"), "{said}");
+    let later: Vec<_> = lab.records().into_iter().filter(|record| record.block == 1).collect();
+    assert_eq!(later.len(), 2);
+    for record in later {
+        if record.arm == "sh" {
+            assert_eq!(record.problems, Vec::<String>::new());
+        } else {
+            let wanted = format!("program is {} and was {before} in the first run of this arm", print(&record));
+            assert_eq!(record.problems, [wanted]);
+        }
+    }
+}
+
+#[test]
 fn whoever_fails_is_written_down_and_what_never_starts_ends_it() {
     let lab = Lab::new();
     experiment(&lab, "EXP-0002", &TWO_ARMS.replace("exit 0", "exit 7").replace("warmup = 1", "warmup = 0"));

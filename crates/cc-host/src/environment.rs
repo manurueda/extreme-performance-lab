@@ -38,6 +38,8 @@ pub fn environment(lab: &Lab, tools: &[&str]) -> Environment {
         site: lab.config.site.clone(),
         network: network(),
         claude: None,
+        // Whoever measures one says it.
+        program: None,
         tools: versions,
     }
 }

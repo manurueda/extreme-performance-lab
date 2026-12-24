@@ -44,6 +44,9 @@ pub struct Environment {
     pub network: Option<String>,
     /// Claude Code, if it took part.
     pub claude: Option<ClaudeSetup>,
+    /// The program that was measured, if it was not Claude Code: its name and a fingerprint of its content. One that
+    /// somebody builds again says the same version, and is another one.
+    pub program: Option<String>,
     /// Which version of each tool took part, such as `rustc` or `git`.
     pub tools: BTreeMap<String, String>,
 }
