@@ -18,8 +18,8 @@ lab-core = { path = "crates/lab-core" }
 lab-stats = { path = "crates/lab-stats" }
 lab-trace = { path = "crates/lab-trace" }
 lab-store = { path = "crates/lab-store" }
-lab-cache = { path = "crates/lab-cache" }
 cc-host = { path = "crates/cc-host" }
+cc-cache = { path = "crates/cc-cache" }
 cc-profiler = { path = "crates/cc-profiler" }
 cc-resources = { path = "crates/cc-resources" }
 cc-index = { path = "crates/cc-index" }
@@ -28,6 +28,7 @@ cc-sim = { path = "crates/cc-sim" }
 
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive", "env"] }
+globset = { version = "0.4.22", default-features = false }
 jiff = { version = "1.1.1", features = ["serde"] }
 # The fastest search on the processor, for `cc-host probe gpu` to be fair. `regex` brings it already.
 memchr = "2.8.4"
