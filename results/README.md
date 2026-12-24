@@ -5,3 +5,4 @@ What came out of the [experiments](../experiments) and of the [pieces](../pieces
 | When and where | What | What it is not |
 |---|---|---|
 | [December 2026, Linux machines of GitHub](2026-12-github-linux) | Shells, search, builds, disk, worktrees, terminals, MCP, and the real Claude Code with our own provider | Not a Mac, and not a real model |
+| [December 2026, virtual Macs of GitHub](2026-12-github-mac) | Terminals in their windows, APFS, Spotlight, priorities, the graphics processor, shells and the network | Not a real Mac: three processors of one that others share, and no Neural Engine |
