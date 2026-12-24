@@ -22,8 +22,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-/// How many of the last lines we remember.
-const TAIL: usize = 40;
+/// How many of the last lines of each stream we remember.
+const TAIL: usize = 20;
 
 /// How much of a line we look at. All of it goes to the log.
 const LINE: usize = 1 << 20;
@@ -47,7 +47,8 @@ pub struct Digest {
     pub tests_passed: Option<u64>,
     /// The tests that failed, if somebody counted them.
     pub tests_failed: Option<u64>,
-    /// The end of what it said, if it ended badly and there is no error that we understand.
+    /// The end of what it said, if it ended badly and there is no error that we understand: first the end of its
+    /// standard output and then that of its standard error, where the reason is most of the time.
     pub tail: Vec<String>,
     /// Where all of it is.
     pub log: PathBuf,
@@ -62,7 +63,7 @@ struct Sink {
     raw: Option<File>,
     lines: u64,
     parser: Parser,
-    tail: VecDeque<String>,
+    tails: [VecDeque<String>; 2],
     problem: Option<std::io::Error>,
 }
 
@@ -77,7 +78,7 @@ pub fn run(command: &mut Command, log: &Path) -> Result<(Digest, Ended)> {
         raw: None,
         lines: 0,
         parser: Parser::default(),
-        tail: VecDeque::new(),
+        tails: Default::default(),
         problem: None,
     }));
     // This one is only made if there are any.
@@ -88,10 +89,10 @@ pub fn run(command: &mut Command, log: &Path) -> Result<(Digest, Ended)> {
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let ended = execute::run(command, |child| {
         if let Some(stdout) = child.stdout.take() {
-            read(stdout, &sink, &messages, over.clone());
+            read(stdout, 0, &sink, &messages, over.clone());
         }
         if let Some(stderr) = child.stderr.take() {
-            read(stderr, &sink, &messages, over);
+            read(stderr, 1, &sink, &messages, over);
         }
     })
     .with_context(|| program)?;
@@ -102,7 +103,11 @@ pub fn run(command: &mut Command, log: &Path) -> Result<(Digest, Ended)> {
         return Err(problem).with_context(|| format!("the log is not whole: {}", log.display()));
     }
     let found = std::mem::take(&mut sink.parser).finish();
-    let tail = if !ended.ok() && found.failures.is_empty() { sink.tail.drain(..).collect() } else { Vec::new() };
+    let tail = if !ended.ok() && found.failures.is_empty() {
+        sink.tails.iter_mut().flat_map(|tail| tail.drain(..)).collect()
+    } else {
+        Vec::new()
+    };
     let digest = Digest {
         exit_code: ended.code,
         signal: ended.signal,
@@ -132,8 +137,8 @@ fn drain(done: &Receiver<bool>) {
     }
 }
 
-/// Reads one stream in a thread. It says `false` for each piece, and `true` at the end.
-fn read(from: impl Read + Send + 'static, sink: &Arc<Mutex<Sink>>, messages: &Path, over: Sender<bool>) {
+/// Reads one stream in a thread, the standard output (0) or the standard error (1). It says `false` for each piece, and `true` at the end.
+fn read(from: impl Read + Send + 'static, which: usize, sink: &Arc<Mutex<Sink>>, messages: &Path, over: Sender<bool>) {
     let (sink, messages) = (Arc::clone(sink), messages.to_owned());
     std::thread::spawn(move || {
         let mut from = BufReader::with_capacity(1 << 16, from);
@@ -143,7 +148,7 @@ fn read(from: impl Read + Send + 'static, sink: &Arc<Mutex<Sink>>, messages: &Pa
             // A line without an end cannot take all the memory: it is cut in pieces.
             match (&mut from).take(LINE as u64 * 16).read_until(b'\n', &mut line) {
                 Ok(0) | Err(_) => break,
-                Ok(_) => sink.lock().unwrap_or_else(PoisonError::into_inner).take(&line, &messages),
+                Ok(_) => sink.lock().unwrap_or_else(PoisonError::into_inner).take(&line, which, &messages),
             }
             let _ = over.send(false);
         }
@@ -152,13 +157,13 @@ fn read(from: impl Read + Send + 'static, sink: &Arc<Mutex<Sink>>, messages: &Pa
 }
 
 impl Sink {
-    fn take(&mut self, line: &[u8], messages: &Path) {
-        if let Err(problem) = self.keep(line, messages) {
+    fn take(&mut self, line: &[u8], which: usize, messages: &Path) {
+        if let Err(problem) = self.keep(line, which, messages) {
             self.problem.get_or_insert(problem);
         }
     }
 
-    fn keep(&mut self, line: &[u8], messages: &Path) -> std::io::Result<()> {
+    fn keep(&mut self, line: &[u8], which: usize, messages: &Path) -> std::io::Result<()> {
         let text = String::from_utf8_lossy(&line[..line.len().min(LINE)]);
         let text = text.trim_end_matches(['\n', '\r']);
         if let Some(rendered) = self.parser.cargo(text) {
@@ -179,10 +184,11 @@ impl Sink {
         let plain = parse::plain(text);
         self.parser.line(&plain);
         if !plain.trim().is_empty() {
-            if self.tail.len() == TAIL {
-                self.tail.pop_front();
+            let tail = &mut self.tails[which];
+            if tail.len() == TAIL {
+                tail.pop_front();
             }
-            self.tail.push_back(plain.chars().take(400).collect());
+            tail.push_back(plain.chars().take(400).collect());
         }
         Ok(())
     }

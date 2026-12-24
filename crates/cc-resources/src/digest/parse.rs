@@ -174,7 +174,7 @@ impl Parser {
             LazyLock::new(|| pattern(r"^\s*thread '(.*)'(?: \(\d+\))? panicked at (.+:\d+:\d+):$"));
         static PLACED: LazyLock<Regex> = LazyLock::new(|| {
             pattern(
-                r"^(?P<place>[^\s:()]+(?::\d+(?::\d+)?|\(\d+,\d+\))):?\s+(?:-\s+)?(?P<level>fatal error|error|warning)\b[: ]*(?P<said>.*)$",
+                r"^(?P<place>[^\s:()]*[A-Za-z_][^\s:()]*(?::\d+(?::\d+)?|\(\d+,\d+\))):?\s+(?:-\s+)?(?P<level>fatal error|error|warning)\b[: ]*(?P<said>.*)$",
             )
         });
         static PYTEST: LazyLock<Regex> =

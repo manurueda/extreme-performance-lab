@@ -193,6 +193,8 @@ fn the_machine_decides_too() {
     let server = Running::new(4);
     let first = server.lease(ask("first", 1)).unwrap();
     server.machine.lock().unwrap().memory_pressure = Some(Pressure::Critical);
+    // It looks now and then, and until it has looked it knows nothing.
+    server.until("it has looked", |status| status.machine.memory_pressure == Some(Pressure::Critical));
     let why = Mutex::new(String::new());
     let refused = lease(
         &server.lab,
