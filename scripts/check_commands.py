@@ -108,7 +108,9 @@ def shown(programs):
         if name.endswith(".md"):
             for number, line, spoken in typed(path.read_text(encoding="utf-8"), programs):
                 for command in split(line):
-                    for one in of_ours([word for word in command if word != "…"], programs):
+                    # Between other words it means that there is more, and in a block it is what somebody would write.
+                    whole = [word for word in command if not (spoken and word == "…")]
+                    for one in of_ours(whole, programs):
                         yield f"{name}:{number}", one, spoken
         elif "experiments" in path.parts:
             experiment = tomllib.loads(path.read_text(encoding="utf-8"))
