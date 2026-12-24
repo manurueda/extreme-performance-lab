@@ -47,7 +47,7 @@ jobs:
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
           for one in ghostty rio stencil-tern; do brew install --quiet --cask "$one" || echo "::warning::no $one"; done
-          brew install --quiet tmux zellij fish nushell || echo "::warning::not all the shells"
+          brew install --quiet tmux zellij fish nushell samply || echo "::warning::not all of the others"
           # Homebrew has not got these two. One is another terminal called Tern, so it goes to another folder.
           mkdir -p ~/Applications
           image() { # REPOSITORY

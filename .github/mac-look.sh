@@ -37,6 +37,12 @@ ask neural 600 cc-host probe neural
 ask qos 300 cc-host probe qos
 ask sustained 120 cc-host probe sustained --seconds 45
 ask memory 300 cc-host probe memory
+# A command of some seconds, with each of the profilers that a Mac can have.
+for one in sample samply xctrace; do
+  ask "deep-$one" 300 cc-host probe deep --with "$one" --out "$HOME/look/$one" -- \
+    cc-host probe work --units 100000 --class default
+  { ls -la "$HOME/look/$one"; head -60 "$HOME/look/$one/sample.txt"; } >> "$out/deep-$one.txt" 2> /dev/null
+done
 
 # The disk.
 ask io 300 cc-disk probe io "$HOME/look" --size 256m --rounds 5
