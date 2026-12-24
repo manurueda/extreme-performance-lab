@@ -97,7 +97,7 @@ enum Spread {
         #[command(flatten)]
         machines: Machines,
         #[command(flatten)]
-        tests: Tests,
+        tests: HowTests,
         /// Run them on this machine alone too, and say what was saved
         #[arg(long)]
         compare: bool,
@@ -141,7 +141,7 @@ enum ProbeWhat {
         #[command(flatten)]
         machines: Machines,
         #[command(flatten)]
-        tests: Tests,
+        tests: HowTests,
         #[command(flatten)]
         select: Select,
     },
@@ -178,7 +178,7 @@ struct Machines {
 
 /// How tests run.
 #[derive(Debug, clap::Args)]
-struct Tests {
+struct HowTests {
     /// Who runs them
     #[arg(long, value_enum, default_value_t = Runner::Auto)]
     runner: Runner,
@@ -193,9 +193,9 @@ struct Tests {
     again_here: bool,
 }
 
-impl From<Tests> for TestOptions {
-    fn from(tests: Tests) -> Self {
-        let Tests { runner, parts, nextest_profile, again_here } = tests;
+impl From<HowTests> for TestOptions {
+    fn from(tests: HowTests) -> Self {
+        let HowTests { runner, parts, nextest_profile, again_here } = tests;
         Self { runner, parts, nextest_profile, again_here }
     }
 }
@@ -505,5 +505,15 @@ fn show_spread(report: &Report) {
         let word = if verdict.saved_ms > 0.0 { "it saves     " } else { "it costs more" };
         println!("{word} {:.0} ms", verdict.saved_ms.abs());
         show_worth(verdict);
+    }
+}
+
+#[cfg(test)]
+mod checks {
+    use super::*;
+
+    #[test]
+    fn the_arguments_do_not_contradict_each_other() {
+        <Cli as clap::CommandFactory>::command().debug_assert();
     }
 }
