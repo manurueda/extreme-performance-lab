@@ -16,6 +16,9 @@ command = ["cc-net", "probe", "stream", "--events", "500", "--bytes", "{bytes}",
 primary = "parse_ms"
 secondary = ["serialise_ms", "delivery_ms", "event_gap_ms"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 timeout_s = 300.0

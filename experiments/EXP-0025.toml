@@ -22,6 +22,9 @@ command = [
 primary = "wall_ms"
 secondary = ["user_ms", "system_ms"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 warmup = 1

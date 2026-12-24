@@ -1,5 +1,5 @@
-# Cost: 312 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It needs the same as
-# EXP-P07.
+# Cost: 1512 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It needs the same as
+# EXP-P07, and some 400 MB for each one that is there at once. If you have the memory, add 64 and 100.
 # Synthetic: the provider, which is ours and answers at once. What is left is what the real Claude Code does by itself
 # on this computer: nothing here says how long a model takes. That so many sessions begin at once is our choice.
 id = "EXP-P14"
@@ -13,7 +13,7 @@ rollback = "Nothing to undo: it only measures."
 [workload]
 kind = "claude"
 tasks = ["SIM-01"]
-copies = [1, 4, 8]
+copies = [1, 2, 4, 8, 16, 32]
 
 [workload.claude]
 model = "claude-opus-5-6"
@@ -25,6 +25,9 @@ settings = { fastMode = false }
 [metrics]
 primary = "tvc_ms"
 secondary = ["success_rate", "phase_runtime_ms", "memory_used_bytes", "cpu_ratio"]
+
+[decision]
+min_improvement = 0.05
 
 [schedule]
 blocks = 8

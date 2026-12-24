@@ -1,5 +1,6 @@
-# Cost: 450 starts of the program, of at most 30 min each. Run it from the root of this repository, after `cargo
-# fetch`. No tokens.
+# Cost: 8310 starts of the program, of at most 30 min each, if a machine could take all the levels. None can: it stops
+# by itself when more at once do not get more done, or when the memory is full. Run it from the root of this
+# repository, after `cargo fetch`. No tokens.
 # Synthetic: everything. These are programs that begin at once because we say so, and not agents.
 id = "EXP-0018"
 title = "Several builds at once, with all the processors or with a part of them"
@@ -17,11 +18,14 @@ command = [
   "-c",
   'd=$(mktemp -d) && cargo build --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
 ]
-copies = [1, 2, 4, 8]
+copies = [1, 2, 4, 8, 16, 32, 50, 64, 100]
 
 [metrics]
 primary = "runs_per_s"
 secondary = ["wall_ms", "max_rss_bytes", "swap_used_bytes", "cpu_ratio"]
+
+[decision]
+min_improvement = 0.05
 
 [schedule]
 blocks = 10

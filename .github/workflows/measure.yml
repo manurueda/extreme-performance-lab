@@ -109,8 +109,9 @@ jobs:
           get $at/nushell/nushell/releases/download/0.118.0/nu-0.118.0-x86_64-unknown-linux-gnu.tar.gz 914a5c3ba77a5c9395400247fd132de523b94026c16ff26921434a7ecd67c010 nu.tar.gz
           get $at/mozilla/sccache/releases/download/v0.23.0/sccache-v0.23.0-x86_64-unknown-linux-musl.tar.gz 14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb sccache.tar.gz
           get $at/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 rg.tar.gz
+          get $at/sharkdp/fd/releases/download/v10.5.2/fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz 7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694 fd.tar.gz
           for one in *.tar.gz; do tar -xzf "$one"; done
-          for program in zellij nu sccache rg; do install -m 755 "$(find . -type f -name "$program" | head -1)" "$bin/$program"; done
+          for program in zellij nu sccache rg fd; do install -m 755 "$(find . -type f -name "$program" | head -1)" "$bin/$program"; done
           get "https://downloads.claude.ai/claude-code-releases/$CLAUDE/linux-x64/claude" "$CLAUDE_SHA256" claude
           install -m 755 claude "$bin/claude"
       # The volumes of these machines cannot share blocks between files, and this one can. It is a file on their disk.
@@ -140,7 +141,7 @@ jobs:
             df -hT / /mnt pieces/private/volume
             rustc -V; cargo -V; git --version; node --version; claude --version
             zsh --version; bash --version | head -1; dpkg-query -W dash fish tmux btrfs-progs
-            nu --version; tmux -V; zellij --version; sccache --version; rg --version | head -1; ast-grep --version
+            nu --version; tmux -V; zellij --version; sccache --version; rg --version | head -1; fd --version; ast-grep --version
           } | tee "$OUT/machine-${{ matrix.name }}.txt"
       - name: The task of nothing is a good one
         if: matrix.name == 'claude'
@@ -156,6 +157,7 @@ jobs:
         if: ${{ !cancelled() && matrix.pieces }}
         env:
           WHICH: ${{ matrix.pieces }}
+          LAB_NOBODY_ELSE: 1
         run: |
           read -ra which <<< "$WHICH"
           .github/measure/measure.sh "$OUT" pieces "${which[@]}"

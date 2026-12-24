@@ -32,6 +32,9 @@ secondary = [
   "tps_active",
 ]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 

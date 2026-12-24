@@ -1,0 +1,45 @@
+# Cost: 15 runs of the probe, of 5 min each and 2 min of rest: about two hours in which nobody uses the Mac. No tokens.
+# Only on a Mac, plugged in, from the root of this repository. It changes a setting of the Mac, so a person has to let
+# `pmset` run with `sudo` and without a password. After each run the script puts back what there was. Most Macs have no
+# high mode: leave that arm out with `--only`.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+
+id = "EXP-0039"
+title = "The energy mode of a Mac"
+line = "hardware"
+hypothesis = "The high mode lets the fans go faster, so with every processor busy the Mac should keep more of its speed after some minutes. In the first seconds it should be like the automatic one. The low one is slower from the beginning."
+impact = "low"
+owner = "manurueda"
+risks = ["More noise and more energy for the same work"]
+rollback = "sudo pmset -c powermode 0"
+
+[workload]
+kind = "probe"
+command = ["experiments/files/power-mode.sh", "{mode}", "cc-host", "probe", "sustained", "--seconds", "300"]
+# What the Mac says while it works, so a mode that it did not take has no number.
+select = { power_mode = "{seen}", power = "ac" }
+
+[metrics]
+primary = "work_per_s"
+secondary = ["speed_kept_ratio", "thermal_level", "temperature_c", "power_w", "energy_mj", "performance_core_ratio"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 5
+rest_s = 120.0
+timeout_s = 600.0
+
+[[arm]]
+name = "automatic"
+role = "baseline"
+vars = { mode = "0", seen = "automatic" }
+
+[[arm]]
+name = "high"
+vars = { mode = "2", seen = "high" }
+
+[[arm]]
+name = "low"
+vars = { mode = "1", seen = "low" }

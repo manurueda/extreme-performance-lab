@@ -25,6 +25,9 @@ command = [
 primary = "whole_ms"
 secondary = ["create_ms", "checkout_ms", "status_ms", "remove_ms"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 warmup = 1

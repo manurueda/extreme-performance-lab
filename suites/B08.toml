@@ -1,4 +1,4 @@
-# A build from nothing is limited by the crates that wait for each other, so half of the processors should take much less than double the time..
+# A build from nothing is limited by the crates that wait for each other, so half of the processors should take much less than double the time.
 # What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B08.toml.
 id = "B08"
 title = "Compiling Rust"

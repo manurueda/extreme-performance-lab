@@ -335,8 +335,12 @@ fn improvement(
         Holds::Unsure
     };
     let (times, better) = (between(&speedup, |times| format!("{times:.2}x")), between(&improvement, percent));
-    let mut why =
-        format!("`{metric}` is {times} as good, which improves it by {better}. More than {} was asked", percent(least));
+    let asked = if least > 0.0 {
+        format!("More than {} was asked", percent(least))
+    } else {
+        "Any improvement was asked".into()
+    };
+    let mut why = format!("`{metric}` is {times} as good, which improves it by {better}. {asked}");
     if holds == Holds::Unsure {
         why += &match blocks_needed(found, &speedup, least) {
             Some(blocks) => format!(
@@ -491,6 +495,11 @@ mod tests {
         run.tvc_ms = None;
     }
 
+    /// Less than this is not worth a change.
+    fn some() -> Decision {
+        Decision { min_improvement: 0.05, ..Decision::default() }
+    }
+
     fn ask(baseline: &[RunRecord], candidate: &[RunRecord], decision: &Decision) -> Verdict {
         let few = Bootstrap { resamples: 300, ..Bootstrap::default() };
         decide(baseline, candidate, &metrics(), decision, &few).unwrap()
@@ -526,10 +535,23 @@ mod tests {
 
     #[test]
     fn the_same_is_no_improvement() {
-        let verdict = ask(&arm("A", 10, 1000.0, 1), &arm("C", 10, 1000.0, 2), &Decision::default());
+        let (one, same) = (arm("A", 10, 1000.0, 1), arm("C", 10, 1000.0, 2));
+        let verdict = ask(&one, &same, &some());
         assert_eq!(verdict.answer, Answer::Reject);
         assert_eq!(holds(&verdict, About::Improvement), [Holds::No]);
         assert_eq!(holds(&verdict, About::Quality), [Holds::Yes]);
+        // Who does not say how much is worth it cannot be told that this is nothing.
+        assert_eq!(ask(&one, &same, &Decision::default()).answer, Answer::NotEnough);
+    }
+
+    #[test]
+    fn a_small_improvement_that_is_sure_is_one_unless_more_was_asked() {
+        let (one, better) = (arm("A", 10, 1000.0, 1), arm("C", 10, 970.0, 2));
+        assert_eq!(ask(&one, &better, &some()).answer, Answer::Reject);
+        let verdict = ask(&one, &better, &Decision::default());
+        assert_eq!(verdict.answer, Answer::Adopt);
+        let reason = verdict.reasons.iter().find(|reason| reason.about == About::Improvement).unwrap();
+        assert!(reason.why.ends_with("Any improvement was asked"), "{}", reason.why);
     }
 
     #[test]
@@ -552,8 +574,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let why = |seed: u64, blocks: u32| {
-            let verdict =
-                ask(&noisy("A", 1000.0, seed, blocks), &noisy("C", 800.0, seed + 100, blocks), &Decision::default());
+            let verdict = ask(&noisy("A", 1000.0, seed, blocks), &noisy("C", 800.0, seed + 100, blocks), &some());
             let reason = verdict.reasons.into_iter().find(|reason| reason.about == About::Improvement).unwrap();
             (reason.holds, reason.why)
         };

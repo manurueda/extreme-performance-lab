@@ -19,6 +19,9 @@ command = ["cc-remote", "probe", "spread", "--what", "build", "--release", "--sa
 primary = "wall_ms"
 secondary = ["way_ms", "sent_bytes", "received_bytes", "machines_lost"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 rest_s = 30.0

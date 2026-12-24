@@ -17,6 +17,9 @@ command = ["cc-term", "--json", "probe", "scale", "--terminals", "{count}", "--s
 primary = "round_trip_ms_p50"
 secondary = ["late_ms_p95", "ready_ms", "start_ms", "programs_memory_bytes", "cpu_ratio"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 8
 timeout_s = 300.0

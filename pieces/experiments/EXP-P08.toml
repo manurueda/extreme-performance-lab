@@ -30,6 +30,9 @@ command = [
 primary = "call_ms"
 secondary = ["calls_per_s", "answer_bytes"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 20
 timeout_s = 300.0

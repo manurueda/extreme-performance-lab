@@ -31,6 +31,9 @@ command = [
 primary = "wall_ms"
 secondary = ["user_ms", "system_ms", "max_rss_bytes"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 cache = ["cold"]

@@ -18,6 +18,9 @@ select = { does = "{does}", order = "random", sync = "{sync}", depth = "{depth}"
 primary = "latency_ms_p50"
 secondary = ["latency_ms_p95", "latency_ms_p99", "operations_per_s", "bytes_per_s"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 timeout_s = 300.0

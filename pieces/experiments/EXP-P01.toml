@@ -33,6 +33,9 @@ select = { mux = "{mux}", session = "{session}" }
 primary = "drain_ms"
 secondary = ["throughput_bytes_per_s", "mux_cpu_ms", "mux_memory_bytes", "outside_bytes"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 8
 timeout_s = 300.0

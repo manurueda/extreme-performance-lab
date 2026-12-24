@@ -26,6 +26,9 @@ settings = { fastMode = false }
 primary = "tvc_ms"
 secondary = ["success_rate", "first_delivery_ms", "phase_runtime_ms"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 15
 warmup = 1

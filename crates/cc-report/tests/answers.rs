@@ -160,7 +160,7 @@ fn what_was_written_before_measuring_decides_whatever_the_file_says_now() {
     let after = ask(&["experiment", "EXP-0001"]);
     assert_eq!(after["against"], before["against"]);
     let notes = after["notes"].to_string();
-    assert!(notes.contains("`decision.min_improvement` was 0.05 and is 0.9"), "{notes}");
+    assert!(notes.contains("`decision.min_improvement` was 0.0 and is 0.9"), "{notes}");
     let two = ask(&["compare", "EXP-0001/A", "EXP-0001/C"]);
     assert_eq!(two["verdicts"][0][1], before["against"][0]["verdict"]);
     assert_eq!(two["notes"].as_array().unwrap().len(), 1);

@@ -23,6 +23,9 @@ simulate = "../files/ten-rounds.toml"
 primary = "wall_ms"
 secondary = ["user_ms", "system_ms", "max_rss_bytes"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 30
 warmup = 2

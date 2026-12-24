@@ -37,6 +37,9 @@ secondary = [
   "team_messages",
 ]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 

@@ -18,6 +18,9 @@ command = ["sh", "-c", "{how} > /dev/null"]
 primary = "wall_ms"
 secondary = ["user_ms", "system_ms"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 50
 warmup = 5

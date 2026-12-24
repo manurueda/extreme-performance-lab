@@ -1,5 +1,6 @@
-# Cost: 80 runs of the command, of at most 2 min each. No tokens. It needs Claude Code, and to empty the memory of
-# files it needs `sudo` without a password: take that arm out if you have none.
+# Cost: 80 runs of the command, of at most 2 min each. No tokens. It needs Claude Code. One arm empties the memory of
+# files of the whole machine, so all that others do there gets slow for a while: it runs only on Linux, with `sudo` and
+# without a password, and if LAB_NOBODY_ELSE says that nobody else uses the machine. If not, leave it out with `--only`.
 # Synthetic: the provider, which is ours and answers at once. What is left is what the real Claude Code does by itself
 # on this computer: nothing here says how long a model takes.
 id = "EXP-P10"
@@ -20,6 +21,9 @@ simulate = "../files/ok.toml"
 primary = "wall_ms"
 secondary = ["user_ms", "system_ms", "max_rss_bytes", "page_faults"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 20
 warmup = 2
@@ -36,7 +40,7 @@ vars = { clean = "true", before = "CLAUDE_CONFIG_DIR=$(mktemp -d) && export CLAU
 
 [[arm]]
 name = "not in memory"
-vars = { clean = "sync && echo 3 | sudo -n tee /proc/sys/vm/drop_caches > /dev/null", before = "", what = "claude -p 'Answer with the word ok.' --model claude-opus-5-6 --effort medium --output-format json --settings '{\"fastMode\":false}' --setting-sources project" }
+vars = { clean = ": ${LAB_NOBODY_ELSE:?does nobody else use this machine?} && sync && echo 3 | sudo -n tee /proc/sys/vm/drop_caches > /dev/null", before = "", what = "claude -p 'Answer with the word ok.' --model claude-opus-5-6 --effort medium --output-format json --settings '{\"fastMode\":false}' --setting-sources project" }
 
 [[arm]]
 name = "only its version"

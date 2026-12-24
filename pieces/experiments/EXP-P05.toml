@@ -19,6 +19,9 @@ select = { way = "{way}" }
 primary = "wall_ms"
 secondary = ["remove_ms", "status_ms", "files", "new_bytes"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 warmup = 1

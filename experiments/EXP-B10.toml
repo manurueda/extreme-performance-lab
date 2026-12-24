@@ -1,6 +1,7 @@
-# Cost: 186 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001. It is the most expensive one. It stops by itself when several in a row fail for the service or
-# the machine. If it does not, add 32, 64 and 128.
+# Cost: 2550 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001: it is the most expensive one by far. Before it is proposed, leave in `copies` only what you can
+# pay: nearly all of it is in the last levels. It stops at `--limit-usd`, and by itself when several in a row fail for
+# the service or the machine.
 # Synthetic: how many runs begin at once, which we choose. How many agents each of them launches is for Claude to
 # choose, and we count them.
 id = "EXP-B10"
@@ -14,7 +15,7 @@ rollback = "Nothing to undo: it only measures."
 [workload]
 kind = "claude"
 tasks = ["EP-10"]
-copies = [1, 2, 4, 8, 16]
+copies = [1, 2, 4, 8, 16, 32, 64, 128]
 
 [workload.claude]
 model = "claude-opus-5-6"
@@ -37,8 +38,11 @@ secondary = [
   "swap_used_bytes",
 ]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
-blocks = 3
+blocks = 5
 
 [[arm]]
 name = "standard"

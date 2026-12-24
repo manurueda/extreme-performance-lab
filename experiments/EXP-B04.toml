@@ -20,6 +20,9 @@ command = [
 [metrics]
 primary = "wall_ms"
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 warmup = 1

@@ -1,0 +1,96 @@
+# Cost: 192 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001. It needs sccache installed. Run it after the ones that change one thing, with the levels that won
+# there, and take out the factors that did nothing: each one less is half of the runs.
+# Synthetic: the terminal, which is ours and draws nothing on a screen. The tasks and the service are real.
+
+id = "EXP-0048"
+title = "Terminal, shell, MCP, cache and builds together"
+line = "observability"
+hypothesis = "Each of the five shortens another part of a task, so two together should give less than the sum of each one alone: once a part is short, another one is on the critical path. Only builds, and what MCP puts in front of the model, should be seen at all."
+impact = "medium"
+owner = "manurueda"
+risks = ["Thirty-two arms and few blocks: each factor has half of the runs on each side, but an arm alone says nothing"]
+rollback = "Take the change out again. Nothing else keeps it."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-06"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "phase_build_ms",
+  "phase_mcp_ms",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 3
+
+[[factor]]
+name = "terminal"
+
+[[factor.levels]]
+name = "none"
+claude = { mode = "headless" }
+
+[[factor.levels]]
+name = "a terminal"
+claude = { mode = "interactive" }
+
+[[factor]]
+name = "shell"
+
+[[factor.levels]]
+name = "zsh"
+env = { SHELL = "/bin/zsh" }
+
+[[factor.levels]]
+name = "bash"
+env = { SHELL = "/bin/bash" }
+
+[[factor]]
+name = "MCP"
+
+[[factor.levels]]
+name = "all its tools"
+env = { ENABLE_TOOL_SEARCH = "false" }
+
+[[factor.levels]]
+name = "on demand"
+env = { ENABLE_TOOL_SEARCH = "true" }
+
+[[factor]]
+name = "cache of subagents"
+
+[[factor.levels]]
+name = "5 minutes"
+env = { CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = "5m" }
+
+[[factor.levels]]
+name = "1 hour"
+env = { CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL = "1h" }
+
+[[factor]]
+name = "build"
+
+[[factor.levels]]
+name = "cargo"
+
+[[factor.levels]]
+name = "sccache"
+env = { RUSTC_WRAPPER = "sccache" }

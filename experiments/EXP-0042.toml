@@ -1,0 +1,61 @@
+# Cost: 40 runs of the command, of at most 2 min each. Each run is one short request. `cc-net how` says what your
+# interfaces are called: write them here. For a VPN, do the same.
+# For another city, run it there too with the same computer and another `site` in lab.toml. Then
+# `cc-report regressions --metric ttft_ms_p50 --by site --experiment EXP-0042` puts one city against the other.
+# Synthetic: the request, which nobody needs. The service is real.
+
+id = "EXP-0042"
+title = "The first token, by the way out and by the place"
+line = "network"
+hypothesis = "Before an answer begins, a request goes there and back a few times. With a cable that should be some milliseconds less, and from another city some tens more, of the second or so that the first token takes. The bad moments of Wi-Fi should be in the slowest runs and not in the middle."
+impact = "low"
+owner = "manurueda"
+risks = ["Nobody knows from here where the model runs: to be nearer the door of the provider is not to be nearer the model"]
+rollback = "Nothing to undo: it only measures."
+varies = ["site", "network"]
+
+[workload]
+kind = "command"
+command = [
+  "cc-net",
+  "tunnel",
+  "api.anthropic.com",
+  "platform.claude.com",
+  "--interface",
+  "{interface}",
+  "--",
+  "claude",
+  "-p",
+  "Answer with the word ok.",
+  "--model",
+  "claude-opus-5-6",
+  "--effort",
+  "medium",
+  "--output-format",
+  "json",
+  "--settings",
+  '{"fastMode":false}',
+  "--setting-sources",
+  "project",
+]
+
+[metrics]
+primary = "ttft_ms_p50"
+secondary = ["wall_ms", "tps_active", "cache_share"]
+
+[decision]
+min_improvement = 0.0
+
+[schedule]
+blocks = 20
+warmup = 2
+timeout_s = 120.0
+
+[[arm]]
+name = "Wi-Fi"
+role = "baseline"
+vars = { interface = "en0" }
+
+[[arm]]
+name = "cable"
+vars = { interface = "en7" }

@@ -1,0 +1,50 @@
+# Cost: 40 runs of the probe, of at most 5 min each. No tokens. It writes a file of 128 MiB on each disk and deletes it.
+# LAB_OTHER_DISK has to say a folder on the other one.
+# Synthetic: everything: blocks of 4 KiB in random places, that no program of ours asks for like this.
+
+id = "EXP-0040"
+title = "The disk of the computer, or another one"
+line = "filesystem"
+hypothesis = "Another disk has a cable and a protocol in between, so each small block should take longer there, and being sure that it is written much longer. If so, worktrees and `target` belong inside, and only what is large and seldom read goes out."
+impact = "low"
+owner = "manurueda"
+risks = ["A disk can say that it has written something and not have done it yet, so the faster one is not always the better one"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = ["sh", "-c", 'exec cc-disk probe io "{place}" --blocks 4k --depths 1 --rounds 2']
+select = { does = "{does}", order = "random", sync = "{sync}", depth = "1" }
+
+[metrics]
+primary = "latency_ms_p50"
+secondary = ["latency_ms_p95", "latency_ms_p99", "operations_per_s", "bytes_per_s"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[factor]]
+name = "disk"
+
+[[factor.levels]]
+name = "the one inside"
+vars = { place = "." }
+
+[[factor.levels]]
+name = "another one"
+vars = { place = "${LAB_OTHER_DISK:?say a folder on the other disk}" }
+
+[[factor]]
+name = "what"
+
+[[factor.levels]]
+name = "read"
+vars = { does = "read", sync = "none" }
+
+[[factor.levels]]
+name = "write and be sure"
+vars = { does = "write", sync = "fsync" }

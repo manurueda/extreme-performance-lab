@@ -33,6 +33,9 @@ secondary = [
   "ttft_ms_p95",
 ]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 

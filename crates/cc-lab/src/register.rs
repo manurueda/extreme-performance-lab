@@ -344,7 +344,8 @@ pub fn write_new(lab: &Lab, new: &New) -> Result<(ExperimentId, PathBuf)> {
             text += &format!(
                 "[workload]\nkind = \"claude\"\ntasks = [{}]\n# The same in every arm. The whole name of the model: a \
                  short one can mean another tomorrow. And what it may do\n# without asking, because nobody is there to \
-                 answer.\n# claude = {{ model = \"claude-…\", effort = \"…\", permission_mode = \"…\" }}\n",
+                 answer.\n# claude = {{ model = \"claude-…\", effort = \"…\", permission_mode = \"…\", \
+                 setting_sources = [\"project\"] }}\n",
                 tasks.join(", ")
             );
         } else {
@@ -352,6 +353,7 @@ pub fn write_new(lab: &Lab, new: &New) -> Result<(ExperimentId, PathBuf)> {
             text += &format!("[workload]\nkind = \"command\"\ncommand = [{}]\n", words.join(", "));
         }
         text += &AFTER_WORKLOAD.replace("PRIMARY", if new.command.is_empty() { "tvc_ms" } else { "wall_ms" });
+        text += if new.command.is_empty() { ARMS_OF_CLAUDE } else { ARMS };
     }
     let path = lab.experiments().join(format!("{id}.toml"));
     std::fs::create_dir_all(lab.experiments())?;
@@ -391,6 +393,8 @@ primary = \"PRIMARY\"
 
 # What would convince us. It is fixed before the first run.
 [decision]
+# How much better, as a part of the baseline, to be worth keeping the change. It is no goal. With 0 any improvement that
+# is sure is enough, and what changes nothing ends as \"not enough to tell\".
 min_improvement = 0.05
 quality_margin = 0.05
 max_cost_ratio = 1.1
@@ -399,11 +403,30 @@ critical_checks = []
 
 [schedule]
 blocks = 10
+";
 
+const ARMS: &str = "
 [[arm]]
 name = \"A\"
 role = \"baseline\"
 
+[[arm]]
+name = \"C\"
+";
+
+const ARMS_OF_CLAUDE: &str = "
+# A standard installation, with hardly any configuration.
+[[arm]]
+name = \"A\"
+role = \"baseline\"
+
+# How things are here today.
+[[arm]]
+name = \"B\"
+role = \"current\"
+claude = { setting_sources = [\"user\", \"project\", \"local\"] }
+
+# What you propose.
 [[arm]]
 name = \"C\"
 ";

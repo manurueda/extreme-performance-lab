@@ -28,6 +28,8 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `runs_per_s` |
 | [EXP-0019](EXP-0019.toml) | Results of builds and tests that agents share | build | medium | `tvc_ms` |
 | [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
+| [EXP-0041](EXP-0041.toml) | A small task in a large repository that is not ours to rearrange | observability | medium | `tvc_ms` |
+| [EXP-0048](EXP-0048.toml) | Terminal, shell, MCP, cache and builds together | observability | medium | `tvc_ms` |
 | [EXP-0034](EXP-0034.toml) | Agents that go on by themselves, or that whoever launched them waits for | runtime | medium | `tvc_ms` |
 | [EXP-0035](EXP-0035.toml) | A team of agents that talk to each other, or agents that only answer | runtime | medium | `tvc_ms` |
 | [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
@@ -39,19 +41,24 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0027](EXP-0027.toml) | Which terminal reads fastest | terminal | low | `drain_ms` |
 | [EXP-0028](EXP-0028.toml) | What a shell takes to begin | terminal | low | `wall_ms` |
 | [EXP-0029](EXP-0029.toml) | Looking for text in a repository | tools | low | `wall_ms` |
+| [EXP-0038](EXP-0038.toml) | Finding a file by its name | tools | low | `wall_ms` |
 | [EXP-0030](EXP-0030.toml) | A connection that is used again | network | low | `wall_ms` |
 | [EXP-0031](EXP-0031.toml) | Who turns names into addresses | network | low | `resolve_ms` |
 | [EXP-0032](EXP-0032.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
+| [EXP-0042](EXP-0042.toml) | The first token, by the way out and by the place | network | low | `ttft_ms_p50` |
 | [EXP-0033](EXP-0033.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
 | [EXP-0036](EXP-0036.toml) | The Agent SDK, or the program itself | runtime | low | `tvc_ms` |
 | [EXP-0037](EXP-0037.toml) | The programs of a workspace, made on one machine or on several | build | low | `wall_ms` |
+| [EXP-0039](EXP-0039.toml) | The energy mode of a Mac | hardware | low | `work_per_s` |
+| [EXP-0040](EXP-0040.toml) | The disk of the computer, or another one | filesystem | low | `latency_ms_p50` |
 
 ## Before running one
 
 - **Read its first lines.** They say how many runs it is, how long each may take and what is only synthetic. With Claude Code they cost money, or the limits of a subscription.
 - **Whole tasks run with everything allowed**, because nobody is there to say yes. Each run has a copy of its task, but it is no sandbox: whatever the model decides runs as you, and it can read, change, delete or send anything that you can. Use a container, a virtual machine, or a user of its own that has nothing of yours. With the real provider `cc-bench run` refuses such an experiment unless you say `--without-permissions` as well as `--spend --limit-usd`, each time and also with `--resume`. `cc-bench plan` says which arms they are.
 - What is faster alone, such as a shell that begins sooner, is a reason to try it in a whole task. It is not a reason to adopt it.
-- `files/` has what the arms put into the copy of the task.
+- **`min_improvement` is not a goal.** It says from how much on a change is worth keeping, and each file has its own, written before measuring. With 0 anything that is surely better is enough, but then what changes nothing never gets a no: it stays at "not enough to tell".
+- `files/` has what the arms put into the copy of the task, and the scripts that a command starts.
 
 ## What is still missing
 
@@ -60,8 +67,7 @@ These are in the programme, and have no file because something does not fit in o
 | What | Why |
 |---|---|
 | Resuming a session, against a new one | It needs a conversation to go on from, that somebody has to write: `cc-bench` takes it in `session` |
-| The energy mode of the Mac | Changing it needs root, so a person does it between two rounds. The mode is in the record of each run |
-| Another city, or another machine | The two arms are not in the same place, so they cannot take turns. Run the same experiment in both, and compare with `varies` |
+| Two cities at once | The two arms are not in the same place, so they cannot take turns. [EXP-0042](EXP-0042.toml) runs in both, and says how to put one against the other. What the hour does to the provider is in there too |
 | One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
 

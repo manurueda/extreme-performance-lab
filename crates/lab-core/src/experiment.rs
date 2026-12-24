@@ -350,7 +350,9 @@ pub struct Metrics {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Decision {
-    /// How much better the primary metric has to be, as a part of the baseline. The whole interval has to be beyond it.
+    /// How much better the primary metric has to be to be worth keeping the change, as a part of the baseline. The whole
+    /// interval has to be beyond it. It is not a goal, and nobody chooses one for you: with 0 any improvement that is
+    /// sure is enough, but then what changes nothing is never refused, because no number of runs shows a zero.
     pub min_improvement: f64,
     /// How much worse the rate of accepted work may be, as a difference of rates, before we call it worse.
     pub quality_margin: f64,
@@ -365,7 +367,7 @@ pub struct Decision {
 impl Default for Decision {
     fn default() -> Self {
         Self {
-            min_improvement: 0.05,
+            min_improvement: 0.0,
             quality_margin: 0.05,
             max_cost_ratio: 1.10,
             confidence: 0.95,

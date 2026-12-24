@@ -1,0 +1,49 @@
+# Cost: 250 runs of the command, of at most 1 min each. Seconds, and no tokens. Run it in the repository that you want
+# to know about, with ripgrep and fd installed.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+
+id = "EXP-0038"
+title = "Finding a file by its name"
+line = "tools"
+hypothesis = "Git has the list of its files already, so it does not go through the folders. fd and ripgrep go through them with all the processors and leave out what Git leaves out, and `find` goes one folder after another. All of them end in milliseconds, and a round of the model takes seconds."
+impact = "low"
+owner = "manurueda"
+risks = ["Git does not know of a file that nobody has added, so its list is not only faster"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = ["sh", "-c", "{how} > /dev/null"]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 50
+warmup = 5
+timeout_s = 60.0
+
+[[arm]]
+name = "find"
+role = "baseline"
+vars = { how = "find . '(' -name .git -o -name target ')' -prune -o -name '*.toml' -print" }
+
+[[arm]]
+name = "git ls-files"
+vars = { how = "git ls-files '*.toml'" }
+
+[[arm]]
+name = "git ls-files, new ones too"
+vars = { how = "git ls-files --cached --others --exclude-standard '*.toml'" }
+
+[[arm]]
+name = "ripgrep"
+vars = { how = "rg --files --hidden --glob '*.toml' --glob '!.git'" }
+
+[[arm]]
+name = "fd"
+vars = { how = "fd --hidden --exclude .git --glob '*.toml'" }

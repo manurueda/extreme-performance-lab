@@ -41,6 +41,26 @@ fn arms(experiment: &Experiment) -> impl Iterator<Item = &Arm> {
     experiment.arms.iter().chain(experiment.factors.iter().flat_map(|factor| &factor.levels))
 }
 
+/// The tasks that anybody has with this repository: ours, and the example of a real one.
+fn tasks() -> BTreeSet<String> {
+    let folders = ["fixtures", "fixtures/examples"].map(|folder| std::fs::read_dir(root().join(folder)).unwrap());
+    let texts = folders.into_iter().flatten().filter_map(|entry| {
+        let task = std::fs::read_to_string(entry.unwrap().path().join("task.toml")).ok()?;
+        Some(task.parse::<toml::Table>().unwrap()["id"].as_str().unwrap().to_owned())
+    });
+    texts.collect()
+}
+
+/// The files of ours that a command starts.
+fn started(experiment: &Experiment) -> Vec<PathBuf> {
+    let (Workload::Command { command, .. } | Workload::Probe { command, .. } | Workload::Load { command, .. }) =
+        &experiment.workload
+    else {
+        return Vec::new();
+    };
+    command.iter().filter_map(|word| word.strip_prefix("experiments/")).map(PathBuf::from).collect()
+}
+
 #[test]
 fn every_one_can_run_as_it_is_written() {
     let found = everything();
@@ -125,7 +145,7 @@ fn the_first_lines_say_how_many_runs_it_is_and_what_is_synthetic() {
 #[test]
 fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
     let list = std::fs::read_to_string(root().join("docs/metrics.md")).unwrap();
-    let tasks: BTreeSet<_> = (1..=10).map(|number| format!("EP-{number:02}")).collect();
+    let tasks = tasks();
     for (path, _, experiment) in everything() {
         let Some(claude) = experiment.workload.claude() else { continue };
         let wanted = experiment.workload.tasks();
@@ -146,7 +166,7 @@ fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
 fn the_files_that_an_arm_needs_are_there() {
     let mut used = BTreeSet::new();
     for (path, _, experiment) in everything() {
-        for file in arms(&experiment).flat_map(|arm| arm.claude.files.values()) {
+        for file in arms(&experiment).flat_map(|arm| arm.claude.files.values()).chain(&started(&experiment)) {
             let file = path.parent().unwrap().join(file);
             assert!(file.is_file(), "{} wants {}", path.display(), file.display());
             used.insert(file.file_name().unwrap().to_owned());

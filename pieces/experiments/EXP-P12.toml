@@ -31,6 +31,9 @@ secondary = [
   "tool_ms_p50",
 ]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 15
 warmup = 1

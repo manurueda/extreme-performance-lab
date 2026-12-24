@@ -1,4 +1,4 @@
-# A refactoring that keeps the interface is mostly editing, with some builds in between..
+# A refactoring that keeps the interface is mostly editing, with some builds in between.
 # What it costs, and what of it is only synthetic, is at the top of experiments/EXP-B07.toml.
 id = "B07"
 title = "Editing in several modules"

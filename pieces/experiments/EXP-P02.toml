@@ -18,6 +18,9 @@ select = { way = "{way}", recording = "session" }
 primary = "total_ms"
 secondary = ["terminal_ms", "render_ms", "bytes_out", "state_bytes"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 20
 timeout_s = 300.0
