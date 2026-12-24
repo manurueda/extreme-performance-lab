@@ -196,9 +196,11 @@ impl Builder {
         });
         for dataset in DATASETS {
             let runs = self.store.runs(&Which::of(dataset))?;
-            let with_events =
-                runs.iter().rev().filter(|run| self.store.state(&run.run_id).is_ok_and(|(raw, _)| raw == Raw::Here));
-            let chosen: Vec<RunId> = with_events.take(timelines).map(|run| run.run_id.clone()).collect();
+            let newest = || runs.iter().rev().map(|run| run.run_id.clone());
+            let has_events = |run: &RunId| self.store.state(run).is_ok_and(|(raw, _)| raw == Raw::Here);
+            // Those without events have no timeline, and a lot to say of why nobody knows something.
+            let chosen: BTreeSet<RunId> =
+                newest().filter(has_events).take(timelines).chain(newest().take(timelines)).collect();
             for run in chosen {
                 let found = crate::run::report(&self.store, &run, PIECES)?;
                 data.timelines.insert(run, found);

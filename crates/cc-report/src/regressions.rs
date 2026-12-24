@@ -257,7 +257,8 @@ pub fn of_runs(runs: Vec<RunRecord>, question: &Question, bootstrap: &Bootstrap)
         );
     }
     if left_out > 0 {
-        notes.push(format!("{left_out} runs were stopped or cannot be compared, and are left out"));
+        notes
+            .push(format!("left out, because they were stopped or cannot be compared: {}", say::many(left_out, "run")));
     }
     Ok(Regressions {
         dataset: question.dataset,
@@ -299,7 +300,10 @@ fn change(before: &Group, after: &Group, question: &Question, bootstrap: &Bootst
         why.push("nothing was measured both before and after".to_owned());
     }
     if !enough {
-        why.push(format!("{few_before} blocks before and {few_after} after, and it takes {FEWEST_BLOCKS} of each"));
+        why.push(format!(
+            "{} before and {few_after} after, and it takes {FEWEST_BLOCKS} of each",
+            say::many(few_before, "block")
+        ));
     }
     if let (Some(speedup), true) = (&speedup, enough) {
         // As a part of what it was: a time that goes from 10 to 11 is 10% worse, and a speed from 10 to 9 too.

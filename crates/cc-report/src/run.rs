@@ -79,6 +79,8 @@ pub struct Builds {
     pub active: Vec<f64>,
     /// Those that waited for it.
     pub waiting: Vec<f64>,
+    /// The most that had their turn at the same instant.
+    pub peak: usize,
 }
 
 impl Phases {
@@ -142,7 +144,19 @@ fn builds(trace: &Trace) -> Builds {
         }
         all
     };
-    Builds { active: of(Kind::Build), waiting: of(Kind::Queue) }
+    // Who ends at the same instant in which another one begins is not at the same time as it.
+    let mut edges: Vec<(u64, bool)> = line
+        .of(Kind::Build)
+        .filter(|(_, piece)| piece.begin_ns < piece.end_ns)
+        .flat_map(|(_, piece)| [(piece.begin_ns, true), (piece.end_ns, false)])
+        .collect();
+    edges.sort_unstable();
+    let (mut now, mut peak) = (0_usize, 0);
+    for (_, begins) in edges {
+        now = if begins { now + 1 } else { now.saturating_sub(1) };
+        peak = peak.max(now);
+    }
+    Builds { active: of(Kind::Build), waiting: of(Kind::Queue), peak }
 }
 
 /// What this run says, with at most this many pieces in its timeline.

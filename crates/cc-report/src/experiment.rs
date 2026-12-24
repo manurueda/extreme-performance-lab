@@ -352,9 +352,9 @@ fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], 
     }
     if !out.is_empty() {
         notes.push(format!(
-            "{} runs were made somewhere else or with other versions than most, and are left out. If that is what the \
+            "left out, because they were made somewhere else or with other versions than most: {}. If that is what the \
              experiment is about, write it in `varies`",
-            out.len()
+            say::many(out.len(), "run")
         ));
     }
 }

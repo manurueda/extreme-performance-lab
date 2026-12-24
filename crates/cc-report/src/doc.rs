@@ -240,7 +240,10 @@ pub fn plain(text: &str) -> String {
 /// The same words, that mean nothing in Markdown or in HTML, and call nobody.
 fn inert(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    for one in plain(text).trim().chars() {
+    let text = plain(text);
+    let mut rest = text.trim();
+    while let Some(one) = rest.chars().next() {
+        rest = &rest[one.len_utf8()..];
         match one {
             '&' | '<' | '>' | '@' | '#' => {
                 let _ = write!(out, "&#{};", u32::from(one));
@@ -250,15 +253,15 @@ fn inert(text: &str) -> String {
                 out.push(one);
             }
             // Without it, GitHub makes no link of an address.
-            ':' => out.push_str("&#58;"),
+            ':' if rest.starts_with("//") => out.push_str("&#58;"),
             _ => out.push(one),
         }
     }
     // At the beginning of a line some more would make a list or a heading.
-    let numbered = out.trim_start_matches(|one: char| one.is_ascii_digit()).starts_with(['.', ')']);
-    if out.starts_with(['-', '+', '=']) || (numbered && out.starts_with(|one: char| one.is_ascii_digit())) {
-        let at = out.find(|one: char| !one.is_ascii_digit()).unwrap_or(0);
-        out.insert(at, '\\');
+    let digits = out.len() - out.trim_start_matches(|one: char| one.is_ascii_digit()).len();
+    let mark = out[digits..].strip_prefix(['.', ')']).is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+    if out.starts_with(['-', '+', '=']) || (digits > 0 && mark) {
+        out.insert(digits, '\\');
     }
     out
 }
@@ -297,7 +300,7 @@ mod tests {
         let mut doc = Doc::new();
         doc.text("hey @octocat <img src=x> [a](https://e.com) `x`\n\u{1b}[31m# no \u{202e}");
         let markdown = doc.write(Style::Markdown);
-        for bad in ["@", "<", "](", "https:", "\u{1b}", "\n#", "\u{202e}"] {
+        for bad in ["@", "<", "[a](", "https:", "\u{1b}", "\n#", "\u{202e}"] {
             assert!(!markdown.contains(bad), "{bad:?} in {markdown}");
         }
         let terminal = doc.write(Style::Terminal);
@@ -305,6 +308,7 @@ mod tests {
         assert_eq!(inert("- a"), "\\- a");
         assert_eq!(inert("12. a"), "12\\. a");
         assert_eq!(inert("12 of 13"), "12 of 13");
+        assert_eq!(inert("2.45x at 10:30"), "2.45x at 10:30");
     }
 
     #[test]

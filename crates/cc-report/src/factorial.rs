@@ -111,7 +111,7 @@ pub fn factorial(
     let mut notes = Vec::new();
     let failed: usize = report.arms.iter().map(|arm| arm.side.runs - arm.side.accepted).sum();
     if failed > 0 {
-        notes.push(format!("{failed} runs were not accepted. They are in no effect, and they are below"));
+        notes.push(format!("not accepted, and so in no effect: {}. They are below", say::many(failed, "run")));
     }
     if named.iter().any(|one| one.interaction && one.better.is_some()) {
         notes.push(

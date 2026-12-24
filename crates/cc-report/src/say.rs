@@ -139,6 +139,11 @@ fn digits(value: f64) -> String {
     if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
 }
 
+/// So many of something, whose name takes an `s` when it is not one.
+pub fn many(count: usize, what: &str) -> String {
+    format!("{count} {what}{}", if count == 1 { "" } else { "s" })
+}
+
 /// A number that somebody measured, estimated or does not know. An estimate begins with `~`.
 pub fn observed(metric: &str, value: &Observed<f64>) -> String {
     match value {

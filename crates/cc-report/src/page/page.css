@@ -28,6 +28,10 @@ h2 { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
 h3 { font-size: 14px; font-weight: 600; margin: 0 0 2px; }
 p { margin: 0; }
 #status, .quiet { color: var(--ink-2); }
+section > .quiet { margin-bottom: 10px; }
+section > * + .quiet { margin-top: 6px; }
+section > h2 + .quiet, section > h3 + .quiet { margin-top: 0; }
+code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip { position: absolute; left: -9999px; }
 .skip:focus { left: 8px; top: 8px; z-index: 9; background: var(--surface); color: var(--ink); padding: 8px 12px; }
@@ -61,6 +65,8 @@ section { margin: 0 0 32px; min-width: 0; }
 .card, figure { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
   margin: 0 0 16px; min-width: 0; }
 .cards > *, .small > * { margin: 0; }
+.cards { margin-bottom: 16px; }
+.pick select { max-width: min(100%, 420px); }
 figure > figcaption { margin-bottom: 10px; }
 .tag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; border: 1px dashed currentColor;
   border-radius: 4px; padding: 0 5px; margin-right: 6px; vertical-align: 1px; }
@@ -71,6 +77,7 @@ figure > figcaption { margin-bottom: 10px; }
 .good { color: var(--good); } .bad { color: var(--bad); } .unsure { color: var(--unsure); }
 ul { margin: 8px 0 0; padding: 0; list-style: none; }
 li { margin: 0 0 8px; overflow-wrap: anywhere; }
+.reasons .verdict { align-self: start; }
 .reasons li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; }
 .notes li { color: var(--ink-2); padding-left: 12px; border-left: 2px solid var(--grid); }
 
@@ -87,8 +94,9 @@ figure .scroll, .card .scroll, details .scroll { border-radius: 6px; margin-top:
 table { border-collapse: collapse; width: 100%; font-size: 13px; }
 th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--grid); vertical-align: top; }
 tr:last-child > td, tr:last-child > th { border-bottom: 0; }
+th > div { max-width: 300px; overflow-wrap: anywhere; }
 th { font-weight: 600; color: var(--ink-2); font-size: 12px; white-space: nowrap; }
-tbody th { color: var(--ink); font-size: 13px; }
+tbody th { color: var(--ink); font-size: 13px; white-space: normal; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.long { min-width: 220px; overflow-wrap: anywhere; }
 tr.on > * { background: color-mix(in srgb, var(--one) 9%, transparent); }
@@ -101,7 +109,8 @@ summary { cursor: pointer; color: var(--ink-2); padding: 4px 0; }
 .legend svg { flex: none; }
 svg.chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
 svg text { fill: var(--ink-2); font-size: 11px; font-family: inherit; }
-svg text.ink { fill: var(--ink); font-size: 12px; }
+svg text.ink { fill: var(--ink); font-size: 12px; paint-order: stroke; stroke: var(--surface); stroke-width: 4px;
+  stroke-linejoin: round; }
 svg text.in { fill: #ffffff; pointer-events: none; }
 .grid { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
 .axis { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
@@ -109,6 +118,7 @@ svg text.in { fill: #ffffff; pointer-events: none; }
 .f1 { fill: var(--one); } .f1s { fill: var(--one-soft); } .f2 { fill: var(--two); } .f3 { fill: var(--three); }
 .f0 { fill: var(--rest); } .life { fill: var(--grid); } .path { fill: var(--ink); }
 .dot { stroke: var(--surface); stroke-width: 2; }
+.ring { fill: var(--surface); stroke: var(--ink-2); stroke-width: 2; }
 .cross { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; fill: none; }
 .line { fill: none; stroke: var(--one); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .wash { fill: var(--one); opacity: 0.1; }
@@ -140,6 +150,9 @@ svg text.in { fill: #ffffff; pointer-events: none; }
     padding: 2px 0; text-align: left; white-space: normal; min-width: 0; }
   .stack th::before, .stack td::before { content: attr(data-name); color: var(--ink-2); font-weight: 400; font-size: 12px; }
   .stack .soft { white-space: normal; }
+  .stack td:has(> div:empty) { display: none; }
+  .stack th > div { max-width: none; }
+  .pick select { width: 100%; max-width: none; }
 }
 @media (forced-colors: active) {
   .f1, .f1s, .f2, .f3, .f0, .path { fill: CanvasText; } .life { fill: GrayText; }

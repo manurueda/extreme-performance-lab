@@ -288,7 +288,7 @@
         { name: "Median" }, { name: "Times better" }, { name: "Agents, peak", n: true }, { name: "Tokens/s, all", n: true },
         { name: "Cost/accepted", n: true }, { name: "Answer" }], rows, { stack: true, label: "Scoreboard" })
         : h("p", { class: "card", text: "No experiment has runs yet." }),
-      here.scoreboard.alone > 0 && h("p", { class: "quiet", text: `${here.scoreboard.alone} runs are of no experiment, and are only in the list of runs.` }),
+      here.scoreboard.alone > 0 && h("p", { class: "quiet", text: `Of no experiment, and only in the list of runs: ${here.scoreboard.alone}.` }),
     ];
   }
 
@@ -302,7 +302,7 @@
       `${number(report.metric, one.summary?.median)}, ${one.accepted} of ${one.runs} accepted, ${reps} repetitions`);
     const arm = (name) => report.arms.find((one) => one.name === name);
     const baseline = report.arms.find((one) => one.role === "baseline");
-    const notes = h("ul", { class: "notes" }, [...(against?.verdict?.notes || []), ...report.notes].map((text) => h("li", { text })));
+    const notes = h("ul", { class: "notes" }, [...(against?.verdict?.notes || []), ...report.notes].map((text) => h("li", {}, coded(text))));
     const title = heading("h2", `${report.id}${report.title ? ": " + report.title : ""}`, report.hypothesis && "Expected: " + report.hypothesis);
     if (!against?.verdict) {
       return [...title, h("div", { class: "card" },
@@ -327,7 +327,7 @@
       h("div", {},
         h("p", { class: "verdict " + words[2] }, h("span", { "aria-hidden": "true", text: words[0] }), words[1]),
         h("ul", { class: "reasons" }, verdict.reasons.map((one) =>
-          h("li", {}, h("span", { class: "verdict " + holds[one.holds][1], text: holds[one.holds][0] }), h("span", { text: one.why })))),
+          h("li", {}, h("span", { class: "verdict " + holds[one.holds][1], text: holds[one.holds][0] }), h("span", {}, coded(one.why))))),
         notes))];
   }
 
@@ -336,6 +336,23 @@
     `${run.arm}, ${run.outcome}`, run.why, `${run.task}, block ${run.block}`, when(run.at), run.run_id,
     ...run.left_out.map((why) => "left out: " + why),
   ];
+  // Each arm has a colour and a shape, the same in every chart. After three of them the rest look alike and have a name.
+  function armMark(report, name, x, y) {
+    const others = report.arms.filter((arm) => arm.role !== "baseline").map((arm) => arm.name), n = others.indexOf(name);
+    if (n < 0) return s("circle", { class: "dot f0", cx: x, cy: y, r: 5 });
+    if (n === 0) return s("rect", { class: "dot f1", x: x - 5, y: y - 5, width: 10, height: 10 });
+    if (n === 1) return s("path", { class: "dot f2", d: `M${x} ${y - 7}l6.5 12h-13z` });
+    if (n === 2) return s("path", { class: "dot f3", d: `M${x} ${y - 7}l7 7l-7 7l-7 -7z` });
+    return s("circle", { class: "ring", cx: x, cy: y, r: 4 });
+  }
+  function armLegend(report, more) {
+    const key = (name, label) => h("span", {}, s("svg", { width: 16, height: 16 }, armMark(report, name, 8, 8)), label || name);
+    const baseline = report.arms.filter((arm) => arm.role === "baseline"), others = report.arms.filter((arm) => arm.role !== "baseline");
+    return h("div", { class: "legend" }, [...baseline, ...others.slice(0, 3)].map((arm) => key(arm.name)),
+      others.length > 3 && key(others[3].name, `the other ${others.length - 3}`), more);
+  }
+  // What somebody wrote between backticks is a name.
+  const coded = (text) => text.split("`").map((part, n) => (n % 2 ? h("code", { text: part }) : part));
   const cross = (x, y) => s("path", { class: "cross", d: `M${x - 4} ${y - 4}l8 8m0 -8l-8 8` });
 
   // Each run is a point, and those without a result have a place of their own where nobody reads them as a time.
@@ -365,12 +382,12 @@
         const y = top + n * row, middle = y + 46;
         const runs = report.results.filter((run) => run.arm === arm.name);
         const mine = metric === report.metric ? arm.side.summary?.median : arm.medians[metric]?.[0];
-        svg.append(s("text", { class: "ink", x: 12, y: y + 16 }, cut(arm.name, right - 190),
-          s("tspan", { fill: "var(--ink-2)", text: `  ${number(metric, mine)}, ${arm.side.accepted} of ${arm.side.runs}` })));
+        const tail = `  ${number(metric, mine)}, ${arm.side.accepted} of ${arm.side.runs}`;
+        svg.append(s("text", { class: "ink", x: 12, y: y + 16 }, cut(arm.name, right - 24 - tail.length * 6.8), s("tspan", { fill: "var(--ink-2)", text: tail })));
         svg.append(s("line", { class: "axis", x1: 12, x2: right - 12, y1: y + row, y2: y + row }));
         runs.filter(good).forEach((run, k) => {
           const x = scale(run.values[metric]), at = middle + ((k * 7) % 5 - 2) * 4;
-          svg.append(s("circle", { class: `dot ${arm.role === "baseline" ? "f0" : "f1"}`, cx: x, cy: at, r: 5 }));
+          svg.append(armMark(report, arm.name, x, at));
           items.push({ x: x - 5, y: at - 5, w: 10, h: 10, lines: runLines(run, metric), run: run.run_id });
         });
         runs.filter((run) => !good(run)).forEach((run, k) => {
@@ -385,10 +402,7 @@
       });
       return alive(svg, "distribution", items, { near: 14, label: `Every run by ${metric}` });
     }));
-    figure.append(h("div", { class: "legend" },
-      h("span", {}, s("svg", { width: 12, height: 12 }, s("circle", { class: "f0", cx: 6, cy: 6, r: 5 })), "baseline"),
-      h("span", {}, s("svg", { width: 12, height: 12 }, s("circle", { class: "f1", cx: 6, cy: 6, r: 5 })), "the others"),
-      failed.length > 0 && h("span", {}, s("svg", { width: 12, height: 12 }, cross(6, 6)), `${failed.length} runs that failed or do not count`)));
+    figure.append(armLegend(report, failed.length > 0 && h("span", {}, s("svg", { width: 12, height: 12 }, cross(6, 6)), `failed, or does not count: ${failed.length}`)));
     figure.append(details("arms", "The arms as a table", () => armsTable(report)));
     return [figure];
   }
@@ -453,10 +467,6 @@
     const runs = report.results.filter((run) => run.valid).slice().sort((a, b) => (a.at < b.at ? -1 : 1));
     const values = runs.filter((run) => metric in run.values && run.outcome === "accepted").map((run) => run.values[metric]);
     if (runs.length < 2 || !values.length) return [];
-    const names = report.arms.map((arm) => arm.name);
-    const shape = (n, x, y) => n === 0 ? s("circle", { class: "dot f1", cx: x, cy: y, r: 5 })
-      : n === 1 ? s("rect", { class: "dot f2", x: x - 5, y: y - 5, width: 10, height: 10 })
-        : n === 2 ? s("path", { class: "dot f3", d: `M${x} ${y - 7}l6.5 12h-13z` }) : s("circle", { class: "dot f0", cx: x, cy: y, r: 5 });
     const figure = h("figure", {}, h("figcaption", {}, heading("h3", `${metric} over time`, "In the order in which they ran, with the changes of version of Claude Code.")));
     figure.append(chart((wide) => {
       const top = 20, tall = 190, left = 62, [least, most] = [Math.min(...values), Math.max(...values)];
@@ -481,14 +491,12 @@
           svg.append(s("line", { class: "axis", x1: at, x2: at, y1: top, y2: top + tall }));
           if (at - said > 70) { svg.append(s("text", { x: Math.min(at, wide - 30), y: 12, "text-anchor": "middle", text: run.claude || UNKNOWN })); said = at; }
         }
-        svg.append(good ? shape(names.indexOf(run.arm), px, py) : cross(px, py));
+        svg.append(good ? armMark(report, run.arm, px, py) : cross(px, py));
         return { x: px - 5, y: py - 5, w: 10, h: 10, run: run.run_id, lines: [...runLines(run, metric), run.claude && "Claude Code " + run.claude] };
       });
       return alive(svg, "history", items, { near: 16, label: `${metric} over time` });
     }));
-    const legend = names.slice(0, 3).map((name, n) => h("span", {}, s("svg", { width: 14, height: 14 }, shape(n, 7, 7)), name));
-    if (names.length > 3) legend.push(h("span", {}, s("svg", { width: 14, height: 14 }, shape(3, 7, 7)), `${names.length - 3} more`));
-    figure.append(h("div", { class: "legend" }, legend));
+    figure.append(armLegend(report));
     return [figure];
   }
 
@@ -579,7 +587,9 @@
       }
       lanes.forEach((lane, n) => {
         const y = top + n * row + label;
-        write("  ".repeat(Math.min(lane.depth, 3)) + laneName(lane), y - label);
+        // If there is no room for both, its name says more than its type.
+        const type = lane.agent_type || "", id = who(lane.who), room = (narrow ? wide - 8 : 150) / 6.8;
+        write(type.length + id.length + 1 <= room ? laneName(lane) : `${type.slice(0, Math.max(0, Math.floor(room - id.length - 3)))}… ${id}`, y - label);
         svg.append(s("rect", { class: "life", x: x(lane.begin_ms), y, width: Math.max(1, x(lane.end_ms) - x(lane.begin_ms)), height: 19, rx: 2 }));
         starts.push(items.length);
         for (const piece of lane.pieces) {
@@ -654,7 +664,7 @@
     figure.append(chart((wide) => {
       const left = 52, tall = 92, x = (ms) => left + (ms / length) * (wide - left - 8), y = (value) => 6 + (1 - value / top) * tall;
       const svg = s("svg", { class: "chart", height: tall + 26, width: wide });
-      for (const at of ticks(0, top, metric, 3)) {
+      for (const at of peak > 0 || most ? ticks(0, top, metric, 3) : [0]) {
         svg.append(s("line", { class: "grid", x1: left, x2: wide - 8, y1: y(at), y2: y(at) }),
           s("text", { x: left - 6, y: y(at) + 4, "text-anchor": "end", text: number(metric, at) }));
       }
@@ -693,7 +703,7 @@
   function tiles(run) {
     const of = (metric) => run.metrics[metric], last = (list) => (list && list.length ? list.at(-1) : undefined);
     const host = last(run.view?.series.host), known = (value) => (value === undefined || value === null ? undefined : { known: value });
-    const live = run.goes_on, busy = (list) => (list && list.length ? { known: Math.max(...list) } : undefined);
+    const live = run.goes_on;
     const outcome = run.ended ? run.ended.outcome + (run.ended.why ? ": " + run.ended.why : "") : "it goes on";
     const tile = (name, metric, value, more) => h("div", {}, h("dt", { text: name }),
       h("dd", { class: valueOf(value) === undefined ? "none" : null, title: how(value), text: observed(metric, value) }), more && h("dd", { text: more }));
@@ -711,7 +721,7 @@
       tile("Requests", "requests", of("requests"), observed("requests", of("requests_failed")) + " failed, " + observed("requests", of("throttled")) + " over a limit"),
       tile("Processors", "cpu_ratio", live ? known(host?.cpu) : of("cpu_ratio")), tile("Graphics processor", "gpu_ratio", live ? known(host?.gpu) : of("gpu_ratio")),
       tile("Memory", "memory_used_bytes", live ? known(host?.memory_used_bytes) : of("memory_used_bytes")), tile("Swap", "swap_used_bytes", live ? known(host?.swap_used_bytes) : of("swap_used_bytes")),
-      tile(live ? "Builds now" : "Builds at once", "builds", live ? known(last(run.builds?.active)) : busy(run.builds?.active), "waited " + observed("queue_ms", of("queue_ms"))),
+      tile(live ? "Builds now" : "Builds at once", "builds", known(live ? last(run.builds?.active) : run.builds?.peak), "waited " + observed("queue_ms", of("queue_ms"))),
       tile("Cost", "cost_usd", of("cost_usd")));
   }
 
@@ -756,7 +766,7 @@
     if (!run) {
       ask(id);
       const row = all.find((one) => one.run_id === id);
-      const why = data.live ? "Reading it…" : "This file has no timeline of this run: it was made with those of the newest ones.";
+      const why = data.live ? "Reading it…" : "This file only has the numbers of this run. It was made with the timelines of newer ones.";
       return [...title, h("p", { class: "quiet", text: why }), row && table([{ name: "Metric" }, { name: "Value", n: true }],
         Object.entries(row.values).map(([name, value]) => [name, number(name, value)]), { label: "Metrics" })];
     }
@@ -831,7 +841,7 @@
     if (here) {
       paint("answer", [report, chosen.arm, here.dataset], () => (report ? answer(report) : []));
       paint("scores", [here.scoreboard, report?.id], () => scoreboard(here));
-      paint("charts", [report, chosen, look], () => (report ? [h("div", { class: "cards" }, distribution(report), taskByTask(report)), h("p", {}), overTime(report), everyRun(report)] : []));
+      paint("charts", [report, chosen, look], () => (report ? [h("div", { class: "cards" }, distribution(report), taskByTask(report)), overTime(report), everyRun(report)] : []));
       paint("changes", [here.regressions, here.dataset], () => changes(here));
     }
     run();
@@ -845,7 +855,7 @@
 
   function status(text) {
     const where = data.site ? data.site + ". " : "";
-    $("status").textContent = where + (text || (data.live ? `Live, as of ${when(data.made)}` : `A copy of ${when(data.made)}`) + (data.now.length ? `. ${data.now.length} runs go on` : ""));
+    $("status").textContent = where + (text || (data.live ? `Live, as of ${when(data.made)}` : `A copy of ${when(data.made)}`) + (data.now.length ? `. Going on now: ${data.now.length}` : ""));
   }
   let waiting = false;
   async function refresh() {

@@ -221,7 +221,7 @@ impl Scoreboard {
         doc.table(&say::heading(self.dataset, "Every arm"), table);
         doc.table(&say::heading(self.dataset, "What they used"), more);
         if self.alone > 0 {
-            doc.text(format!("{} runs are of no experiment, and are not here.", self.alone));
+            doc.text(format!("Of no experiment, and so not here: {}.", say::many(self.alone, "run")));
         }
         doc
     }

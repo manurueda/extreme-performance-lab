@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 use lab_core::clock::Stamp;
 use lab_core::environment::{ClaudeSetup, Environment};
 use lab_core::event::{
-    Body, Event, HostSample, RequestFinished, RunStarted, SessionFinished, SessionStarted, Source, Usage,
+    Body, ChunkOf, Event, HostSample, RequestFinished, RunStarted, SessionFinished, SessionStarted, Source, Usage,
 };
 use lab_core::experiment::Experiment;
 use lab_core::jsonl::Writer;
@@ -255,6 +255,11 @@ impl Script {
         self.say(at, agent, Source::Cli, Body::RequestStarted { model: model() }).request_id = Some(id.clone());
         self.say(at + waits, agent, Source::Cli, Body::RequestFirstEvent).request_id = Some(id.clone());
         let end = at + waits + writes;
+        for piece in 1..=4 {
+            let chunk = Body::StreamChunk { of: ChunkOf::Text, bytes: usage.output };
+            let when = at + waits + writes * f64::from(piece) / 4.0 - 1.0;
+            self.say(when, agent, Source::Cli, chunk).request_id = Some(id.clone());
+        }
         let finished = RequestFinished { model: model(), usage, ttft_ms: Some(waits), ..RequestFinished::default() };
         self.say(end, agent, Source::Cli, Body::RequestFinished(finished)).request_id = Some(id);
         end
@@ -458,7 +463,7 @@ fn many_agents(run: &RunId, arm: &str, block: u32, begins: f64, tvc: f64, agents
     let mut look = 0.0;
     while look < tvc {
         let middle = look > launched && look < together;
-        let load = if middle { 0.25 + busy } else { 0.2 };
+        let load = if middle { 0.15 + 0.8 * busy } else { 0.2 };
         let sample = HostSample {
             cpu: Some((load + from(-0.06, 0.06)).clamp(0.0, 1.0)),
             gpu: Some(from(0.02, 0.08)),
