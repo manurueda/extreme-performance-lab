@@ -399,11 +399,15 @@ async fn entries(which: &Which, allowed: &Allowed) -> Result<Vec<Entry>> {
 }
 
 fn described(entry: &Entry) -> String {
-    let scope = format!("{:?}", entry.scope).to_lowercase();
+    let mut scope = format!("{:?}", entry.scope).to_lowercase();
+    if let Some(plugin) = &entry.plugin {
+        scope += &format!(" {plugin}");
+    }
     let mut text = format!("{} ({}, {scope}): {}", entry.name, entry.transport, entry.how);
     if let Some(by) = entry.hidden_by {
         text += &format!("\n  not seen: another one with this name wins ({by:?})").to_lowercase();
     }
+    text += &format!("\n  in {}", entry.file);
     if !entry.names.is_empty() {
         text += &format!("\n  gets {}", entry.names.join(", "));
     }
@@ -460,10 +464,11 @@ async fn loaded(
     let mut client = Client::connect(server, options).await.with_context(|| format!("the server {}", server.name))?;
     let (mut chosen, left) = load::choose(&client.tools().await?.tools, cases);
     if only_cases {
-        chosen.truncate(cases.cases.len());
+        chosen.retain(|(tool, _)| cases.cases.iter().any(|case| case.tool == tool.name));
     }
-    for why in left {
-        eprintln!("not used: {}", readable(&why));
+    // With only those of the file, why the others are not used is no news.
+    for why in left.iter().filter(|why| !only_cases || why.ends_with("there is no such tool")) {
+        eprintln!("not used: {}", readable(why));
     }
     if chosen.is_empty() {
         bail!("there is no tool that can be used: write some with their arguments in a file for `--cases`");

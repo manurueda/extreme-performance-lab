@@ -60,8 +60,13 @@ pub fn ask(folder: &Path, args: &[&str]) -> Result<Vec<u8>> {
 
 /// The folder of the worktree that this one is in. Nothing if it is in none.
 pub fn worktree(folder: &Path) -> Result<Option<PathBuf>> {
-    use std::os::unix::ffi::OsStringExt;
-    let mut out = match ask(folder, &["rev-parse", "--show-toplevel"]) {
+    Ok(place(folder)?.map(|(root, _)| root))
+}
+
+/// The folder of the worktree that this one is in, and the file where Git has its index. Nothing if it is in none.
+pub fn place(folder: &Path) -> Result<Option<(PathBuf, PathBuf)>> {
+    use std::os::unix::ffi::OsStrExt;
+    let out = match ask(folder, &["rev-parse", "--show-toplevel", "--git-path", "index"]) {
         Ok(out) => out,
         // If there is a repository and Git does not want to look at it, somebody has to know: without Git we would read
         // everything that it ignores.
@@ -72,10 +77,12 @@ pub fn worktree(folder: &Path) -> Result<Option<PathBuf>> {
             return if inside && !bare { Err(problem) } else { Ok(None) };
         }
     };
-    while out.last() == Some(&b'\n') {
-        out.pop();
-    }
-    Ok((!out.is_empty()).then(|| PathBuf::from(std::ffi::OsString::from_vec(out))))
+    let out = out.strip_suffix(b"\n").unwrap_or(&out);
+    let path = |bytes: &[u8]| PathBuf::from(std::ffi::OsStr::from_bytes(bytes));
+    // A name can have an end of line in it, and that of the index hardly ever has.
+    let Some(end) = out.iter().rposition(|byte| *byte == b'\n').filter(|end| *end > 0) else { return Ok(None) };
+    // The index is told from the folder that we ask about.
+    Ok(Some((path(&out[..end]), folder.join(path(&out[end + 1..])))))
 }
 
 /// The whole name of a commit.
@@ -84,6 +91,13 @@ pub fn commit(folder: &Path, revision: &str) -> Result<String> {
     let out = ask(folder, &["rev-parse", "--verify", "--quiet", "--end-of-options", &asked])
         .with_context(|| format!("there is no commit called {revision:?}"))?;
     Ok(String::from_utf8_lossy(&out).trim().to_owned())
+}
+
+/// How many files are not as in the commit where we are, new ones included.
+pub fn changed(root: &Path) -> Result<u64> {
+    let out = ask(root, &["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"])?;
+    Ok(out.split(|byte| *byte == 0).filter(|line| matches!(line.first(), Some(b'1' | b'2' | b'u' | b'?'))).count()
+        as u64)
 }
 
 /// Reads objects one after another, with one program.

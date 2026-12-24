@@ -268,3 +268,53 @@ fn an_index_inside_of_the_code_is_not_code() {
     assert_eq!(index.view().unwrap().built().files, 1);
     assert_eq!(*index.view().unwrap().revision(), first);
 }
+
+#[test]
+fn how_many_files_are_changed_is_what_git_says() {
+    let place = Place::new();
+    let index = place.index();
+    let check = |what: &str| {
+        // Twice, because the second time nobody asks Git if nothing has moved.
+        for _ in 0..2 {
+            let revision = index.view().unwrap().revision().clone();
+            let status = place.git(&["status", "--porcelain", "--untracked-files=all", "--no-renames"]);
+            let expected = revision.commit.is_some().then_some(status.lines().count() as u64);
+            assert_eq!(revision.changed, expected, "{what}: {status}");
+        }
+    };
+    place.write("a.rs", "fn a() {}\n");
+    place.write("b.sh", "echo\n");
+    std::os::unix::fs::symlink("a.rs", place.code().join("link")).unwrap();
+    check("there is no commit");
+    // So that the files are old enough to be known by what the disk says of them.
+    let settled = |what: &str| {
+        let limit = std::time::Instant::now() + Duration::from_secs(20);
+        let old =
+            |view: &cc_index::index::View| view.files().iter().all(|entry| entry.mark != cc_index::files::Mark::Fresh);
+        while !old(&index.view().unwrap()) {
+            assert!(std::time::Instant::now() < limit, "{what}");
+        }
+        check(what);
+    };
+    place.commit();
+    settled("clean");
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(place.code().join("b.sh"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    settled("it can be executed");
+    std::fs::remove_file(place.code().join("link")).unwrap();
+    std::os::unix::fs::symlink("b.sh", place.code().join("link")).unwrap();
+    settled("a link goes somewhere else");
+    place.write("new.rs", "");
+    settled("a new one");
+    place.git(&["add", "new.rs"]);
+    settled("Git has it");
+    std::fs::create_dir(place.code().join("inside")).unwrap();
+    place.git(&["init", "--quiet", "inside"]);
+    settled("another repository");
+    std::fs::remove_file(place.code().join("a.rs")).unwrap();
+    settled("one is gone");
+    place.git(&["rm", "--quiet", "--cached", "a.rs"]);
+    settled("Git knows that it is gone");
+    place.git(&["commit", "--quiet", "--message", "x"]);
+    settled("a commit of some of it");
+}

@@ -60,6 +60,8 @@ expect = ["src/log.rs:40", "src/main.rs:12"] # the right answer, if you know it
 
 rust-analyzer is started without build scripts and without macros, so that nothing of the code runs. What it says about another copy of the code, or about a line that does not have that name now, does not count and is noted.
 
+On this repository, on a machine of GitHub, all of them find what there is, and a question takes about the same with this index as with ripgrep: some 10 ms. An index has to look at Git and at the disk too, so with little code it wins no time. What it gives is less to read: where a function is defined is one line, and not the twenty that have its name. Whether it is worth it for your code is what this command says. [`real-tools.yml`](../../.github/workflows/real-tools.yml) asks all of them each week.
+
 ## What it cannot know
 
 - **Meaning.** Two functions with the same name are the same for it, and a call through a macro that makes up the name is not there. For that there is rust-analyzer, which needs more time and memory.

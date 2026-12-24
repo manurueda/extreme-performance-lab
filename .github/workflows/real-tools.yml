@@ -1,0 +1,74 @@
+name: real-tools
+
+# cc-mcp and cc-index with what they are for: the reference servers of MCP, of both ages of the protocol, and the tools that
+# others search code with. Everything is pinned, needs no account and talks to nobody. A branch that is not ready asks for it
+# with `scripts/try.sh NAME+real`.
+on:
+  push:
+    # The plus sign means something else there without the bar.
+    branches: [main, 'try/**\+real']
+    paths: ["crates/cc-mcp/**", "crates/cc-index/**", ".github/real-tools/**", ".github/workflows/real-tools.yml"]
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RIPGREP: 16.0.0
+  RIPGREP_SHA256: 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0
+
+jobs:
+  real-tools:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rust-analyzer is the one of the toolchain that rust-toolchain.toml names.
+      - name: Versions
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustup component add rust-analyzer rust-src
+          rustc -vV; cargo -V; rust-analyzer --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Servers and tools, without running anything of theirs
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools/bin"
+          cp .github/real-tools/package.json .github/real-tools/package-lock.json "$RUNNER_TEMP/tools"
+          cd "$RUNNER_TEMP/tools"
+          npm ci --ignore-scripts --no-audit --no-fund
+          name="ripgrep-$RIPGREP-x86_64-unknown-linux-musl"
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors -O \
+            "https://github.com/BurntSushi/ripgrep/releases/download/$RIPGREP/$name.tar.gz"
+          echo "$RIPGREP_SHA256  $name.tar.gz" | sha256sum --check
+          tar xzf "$name.tar.gz"
+          cp "$name/rg" node_modules/@ast-grep/cli-linux-x64-gnu/ast-grep bin/
+          chmod +x bin/*
+          bin/rg --version; bin/ast-grep --version
+          echo "$PWD/bin" >> "$GITHUB_PATH"
+      - name: Ours, as they are released
+        run: cargo --config .github/cargo.toml build --release --locked -p cc-mcp -p cc-index
+      - name: Everything with everything
+        run: python3 .github/real-tools/check.py target/release "$RUNNER_TEMP/tools" "$RUNNER_TEMP/said"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: what-they-said
+          path: |
+            ${{ runner.temp }}/said
+            !${{ runner.temp }}/said/lab
+          retention-days: 14

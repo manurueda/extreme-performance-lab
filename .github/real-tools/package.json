@@ -1,0 +1,14 @@
+{
+  "name": "real-tools",
+  "private": true,
+  "description": "What .github/workflows/real-tools.yml tries cc-mcp and cc-index with. Those called -old only speak the age of the protocol with initialize.",
+  "dependencies": {
+    "@ast-grep/cli": "0.51.4",
+    "everything": "npm:@modelcontextprotocol/server-everything@2.5.0",
+    "everything-old": "npm:@modelcontextprotocol/server-everything@2026.8.31",
+    "filesystem": "npm:@modelcontextprotocol/server-filesystem@2.5.0",
+    "filesystem-old": "npm:@modelcontextprotocol/server-filesystem@2026.8.31",
+    "memory": "npm:@modelcontextprotocol/server-memory@2.2.4",
+    "memory-old": "npm:@modelcontextprotocol/server-memory@2026.8.31"
+  }
+}

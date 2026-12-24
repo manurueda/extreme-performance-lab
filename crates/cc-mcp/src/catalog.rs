@@ -22,6 +22,11 @@ pub struct Entry {
     pub name: String,
     /// Where it is written down.
     pub scope: Scope,
+    /// In which file.
+    pub file: String,
+    /// The plugin that brings it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
     /// Another one with the same name wins.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hidden_by: Option<Scope>,
@@ -125,6 +130,8 @@ impl Entry {
         Self {
             name: server.name.clone(),
             scope: server.scope,
+            file: lab_core::private::scrub(&server.file.to_string_lossy()),
+            plugin: server.plugin.clone(),
             hidden_by: server.hidden_by,
             transport: server.transport.kind().to_owned(),
             how: server.transport.shown(),
