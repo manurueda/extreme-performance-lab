@@ -42,6 +42,15 @@ enum Action {
         #[arg(long, value_delimiter = ',', default_value = "rustc,cargo,git,node")]
         tools: Vec<String>,
     },
+    /// What this machine is: hardware, system, shell, toolchains, disks, network, and what else runs. It only looks.
+    Inventory {
+        /// Keep it in `private/` of the lab too, only for you.
+        #[arg(long)]
+        save: bool,
+    },
+    /// Questions that take a while. The answer is a measure for each thing, in JSON.
+    #[command(subcommand)]
+    Probe(crate::probe::Probe),
 }
 
 #[derive(Debug, Args)]
@@ -104,6 +113,17 @@ fn run(cli: Cli) -> Result<bool> {
             let tools: Vec<&str> = tools.iter().map(String::as_str).collect();
             show(&environment(&lab, &tools), cli.json)?;
         }
+        Action::Inventory { save } => {
+            let inventory = crate::inventory::take(&lab)?;
+            show(&inventory, cli.json)?;
+            if save {
+                let host = host_id().map_or_else(|| "host".to_owned(), |host| host.to_string());
+                let path = lab.private().join(format!("inventory-{host}.json"));
+                lab_core::jsonl::replace(&path, &serde_json::to_vec_pretty(&inventory)?)?;
+                eprintln!("kept in {}", path.display());
+            }
+        }
+        Action::Probe(probe) => return probe.run(&lab),
     }
     Ok(true)
 }

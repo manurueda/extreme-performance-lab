@@ -4,7 +4,7 @@ use crate::{child, identity, sampler, sys};
 use lab_core::environment::Environment;
 use lab_core::lab::Lab;
 use lab_core::private::scrub;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -50,6 +50,15 @@ pub fn network() -> Option<String> {
 /// A tool can be given with its path, and its name is only the end of it.
 fn name(tool: &str) -> String {
     Path::new(tool).file_name().map_or_else(|| tool.to_owned(), |name| name.to_string_lossy().into_owned())
+}
+
+/// Where the program with this name is, as a shell would find it.
+pub fn find_program(name: &str) -> Option<PathBuf> {
+    let good = |path: &PathBuf| rustix::fs::access(path, rustix::fs::Access::EXEC_OK).is_ok() && path.is_file();
+    if name.contains('/') {
+        return Some(PathBuf::from(name)).filter(good);
+    }
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|folder| folder.join(name)).find(good)
 }
 
 /// The version that a tool says it has. Nothing if it is not there, or does not say it in time.
@@ -107,6 +116,14 @@ mod tests {
             assert_eq!(find_version(text).as_deref(), Some(version), "{text}");
         }
         assert_eq!(find_version("\n \n"), None);
+    }
+
+    #[test]
+    fn programs_are_where_the_shell_finds_them() {
+        assert!(find_program("sh").unwrap().ends_with("sh"));
+        assert_eq!(find_program("/bin/sh").unwrap(), Path::new("/bin/sh"));
+        assert_eq!(find_program("no-such-program"), None);
+        assert_eq!(find_program("/etc/hosts"), None);
     }
 
     #[test]

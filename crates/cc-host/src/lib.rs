@@ -14,6 +14,8 @@ pub mod cli;
 pub mod environment;
 pub mod guard;
 pub mod identity;
+pub mod inventory;
+pub mod probe;
 pub mod sampler;
 #[cfg(target_os = "linux")]
 #[path = "linux/mod.rs"]
@@ -23,8 +25,12 @@ mod sys;
 mod sys;
 pub mod tree;
 
-pub use child::{Finished, measure};
+pub use child::{Finished, measure, measure_with};
 pub use environment::environment;
 pub use identity::{boot_id, host_id};
 pub use sampler::{Sampler, free_space};
 pub use tree::TreeSampler;
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

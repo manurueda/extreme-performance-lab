@@ -5,6 +5,7 @@ pub(crate) mod mach;
 pub(crate) mod process;
 pub(crate) mod sysctl;
 
+use crate::inventory::Drive;
 use crate::sampler::{Cores, Disks, Kind, Memory, Ticks};
 use iokit::Object;
 use lab_core::event::{Pressure, Thermal};
@@ -242,6 +243,65 @@ pub(crate) fn interface_kind(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The interfaces that lead everywhere, one for each way out.
+pub(crate) fn default_routes() -> Vec<String> {
+    ask("/usr/sbin/netstat", &["-rn", "-f", "inet"]).map(|text| parse_routes(&text)).unwrap_or_default()
+}
+
+/// Destination, gateway, flags and interface, in the columns of `netstat`.
+fn parse_routes(text: &str) -> Vec<String> {
+    let interface = |line: &str| {
+        let mut words = line.split_whitespace();
+        (words.next() == Some("default")).then(|| words.nth(2).map(str::to_owned)).flatten()
+    };
+    text.lines().filter_map(interface).collect()
+}
+
+/// The servers of names that the system asks.
+pub(crate) fn name_servers() -> Vec<String> {
+    let text = ask("/usr/sbin/scutil", &["--dns"]).unwrap_or_default();
+    let server = |line: &str| {
+        let (name, value) = line.trim().split_once(" : ")?;
+        name.starts_with("nameserver[").then(|| value.trim().to_owned())
+    };
+    text.lines().filter_map(server).collect()
+}
+
+/// The disks that are a thing, and not a file inside of another disk.
+pub(crate) fn drives() -> Vec<Drive> {
+    let text = |all: &Option<iokit::Value>, name: &str| all.as_ref()?.get(name)?.text();
+    iokit::services(c"IOBlockStorageDevice")
+        .iter()
+        .filter_map(|device| {
+            let (what, how) = (device.property("Device Characteristics"), device.property("Protocol Characteristics"));
+            let connection = text(&how, "Physical Interconnect");
+            (connection.as_deref() != Some("Virtual Interface")).then(|| Drive {
+                model: text(&what, "Product Name").map(|name| name.trim().to_owned()),
+                connection,
+                place: text(&how, "Physical Interconnect Location"),
+                solid: text(&what, "Medium Type").map(|kind| kind == "Solid State"),
+            })
+        })
+        .collect()
+}
+
+/// How full the battery is, in percent.
+pub(crate) fn battery_percent() -> Option<u32> {
+    parse_battery(&ask("/usr/bin/pmset", &["-g", "batt"])?)
+}
+
+fn parse_battery(text: &str) -> Option<u32> {
+    let (before, _) = text.split_once('%')?;
+    before.rsplit(|letter: char| !letter.is_ascii_digit()).next()?.parse().ok()
+}
+
+/// On how many volumes Spotlight looks at what changes, and on how many it does not.
+pub(crate) fn spotlight() -> Option<(u32, u32)> {
+    let text = ask("/usr/bin/mdutil", &["-s", "-a"])?;
+    let count = |what: &str| u32::try_from(text.matches(what).count()).unwrap_or(u32::MAX);
+    Some((count("Indexing enabled"), count("Indexing disabled")))
+}
+
 /// Something that only this machine has, and that is never shown as it is.
 pub(crate) fn machine_secret() -> Option<Vec<u8>> {
     let mut id = [0_u8; 16];
@@ -279,6 +339,15 @@ mod tests {
         assert_eq!(parse_power_mode(" lowpowermode         1\n").as_deref(), Some("low"));
         assert_eq!(parse_power_mode(" powermode 7\n"), None);
         assert_eq!(parse_power_mode(""), None);
+    }
+
+    #[test]
+    fn ways_out_and_batteries() {
+        let text = "Routing tables\n\nInternet:\nDestination Gateway Flags Netif Expire\n\
+                    default 192.168.1.1 UGScg en0\ndefault link#22 UCSIg utun4\n127 127.0.0.1 UCS lo0\n";
+        assert_eq!(parse_routes(text), ["en0", "utun4"]);
+        assert_eq!(parse_battery(" -InternalBattery-0 (id=123)\t87%; charging; 0:40 remaining"), Some(87));
+        assert_eq!(parse_battery("Now drawing from 'AC Power'"), None);
     }
 
     #[test]

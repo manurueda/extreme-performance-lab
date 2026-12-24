@@ -16,6 +16,7 @@ anyhow = { workspace = true }
 clap = { workspace = true }
 lab-core = { workspace = true }
 libc = { workspace = true }
+memchr = { workspace = true }
 rustix = { workspace = true, features = ["param"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
