@@ -137,10 +137,13 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | What is asked | Where | How it is |
 |---|---|---|
 | A catalogue: schemas, transport, what each tool may do, size, start | `cc-mcp catalog` | **works**: `a_catalog_starts_only_what_it_may`, `plugins_and_organisations_bring_servers`, and with [the reference servers](../.github/workflows/real-tools.yml) of both ages |
-| Use, failures and size of answers of each tool | `cc-mcp audit --usage` | **works**: `each_use_counts_once` |
+| Use, failures, size of answers and real times of each tool, and what each server needs | `cc-mcp audit --usage` | **works**: `each_use_counts_once`, `a_tool_has_its_sizes_and_its_times`, `an_audit_says_how_tools_were_used_and_what_a_server_needs` |
 | Origin, limits of time, text that gives orders to the model, and what to do with each server | `cc-mcp audit` | **works**: `an_audit_finds_what_lies`, `proposals_have_their_reasons` |
 | Latencies with load, with p99 only if there are enough | `cc-mcp load`, `probe start` | **works**: `a_load_uses_only_what_it_may`, `percentiles_need_samples`. **Measured on Linux**: [EXP-P07](../results/2026-12-github-linux/EXP-P07.md), [EXP-P08](../results/2026-12-github-linux/EXP-P08.md) |
 | Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not`, and with the real Claude Code, `two_sessions_share_a_server_and_the_profiler_sees_it`. **Measured on Linux** with several sessions at once: [EXP-P14](../results/2026-12-github-linux/EXP-P14.md) |
+| Stdio against HTTP, new sessions against one that is kept, and several processes of one server | `cc-mcp probe session`, `processes` in `mcp.toml`, [EXP-P17](../pieces/experiments/EXP-P17.toml) | **works**: `a_server_with_several_processes_uses_the_free_ones`, `a_session_is_measured_by_both_ways`. **To measure** |
+| A server as it is, well configured, and written again in Rust | [EXP-P18](../pieces/experiments/EXP-P18.toml) | **works**: `the_archive_in_rust_answers_as_the_original`. **To measure** |
+| A task that brings its servers | `servers` in [`task.toml`](tasks.md) | **works**, with the real Claude Code: `a_task_brings_its_server_headless` and in a terminal. A run without them does not count: `a_server_that_does_not_start_is_a_problem` |
 | A cache only for what somebody names, and no write that is tried again blindly | The same | **works**: `only_what_somebody_says_is_kept`, `a_server_that_dies_comes_back` |
 | Whether one server can take the place of another | `cc-mcp compare` | **works**: `one_in_place_of_another` |
 | A server in Rust that stays | `cc-mcp serve` | **works**: `our_own_server_says_which_revision_it_is_about` |

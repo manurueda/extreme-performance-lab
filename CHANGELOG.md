@@ -13,6 +13,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-host` says the temperature of the hottest core of a Mac and what the whole machine draws, without root. Nobody has seen it on a real one yet.
 - Experiments for finding files, the power modes, another disk, a real repository, and terminal, shell, MCP, cache and builds together: [EXP-0038](experiments/EXP-0038.toml) to 0042, and [EXP-0048](experiments/EXP-0048.toml).
 - `cc-term probe terminals` opens many windows of a terminal at once (`--windows`), puts our renderer in them (`--ways`), and says how busy the graphics are (`gpu_ratio`). `cc-term probe keys` times a key until the program has it.
+- `cc-mcp audit` says how each tool was used and what each server needs. `cc-mcp proxy` can keep several processes of a server, and `cc-mcp probe session` measures one by stdio and by HTTP ([EXP-P17](pieces/experiments/EXP-P17.toml), [EXP-P18](pieces/experiments/EXP-P18.toml)).
+- A task can say which servers of MCP it brings. A run without them does not count.
 - `cc-audit` says what skills and plugins need, and which tools Claude Code itself has.
 - `cc-lab incident` writes down when the service, the network or the machine was wrong, and `cc-report` says which runs were in it.
 - `cc-prompt` can change facts that it planted and count the old values that come back, and move a part of the instructions to a rule for some files.
@@ -25,7 +27,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 ### Changed
 
 - **`cc-bench` no longer leaves the conversation in the folder of a run that has ended.** It is deleted, or encrypted for `encrypt_to`. With `--keep-conversation` it stays.
-- **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. All of ours say 0.05 in their files, and the draft of `cc-lab propose` says it too.
+- **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. Each of ours says its own in its file, nearly always 0.05, and so does the draft of `cc-lab propose`.
 - **`drain_ms` of `cc-term probe terminals` ends with another question to the terminal**, so do not compare it with older numbers.
 - `cc-lab propose` begins with three arms: how it is now, what is proposed, and a third way.
 
@@ -47,6 +49,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-term` and `cc-disk` say times, sizes and shares as the other programs do: MiB and not MB, and 79.4% and not 0.794.
 - `cc-term probe scale` took longer for each terminal than for the one before, because of the memory of our own screens.
 - `cc-host probe deep --with xctrace` found no program that was only in the PATH.
+- `cc-mcp` said that a variable was missing although it had a default.
 - `cc-mcp shim` gave up if it came in while the daemon was ending. Now it asks the next one.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main
