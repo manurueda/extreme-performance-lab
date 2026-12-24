@@ -1,0 +1,39 @@
+# One agent that has a name: with teams on, Claude Code makes it a member of a team.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "launch one with a name"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Agent", input = { description = "Look at one", prompt = "PART-ONE", subagent_type = "general-purpose", name = "alpha" } }]
+usage = { input = 100, cache_write = 5000 }
+
+[[rule]]
+name = "it answers"
+when = { prompt = "PART-ONE" }
+answer = [{ tokens = 400 }]
+usage = { input = 30, cache_write = 2000 }
+first_event_ms = 1500
+
+[[rule]]
+name = "it is done"
+when = { agent = "main", after_tool = "Bash" }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }
+
+[[rule]]
+name = "wait for it"
+expected = true
+when = { agent = "main", turn = 2 }
+answer = [{ text = "I wait for alpha." }]
+usage = { input = 50, cache_read = 5000 }
+
+[[rule]]
+name = "write the file"
+when = { agent = "main", turn_from = 3 }
+answer = [{ tool = "Bash", input = { command = "cat WORD.txt > hello.txt", description = "Write the file" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }

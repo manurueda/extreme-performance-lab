@@ -41,6 +41,8 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `consolidation_ms` | From the end of the last subagent to the first delivery |
 | `sent_back`, `hidden_replaced` | How many times the work went back to Claude Code, and how many hidden files found something in their place that was not there at the beginning |
 | `facts_right_ratio`, `before_cost_usd` | Of the facts that were planted before the task, how many came back after it. What the turns before the task cost |
+| `team_members` | Members of a team that did some work. Teams are only there in the mode `interactive`, so the others do not have it |
+| `team_messages` | How many times an agent wrote to another one. Not what it said, and not how long the other one took to read it |
 | `duplicate_tools` | Uses of a tool with exactly the same input as an earlier one by another agent |
 
 ## Where the time goes
@@ -67,6 +69,22 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 |---|---|
 | `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took. Those that launch an agent are not in it |
 | `skills_used` | How many times Claude loaded a skill by itself. Not which one: its name can be private |
+
+## Sessions of many hours
+
+Of a session that gets one piece of work after another. Each number is of the whole session, and `pieces.jsonl` in the folder of the run has a line for each piece.
+
+| Name | What it is |
+|---|---|
+| `pieces`, `pieces_accepted`, `pieces_per_h` | Pieces that ended, those that were accepted, and how many of those for each hour of the session |
+| `piece_tvc_ms_p50`, `piece_tvc_cut_ms_p50` | From when Claude Code gets a piece until its checks have passed: of accepted pieces that nobody cut, and of those that were cut in the middle |
+| `drift_tvc_ratio`, `drift_cost_ratio`, `drift_requests_ratio` | How many times more the second half of the pieces of a task has than the first half, over all the tasks. 1 is that nothing changed. A task that comes back can also be easier, for whoever remembers it |
+| `accepted_first_ratio`, `accepted_second_ratio` | The rate of accepted pieces in each half of the session |
+| `memory_each_hour_bytes`, `piece_rss_bytes` | How much more memory Claude Code has after each hour, in one process, and the most that it had. Both are of the moment after a piece, with what it keeps running and without builds |
+| `context_tokens` | The most tokens that there were in front of the model at the end of a piece |
+| `cache_share_first`, `cache_share_second` | `cache_share` of each half of the session |
+| `facts_right_first_ratio` | `facts_right_ratio` the first time that somebody asked, after the first cut. The other one is of the end |
+| `ran_ms`, `cuts`, `lab_stops`, `processes`, `sessions_lost` | How long the session ran, the cuts of the experiment, the times that the lab itself was stopped, how many processes of Claude Code there were, and how often one did not find its session |
 
 ## Service
 

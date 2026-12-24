@@ -79,7 +79,7 @@ pub fn card(lab: &Lab, one: &Registered, life: &Life, target: Option<&Path>) -> 
 
     writeln!(out, "## Baseline and variants\n")?;
     let common = match &experiment.workload {
-        Workload::Claude { claude, .. } => Some(claude),
+        Workload::Claude { claude, .. } | Workload::Long { claude, .. } => Some(claude),
         _ => None,
     };
     for arm in lab_stats::design::arms(experiment).map(|all| all.into_iter().map(|one| one.arm)).into_iter().flatten() {
@@ -235,7 +235,7 @@ fn uncertainty(out: &mut String, experiment: &lab_core::experiment::Experiment, 
             evidence.runs.len()
         ));
     }
-    if matches!(experiment.workload, Workload::Claude { .. }) {
+    if experiment.workload.claude().is_some() {
         say("the provider is not in our hands: its load changes, and comparing in blocks only makes that smaller"
             .into());
     } else {

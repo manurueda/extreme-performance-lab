@@ -4,7 +4,7 @@ use crate::doc::{Doc, Table};
 use crate::say;
 use anyhow::Result;
 use jiff::Timestamp;
-use lab_core::experiment::{Decision, Experiment, Metrics, Role, Workload};
+use lab_core::experiment::{Decision, Experiment, Metrics, Role};
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId};
@@ -933,6 +933,6 @@ pub fn comparison_table(found: &lab_stats::Comparison) -> Table {
 /// Whether an experiment is for the simulated provider, as far as its file says.
 pub fn simulates(experiment: &Experiment) -> bool {
     let arms = || experiment.arms.iter().chain(experiment.factors.iter().flat_map(|factor| &factor.levels));
-    matches!(&experiment.workload, Workload::Claude { claude, .. } if claude.simulate.is_some())
+    experiment.workload.claude().is_some_and(|claude| claude.simulate.is_some())
         || arms().any(|arm| arm.claude.simulate.is_some())
 }

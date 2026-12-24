@@ -122,7 +122,7 @@ impl Plan {
                 ));
             }
         }
-        if matches!(experiment.workload, Workload::Claude { .. }) {
+        if experiment.workload.claude().is_some() {
             for (at, one) in loaded.arms.iter().enumerate() {
                 let (claude, name) = (loaded.claude(at), &one.arm.name);
                 if claude.permission_mode.is_none() {
@@ -139,7 +139,7 @@ impl Plan {
             }
         }
         warnings.extend(spends::warnings(loaded));
-        let asks = matches!(experiment.workload, Workload::Claude { .. }) || spends::hidden(loaded);
+        let asks = experiment.workload.claude().is_some() || spends::hidden(loaded);
         Ok(Self {
             experiment: experiment.id.clone(),
             title: experiment.title.clone(),

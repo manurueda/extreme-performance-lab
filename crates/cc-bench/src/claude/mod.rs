@@ -3,8 +3,9 @@
 //! t0 is when Claude Code gets the prompt, and t1 when the last check has passed. The harness gives it the task and waits.
 //! It does not say how many agents there should be, and only writes down how many were seen.
 
+pub mod sdk;
 pub mod setup;
-mod survivors;
+pub(crate) mod survivors;
 pub mod terminal;
 
 use crate::copy::{Copy, Prepared};
@@ -264,7 +265,7 @@ impl One<'_> {
     fn work(&self, going: &Going, which: &Which, mut ready: Ready) -> Result<Found> {
         let horizon = Duration::from_secs_f64(which.horizon_s);
         let prompt = self.task.prompt()?;
-        let headless = self.claude.mode.unwrap_or_default() == Mode::Headless;
+        let headless = self.claude.mode.unwrap_or_default() != Mode::Interactive;
         let first = self.claude.session.as_ref().is_none_or(|session| session.then == Then::Fresh);
         let events = EVENTS;
         let say = Say { prompt, first, is_task: true, headless, limit: horizon, name: "claude", events };
@@ -355,6 +356,12 @@ impl One<'_> {
             found.metrics.insert("tps_task".into(), speed_since(written, found.tvc_ms));
         }
         self.add_what_was_around(&mut found, &ready, &recalled);
+        if !headless {
+            let said = |round: u32| if round == 0 { "claude".to_owned() } else { format!("claude-{round:02}") };
+            let file = |round| ready.copy.next_to_it(&format!("{}.delivered", said(round)));
+            let most = (0..=round).map(|round| terminal::members(&file(round))).max().unwrap_or(0);
+            found.metric("team_members", most as f64);
+        }
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
         found.problems = problems(&all, turn.finished.stream.as_ref(), self.claude, self.environment);
@@ -437,7 +444,7 @@ impl One<'_> {
         // A session that goes on says each time all that it has spent since its beginning. In a terminal nobody hears
         // that, and what was counted is only of the program that did the task.
         let goes_on = session.then != Then::Fresh;
-        let mut before_is_inside = goes_on && self.claude.mode.unwrap_or_default() == Mode::Headless;
+        let mut before_is_inside = goes_on && self.claude.mode.unwrap_or_default() != Mode::Interactive;
         if let Some((score, spent)) = recalled {
             let right = match score {
                 Ok(score) => Observed::Known(score.right.estimate),
@@ -473,7 +480,14 @@ impl One<'_> {
         let delivered = ready.copy.next_to_it(&format!("{}.delivered", say.name));
         let setup = &ready.setup;
         let mut what = if say.headless {
-            let mut what = Launch::new(&setup.program, self.headless_words(setup, say));
+            let words = self.headless_words(setup, say);
+            let mut what = match self.claude.sdk.as_ref().filter(|_| self.claude.mode == Some(Mode::Sdk)) {
+                Some(sdk) => {
+                    let (node, words) = sdk::instead(sdk, &setup.program, &words, &ready.copy.next_to_it("."))?;
+                    Launch::new(node, words)
+                }
+                None => Launch::new(&setup.program, words),
+            };
             what.input = Input::Bytes(say.prompt.clone().into_bytes());
             what.stream = true;
             what.stdout = Output::File(going.folder.join(format!("{}.stream.jsonl", say.name)));
@@ -565,12 +579,12 @@ impl One<'_> {
     }
 }
 
-fn stopped() -> Outcome {
+pub(crate) fn stopped() -> Outcome {
     Outcome::Stopped { why: "somebody said stop".to_owned() }
 }
 
 /// What the checks mean for the work.
-fn judge(verdicts: &[Verdict], late: bool, stop: &Stop) -> Outcome {
+pub(crate) fn judge(verdicts: &[Verdict], late: bool, stop: &Stop) -> Outcome {
     if verdicts.iter().any(|verdict| verdict.how == Some(How::Stopped)) && stop.asked() {
         return stopped();
     }
@@ -624,7 +638,7 @@ fn had_background(events: &Path) -> bool {
 }
 
 /// The last answer in a stream that was kept.
-fn answer(stream: &Path) -> String {
+pub(crate) fn answer(stream: &Path) -> String {
     let lines = jsonl::read_all::<serde_json::Value>(stream).map(|(all, _)| all).unwrap_or_default();
     let last = lines.iter().rev().find(|line| line["type"] == "result");
     last.and_then(|line| line["result"].as_str()).unwrap_or_default().to_owned()
@@ -642,7 +656,7 @@ fn is_model(asked: &str, seen: &str) -> bool {
 
 /// What was seen and is not what was asked. What nobody could see is said too, if it is the model: without it nobody
 /// knows what was measured.
-fn problems(
+pub(crate) fn problems(
     events: &[Event],
     stream: Option<&cc_profiler::stream::Seen>,
     claude: &Claude,
@@ -715,7 +729,8 @@ fn problems(
 /// Says before anything runs why it would not.
 pub(crate) fn preflight(claude: &Claude, cold: bool) -> Result<()> {
     setup::program(claude)?;
-    match setup::problem(claude, cold) {
+    let sdk = claude.sdk.as_ref().filter(|_| claude.mode == Some(Mode::Sdk));
+    match setup::problem(claude, cold).or_else(|| sdk.and_then(sdk::problem)) {
         Some(problem) => bail!(problem),
         None => Ok(()),
     }

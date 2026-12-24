@@ -2,7 +2,7 @@
 
 What we want to know, written before measuring it. Each file has the hypothesis, what is compared with what, how many times, what would convince us and how to go back. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-experiment) says how to add one, and [`Experiment`](../crates/lab-core/src/experiment.rs) has every field.
 
-They are in the order of how much they could take off the time to verified completion, and not of how easy they are. The order is a guess until there is a baseline. EXP-0001 is that baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. Numbers never change, so later the table will have an order of its own.
+They are in the order of how much they could take off the time to verified completion, and not of how easy they are. The order is a guess until there is a baseline. EXP-0001 is that baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. Numbers never change, so the table has an order of its own.
 
 No result is here yet. A hypothesis is what we expect, and not what we found.
 
@@ -28,6 +28,8 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 | [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `runs_per_s` |
 | [EXP-0019](EXP-0019.toml) | Results of builds and tests that agents share | build | medium | `tvc_ms` |
 | [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
+| [EXP-0034](EXP-0034.toml) | Agents that go on by themselves, or that whoever launched them waits for | runtime | medium | `tvc_ms` |
+| [EXP-0035](EXP-0035.toml) | A team of agents that talk to each other, or agents that only answer | runtime | medium | `tvc_ms` |
 | [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
 | [EXP-0022](EXP-0022.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
 | [EXP-0023](EXP-0023.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
@@ -41,6 +43,7 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 | [EXP-0031](EXP-0031.toml) | Who turns names into addresses | network | low | `resolve_ms` |
 | [EXP-0032](EXP-0032.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
 | [EXP-0033](EXP-0033.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
+| [EXP-0036](EXP-0036.toml) | The Agent SDK, or the program itself | runtime | low | `tvc_ms` |
 
 ## Before running one
 

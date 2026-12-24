@@ -64,6 +64,16 @@ jobs:
           "$RUNNER_TEMP/claude/claude" --version
           echo "CC_E2E_CLAUDE=$RUNNER_TEMP/claude/claude" >> "$GITHUB_ENV"
           echo "CC_E2E_OUT=$RUNNER_TEMP/e2e" >> "$GITHUB_ENV"
+      - name: The Agent SDK of that version, for the mode that uses it
+        run: |
+          version="$("$CC_E2E_CLAUDE" --version | cut -d' ' -f1)"
+          sdk="0.3.${version##*.}"
+          if npm install --prefix "$RUNNER_TEMP/sdk" --ignore-scripts --no-audit --no-fund "@anthropic-ai/claude-agent-sdk@$sdk"; then
+            echo "CC_E2E_SDK=$RUNNER_TEMP/sdk" >> "$GITHUB_ENV"
+            echo "CC_E2E_SDK_VERSION=$sdk" >> "$GITHUB_ENV"
+          else
+            echo "::warning::there is no Agent SDK $sdk, so nobody looks at that mode"
+          fi
       - name: What it does with our scenarios
         run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler -p cc-mcp --test claude --locked --no-fail-fast --profile ci
       - name: An experiment of two arms, one of which fails

@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use jiff::Timestamp;
 use lab_core::ExperimentId;
 use lab_core::environment::Environment;
-use lab_core::experiment::{Claude, Role, Workload};
+use lab_core::experiment::{Claude, Role};
 use lab_core::lab::Lab;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -135,7 +135,7 @@ fn compare(one: Option<&Registered>, then: &Environment, today: &Environment) ->
 
 /// How the baseline sets Claude Code up.
 fn setup_of(one: &Registered) -> Claude {
-    let Workload::Claude { claude, .. } = &one.experiment.workload else { return Claude::default() };
+    let Some(claude) = one.experiment.workload.claude() else { return Claude::default() };
     let arms = lab_stats::design::arms(&one.experiment).unwrap_or_default();
     let baseline = arms.iter().find(|one| one.arm.role == Role::Baseline);
     baseline.map_or_else(|| claude.clone(), |one| claude.with(&one.arm.claude))

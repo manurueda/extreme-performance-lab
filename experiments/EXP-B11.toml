@@ -1,17 +1,25 @@
-# Cost: 6 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001. Leave it for a machine that nobody uses.
-# Synthetic: nothing. These are whole tasks with the real service.
+# Cost: 10 runs of Claude Code, each of 8 hours and what its last piece takes. Nobody can say before what it costs: put
+# a limit, and `--resume` goes on with more. It can be stopped at any moment and goes on where it was. For a whole day,
+# say 86400 in `for_s`. Leave it for a machine that nobody uses.
+# Synthetic: that so many tasks come one after another to the same session, and the facts that somebody asks for. The
+# tasks and the service are real.
 id = "EXP-B11"
 title = "A session of many hours"
 line = "runtime"
-hypothesis = "In a session of hours, conversations are summarised, caches are forgotten and something fails. What is lost each time adds up."
+hypothesis = "In a session of hours, conversations are summarised, caches are forgotten, memory grows and something fails. If each piece of work begins another conversation, what gets worse with the conversation goes away, and so does what it had learnt."
 impact = "high"
 owner = "manurueda"
+risks = [
+  "A task that comes back is easier for whoever remembers it, so one conversation can look faster than it is",
+]
 rollback = "Nothing to undo: it only measures."
 
 [workload]
-kind = "claude"
-tasks = ["EP-09"]
+kind = "long"
+tasks = ["EP-01", "EP-03", "EP-07"]
+for_s = 28800
+cuts_s = [7200, 18000]
+facts = 20
 
 [workload.claude]
 model = "claude-opus-5-6"
@@ -21,26 +29,27 @@ setting_sources = ["project"]
 settings = { fastMode = false }
 
 [metrics]
-primary = "tvc_ms"
+primary = "pieces_per_h"
 secondary = [
-  "success_rate",
-  "cost_per_accepted_usd",
-  "cache_share",
-  "tokens_per_accepted",
-  "agents_peak",
+  "drift_tvc_ratio",
+  "drift_cost_ratio",
+  "accepted_first_ratio",
+  "accepted_second_ratio",
+  "memory_each_hour_bytes",
+  "context_tokens",
   "compactions",
-  "compaction_ms",
+  "facts_right_ratio",
+  "cache_share",
   "retries",
 ]
 
 [schedule]
-blocks = 3
+blocks = 5
 
 [[arm]]
-name = "standard"
+name = "one conversation"
 role = "baseline"
 
 [[arm]]
-name = "as it is today"
-role = "current"
-claude = { setting_sources = ["user", "project", "local"] }
+name = "another one for each piece"
+claude = { conversation = "each" }

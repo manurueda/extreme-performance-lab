@@ -19,10 +19,11 @@ use std::io::Read as _;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::process::{Child, ChildStdout, Command};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::{Instant, sleep_until, timeout};
 
 /// The longest line of a stream that we read. A longer one goes through, and is not in the events.
@@ -41,6 +42,21 @@ pub enum Input {
     Ours,
     /// These bytes, and then nothing.
     Bytes(Vec<u8>),
+    /// What somebody says while it runs, until they have nothing more to say.
+    Fed(Feed),
+}
+
+/// The end of the program's input that we have. See [`Input::fed`].
+#[derive(Debug, Clone)]
+pub struct Feed(Arc<Mutex<Option<UnboundedReceiver<Vec<u8>>>>>);
+
+impl Input {
+    /// An input to talk with the program while it runs. Without the sender, the input ends. Only the first program that
+    /// gets it hears it.
+    pub fn fed() -> (UnboundedSender<Vec<u8>>, Self) {
+        let (say, hear) = unbounded_channel();
+        (say, Self::Fed(Feed(Arc::new(Mutex::new(Some(hear))))))
+    }
 }
 
 /// Where what the program prints goes.
@@ -284,7 +300,7 @@ fn prepare(what: &Launch, recorder: &Recorder, receiver: Option<&Receiver>, trac
     command.stdin(match what.input {
         Input::Nothing => Stdio::null(),
         Input::Ours => Stdio::inherit(),
-        Input::Bytes(_) => Stdio::piped(),
+        Input::Bytes(_) | Input::Fed(_) => Stdio::piped(),
     });
     command.stdout(if what.stream { Stdio::piped() } else { plain(&what.stdout)? });
     command.stderr(plain(&what.stderr)?);
@@ -331,8 +347,19 @@ fn open(output: &Output) -> anyhow::Result<Sink> {
 fn feed(child: &mut Child, input: Input) -> tokio::task::JoinHandle<()> {
     let stdin = child.stdin.take();
     tokio::spawn(async move {
-        if let (Some(mut stdin), Input::Bytes(bytes)) = (stdin, input) {
-            let _ = stdin.write_all(&bytes).await;
+        let Some(mut stdin) = stdin else { return };
+        match input {
+            Input::Bytes(bytes) => _ = stdin.write_all(&bytes).await,
+            Input::Fed(Feed(hear)) => {
+                let hear = hear.lock().unwrap_or_else(PoisonError::into_inner).take();
+                let Some(mut hear) = hear else { return };
+                while let Some(bytes) = hear.recv().await {
+                    if stdin.write_all(&bytes).await.is_err() || stdin.flush().await.is_err() {
+                        return;
+                    }
+                }
+            }
+            Input::Nothing | Input::Ours => {}
         }
     })
 }

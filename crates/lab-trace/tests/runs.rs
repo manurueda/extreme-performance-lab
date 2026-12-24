@@ -672,6 +672,7 @@ fn how_long_tools_take_does_not_count_agents() {
     let trace = Trace::of(&events);
     measured(&trace, "tool_ms_p50", 105.0);
     measured(&trace, "skills_used", 1.0);
+    measured(&trace, "team_messages", 0.0);
     let p95 = *trace.metrics["tool_ms_p95"].measured().unwrap();
     assert!((190.0..=200.0).contains(&p95), "{p95}");
     // With twenty there is nothing beyond it.

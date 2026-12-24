@@ -391,7 +391,12 @@ impl Reader<'_> {
         let request_id: Vec<String> = event.request_id.iter().map(|id| id.as_str().to_owned()).collect();
         self.seen(event);
         match &event.body {
-            Body::RunStarted(_) | Body::SentBack { .. } | Body::Note { .. } => {}
+            Body::RunStarted(_)
+            | Body::SentBack { .. }
+            | Body::PieceStarted { .. }
+            | Body::PieceFinished { .. }
+            | Body::Cut { .. }
+            | Body::Note { .. } => {}
             Body::RateLimit { used, .. } => {
                 let used = used.filter(|used| used.is_finite() && *used >= 0.0);
                 self.all.limit_used = self.all.limit_used.into_iter().chain(used).max_by(f64::total_cmp);

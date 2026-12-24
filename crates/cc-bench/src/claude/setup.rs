@@ -7,7 +7,7 @@ use crate::command::caches;
 use crate::copy::is_ours;
 use anyhow::{Context, Result, bail};
 use lab_core::environment::ClaudeSetup;
-use lab_core::experiment::{Arm, Claude, Mode};
+use lab_core::experiment::{Arm, Claude, Mode, Sdk};
 use lab_core::private::{Sealer, names_a_secret};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -124,7 +124,7 @@ impl Setup {
         let mode = claude.mode.unwrap_or_default();
         let mut arguments: Vec<OsString> = Vec::new();
         let mut say = |words: &[&str]| arguments.extend(words.iter().map(OsString::from));
-        if mode == Mode::Headless {
+        if mode != Mode::Interactive {
             say(&["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
             say(&["--permission-prompts", "none"]);
         }
@@ -145,11 +145,11 @@ impl Setup {
         if let Some(tools) = &claude.tools {
             say(&["--tools", &tools.join(",")]);
         }
-        if let Some(budget) = own.budget_usd.filter(|_| mode == Mode::Headless) {
+        if let Some(budget) = own.budget_usd.filter(|_| mode != Mode::Interactive) {
             say(&["--max-budget-usd", &format!("{budget:.4}")]);
         }
         let session = own.goes_on.then(fresh_uuid).transpose()?;
-        if session.is_none() && mode == Mode::Headless {
+        if session.is_none() && mode != Mode::Interactive {
             say(&["--no-session-persistence"]);
         }
         arguments.extend(claude.arguments.iter().map(OsString::from));
@@ -279,6 +279,8 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
         mcp_config: None,
         simulate: None,
         session,
+        // Where it is does not matter, and which one it is does.
+        sdk: claude.sdk.clone().map(|sdk| Sdk { folder: PathBuf::new(), ..sdk }),
         ..claude.clone()
     };
     all.insert("setup".into(), serde_json::to_string(&without)?);
@@ -311,6 +313,7 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
     let mode = match claude.mode.unwrap_or_default() {
         Mode::Headless => "headless",
         Mode::Interactive => "interactive",
+        Mode::Sdk => "sdk",
     };
     Ok(ClaudeSetup {
         version,

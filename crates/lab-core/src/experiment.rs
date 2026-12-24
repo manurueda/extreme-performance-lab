@@ -129,7 +129,6 @@ pub enum Level {
 /// What runs. In a command, `{name}` is what the arm says that `name` is.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-#[expect(clippy::large_enum_variant, reason = "there is one for each experiment")]
 pub enum Workload {
     /// A program that runs to its end. The program itself is measured, from outside.
     Command {
@@ -173,6 +172,41 @@ pub enum Workload {
         #[serde(default)]
         send_back: u32,
     },
+    /// Claude Code for hours, with one piece of work after another, to see what changes with the time that a session has.
+    Long {
+        /// Which tasks. Each piece is the next one, and after the last one it begins again.
+        tasks: Vec<TaskId>,
+        /// What all the arms have in common.
+        #[serde(default)]
+        claude: Claude,
+        /// For how many seconds. No piece begins later, and the one that goes on then may end.
+        for_s: f64,
+        /// At how many seconds since the beginning Claude Code is stopped, whatever it does, and goes on in another process.
+        #[serde(default)]
+        cuts_s: Vec<f64>,
+        /// So many facts that nobody could guess are said at the beginning. After each cut and at the end somebody asks for
+        /// them, in a copy of the session, so that asking reminds it of nothing.
+        #[serde(default)]
+        facts: u32,
+    },
+}
+
+impl Workload {
+    /// What all the arms have in common, if this is about Claude Code.
+    pub fn claude(&self) -> Option<&Claude> {
+        match self {
+            Self::Claude { claude, .. } | Self::Long { claude, .. } => Some(claude),
+            _ => None,
+        }
+    }
+
+    /// The tasks that Claude Code gets.
+    pub fn tasks(&self) -> &[TaskId] {
+        match self {
+            Self::Claude { tasks, .. } | Self::Long { tasks, .. } => tasks,
+            _ => &[],
+        }
+    }
 }
 
 fn one_copy() -> Vec<u32> {
@@ -211,6 +245,32 @@ pub struct Claude {
     pub simulate: Option<PathBuf>,
     /// What was said before the task. Nothing: the task is the first thing of a new session.
     pub session: Option<Session>,
+    /// The Agent SDK that somebody has installed, for the mode `sdk`.
+    pub sdk: Option<Sdk>,
+    /// In a workload of kind `long`, whether all the pieces are in one conversation.
+    pub conversation: Option<Conversation>,
+}
+
+/// The official Agent SDK for TypeScript, that somebody has installed: nobody here installs anything.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sdk {
+    /// The folder with its `node_modules`, from where the experiment is.
+    pub folder: PathBuf,
+    /// Exactly which version. With another one nothing runs.
+    pub version: String,
+}
+
+/// Which conversation the pieces of a long session are in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Conversation {
+    /// All of them in the same one.
+    #[default]
+    One,
+    /// Each piece begins another one, in another process. What gets worse with the time of the machine or of the service
+    /// gets worse here too, and what gets worse with the conversation does not.
+    Each,
 }
 
 /// What was said before the task, to compare a new session with one that goes on.
@@ -248,6 +308,8 @@ pub enum Mode {
     Headless,
     /// In a terminal that we make for it, as a person would see it.
     Interactive,
+    /// Through the official Agent SDK, that starts the same Claude Code. `sdk` says where it is.
+    Sdk,
 }
 
 /// What is looked at.
@@ -380,10 +442,7 @@ impl Experiment {
         let mut all: Vec<&str> = self.varies.iter().map(String::as_str).collect();
         // Each arm is a configuration.
         all.push("claude.configuration");
-        let common = match &self.workload {
-            Workload::Claude { claude, .. } => claude.clone(),
-            _ => Claude::default(),
-        };
+        let common = self.workload.claude().cloned().unwrap_or_default();
         let levels = self.factors.iter().flat_map(|factor| &factor.levels);
         let setups: Vec<Claude> = self.arms.iter().chain(levels).map(|arm| common.with(&arm.claude)).collect();
         let differ = |same: fn(&Claude, &Claude) -> bool| setups.iter().any(|setup| !same(setup, &setups[0]));
@@ -471,21 +530,57 @@ impl Experiment {
                     *send_back > 100,
                     "`send_back` is how many times at most, and more than 100 is a mistake".to_owned(),
                 );
-                claude.problems("workload.claude", &mut problems);
-                let names = || self.arms.iter().chain(self.factors.iter().flat_map(|factor| &factor.levels));
-                for arm in names() {
-                    arm.claude.problems(&arm.name, &mut problems);
+                self.of_claude(claude, &mut problems);
+            }
+            Workload::Long { tasks, claude, for_s, cuts_s, .. } => {
+                say(tasks.is_empty(), "there is no task".to_owned());
+                say(!positive(*for_s), "`for_s` has to be more than nothing".to_owned());
+                let good = |cut: &f64| positive(*cut) && cut < for_s;
+                say(!cuts_s.iter().all(good), "each of `cuts_s` is between the beginning and `for_s`".to_owned());
+                say(schedule.warmup > 0, "a long session warms up by itself: `schedule.warmup` is 0".to_owned());
+                say(!cuts_s.is_sorted(), "`cuts_s` goes from the first one to the last one".to_owned());
+                let setups = self.setups().map(|arm| claude.with(&arm.claude)).chain([claude.clone()]);
+                for one in setups {
+                    say(
+                        one.mode.unwrap_or_default() != Mode::Headless,
+                        "a long session is headless: nobody can go on with another one after a cut".to_owned(),
+                    );
+                    say(one.session.is_some(), "a long session has its own beginning, and no `session`".to_owned());
                 }
-                let pinned = |field: fn(&Claude) -> bool| field(claude) || names().all(|arm| field(&arm.claude));
-                if !pinned(|claude| claude.model.is_some()) {
-                    problems.push("nobody says which model, and it has to be the same everywhere".to_owned());
-                }
-                if !pinned(|claude| claude.effort.is_some()) {
-                    problems.push("nobody says which effort, and it has to be the same everywhere".to_owned());
-                }
+                problems.dedup();
+                self.of_claude(claude, &mut problems);
             }
         }
         problems
+    }
+
+    /// The arms, or the levels of the factors that make them.
+    fn setups(&self) -> impl Iterator<Item = &Arm> {
+        self.arms.iter().chain(self.factors.iter().flat_map(|factor| &factor.levels))
+    }
+
+    /// What is wrong with how Claude Code is set up.
+    fn of_claude(&self, common: &Claude, problems: &mut Vec<String>) {
+        common.problems("workload.claude", problems);
+        for arm in self.setups() {
+            arm.claude.problems(&arm.name, problems);
+        }
+        let pinned = |field: fn(&Claude) -> bool| field(common) || self.setups().all(|arm| field(&arm.claude));
+        if !pinned(|claude| claude.model.is_some()) {
+            problems.push("nobody says which model, and it has to be the same everywhere".to_owned());
+        }
+        if !pinned(|claude| claude.effort.is_some()) {
+            problems.push("nobody says which effort, and it has to be the same everywhere".to_owned());
+        }
+        for arm in self.setups() {
+            let whole = common.with(&arm.claude);
+            if whole.mode == Some(Mode::Sdk) && whole.sdk.is_none() {
+                problems.push(format!("the arm `{}` has the mode sdk, and `sdk` does not say where it is", arm.name));
+            }
+            if whole.conversation.is_some() && !matches!(self.workload, Workload::Long { .. }) {
+                problems.push(format!("the arm `{}` has a `conversation`, which is for the kind long", arm.name));
+            }
+        }
     }
 
     /// Names in a command that some arm does not say what they are.
@@ -524,6 +619,8 @@ impl Claude {
             arguments: self.arguments.iter().chain(&change.arguments).cloned().collect(),
             simulate: either(&change.simulate, &self.simulate),
             session: either(&change.session, &self.session),
+            sdk: either(&change.sdk, &self.sdk),
+            conversation: either(&change.conversation, &self.conversation),
         }
     }
 
@@ -644,6 +741,53 @@ mod tests {
         assert_eq!(experiment(&text("")).problems().len(), 2);
         let short = experiment(&text(r#"model = "opus", effort = "medium""#)).problems();
         assert!(short[0].contains("another model tomorrow"), "{short:?}");
+    }
+
+    #[test]
+    fn a_long_session_has_an_end_and_its_cuts_are_inside() {
+        let text = |rest: &str, claude: &str| {
+            format!(
+                r#"
+                [workload]
+                kind = "long"
+                tasks = ["EP-01"]
+                {rest}
+                claude = {{ model = "claude-opus-5-6", effort = "medium" }}
+                [[arm]]
+                name = "A"
+                role = "baseline"
+                [[arm]]
+                name = "C"
+                claude = {{ {claude} }}
+                "#
+            )
+        };
+        let each = r#"conversation = "each""#;
+        let good = experiment(&text("for_s = 60\ncuts_s = [10, 20.5]\nfacts = 5", each));
+        assert_eq!(good.problems(), Vec::<String>::new());
+        assert_eq!(good.workload.tasks().len(), 1);
+        for (rest, claude, wrong) in [
+            ("for_s = 0", each, "`for_s`"),
+            ("for_s = 60\ncuts_s = [70]", each, "between the beginning"),
+            ("for_s = 60\ncuts_s = [20, 10]", each, "from the first one"),
+            ("for_s = 60", r#"mode = "interactive""#, "headless"),
+        ] {
+            let problems = experiment(&text(rest, claude)).problems();
+            assert!(problems.len() == 1 && problems[0].contains(wrong), "{problems:?}");
+        }
+    }
+
+    #[test]
+    fn the_sdk_has_to_be_somewhere_and_a_piece_belongs_to_a_long_session() {
+        let one = |claude: &str| {
+            let head = "[workload]\nkind = \"claude\"\ntasks = [\"EP-01\"]\n\
+                        claude = { model = \"claude-opus-5-6\", effort = \"low\" }\n\
+                        [[arm]]\nname = \"A\"\nrole = \"baseline\"\n[[arm]]\nname = \"C\"\n";
+            experiment(&format!("{head}claude = {{ {claude} }}")).problems()
+        };
+        assert_eq!(one(r#"mode = "sdk", sdk = { folder = "x", version = "0.3.358" }"#), Vec::<String>::new());
+        assert!(one(r#"mode = "sdk""#)[0].contains("does not say where"));
+        assert!(one(r#"conversation = "each""#)[0].contains("kind long"));
     }
 
     #[test]

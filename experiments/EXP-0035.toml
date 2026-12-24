@@ -1,0 +1,50 @@
+# Cost: 40 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001, and a team is said to use more. Teams are an experiment of Claude Code itself.
+# Synthetic: the terminal, which is ours. Teams only exist in one. The tasks and the service are real.
+id = "EXP-0035"
+title = "A team of agents that talk to each other, or agents that only answer"
+line = "runtime"
+hypothesis = "With teams on, an agent that Claude gives a name is a session of its own that can write to the others. In work with parts that depend on each other that could save rounds through the main agent, and each member reads the project again. Claude decides whether there is a team and how many are in it."
+impact = "medium"
+owner = "manurueda"
+risks = ["Each member is another session, with another cache and more tokens", "A team can stop before its work is done"]
+rollback = "Take CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS out of the environment."
+
+[workload]
+kind = "claude"
+tasks = ["EP-10", "EP-08"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+mode = "interactive"
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "agents",
+  "agents_mean",
+  "parent_wait_ms",
+  "team_members",
+  "team_messages",
+]
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "agents"
+role = "baseline"
+env = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "0" }
+
+[[arm]]
+name = "a team, if Claude wants one"
+env = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1" }

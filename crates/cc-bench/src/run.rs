@@ -5,6 +5,7 @@ use crate::command::{self, Place};
 use crate::copy::Places;
 use crate::experiments::Loaded;
 use crate::load::{self, Climb};
+use crate::long;
 use crate::plan::{Plan, ladder, slots};
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
 use crate::stop::Stop;
@@ -247,11 +248,18 @@ pub fn run(
     {
         bail!("{} has no arm and no task called `{nobody}`", experiment.id);
     }
-    if let Workload::Claude { .. } = experiment.workload {
+    if experiment.workload.claude().is_some() {
         let cold = experiment.schedule.cache.contains(&Cache::Cold);
         (0..loaded.arms.len()).try_for_each(|arm| claude::preflight(&loaded.claude(arm), cold))?;
     }
     let _alone = alone(lab)?;
+    let paused = long::state::unfinished(lab, &experiment.id)?;
+    for (folder, _) in &paused {
+        same_experiment(folder, experiment)?;
+    }
+    if !paused.is_empty() && !options.resume {
+        bail!("{} has a session that was stopped. --resume goes on with it", experiment.id);
+    }
 
     let records = record::of(lab, &experiment.id)?;
     if !records.is_empty() && !options.resume {
@@ -330,7 +338,7 @@ pub fn run(
             let outcome = found.outcome.clone();
             let at = SystemClock.now();
             // The end of the work itself is said by whoever saw it.
-            if !matches!(experiment.workload, Workload::Claude { .. }) {
+            if experiment.workload.claude().is_none() {
                 going.event(at, Body::RunFinished { outcome: outcome.clone() })?;
             }
             let record = going.finish(found)?;
@@ -347,6 +355,7 @@ pub fn run(
             Ok(outcome)
         };
         let ends = slot_ends(&here, slot, &done, left_usd, &mut finish)?;
+        purse.spent += ends.spent_usd;
         for outcome in &ends.outcomes {
             in_a_row = if matches!(outcome, Outcome::Failed { .. }) { in_a_row + 1 } else { 0 };
         }
@@ -383,6 +392,8 @@ pub fn run(
 /// How what was in one place of the order ended.
 struct Ends {
     outcomes: Vec<Outcome>,
+    /// What was spent in something that has no record yet.
+    spent_usd: f64,
 }
 
 /// Runs what is in one place of the order.
@@ -419,7 +430,7 @@ fn slot_ends(
     };
     let limit = Duration::from_secs_f64(loaded.horizon_s(task));
     let place = Place { folder: here.lab.root(), env: &arm.env, cold };
-    let mut outcomes = Vec::new();
+    let (mut outcomes, mut spent_usd) = (Vec::new(), 0.0);
     match &loaded.experiment.workload {
         Workload::Command { command, prepare, expect } => {
             let going = here.begin(&which(1, slot.block), warmup)?;
@@ -496,6 +507,16 @@ fn slot_ends(
                 outcomes = vec![Outcome::Accepted];
             }
         }
+        Workload::Long { .. } => match long::slot(here, slot.arm, which(1, slot.block), left_usd)? {
+            long::Ended::Whole(all) => {
+                let (going, found) = *all;
+                outcomes.push(finish(going, found)?);
+            }
+            long::Ended::Paused { why, spent_usd: now } => {
+                spent_usd = now;
+                outcomes.push(Outcome::Stopped { why });
+            }
+        },
         Workload::Claude { .. } => {
             let task = task.context("there is no task")?;
             let all: Vec<_> =
@@ -511,7 +532,7 @@ fn slot_ends(
             }
         }
     }
-    Ok(Ends { outcomes })
+    Ok(Ends { outcomes, spent_usd })
 }
 
 /// Does it while somebody looks at the whole machine, and writes down how it was: how busy the processors and the graphics
@@ -661,7 +682,7 @@ fn tools(loaded: &Loaded) -> Vec<&'static str> {
         Workload::Command { command, .. } | Workload::Probe { command, .. } | Workload::Load { command, .. } => {
             fill(command, &arm.vars)
         }
-        Workload::Claude { .. } => Vec::new(),
+        Workload::Claude { .. } | Workload::Long { .. } => Vec::new(),
     };
     let named: BTreeSet<String> = loaded.arms.iter().flat_map(|one| words(&one.arm)).collect();
     let is_named = |tool: &str| named.iter().any(|word| Path::new(word).file_name().is_some_and(|name| name == tool));

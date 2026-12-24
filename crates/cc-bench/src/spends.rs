@@ -40,7 +40,7 @@ pub(crate) fn commands_of(loaded: &Loaded, arm: &Arm) -> Vec<Vec<String>> {
             (command, prepare.as_slice())
         }
         Workload::Load { command, .. } => (command, [].as_slice()),
-        Workload::Claude { .. } => return Vec::new(),
+        Workload::Claude { .. } | Workload::Long { .. } => return Vec::new(),
     };
     [command, prepare].map(|words| fill(words, &arm.vars)).into()
 }
