@@ -1,0 +1,863 @@
+//! What an experiment says: each arm, each arm against the baseline, and every single run.
+
+use crate::doc::{Doc, Table};
+use crate::say;
+use anyhow::Result;
+use jiff::Timestamp;
+use lab_core::experiment::{Claude, Decision, Experiment, Metrics, Role, Workload};
+use lab_core::run::{Dataset, Outcome, RunRecord};
+use lab_core::task::Split;
+use lab_core::{ExperimentId, Observed, RunId};
+use lab_stats::compare::{self, Ended};
+use lab_stats::decide::{Holds, Reason};
+use lab_stats::interval::shared_confidence;
+use lab_stats::{Answer, Bootstrap, Side, TaskKey, Verdict, restricted_mean};
+use lab_store::{Store, Which};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The three kinds of numbers, in the order in which they are shown. Each one gets answers and tables of its own.
+pub const DATASETS: [Dataset; 3] = [Dataset::Real, Dataset::Simulated, Dataset::Demo];
+
+/// What an experiment says with the numbers of one dataset.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExperimentReport {
+    /// Which one.
+    pub id: ExperimentId,
+    /// Where all of these numbers come from.
+    pub dataset: Dataset,
+    /// What whoever reads the numbers has to know, if they are not real.
+    pub warning: Option<&'static str>,
+    /// What it is about. Nothing if its file is not in the lab.
+    pub title: Option<String>,
+    /// What was expected.
+    pub hypothesis: Option<String>,
+    /// The metric that decides.
+    pub metric: String,
+    /// Whether more of it is better, if anybody can tell.
+    pub more_is_better: Option<bool>,
+    /// The arms, the baseline first.
+    pub arms: Vec<ArmReport>,
+    /// Each of the others against the baseline.
+    pub against: Vec<Against>,
+    /// Every run, also those that failed and those that are in no number.
+    pub results: Vec<RunRow>,
+    /// What else has to be known.
+    pub notes: Vec<String>,
+}
+
+/// What one arm did.
+#[derive(Debug, Clone, Serialize)]
+pub struct ArmReport {
+    /// Its name.
+    pub name: String,
+    /// What it is for. Nothing if the experiment does not say.
+    pub role: Option<Role>,
+    /// In how many blocks it has a run that counts.
+    pub repetitions: usize,
+    /// Its runs, how many were accepted, and the metric in those.
+    pub side: Side,
+    /// The same, task by task.
+    pub tasks: Vec<(TaskKey, Side)>,
+    /// The restricted mean time to success, with the failures inside. For several tasks, the mean of theirs.
+    pub rmst_ms: Observed<f64>,
+    /// All the tokens, failures too, for each accepted run.
+    pub tokens_per_accepted: Observed<f64>,
+    /// Accepted runs for each hour that the runs took.
+    pub goodput_per_h: Observed<f64>,
+    /// How the runs that count ended, in one word, and how many did.
+    pub outcomes: BTreeMap<String, usize>,
+    /// The median of other metrics in accepted runs, and in how many of them it is known.
+    pub medians: BTreeMap<String, (f64, usize)>,
+}
+
+/// One arm against the baseline.
+#[derive(Debug, Clone, Serialize)]
+pub struct Against {
+    /// The arm.
+    pub arm: String,
+    /// In which tasks: those to develop with and those that are kept apart have a verdict each. Nothing if no task says.
+    pub split: Option<Split>,
+    /// What [`lab_stats::decide()`] says of it.
+    pub verdict: Option<Verdict>,
+    /// Why there is no verdict, if there is none.
+    pub why_not: Option<String>,
+}
+
+/// One run, as a row of a table.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunRow {
+    /// Which one.
+    pub run_id: RunId,
+    /// Of which experiment, if it is of one.
+    pub experiment: Option<ExperimentId>,
+    /// The arm.
+    pub arm: String,
+    /// The task, and how it ran.
+    pub task: String,
+    /// The block.
+    pub block: u32,
+    /// Its place in the order in which all of them ran.
+    pub order: u32,
+    /// When it began.
+    pub at: Timestamp,
+    /// How it ended, in one word.
+    pub outcome: &'static str,
+    /// What went wrong, if something did.
+    pub why: String,
+    /// The time that it had.
+    pub horizon_ms: f64,
+    /// Whether it is in the statistics.
+    pub valid: bool,
+    /// Why it cannot be compared with the others, if it cannot.
+    pub left_out: Vec<String>,
+    /// The version of Claude Code, if it took part.
+    pub claude: Option<String>,
+    /// The metrics that a table or a chart may want. What is not known is not here: the report of the run says why.
+    pub values: BTreeMap<String, f64>,
+    /// Which of those are estimates.
+    pub estimated: BTreeSet<String>,
+}
+
+/// The metrics that are shown for every run, if it has them, apart from the one that decides.
+pub const SHOWN: [&str; 34] = [
+    "tvc_ms",
+    "first_delivery_ms",
+    "validation_ms",
+    "wall_ms",
+    "agents",
+    "agents_peak",
+    "tps_active",
+    "tps_task",
+    "tps_peak_1s",
+    "ttft_ms_p50",
+    "ttft_ms_p95",
+    "input_tokens",
+    "output_tokens",
+    "cache_read_tokens",
+    "cache_write_tokens",
+    "cache_share",
+    "requests",
+    "requests_failed",
+    "retries",
+    "throttled",
+    "cpu_ratio",
+    "gpu_ratio",
+    "memory_used_bytes",
+    "swap_used_bytes",
+    "max_rss_bytes",
+    "energy_mj",
+    "queue_ms",
+    "phase_generation_ms",
+    "phase_waiting_ms",
+    "phase_tools_ms",
+    "phase_build_ms",
+    "phase_mcp_ms",
+    "phase_hooks_ms",
+    "cost_usd",
+];
+
+impl RunRow {
+    /// The row of a run, with the metrics of [`SHOWN`] and these.
+    pub fn of(run: &RunRecord, more: &[String]) -> Self {
+        let mut values = BTreeMap::new();
+        let mut estimated = BTreeSet::new();
+        for metric in SHOWN.into_iter().chain(more.iter().map(String::as_str)) {
+            let value = compare::value(run, metric);
+            if let Some(number) = value.value().copied().filter(|number| number.is_finite()) {
+                values.insert(metric.to_owned(), number);
+                if !value.is_known() {
+                    estimated.insert(metric.to_owned());
+                }
+            }
+        }
+        Self {
+            run_id: run.run_id.clone(),
+            experiment: run.experiment.clone(),
+            arm: run.arm.clone(),
+            task: TaskKey::of(run).to_string(),
+            block: run.block,
+            order: run.order,
+            at: run.started.utc,
+            outcome: run.outcome.word(),
+            why: why(&run.outcome),
+            horizon_ms: run.horizon_ms,
+            valid: run.valid(),
+            left_out: run.problems.clone(),
+            claude: run.environment.claude.as_ref().and_then(|claude| claude.version.clone()),
+            values,
+            estimated,
+        }
+    }
+}
+
+/// What went wrong, in words.
+fn why(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Accepted | Outcome::TimedOut => String::new(),
+        Outcome::Rejected { failed } => format!("fails {}", failed.join(", ")),
+        Outcome::Failed { why } | Outcome::Stopped { why } => why.clone(),
+    }
+}
+
+/// The experiment with this name: the one of the lab, or the one that comes with `cc-report demo`.
+pub fn definition(store: &Store, id: &ExperimentId) -> Result<Option<Experiment>> {
+    Ok(store.experiment(id)?.or_else(|| crate::demo::experiment().filter(|demo| demo.id == *id)))
+}
+
+/// What this experiment says, once for each of these datasets that has runs of it. If none does and the lab has the
+/// experiment, one report without any run.
+pub fn reports(
+    store: &Store,
+    id: &ExperimentId,
+    datasets: &[Dataset],
+    metric: Option<&str>,
+    bootstrap: &Bootstrap,
+) -> Result<Vec<ExperimentReport>> {
+    let mut definition = definition(store, id)?;
+    if let (Some(metric), Some(definition)) = (metric, &mut definition)
+        && definition.metrics.primary != metric
+    {
+        metric.clone_into(&mut definition.metrics.primary);
+        definition.metrics.more_is_better = None;
+    }
+    let mut all = Vec::new();
+    for &dataset in datasets {
+        let runs = store.runs(&Which::of(dataset).experiment(id.clone()))?;
+        if !runs.is_empty() {
+            all.push(report(definition.as_ref(), id, dataset, runs, metric, bootstrap));
+        }
+    }
+    if let (true, Some(&dataset), Some(_)) = (all.is_empty(), datasets.first(), &definition) {
+        all.push(report(definition.as_ref(), id, dataset, Vec::new(), metric, bootstrap));
+    }
+    Ok(all)
+}
+
+/// The metric that decides, when no experiment says which one: the time to verified completion if some run has it, and
+/// if not the time by the clock.
+fn usual_metric(runs: &[RunRecord]) -> &'static str {
+    let has = |metric| runs.iter().any(|run| compare::value(run, metric).value().is_some());
+    if !has("tvc_ms") && has("wall_ms") { "wall_ms" } else { "tvc_ms" }
+}
+
+/// Works out the report from the runs, which are all of this dataset.
+pub fn report(
+    definition: Option<&Experiment>,
+    id: &ExperimentId,
+    dataset: Dataset,
+    mut runs: Vec<RunRecord>,
+    metric: Option<&str>,
+    bootstrap: &Bootstrap,
+) -> ExperimentReport {
+    let mut notes = Vec::new();
+    let decision = definition.map(|one| one.decision.clone()).unwrap_or_default();
+    let bootstrap = bootstrap.with_confidence(decision.confidence);
+    leave_out_strangers(definition, &mut runs, &mut notes);
+
+    let metric = match (metric, definition) {
+        (Some(metric), _) => metric.to_owned(),
+        (None, Some(definition)) => definition.metrics.primary.clone(),
+        (None, None) => usual_metric(&runs).to_owned(),
+    };
+    let more_is_better =
+        definition.and_then(|one| one.metrics.more_is_better).or_else(|| compare::more_is_better(&metric));
+
+    // The arms as the experiment has them, and then those that only the runs know.
+    let mut names: Vec<(String, Option<Role>)> = Vec::new();
+    if let Some(definition) = definition {
+        match lab_stats::design::arms(definition) {
+            Ok(arms) => names.extend(arms.into_iter().map(|one| (one.arm.name, Some(one.arm.role)))),
+            Err(problem) => notes.push(format!("the arms of the experiment make no sense: {problem}")),
+        }
+        names.sort_by_key(|(_, role)| *role != Some(Role::Baseline));
+    } else {
+        notes.push(format!(
+            "`{id}` is not in the folder of experiments: nobody knows which arm is the baseline or what would \
+             convince us, so there is no verdict"
+        ));
+    }
+    let known = names.len();
+    for run in &runs {
+        if !names.iter().any(|(name, _)| *name == run.arm) {
+            names.push((run.arm.clone(), None));
+        }
+    }
+    if definition.is_some() && names.len() > known {
+        let strangers: Vec<&str> = names[known..].iter().map(|(name, _)| name.as_str()).collect();
+        notes.push(format!("the experiment has no arm called {}, and there are runs of it", strangers.join(", ")));
+    }
+
+    let horizons = horizons(&runs);
+    let secondary: Vec<String> = definition.map(|one| one.metrics.secondary.clone()).unwrap_or_default();
+    let of = |name: &str| runs.iter().filter(|run| run.arm == name).collect::<Vec<_>>();
+    let arms: Vec<ArmReport> = names
+        .iter()
+        .map(|(name, role)| arm(name, *role, &of(name), &metric, &secondary, &horizons, &bootstrap))
+        .collect();
+
+    let against = definition.map(|one| against(one, &decision, &metric, &names, &runs, &bootstrap, &mut notes));
+    let missing: Vec<&str> = arms.iter().filter(|arm| arm.side.runs == 0).map(|arm| arm.name.as_str()).collect();
+    if !missing.is_empty() && !runs.is_empty() {
+        notes.push(format!("no run that counts of: {}", missing.join(", ")));
+    }
+    if runs.is_empty() {
+        notes.push("nothing has run yet".to_owned());
+    }
+    let mut more = secondary;
+    more.push(metric.clone());
+    ExperimentReport {
+        id: id.clone(),
+        dataset,
+        warning: say::warning(dataset),
+        title: definition.map(|one| one.title.clone()),
+        hypothesis: definition.map(|one| one.hypothesis.clone()),
+        metric,
+        more_is_better,
+        arms,
+        against: against.unwrap_or_default(),
+        results: runs.iter().map(|run| RunRow::of(run, &more)).collect(),
+        notes,
+    }
+}
+
+/// What may be different between two runs of this experiment, because that is what it is about. The configuration may
+/// change from arm to arm, and inside of one arm with one task it may not. `cc-lab` has the same rule.
+pub fn allowed(experiment: &Experiment) -> Vec<&str> {
+    let mut all: Vec<&str> = experiment.varies.iter().map(String::as_str).collect();
+    all.push(CONFIGURATION);
+    let common = match &experiment.workload {
+        Workload::Claude { claude, .. } => claude.clone(),
+        _ => Claude::default(),
+    };
+    let levels = experiment.factors.iter().flat_map(|factor| &factor.levels);
+    let setups: Vec<Claude> = experiment.arms.iter().chain(levels).map(|arm| common.with(&arm.claude)).collect();
+    let differ = |same: fn(&Claude, &Claude) -> bool| setups.iter().any(|setup| !same(setup, &setups[0]));
+    if differ(|one, other| one.mode == other.mode) {
+        all.push("claude.mode");
+    }
+    if differ(|one, other| one.permission_mode == other.permission_mode) {
+        all.push("claude.permission_mode");
+    }
+    if differ(|one, other| one.program == other.program) {
+        all.push("claude.version");
+    }
+    all
+}
+
+/// The fingerprint of everything that sets Claude Code up.
+const CONFIGURATION: &str = "claude.configuration";
+
+/// Finds runs that were not made in the same place or with the same versions as the others, says so in their
+/// `problems`, and so leaves them out. What most of the runs have is what is right.
+pub(crate) fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], notes: &mut Vec<String>) {
+    let common = definition.map_or_else(|| vec![CONFIGURATION], allowed);
+    let varies =
+        |name: &&str| *name != CONFIGURATION || definition.is_some_and(|one| one.varies.iter().any(|v| v == name));
+    let own: Vec<&str> = common.iter().copied().filter(varies).collect();
+    let everybody: Vec<usize> = (0..runs.len()).filter(|&at| runs[at].valid()).collect();
+    let mut cells = BTreeMap::<(String, TaskKey), Vec<usize>>::new();
+    for &at in &everybody {
+        cells.entry((runs[at].arm.clone(), TaskKey::of(&runs[at]))).or_default().push(at);
+    }
+    let mut problems = strangers(runs, &everybody, &common);
+    for cell in cells.values() {
+        problems.extend(strangers(runs, cell, &own));
+    }
+    let mut out = BTreeSet::new();
+    for (at, problem) in problems {
+        out.insert(at);
+        if !runs[at].problems.contains(&problem) {
+            runs[at].problems.push(problem);
+        }
+    }
+    if !out.is_empty() {
+        notes.push(format!(
+            "left out, because they were made somewhere else or with other versions than most: {}. If that is what the \
+             experiment is about, write it in `varies`",
+            say::many(out.len(), "run")
+        ));
+    }
+}
+
+/// Those that differ from what most of these have, and in what.
+fn strangers(runs: &[RunRecord], among: &[usize], allowed: &[&str]) -> Vec<(usize, String)> {
+    // The same environment as the first one of a group is the same group.
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for &at in among {
+        let same =
+            |group: &&mut Vec<usize>| runs[group[0]].environment.differences(&runs[at].environment, allowed).is_empty();
+        match groups.iter_mut().find(same) {
+            Some(group) => group.push(at),
+            None => groups.push(vec![at]),
+        }
+    }
+    // Of two that are as large, the newest: `max_by_key` gives the last one.
+    let Some(most) = groups.iter().max_by_key(|group| group.len()).map(|group| group[0]) else { return Vec::new() };
+    let mut found = Vec::new();
+    for group in groups.iter().filter(|group| group[0] != most) {
+        let differences = runs[most].environment.differences(&runs[group[0]].environment, allowed);
+        for one in differences {
+            let words = format!("{} is {}, and in most runs it is {}", one.what, one.other, one.one);
+            found.extend(group.iter().map(|&at| (at, words.clone())));
+        }
+    }
+    found
+}
+
+/// The shortest time that any run of each task had.
+fn horizons(runs: &[RunRecord]) -> BTreeMap<TaskKey, f64> {
+    let mut all = BTreeMap::new();
+    for run in runs.iter().filter(|run| run.valid()) {
+        let horizon = all.entry(TaskKey::of(run)).or_insert(run.horizon_ms);
+        *horizon = run.horizon_ms.min(*horizon);
+    }
+    all
+}
+
+fn arm(
+    name: &str,
+    role: Option<Role>,
+    runs: &[&RunRecord],
+    metric: &str,
+    secondary: &[String],
+    horizons: &BTreeMap<TaskKey, f64>,
+    bootstrap: &Bootstrap,
+) -> ArmReport {
+    // What is asked of each run is its time. The mean with the failures inside is of the whole arm.
+    let of_a_run = if metric == "rmst_ms" { "tvc_ms" } else { metric };
+    let valid: Vec<&RunRecord> = runs.iter().copied().filter(|run| run.valid()).collect();
+    let accepted: Vec<&RunRecord> = valid.iter().copied().filter(|run| run.outcome.accepted()).collect();
+    let keys: BTreeSet<TaskKey> = runs.iter().map(|run| TaskKey::of(run)).collect();
+    let mut outcomes = BTreeMap::new();
+    for run in &valid {
+        *outcomes.entry(run.outcome.word().to_owned()).or_insert(0) += 1;
+    }
+    let mut medians = BTreeMap::new();
+    for metric in SHOWN.into_iter().chain(secondary.iter().map(String::as_str)) {
+        let values: Vec<f64> = accepted.iter().filter_map(|run| compare::value(run, metric).value().copied()).collect();
+        if let Some(median) = lab_stats::median(&values) {
+            medians.insert(metric.to_owned(), (median, values.len()));
+        }
+    }
+    ArmReport {
+        name: name.to_owned(),
+        role,
+        repetitions: valid.iter().map(|run| run.block).collect::<BTreeSet<_>>().len(),
+        side: Side::of(runs.iter().copied(), of_a_run, bootstrap),
+        tasks: keys
+            .into_iter()
+            .map(|key| {
+                let of_task = runs.iter().copied().filter(|run| TaskKey::of(run) == key);
+                let side = Side::of(of_task, of_a_run, bootstrap);
+                (key, side)
+            })
+            .collect(),
+        rmst_ms: rmst(&valid, horizons),
+        tokens_per_accepted: tokens_per_accepted(&valid),
+        goodput_per_h: goodput(&valid),
+        outcomes,
+        medians,
+    }
+}
+
+fn rmst(valid: &[&RunRecord], horizons: &BTreeMap<TaskKey, f64>) -> Observed<f64> {
+    if !valid.iter().any(|run| run.tvc_ms.is_some()) {
+        return Observed::unknown("no run says when its work was right");
+    }
+    let mut tries = BTreeMap::<TaskKey, Vec<Ended>>::new();
+    for run in valid {
+        tries.entry(TaskKey::of(run)).or_default().push(Ended::of(run));
+    }
+    let means: Option<Vec<f64>> =
+        tries.iter().map(|(key, tries)| restricted_mean(tries, *horizons.get(key)?)).collect();
+    let mean = means.filter(|means| !means.is_empty()).map(|means| lab_stats::describe::mean(&means));
+    Observed::from_option(mean, "nobody waited until the end in some task")
+}
+
+fn tokens_per_accepted(valid: &[&RunRecord]) -> Observed<f64> {
+    let silent = valid.iter().filter(|run| run.usage.value().is_none()).count();
+    if silent > 0 {
+        return Observed::unknown(format!("{silent} of {} runs do not say how many tokens they used", valid.len()));
+    }
+    let accepted = valid.iter().filter(|run| run.outcome.accepted()).count();
+    if accepted == 0 {
+        return Observed::unknown("no run was accepted");
+    }
+    let all: u64 = valid.iter().filter_map(|run| run.usage.value()).map(|usage| usage.all_input() + usage.output).sum();
+    let each = all as f64 / accepted as f64;
+    if valid.iter().all(|run| run.usage.is_known()) {
+        Observed::Known(each)
+    } else {
+        Observed::estimated(each, "some of the counts are estimates")
+    }
+}
+
+/// Accepted runs for each hour of those that the runs took. The time of a run that failed is in no record, so there it
+/// is what we know of it, or all that it had.
+fn goodput(valid: &[&RunRecord]) -> Observed<f64> {
+    if valid.is_empty() {
+        return Observed::unknown("no run counts");
+    }
+    let took = |run: &&RunRecord| {
+        let known = match run.outcome {
+            Outcome::Accepted => run.tvc_ms.or_else(|| compare::value(run, "wall_ms").value().copied()),
+            Outcome::Rejected { .. } => run.first_delivery_ms.map(|first| first + run.validation_ms.unwrap_or(0.0)),
+            _ => None,
+        };
+        known.unwrap_or(run.horizon_ms) / f64::from(run.copies.max(1))
+    };
+    let hours: f64 = valid.iter().map(took).sum::<f64>() / 3_600_000.0;
+    let accepted = valid.iter().filter(|run| run.outcome.accepted()).count();
+    if hours > 0.0 {
+        Observed::estimated(
+            accepted as f64 / hours,
+            "over the time of the runs, without the rests between them. A failure whose time nobody wrote took all \
+             that it had",
+        )
+    } else {
+        Observed::unknown("the runs took no time")
+    }
+}
+
+fn against(
+    definition: &Experiment,
+    decision: &Decision,
+    metric: &str,
+    names: &[(String, Option<Role>)],
+    runs: &[RunRecord],
+    bootstrap: &Bootstrap,
+    notes: &mut Vec<String>,
+) -> Vec<Against> {
+    let Some((baseline, _)) = names.iter().find(|(_, role)| *role == Some(Role::Baseline)) else {
+        notes.push("no arm is the baseline, so there is no verdict".to_owned());
+        return Vec::new();
+    };
+    let others = names
+        .iter()
+        .filter(|(name, role)| role.is_some() && name != baseline && runs.iter().any(|run| run.arm == *name))
+        .map(|(name, _)| name);
+    let candidates = candidates(definition);
+    if candidates > 1 {
+        notes.push(format!(
+            "there are {candidates} candidates, so each interval is at {:.2}% for all of them together to be at {}",
+            shared_confidence(decision.confidence, candidates) * 100.0,
+            say::percent(decision.confidence)
+        ));
+    }
+    let metrics = Metrics { primary: metric.to_owned(), ..definition.metrics.clone() };
+    let of = |name: &str| runs.iter().filter(|run| run.arm == name).collect::<Vec<_>>();
+    others
+        .flat_map(|name| {
+            let found = verdicts(&of(baseline), &of(name), &metrics, decision, candidates, bootstrap);
+            found.into_iter().map(|(split, found)| match found {
+                Ok(verdict) => Against { arm: name.clone(), split, verdict: Some(verdict), why_not: None },
+                Err(problem) => Against { arm: name.clone(), split, verdict: None, why_not: Some(problem.to_string()) },
+            })
+        })
+        .collect()
+}
+
+/// How many arms somebody proposes. Those that nobody ran yet count too: whoever wrote them down is trying them.
+pub fn candidates(experiment: &Experiment) -> usize {
+    let arms = lab_stats::design::arms(experiment).unwrap_or_default();
+    arms.iter().filter(|one| one.arm.role == Role::Candidate).count()
+}
+
+/// What to do with a candidate, for the tasks to develop with and for those that are kept apart. Whoever tries many and
+/// keeps the best one finds something by chance, so with several candidates each one has to be surer. `cc-lab` does the
+/// same, so both give one answer.
+pub fn verdicts(
+    baseline: &[&RunRecord],
+    candidate: &[&RunRecord],
+    metrics: &Metrics,
+    decision: &Decision,
+    candidates: usize,
+    bootstrap: &Bootstrap,
+) -> Vec<(Option<Split>, Result<Verdict, lab_stats::Error>)> {
+    let confidence = shared_confidence(decision.confidence, candidates);
+    let decision = Decision { confidence, ..decision.clone() };
+    let splits: BTreeSet<Option<Split>> = baseline.iter().chain(candidate).map(|run| run.split).collect();
+    splits
+        .into_iter()
+        .map(|split| {
+            let of = |runs: &[&'_ RunRecord]| -> Vec<RunRecord> {
+                runs.iter().filter(|run| run.split == split).map(|run| (*run).clone()).collect()
+            };
+            (split, lab_stats::decide(&of(baseline), &of(candidate), metrics, &decision, bootstrap))
+        })
+        .collect()
+}
+
+/// The tasks of a verdict, for the end of a name.
+pub fn split(split: Option<Split>) -> &'static str {
+    match split {
+        Some(Split::Development) => ", in the tasks to develop with",
+        Some(Split::Reserved) => ", in the tasks kept apart",
+        None => "",
+    }
+}
+
+impl ExperimentReport {
+    /// Whether some arm has everything that was asked, in each group of tasks.
+    pub fn adopts(&self) -> bool {
+        self.arms.iter().any(|arm| self.answer(&arm.name) == Some(Answer::Adopt))
+    }
+
+    /// The verdict to show of an arm if there is room for one: of the tasks that were kept apart, if there is one.
+    pub fn verdict_of(&self, arm: &str) -> Option<&Verdict> {
+        self.against.iter().filter(|one| one.arm == arm).max_by_key(|one| one.split)?.verdict.as_ref()
+    }
+
+    /// What to do with an arm. What does not hold in one group of tasks does not hold.
+    pub fn answer(&self, arm: &str) -> Option<Answer> {
+        let answers: Vec<Answer> = self
+            .against
+            .iter()
+            .filter(|one| one.arm == arm)
+            .map(|one| one.verdict.as_ref().map_or(Answer::NotEnough, |verdict| verdict.answer))
+            .collect();
+        [Answer::Reject, Answer::NotEnough, Answer::Adopt].into_iter().find(|answer| answers.contains(answer))
+    }
+
+    /// For people.
+    pub fn doc(&self) -> Doc {
+        let mut doc = Doc::new();
+        let title = self.title.as_ref().map_or_else(|| self.id.to_string(), |title| format!("{}: {title}", self.id));
+        doc.title(say::heading(self.dataset, &title));
+        if let Some(warning) = self.warning {
+            doc.warning(warning);
+        }
+        if let Some(hypothesis) = &self.hypothesis {
+            doc.text(format!("Expected: {hypothesis}"));
+        }
+        for one in &self.against {
+            self.verdict(&mut doc, one);
+        }
+        doc.list(self.notes.clone());
+        doc.table(&self.heading(&format!("Arms, by {}", self.metric)), self.arms_table());
+        doc.table(&self.heading("How spread they are, and what they cost"), self.spread_table());
+        for one in &self.against {
+            if let Some(verdict) = &one.verdict {
+                let name = self.heading(&format!("{} against the baseline{}, task by task", one.arm, split(one.split)));
+                doc.table(&name, comparison_table(&verdict.comparison));
+            }
+        }
+        doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
+        doc.table(&self.heading("Every run"), self.results_table());
+        doc
+    }
+
+    fn heading(&self, text: &str) -> String {
+        say::heading(self.dataset, text)
+    }
+
+    fn verdict(&self, doc: &mut Doc, one: &Against) {
+        let Some(verdict) = &one.verdict else {
+            let why = one.why_not.as_deref().unwrap_or(say::UNKNOWN);
+            doc.section(self.heading(&format!("{}{}: no verdict", one.arm, split(one.split)))).text(why);
+            return;
+        };
+        doc.section(self.heading(&format!("{}{}: {}", one.arm, split(one.split), answer(verdict.answer))));
+        let reasons = verdict.reasons.iter().map(reason);
+        doc.list(reasons.chain(verdict.notes.iter().cloned()).collect());
+    }
+
+    fn arms_table(&self) -> Table {
+        let mut table =
+            Table::new(&["arm", "role", ">accepted", "success", ">repetitions", "median", ">p95", ">left out"]);
+        for arm in &self.arms {
+            let side = &arm.side;
+            table.row(vec![
+                arm.name.clone(),
+                role(arm.role).to_owned(),
+                format!("{} of {}", side.accepted, side.runs),
+                say::interval(side.success.as_ref(), say::percent),
+                arm.repetitions.to_string(),
+                self.median(side),
+                side.summary.as_ref().map_or_else(|| say::UNKNOWN.to_owned(), |one| self.p95(&one.p95, one.n)),
+                (side.invalid + side.stopped).to_string(),
+            ]);
+        }
+        table
+    }
+
+    /// The median with its interval, or alone if there are too few runs for one.
+    fn median(&self, side: &Side) -> String {
+        match (&side.median, &side.summary) {
+            (Some(median), _) => say::interval(Some(median), |value| say::number(&self.metric, value)),
+            (None, Some(summary)) => {
+                format!("{} [too few for an interval]", say::number(&self.metric, summary.median))
+            }
+            (None, None) => say::UNKNOWN.to_owned(),
+        }
+    }
+
+    fn p95(&self, p95: &Observed<f64>, n: usize) -> String {
+        match p95 {
+            Observed::Unknown(_) => format!("{n} of 20 runs"),
+            known => say::observed(&self.metric, known),
+        }
+    }
+
+    fn spread_table(&self) -> Table {
+        let mut table = Table::new(&[
+            "arm",
+            ">min",
+            ">max",
+            ">IQR",
+            ">MAD",
+            ">mean, failures inside",
+            ">cost/accepted",
+            ">tokens/accepted",
+            ">accepted/hour",
+            "outcomes",
+        ]);
+        for arm in self.arms.iter().filter(|arm| arm.side.runs > 0) {
+            let of = |pick: fn(&lab_stats::Summary) -> f64| {
+                let summary = arm.side.summary.as_ref();
+                summary.map_or_else(|| say::UNKNOWN.to_owned(), |one| say::number(&self.metric, pick(one)))
+            };
+            let outcomes: Vec<String> = arm.outcomes.iter().map(|(word, n)| format!("{n} {word}")).collect();
+            table.row(vec![
+                arm.name.clone(),
+                of(|one| one.min),
+                of(|one| one.max),
+                of(|one| one.iqr),
+                of(|one| one.mad),
+                say::observed("rmst_ms", &arm.rmst_ms),
+                say::observed("cost_usd", &arm.side.cost_per_accepted_usd),
+                say::observed("tokens", &arm.tokens_per_accepted),
+                say::observed("goodput_per_h", &arm.goodput_per_h),
+                outcomes.join(", "),
+            ]);
+        }
+        table
+    }
+
+    fn medians_table(&self) -> Table {
+        let arms: Vec<&ArmReport> = self.arms.iter().filter(|arm| arm.side.accepted > 0).collect();
+        let names: Vec<String> = arms.iter().map(|arm| format!(">{}", arm.name)).collect();
+        let columns: Vec<&str> = std::iter::once("metric").chain(names.iter().map(String::as_str)).collect();
+        let mut table = Table::new(&columns);
+        // With many arms this would be too wide for anybody.
+        if arms.len() > 8 {
+            return table;
+        }
+        let metrics: BTreeSet<&String> = arms.iter().flat_map(|arm| arm.medians.keys()).collect();
+        for metric in metrics.into_iter().filter(|metric| **metric != self.metric) {
+            let cell = |arm: &&ArmReport| match arm.medians.get(metric) {
+                Some((value, n)) if *n == arm.side.accepted => say::number(metric, *value),
+                Some((value, n)) => format!("{} (in {n} of {})", say::number(metric, *value), arm.side.accepted),
+                None => say::UNKNOWN.to_owned(),
+            };
+            table.row(std::iter::once(metric.clone()).chain(arms.iter().map(cell)).collect());
+        }
+        table
+    }
+
+    fn results_table(&self) -> Table {
+        let mut table = Table::new(&[">block", ">order", "arm", "task", "outcome", ">value", "run", "what happened"]);
+        for run in &self.results {
+            let value = run.values.get(&self.metric).map_or_else(
+                || say::UNKNOWN.to_owned(),
+                |value| {
+                    let mark = if run.estimated.contains(&self.metric) { "~" } else { "" };
+                    format!("{mark}{}", say::number(&self.metric, *value))
+                },
+            );
+            let out = run.left_out.iter().map(|why| format!("left out: {why}"));
+            let what: Vec<String> =
+                Some(run.why.clone()).filter(|why| !why.is_empty()).into_iter().chain(out).collect();
+            table.row(vec![
+                run.block.to_string(),
+                run.order.to_string(),
+                run.arm.clone(),
+                run.task.clone(),
+                run.outcome.to_owned(),
+                value,
+                run.run_id.to_string(),
+                what.join("; "),
+            ]);
+        }
+        table
+    }
+}
+
+/// What to do, in words.
+pub fn answer(answer: Answer) -> &'static str {
+    match answer {
+        Answer::Adopt => "adopt, if a person approves it",
+        Answer::Reject => "reject",
+        Answer::NotEnough => "not enough to tell",
+    }
+}
+
+/// One of the things that were asked, and whether it holds.
+pub fn reason(reason: &Reason) -> String {
+    let holds = match reason.holds {
+        Holds::Yes => "yes",
+        Holds::No => "NO",
+        Holds::Unsure => "not sure",
+    };
+    format!("{holds}: {}", reason.why)
+}
+
+/// What an arm is for, in one word.
+pub fn role(role: Option<Role>) -> &'static str {
+    match role {
+        Some(Role::Baseline) => "baseline",
+        Some(Role::Current) => "current",
+        Some(Role::Candidate) => "candidate",
+        None => "",
+    }
+}
+
+/// Two arms, task by task, and all the tasks together in the last row.
+pub fn comparison_table(found: &lab_stats::Comparison) -> Table {
+    let mut table = Table::new(&[
+        "task",
+        ">accepted, baseline",
+        ">accepted, candidate",
+        ">median, baseline",
+        ">median, candidate",
+        "times better",
+        "with the failures inside",
+    ]);
+    let accepted = |side: &Side| format!("{} of {}", side.accepted, side.runs);
+    let median = |side: &Side| {
+        side.summary.as_ref().map_or_else(|| say::UNKNOWN.to_owned(), |one| say::number(&found.metric, one.median))
+    };
+    let restricted = |one: Option<&lab_stats::Restricted>| match one {
+        Some(one) => say::interval(one.speedup.as_ref(), say::times),
+        None => String::new(),
+    };
+    for task in &found.tasks {
+        table.row(vec![
+            task.key.to_string(),
+            accepted(&task.baseline),
+            accepted(&task.candidate),
+            median(&task.baseline),
+            median(&task.candidate),
+            say::interval(task.speedup.as_ref(), say::times),
+            restricted(task.restricted.as_ref()),
+        ]);
+    }
+    table.row(vec![
+        "all, geometric mean".to_owned(),
+        accepted(&found.baseline),
+        accepted(&found.candidate),
+        String::new(),
+        String::new(),
+        say::interval(found.speedup.as_ref(), say::times),
+        restricted(found.restricted.as_ref()),
+    ]);
+    table
+}
+
+/// Whether an experiment is for the simulated provider, as far as its file says.
+pub fn simulates(experiment: &Experiment) -> bool {
+    let arms = || experiment.arms.iter().chain(experiment.factors.iter().flat_map(|factor| &factor.levels));
+    matches!(&experiment.workload, Workload::Claude { claude, .. } if claude.simulate.is_some())
+        || arms().any(|arm| arm.claude.simulate.is_some())
+}

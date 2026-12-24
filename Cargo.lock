@@ -697,6 +697,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-report"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "clap",
+ "futures-util",
+ "jiff",
+ "lab-core",
+ "lab-stats",
+ "lab-store",
+ "lab-trace",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "cc-resources"
 version = "0.1.0"
 dependencies = [

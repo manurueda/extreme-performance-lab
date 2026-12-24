@@ -40,7 +40,18 @@ jobs:
         run: cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked -- -D warnings
       - name: Tests
         if: ${{ !cancelled() }}
+        env:
+          CC_REPORT_PICTURES: ${{ runner.temp }}/pictures
         run: cargo --config .github/cargo.toml nextest run $PACKAGES --locked --no-fail-fast --no-tests pass --profile ci
+      # The dashboard as Chrome shows it, in light and dark, wide and narrow, for a person to look at.
+      - name: Pictures of the dashboard
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pictures
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Examples in the comments
         if: ${{ !cancelled() }}
         run: cargo --config .github/cargo.toml test $PACKAGES --locked --doc

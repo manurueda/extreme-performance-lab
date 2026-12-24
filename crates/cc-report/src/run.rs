@@ -1,0 +1,552 @@
+//! One run: its timeline by agent, its critical path, where the time went, and what nobody knows of it.
+
+use crate::doc::{Block, Doc, Table};
+use crate::experiment::RunRow;
+use crate::say;
+use anyhow::{Context, Result, bail};
+use jiff::Timestamp;
+use lab_core::environment::Environment;
+use lab_core::event::{Body, Event, Source};
+use lab_core::lab::Lab;
+use lab_core::run::{Dataset, RunRecord};
+use lab_core::{ExperimentId, Observed, RunId, folder};
+use lab_stats::compare;
+use lab_store::{EVENTS, RECORD, Raw, Store, Which};
+use lab_trace::{Kind, Lane, Phase, Trace, View, Who};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+
+/// How many pieces of a timeline are kept for a report. The shortest ones go first.
+pub const PIECES: usize = 2000;
+
+/// The most that is read of a run that goes on. Whoever writes more has to wait for its end.
+const LARGEST: u64 = 512 << 20;
+
+/// A run whose events nobody has added to for this long is not going on any more.
+const QUIET: i64 = 15 * 60;
+
+/// Everything that can be said of one run.
+#[derive(Debug, Clone, Serialize)]
+pub struct RunReport {
+    /// Which one.
+    pub run_id: RunId,
+    /// Where its numbers come from. Nothing if it goes on and nobody can tell yet.
+    pub dataset: Option<Dataset>,
+    /// What whoever reads the numbers has to know, if they are not real.
+    pub warning: Option<&'static str>,
+    /// Whether it has not ended.
+    pub goes_on: bool,
+    /// Of which experiment, if it is of one.
+    pub experiment: Option<ExperimentId>,
+    /// The arm.
+    pub arm: Option<String>,
+    /// The task, and how it ran.
+    pub task: Option<String>,
+    /// When it began.
+    pub started: Option<Timestamp>,
+    /// How it ended, if it has.
+    pub ended: Option<RunRow>,
+    /// Where it ran.
+    pub environment: Option<Environment>,
+    /// Where the time went.
+    pub phases: Option<Phases>,
+    /// The timeline. Nothing if its events are not here.
+    pub view: Option<View>,
+    /// How many builds there were, in the same steps as the series of the timeline.
+    pub builds: Option<Builds>,
+    /// Every number, with how we know it or why we do not.
+    pub metrics: BTreeMap<String, Observed<f64>>,
+    /// What else has to be known.
+    pub notes: Vec<String>,
+}
+
+/// Where the time went, along the critical path. The parts add up to the whole.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Phases {
+    /// The parts, by their name in `docs/metrics.md`, from the longest to the shortest.
+    pub parts: Vec<(String, f64)>,
+    /// What they add up to.
+    pub total_ms: f64,
+    /// Why it is an estimate, if it is one.
+    pub estimated: Option<String>,
+}
+
+/// Builds over time, on average in each step.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Builds {
+    /// Those that had their turn.
+    pub active: Vec<f64>,
+    /// Those that waited for it.
+    pub waiting: Vec<f64>,
+    /// The most that had their turn at the same instant.
+    pub peak: usize,
+}
+
+impl Phases {
+    fn new(mut parts: Vec<(String, f64)>, estimated: Option<String>) -> Self {
+        parts.retain(|(_, time)| *time > 0.0);
+        parts.sort_by(|one, other| other.1.total_cmp(&one.1).then_with(|| one.0.cmp(&other.0)));
+        let total_ms = parts.iter().map(|(_, time)| time).sum();
+        Self { parts, total_ms, estimated }
+    }
+
+    /// From the critical path.
+    fn of_view(view: &View) -> Self {
+        let parts = view.phases_ms.iter().map(|(phase, time)| (phase.metric().to_owned(), *time)).collect();
+        Self::new(parts, view.path_estimated.clone())
+    }
+
+    /// From the record, if it has them and they are of the whole run.
+    fn of_record(run: &RunRecord) -> Option<Self> {
+        let phases = run.metrics.iter().filter(|(name, _)| name.starts_with("phase_") && name.ends_with("_ms"));
+        let mut parts = Vec::new();
+        let mut estimated = BTreeSet::new();
+        for (name, value) in phases {
+            match value {
+                Observed::Known(time) => parts.push((name.clone(), *time)),
+                Observed::Estimated { value, method } => {
+                    parts.push((name.clone(), *value));
+                    estimated.insert(method.clone());
+                }
+                Observed::Unknown(_) => {}
+            }
+        }
+        let how = estimated.into_iter().collect::<Vec<_>>().join("; ");
+        let found = Self::new(parts, (!how.is_empty()).then_some(how));
+        let whole = run.tvc_ms.is_none_or(|whole| (whole - found.total_ms).abs() <= 1.0 + whole * 1e-6);
+        (found.total_ms > 0.0 && whole).then_some(found)
+    }
+
+    /// The name of a part without what all of them have.
+    pub fn word(name: &str) -> &str {
+        name.trim_start_matches("phase_").trim_end_matches("_ms")
+    }
+}
+
+/// How many builds there were in each step of the series.
+fn builds(trace: &Trace) -> Builds {
+    let line = &trace.timeline;
+    let step = trace.series.step_ms * 1e6;
+    let length = (line.end_ns - line.begin_ns) as f64;
+    let of = |kind: Kind| {
+        let mut all = vec![0.0; trace.series.agents.len()];
+        for (_, piece) in line.of(kind) {
+            let from = piece.begin_ns.clamp(line.begin_ns, line.end_ns) - line.begin_ns;
+            let to = piece.end_ns.clamp(line.begin_ns, line.end_ns) - line.begin_ns;
+            for (n, here) in all.iter_mut().enumerate() {
+                let (start, end) = (n as f64 * step, ((n + 1) as f64 * step).min(length));
+                let shared = (to as f64).min(end) - (from as f64).max(start);
+                if shared > 0.0 {
+                    *here += shared / (end - start);
+                }
+            }
+        }
+        all
+    };
+    // Who ends at the same instant in which another one begins is not at the same time as it.
+    let mut edges: Vec<(u64, bool)> = line
+        .of(Kind::Build)
+        .filter(|(_, piece)| piece.begin_ns < piece.end_ns)
+        .flat_map(|(_, piece)| [(piece.begin_ns, true), (piece.end_ns, false)])
+        .collect();
+    edges.sort_unstable();
+    let (mut now, mut peak) = (0_usize, 0);
+    for (_, begins) in edges {
+        now = if begins { now + 1 } else { now.saturating_sub(1) };
+        peak = peak.max(now);
+    }
+    Builds { active: of(Kind::Build), waiting: of(Kind::Queue), peak }
+}
+
+/// What this run says, with at most this many pieces in its timeline.
+pub fn report(store: &Store, run: &RunId, most: usize) -> Result<RunReport> {
+    let record = store.run(run)?;
+    let (raw, mut notes) = store.state(run)?;
+    let trace = match raw {
+        Raw::Here => Some(Trace::of(&store.events(run)?)),
+        Raw::Away => {
+            notes.push("its events were put away encrypted, so there is no timeline".to_owned());
+            None
+        }
+        Raw::Gone => {
+            notes.push("its events were deleted, so there is no timeline".to_owned());
+            None
+        }
+        Raw::Never => {
+            notes.push("nobody wrote its events, so there is no timeline".to_owned());
+            None
+        }
+    };
+    Ok(ended(&record, trace.as_ref(), notes, most))
+}
+
+/// Puts the record and what its events mean together.
+fn ended(run: &RunRecord, trace: Option<&Trace>, mut notes: Vec<String>, most: usize) -> RunReport {
+    let mut metrics = BTreeMap::new();
+    for metric in [
+        "tvc_ms",
+        "first_delivery_ms",
+        "validation_ms",
+        "cost_usd",
+        "input_tokens",
+        "output_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+    ] {
+        metrics.insert(metric.to_owned(), compare::value(run, metric));
+    }
+    if !run.outcome.accepted() {
+        let why = format!("the work was not accepted: {}", run.outcome.word());
+        metrics.insert("tvc_ms".to_owned(), Observed::unknown(why));
+    }
+    metrics.extend(run.metrics.clone());
+    let view = trace.map(|trace| trace.view(most));
+    if let Some(trace) = trace {
+        for (name, value) in &trace.metrics {
+            let unknown = metrics.get(name).is_none_or(|known| known.value().is_none());
+            // Why there is no time to a right result, the record knows better.
+            if unknown && name != "tvc_ms" {
+                metrics.insert(name.clone(), value.clone());
+            }
+        }
+        notes.extend(trace.notes.iter().cloned());
+    }
+    notes.extend(run.problems.iter().map(|problem| format!("it is in no statistic: {problem}")));
+    RunReport {
+        run_id: run.run_id.clone(),
+        dataset: Some(run.dataset),
+        warning: say::warning(run.dataset),
+        goes_on: false,
+        experiment: run.experiment.clone(),
+        arm: Some(run.arm.clone()),
+        task: Some(lab_stats::TaskKey::of(run).to_string()),
+        started: Some(run.started.utc),
+        ended: Some(RunRow::of(run, &[])),
+        environment: Some(run.environment.clone()),
+        phases: Phases::of_record(run).or_else(|| view.as_ref().map(Phases::of_view)),
+        builds: trace.map(builds),
+        view,
+        metrics,
+        notes,
+    }
+}
+
+/// The run that somebody means: its whole name, its beginning if only one run begins like that, or `last`.
+pub fn find(store: &Store, said: &str) -> Result<RunId> {
+    let exact = RunId::new(said);
+    if store.run(&exact).is_ok() {
+        return Ok(exact);
+    }
+    let mut runs = Vec::new();
+    for dataset in crate::experiment::DATASETS {
+        runs.extend(store.runs(&Which::of(dataset))?.into_iter().map(|run| (run.dataset, run.started.utc, run.run_id)));
+    }
+    if said == "last" {
+        // Somebody who asks for the last one does not mean what we invented, if there is anything else.
+        let last = runs.into_iter().max_by_key(|(dataset, at, _)| (*dataset != Dataset::Demo, *at));
+        return last.map(|(_, _, run)| run).context("there are no runs yet");
+    }
+    let mut like: Vec<RunId> =
+        runs.into_iter().map(|(_, _, run)| run).filter(|run| run.as_str().starts_with(said)).collect();
+    match (like.len(), said.is_empty()) {
+        (1, false) => Ok(like.remove(0)),
+        (0, _) | (_, true) => bail!("no run is called `{said}`"),
+        (many, false) => bail!("{many} runs begin with `{said}`"),
+    }
+}
+
+/// A run that goes on, read little by little.
+#[derive(Debug)]
+pub struct Live {
+    run: RunId,
+    events: Vec<Event>,
+    read: u64,
+    broken: u64,
+    /// When somebody last wrote in it, in seconds since 1970.
+    changed: i64,
+}
+
+impl Live {
+    /// The runs that go on now: folders with events and without a record, where somebody has written lately. What we
+    /// knew of them before goes in, and only what is new is read.
+    pub fn look(lab: &Lab, mut before: Vec<Self>, now: Timestamp) -> std::io::Result<Vec<Self>> {
+        let runs =
+            folder::Folder::open(lab.root()).and_then(|root| root.enter("data")).and_then(|data| data.enter("runs"));
+        let runs = match runs {
+            Ok(runs) => runs,
+            Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(problem) => return Err(problem),
+        };
+        let mut found = Vec::new();
+        for (name, kind) in runs.entries()? {
+            let Some(name) = name.to_str().filter(|name| !name.starts_with('.') && kind == folder::Kind::Folder) else {
+                continue;
+            };
+            let Ok(inside) = runs.enter(name) else { continue };
+            // It can end while we look, and then the database has it.
+            if !matches!(inside.kind(RECORD), Ok(None)) || !matches!(inside.kind(EVENTS), Ok(Some(folder::Kind::File)))
+            {
+                continue;
+            }
+            let Ok(file) = inside.read(EVENTS) else { continue };
+            let Ok(mark) = folder::Mark::of(&file) else { continue };
+            if now.as_second() - mark.modified.0 > QUIET {
+                continue;
+            }
+            let run = RunId::from(name);
+            let known = before.iter().position(|one| one.run == run).map(|at| before.swap_remove(at));
+            let mut live = known.filter(|one| one.read <= mark.bytes).unwrap_or(Self {
+                run,
+                events: Vec::new(),
+                read: 0,
+                broken: 0,
+                changed: 0,
+            });
+            live.changed = mark.modified.0;
+            live.read_more(file)?;
+            found.push(live);
+        }
+        found.sort_by(|one, other| one.run.cmp(&other.run));
+        Ok(found)
+    }
+
+    fn read_more(&mut self, mut file: std::fs::File) -> std::io::Result<()> {
+        file.seek(SeekFrom::Start(self.read))?;
+        let mut lines = BufReader::new(file.take(LARGEST.saturating_sub(self.read)));
+        let mut line = Vec::new();
+        while lines.read_until(b'\n', &mut line)? > 0 {
+            // Without its end, somebody is still writing it.
+            if line.last() != Some(&b'\n') {
+                break;
+            }
+            self.read += line.len() as u64;
+            match serde_json::from_slice(&line) {
+                Ok(event) => self.events.push(event),
+                Err(_) => self.broken += 1,
+            }
+            line.clear();
+        }
+        Ok(())
+    }
+
+    /// Which one.
+    pub fn run(&self) -> &RunId {
+        &self.run
+    }
+
+    /// How much of it was read, to know whether there is anything new.
+    pub fn read(&self) -> u64 {
+        self.read
+    }
+
+    /// What can be said of it until now.
+    pub fn report(&self, store: &Store, most: usize) -> RunReport {
+        let trace = Trace::of(&self.events);
+        let view = trace.view(most);
+        let said = self.events.iter().find_map(|event| match &event.body {
+            Body::RunStarted(run) => Some(run.clone()),
+            _ => None,
+        });
+        let experiment = said.as_ref().and_then(|run| run.experiment.clone());
+        let simulated = self.events.iter().any(|event| event.source == Source::Sim)
+            || experiment
+                .as_ref()
+                .and_then(|id| store.experiment(id).ok().flatten())
+                .is_some_and(|experiment| crate::experiment::simulates(&experiment));
+        let dataset = simulated.then_some(Dataset::Simulated);
+        let mut notes = vec!["it goes on, so all of this can change, and nobody has accepted anything".to_owned()];
+        if !simulated {
+            notes.push("until it ends nobody says whether its numbers are real".to_owned());
+        }
+        if self.broken > 0 {
+            notes.push(format!("{} lines of its events make no sense", self.broken));
+        }
+        if self.read >= LARGEST {
+            notes.push("it has written so much that the rest is read when it ends".to_owned());
+        }
+        notes.extend(trace.notes.iter().cloned());
+        RunReport {
+            run_id: self.run.clone(),
+            dataset,
+            warning: dataset.and_then(say::warning),
+            goes_on: true,
+            experiment,
+            arm: said.as_ref().and_then(|run| run.arm.clone()),
+            task: said.and_then(|run| run.task).map(|task| task.to_string()),
+            started: self.events.first().map(|event| event.at.utc),
+            ended: None,
+            environment: None,
+            phases: Some(Phases::of_view(&view)),
+            builds: Some(builds(&trace)),
+            metrics: trace.metrics.clone(),
+            view: Some(view),
+            notes,
+        }
+    }
+}
+
+/// How many characters a line of the timeline has.
+const WIDE: usize = 72;
+/// How many agents are drawn in a terminal.
+const LANES: usize = 60;
+
+impl RunReport {
+    /// For people.
+    pub fn doc(&self) -> Doc {
+        let mut doc = Doc::new();
+        let title = format!("Run {}", self.run_id);
+        doc.title(self.dataset.map_or_else(|| title.clone(), |dataset| say::heading(dataset, &title)));
+        if let Some(warning) = self.warning {
+            doc.warning(warning);
+        }
+        let mut about = Vec::new();
+        let mut add = |name: &str, value: Option<String>| {
+            about.extend(value.map(|value| format!("{name}: {value}")));
+        };
+        add("experiment", self.experiment.as_ref().map(ToString::to_string));
+        add("arm", self.arm.clone());
+        add("task", self.task.clone());
+        add("began", self.started.map(|at| at.to_string()));
+        if self.goes_on {
+            add("outcome", Some("it goes on".to_owned()));
+        }
+        add(
+            "outcome",
+            self.ended.as_ref().map(|run| {
+                if run.why.is_empty() { run.outcome.to_owned() } else { format!("{}: {}", run.outcome, run.why) }
+            }),
+        );
+        if let Some(environment) = &self.environment {
+            add("on", environment.os.clone());
+            let claude = environment.claude.as_ref();
+            add("Claude Code", claude.and_then(|claude| claude.version.clone()));
+            add("model", claude.and_then(|claude| claude.model.clone()));
+            add("effort", claude.and_then(|claude| claude.effort.clone()));
+        }
+        doc.list(about);
+        doc.list(self.notes.clone());
+        if let Some(view) = &self.view {
+            doc.section(self.heading("Timeline by agent"));
+            doc.push(Block::Drawing(drawing(view)));
+        }
+        if let Some(phases) = &self.phases {
+            doc.table(&self.heading("Where the time went, along the critical path"), phases_table(phases));
+            if let Some(why) = &phases.estimated {
+                doc.text(format!("It is an estimate: {why}"));
+            }
+        }
+        let mut known = Table::new(&["metric", ">value", "how we know"]);
+        let mut unknown = Table::new(&["metric", "why nobody knows"]);
+        for (name, value) in &self.metrics {
+            match value {
+                Observed::Unknown(why) => unknown.row(vec![name.clone(), why.clone()]),
+                value => {
+                    let how = say::how(value);
+                    let how = if how.is_empty() { "measured".to_owned() } else { how };
+                    known.row(vec![name.clone(), say::observed(name, value), how]);
+                }
+            }
+        }
+        doc.table(&self.heading("Metrics"), known);
+        doc.table(&self.heading("What is unknown"), unknown);
+        doc
+    }
+
+    fn heading(&self, text: &str) -> String {
+        self.dataset.map_or_else(|| text.to_owned(), |dataset| say::heading(dataset, text))
+    }
+}
+
+/// The parts and their sum.
+pub fn phases_table(phases: &Phases) -> Table {
+    let mut table = Table::new(&["phase", ">time", ">of the whole", ""]);
+    for (name, time) in &phases.parts {
+        let share = time / phases.total_ms;
+        table.row(vec![
+            Phases::word(name).to_owned(),
+            exact(*time),
+            say::percent(share),
+            "#".repeat((share * 40.0).round() as usize),
+        ]);
+    }
+    table.row(vec!["all".to_owned(), exact(phases.total_ms), "100%".to_owned(), String::new()]);
+    table
+}
+
+/// Seconds with one digit more, always the same ones, so that whoever adds them up gets the sum.
+fn exact(ms: f64) -> String {
+    if ms < 1000.0 { format!("{ms:.1} ms") } else { format!("{:.1} s", ms / 1000.0) }
+}
+
+/// The letter of a phase.
+fn letter(phase: Phase) -> char {
+    match phase {
+        Phase::Validation => 'v',
+        Phase::Compaction => 'c',
+        Phase::Permission => 'p',
+        Phase::Backoff => 'r',
+        Phase::Hooks => 'h',
+        Phase::Build => 'b',
+        Phase::Mcp => 'm',
+        Phase::Tools => 't',
+        Phase::Waiting => 'w',
+        Phase::Generation => 'g',
+        Phase::Unknown => 'u',
+        Phase::Runtime => 'o',
+    }
+}
+
+/// Who an agent is, for people.
+pub fn name(lane: &Lane) -> String {
+    match (&lane.who, &lane.agent_type) {
+        (Who::Main, _) => "main".to_owned(),
+        (Who::Agent(id), Some(kind)) => format!("{kind} {id}"),
+        (Who::Agent(id), None) => id.to_string(),
+        (Who::Unsaid, _) => "nobody says whose".to_owned(),
+    }
+}
+
+/// The timeline with letters. What is on the critical path is in capitals.
+fn drawing(view: &View) -> Vec<String> {
+    let mut lines = Vec::new();
+    if view.length_ms <= 0.0 {
+        return vec!["nothing took any time".to_owned()];
+    }
+    let step = view.length_ms / WIDE as f64;
+    let mut used = BTreeSet::new();
+    for lane in view.lanes.iter().take(LANES) {
+        let mut line = String::with_capacity(WIDE);
+        for n in 0..WIDE {
+            let at = (n as f64 + 0.5) * step;
+            let on = |begin: f64, end: f64| begin <= at && at < end;
+            let path = view.path.iter().find(|one| on(one.begin_ms, one.end_ms) && one.who == lane.who);
+            // If several things go on at once, the first one in the order of the phases has it.
+            let phase = path
+                .map(|one| one.phase)
+                .or_else(|| lane.pieces.iter().filter(|one| on(one.begin_ms, one.end_ms)).map(|one| one.phase).min());
+            line.push(match phase {
+                Some(phase) => {
+                    used.insert(phase);
+                    if path.is_some() { letter(phase).to_ascii_uppercase() } else { letter(phase) }
+                }
+                None if on(lane.begin_ms, lane.end_ms) => '.',
+                None => ' ',
+            });
+        }
+        let label: String = format!("{}{}", " ".repeat(lane.depth.min(6)), name(lane)).chars().take(22).collect();
+        lines.push(format!("{label:<22} |{line}|"));
+    }
+    if view.lanes.len() > LANES {
+        lines.push(format!("and {} agents more: they are in --json and in the dashboard", view.lanes.len() - LANES));
+    }
+    let end = say::time(view.length_ms);
+    lines.push(format!("{:<22}  0{end:>rest$}", "", rest = WIDE - 1));
+    let words: Vec<String> =
+        used.iter().map(|phase| format!("{} {}", letter(*phase), Phases::word(phase.metric()))).collect();
+    lines.push(format!("In capitals, the critical path. {}", words.join(", ")));
+    if view.left_out > 0 {
+        lines.push(format!("{} short pieces are not drawn", view.left_out));
+    }
+    lines
+}

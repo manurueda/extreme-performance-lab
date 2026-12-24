@@ -1,0 +1,338 @@
+//! What the program answers about labs whose numbers are known.
+
+mod common;
+
+use common::*;
+use lab_core::event::{Body, Event, Source};
+use lab_core::jsonl::Writer;
+use lab_core::run::{Dataset, Outcome};
+use lab_core::{Clock, SystemClock, clock::ManualClock};
+use std::time::Duration;
+
+/// Eight blocks where C takes half the time of A.
+fn half(experiment: &str) -> Vec<lab_core::run::RunRecord> {
+    let near = [0.97, 1.02, 1.0, 0.99, 1.03, 0.98, 1.01, 1.0];
+    let blocks = near.iter().enumerate();
+    blocks
+        .flat_map(|(block, near)| {
+            let name = |arm: &str| format!("{experiment}-{arm}-{block}");
+            let block = block as u32;
+            [
+                run(&name("a"), experiment, "A", block, 600_000.0 * near),
+                run(&name("c"), experiment, "C", block, 300_000.0 * near),
+            ]
+        })
+        .collect()
+}
+
+#[test]
+fn an_experiment_says_who_won_and_shows_every_failure() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    let lost = run("EXP-0001-a-late", "EXP-0001", "A", 8, 1.0);
+    runs.push(failed(lost, Outcome::Rejected { failed: vec!["hidden tests".into()] }));
+    write(&lab, &runs);
+
+    let answer = &lines(&lab, &["experiment", "EXP-0001", "--gate"], 0)[0];
+    let verdict = &answer["against"][0]["verdict"];
+    assert_eq!(verdict["answer"], "adopt", "{verdict:#}");
+    let speedup = verdict["comparison"]["speedup"]["estimate"].as_f64().unwrap();
+    assert!((speedup - 2.0).abs() < 1e-9, "{speedup}");
+    let baseline = &answer["arms"][0];
+    assert_eq!((baseline["side"]["accepted"].as_u64(), baseline["side"]["runs"].as_u64()), (Some(8), Some(9)));
+    // All that was spent, failures too: nine dollars for eight.
+    assert_eq!(baseline["side"]["cost_per_accepted_usd"]["known"], 1.125);
+    assert_eq!(baseline["tokens_per_accepted"]["known"], 2250.0);
+    let rmst = baseline["rmst_ms"]["known"].as_f64().unwrap();
+    assert!((rmst - (600_000.0 * 8.0 + 3_600_000.0) / 9.0).abs() < 1e-3, "{rmst}");
+
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("8 of 9") && text.contains("fails hidden tests"), "{text}");
+    assert!(text.contains("8 of 20 runs"), "a p95 needs 20 runs:\n{text}");
+    let markdown = said(&lab, &["experiment", "EXP-0001", "--markdown"], 0);
+    assert!(markdown.starts_with("## EXP-0001") && markdown.contains("|---|"), "{markdown}");
+}
+
+#[test]
+fn each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict() {
+    use lab_core::task::Split;
+    let (_folder, lab) = lab();
+    let four =
+        format!("{TWO_ARMS}[[arm]]\nname = \"D\"\n[[arm]]\nname = \"E\"\n[[arm]]\nname = \"B\"\nrole = \"current\"\n");
+    experiment(&lab, "EXP-0001", &four);
+    let mut runs = half("EXP-0001");
+    for run in &mut runs {
+        run.split = Some(Split::Development);
+    }
+    // In the tasks that were kept apart nothing is gained.
+    for (n, mut kept) in half("EXP-0001").into_iter().enumerate() {
+        kept.run_id = format!("kept-{n}").into();
+        kept.task = Some("EP-09".into());
+        kept.split = Some(Split::Reserved);
+        kept.tvc_ms = Some(600_000.0 + f64::from(kept.block));
+        runs.push(kept);
+    }
+    write(&lab, &runs);
+    // C is the only one that ran, and there are three that somebody proposes. B is how things are, and not one of them.
+    let answer = &lines(&lab, &["experiment", "EXP-0001", "--gate"], 1)[0];
+    let against = answer["against"].as_array().unwrap();
+    let said: Vec<_> = against.iter().map(|one| (one["split"].as_str(), one["verdict"]["answer"].as_str())).collect();
+    assert_eq!(said, [(Some("development"), Some("adopt")), (Some("reserved"), Some("reject"))]);
+    let confidence = against[0]["verdict"]["comparison"]["speedup"]["confidence"].as_f64().unwrap();
+    assert!((confidence - (1.0 - 0.05 / 3.0)).abs() < 1e-12, "{confidence}");
+    // Whoever asks for the two arms gets the same.
+    let two = &lines(&lab, &["compare", "EXP-0001/A", "EXP-0001/C"], 0)[0];
+    assert_eq!(two["verdicts"][0][1], against[0]["verdict"]);
+    assert_eq!(two["verdicts"][1][1], against[1]["verdict"]);
+    assert_eq!(lines(&lab, &["scoreboard"], 0)[0]["rows"][1]["answer"], "reject");
+}
+
+#[test]
+fn a_run_with_another_version_is_left_out_and_said() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    runs[3].environment.claude.as_mut().unwrap().version = Some("2.1.400".into());
+    write(&lab, &runs);
+    let answer = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let row = answer["results"].as_array().unwrap().iter().find(|row| row["run_id"] == "EXP-0001-c-1").unwrap();
+    assert_eq!(row["valid"], false);
+    assert!(row["left_out"][0].as_str().unwrap().contains("claude.version is 2.1.400"), "{row}");
+    assert_eq!(answer["arms"][1]["side"]["runs"], 7);
+
+    // If that is what the experiment is about, it counts.
+    let file = lab.experiments().join("EXP-0001.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("varies = [\"claude.version\"]\n{text}")).unwrap();
+    assert_eq!(lines(&lab, &["experiment", "EXP-0001"], 0)[0]["arms"][1]["side"]["runs"], 8);
+}
+
+#[test]
+fn numbers_of_different_kinds_are_never_together() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let real = half("EXP-0001");
+    let mut simulated = real.clone();
+    for run in &mut simulated {
+        run.run_id = format!("sim-{}", run.run_id).into();
+        run.dataset = Dataset::Simulated;
+        run.tvc_ms = Some(1.0);
+    }
+    write(&lab, &real);
+    write(&lab, &simulated);
+    said(&lab, &["demo"], 0);
+
+    for command in [vec!["experiment", "EXP-0001"], vec!["scoreboard"]] {
+        let answers = lines(&lab, &command, 0);
+        let kinds: Vec<&str> = answers.iter().map(|one| one["dataset"].as_str().unwrap()).collect();
+        assert!(kinds.starts_with(&["real", "simulated"]), "{kinds:?}");
+        assert_eq!(answers[0]["warning"], serde_json::Value::Null);
+        assert!(answers[1]["warning"].as_str().unwrap().starts_with("SIMULATED"));
+        let text = answers[0].to_string();
+        assert!(!text.contains("sim-") && !text.contains("demo-"));
+    }
+    let mixed = ask(&lab, &["compare", "EXP-0001-a-0", "sim-EXP-0001-a-0"]);
+    assert_eq!(mixed.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&mixed.stderr).contains("never compared"));
+
+    let metrics = said(&lab, &["metrics"], 0);
+    assert!(metrics.contains("cc_lab_tasks_total{dataset=\"real\",outcome=\"accepted\"} 16"), "{metrics}");
+    assert!(metrics.contains("arm=\"C\",bound=\"estimate\"} 2\n"), "{metrics}");
+    assert!(!metrics.contains("simulated") && !metrics.contains("EXP-DEMO"));
+}
+
+#[test]
+fn the_demo_says_that_it_is_invented_wherever_it_is() {
+    let (_folder, lab) = lab();
+    said(&lab, &["demo"], 0);
+    for command in [
+        &["scoreboard"][..],
+        &["experiment", "EXP-DEMO"],
+        &["run", "demo-breakdown"],
+        &["compare", "EXP-DEMO/baseline", "EXP-DEMO/candidate", "--dataset", "demo"],
+        &["compare", "demo-baseline-01", "demo-candidate-01"],
+        &["regressions", "--dataset", "demo"],
+    ] {
+        for style in [None, Some("--markdown")] {
+            let arguments: Vec<&str> = command.iter().copied().chain(style).collect();
+            let text = said(&lab, &arguments, 0);
+            assert!(text.contains("DEMO: these numbers are invented"), "{arguments:?}\n{text}");
+            // Every table says it too, for whoever copies only one.
+            let headings = text.lines().zip(text.lines().skip(1));
+            let bare = headings.filter(|(name, below)| {
+                let plain = below.len() > 2 && below.chars().all(|one| one == '-');
+                (plain || name.starts_with("### ")) && !name.contains("DEMO, INVENTED")
+            });
+            assert_eq!(bare.map(|(name, _)| name).collect::<Vec<_>>(), Vec::<&str>::new(), "{arguments:?}");
+        }
+    }
+    let run = said(&lab, &["run", "demo-breakdown"], 0);
+    for time in ["71.2 s", "29.4 s", "18.2 s", "12.1 s", "6.4 s", "3.1 s", "1.9 s", "500.0 ms", "142.8 s"] {
+        assert!(run.contains(time), "{time}\n{run}");
+    }
+    let board = said(&lab, &["scoreboard"], 0);
+    for part in ["31m 00s", "12m 40s", "2.45x", "9 of 10", "10 of 10", "48", "2,840/s"] {
+        assert!(board.contains(part), "{part}\n{board}");
+    }
+
+    said(&lab, &["demo", "--remove"], 0);
+    assert!(lab.run(&"demo-breakdown".into()).exists());
+    said(&lab, &["demo", "--remove", "--yes"], 0);
+    assert_eq!(std::fs::read_dir(lab.runs()).unwrap().count(), 0);
+    assert_eq!(said(&lab, &["scoreboard"], 0), "");
+}
+
+#[test]
+fn what_got_worse_is_told_apart_from_noise() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let near = [0.9, 1.1, 1.0, 0.95, 1.05, 0.98, 1.02, 1.0];
+    let mut runs = Vec::new();
+    for (n, near) in near.iter().chain(&near).enumerate() {
+        let after = n >= 8;
+        for (arm, slower) in [("A", 1.0), ("C", if after { 1.5 } else { 1.0 })] {
+            let mut run = run(&format!("{arm}-{n:02}"), "EXP-0001", arm, n as u32, 100_000.0 * near * slower);
+            if after {
+                run.environment.claude.as_mut().unwrap().version = Some("2.1.360".into());
+            }
+            runs.push(run);
+        }
+    }
+    // An arm that nobody measured with the new version.
+    runs.extend((0..3).map(|n| run(&format!("old-{n}"), "EXP-0002", "A", n, 5.0)));
+    write(&lab, &runs);
+
+    let answer = &lines(&lab, &["regressions"], 1)[0];
+    let change = |arm: &str| {
+        let histories = answer["histories"].as_array().unwrap();
+        let of = |one: &&serde_json::Value| one["experiment"] == "EXP-0001" && one["arm"] == arm;
+        histories.iter().find(of).unwrap()["eras"][1]["change"].clone()
+    };
+    assert_eq!(change("A")["verdict"], "cannot_tell", "{:#}", change("A"));
+    assert_eq!(change("C")["verdict"], "worse", "{:#}", change("C"));
+    let versions = &change("C")["versions"][0];
+    assert_eq!((versions["one"].as_str(), versions["other"].as_str()), (Some("2.1.358"), Some("2.1.360")));
+    let stale = answer["stale"].as_array().unwrap();
+    assert_eq!(stale.len(), 1, "{stale:?}");
+    assert_eq!(stale[0]["experiment"], "EXP-0002");
+
+    // Asked only about the system, nothing has changed, until somebody says that there is a new one.
+    let quiet = &lines(&lab, &["regressions", "--by", "os"], 0)[0];
+    assert_eq!((quiet["comparisons"].as_u64(), quiet["stale"].as_array().unwrap().len()), (Some(0), 0));
+    let new = &lines(&lab, &["regressions", "--by", "os", "--now", "os=another"], 0)[0];
+    assert_eq!(new["stale"].as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn a_factorial_finds_what_each_factor_does() {
+    let (_folder, lab) = lab();
+    let factors = r#"
+        [[factor]]
+        name = "shell"
+        levels = [{ name = "zsh" }, { name = "bare" }]
+        [[factor]]
+        name = "cache"
+        levels = [{ name = "none" }, { name = "shared" }]
+    "#;
+    experiment(&lab, "EXP-0003", factors);
+    let mut runs = Vec::new();
+    for block in 0..6 {
+        // The shell takes a fifth off, the cache a half, and both together as much as each promises.
+        for (arm, times) in [("zsh + none", 1.0), ("zsh + shared", 0.5), ("bare + none", 0.8), ("bare + shared", 0.4)] {
+            let luck = 1.0 + 0.01 * f64::from(block);
+            let name = format!("f-{block}-{}", arm.replace([' ', '+'], ""));
+            runs.push(run(&name, "EXP-0003", arm, block, 100_000.0 * times * luck));
+        }
+    }
+    write(&lab, &runs);
+    let answer = &lines(&lab, &["factorial", "EXP-0003"], 0)[0];
+    let effect = |name: &str| {
+        let effects = answer["effects"].as_array().unwrap();
+        let found = effects.iter().find(|one| one["name"] == name).unwrap_or_else(|| panic!("{name}: {answer:#}"));
+        (found["effect"]["ratio"]["estimate"].as_f64().unwrap(), found["better"].as_bool())
+    };
+    let (shell, better) = effect("shell = bare");
+    assert!((shell - 0.8).abs() < 1e-9 && better == Some(true));
+    assert!((effect("cache = shared").0 - 0.5).abs() < 1e-9);
+    assert!((effect("shell = bare and cache = shared").0 - 1.0).abs() < 1e-9);
+    assert!(said(&lab, &["factorial", "EXP-0003"], 0).contains("bare + shared"));
+    said(&lab, &["factorial", "EXP-DEMO"], 2);
+}
+
+#[test]
+fn a_run_that_goes_on_can_be_looked_at() {
+    let (_folder, lab) = lab();
+    let folder = lab.run(&"r-live".into());
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut out = Writer::open(folder.join("events.jsonl")).unwrap();
+    let start = SystemClock.now();
+    out.write(&Event::new(start, Source::Harness, Body::PromptSent)).unwrap();
+    let asked = Event::new(start.plus(Duration::from_secs(1)), Source::Sim, Body::RequestStarted { model: None });
+    out.write(&asked).unwrap();
+    let answer = &lines(&lab, &["run", "r-live"], 0)[0];
+    assert_eq!(answer["goes_on"], true);
+    assert_eq!(answer["dataset"], "simulated");
+    assert!(answer["notes"][0].as_str().unwrap().contains("nobody has accepted"));
+    said(&lab, &["run", "r-dead"], 2);
+}
+
+#[test]
+fn a_run_says_why_it_does_not_know() {
+    let (_folder, lab) = lab();
+    let mut late = run("r-1", "EXP-0009", "A", 0, 5.0);
+    late.usage = lab_core::Observed::unknown("the stream broke");
+    write(&lab, &[failed(late, Outcome::TimedOut)]);
+    let text = said(&lab, &["run", "last"], 0);
+    assert!(text.contains("the stream broke") && text.contains("the work was not accepted: timed out"), "{text}");
+    assert!(text.contains("there is no timeline"), "{text}");
+}
+
+#[test]
+fn nothing_is_deleted_or_put_away_until_somebody_says_yes() {
+    let (_folder, lab) = lab();
+    let mut old = run("r-old", "EXP-0001", "A", 0, 5.0);
+    old.started.utc = "2020-01-01T00:00:00Z".parse().unwrap();
+    let mut new = run("r-new", "EXP-0001", "A", 0, 5.0);
+    new.started = SystemClock.now();
+    write(&lab, &[old, new]);
+    let event = Event::new(ManualClock::new().now(), Source::Harness, Body::PromptSent);
+    for name in ["r-old", "r-new"] {
+        Writer::open(lab.run(&name.into()).join("events.jsonl")).unwrap().write(&event).unwrap();
+    }
+    let events = |name: &str| lab.run(&name.into()).join("events.jsonl").exists();
+
+    // Without anybody who could open it again, nothing is put away.
+    said(&lab, &["archive"], 2);
+    let key = "age1lvyvwawkr0mcnnnncaghunadrqkmuf9e6507x9y920xxpp866cnql7dp2z";
+    std::fs::write(lab.root().join("lab.toml"), format!("encrypt_to = [\"{key}\"]\n")).unwrap();
+    let plan = &lines(&lab, &["archive", "r-new"], 0)[0];
+    assert_eq!(plan["goes"], serde_json::json!(["r-new"]));
+    assert!(events("r-new"));
+    said(&lab, &["archive", "r-new", "--yes"], 0);
+    assert!(!events("r-new") && lab.run(&"r-new".into()).join("events.jsonl.age").exists());
+
+    let plan = &lines(&lab, &["prune"], 0)[0];
+    assert_eq!((plan["goes"].as_array().unwrap().len(), &plan["deleted"]), (1, &serde_json::Value::Null));
+    assert!(events("r-old"));
+    said(&lab, &["prune", "--yes"], 0);
+    assert!(!lab.run(&"r-old".into()).exists() && lab.run(&"r-new".into()).exists());
+}
+
+#[test]
+fn a_damaged_record_is_said_and_the_rest_goes_on() {
+    let (_folder, lab) = lab();
+    write(&lab, &half("EXP-0001"));
+    let broken = lab.run(&"r-broken".into());
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("run.json"), "{\"v\": 1").unwrap();
+    assert!(said(&lab, &["import"], 1).contains("r-broken"));
+    let output = ask(&lab, &["scoreboard"]);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("r-broken"));
+    // The lab does not have the experiment, so nobody can say who won.
+    let answer = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    assert_eq!(answer["against"].as_array().unwrap().len(), 0);
+    assert_eq!(answer["arms"].as_array().unwrap().len(), 2);
+    said(&lab, &["experiment", "EXP-0404"], 2);
+}

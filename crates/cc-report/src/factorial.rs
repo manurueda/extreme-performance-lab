@@ -1,0 +1,211 @@
+//! What each factor of an experiment does, and what two of them do together that each alone does not.
+
+use crate::doc::{Doc, Table};
+use crate::experiment::{ExperimentReport, reports};
+use crate::say;
+use anyhow::{Context, Result, bail};
+use lab_core::ExperimentId;
+use lab_core::experiment::Role;
+use lab_core::run::Dataset;
+use lab_stats::effects::{Effect, Observation, effects};
+use lab_stats::{Bootstrap, design};
+use lab_store::Store;
+use serde::Serialize;
+
+/// What a factorial says.
+#[derive(Debug, Clone, Serialize)]
+pub struct Factorial {
+    /// The experiment.
+    pub id: ExperimentId,
+    /// Where the numbers come from.
+    pub dataset: Dataset,
+    /// The metric.
+    pub metric: String,
+    /// The factors and their levels. The first one of each is the usual one.
+    pub factors: Vec<(String, Vec<String>)>,
+    /// What each level does, and what they do together.
+    pub effects: Vec<Named>,
+    /// Why there are no effects, if there are none.
+    pub why_not: Option<String>,
+    /// What else has to be known.
+    pub notes: Vec<String>,
+    /// Every combination, with its failures.
+    pub report: ExperimentReport,
+}
+
+/// An effect with its names.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Named {
+    /// Such as `shell = zsh -f`, or two of them with `and` in between.
+    pub name: String,
+    /// Whether it is what two or more do together, and not what one does.
+    pub interaction: bool,
+    /// The numbers.
+    pub effect: Effect,
+    /// Whether it surely is better, or surely worse. Nothing if these runs cannot tell. Of what several do together it
+    /// says whether together they do more than each one promises.
+    pub better: Option<bool>,
+}
+
+/// Works it out, with the interactions of up to `together` factors.
+pub fn factorial(
+    store: &Store,
+    id: &ExperimentId,
+    dataset: Dataset,
+    metric: Option<&str>,
+    together: usize,
+    bootstrap: &Bootstrap,
+) -> Result<Factorial> {
+    let definition = crate::experiment::definition(store, id)?
+        .with_context(|| format!("`{id}` is not in the folder of experiments"))?;
+    if definition.factors.is_empty() {
+        bail!("`{id}` has no factors: `cc-report experiment {id}` compares its arms");
+    }
+    let report =
+        reports(store, id, &[dataset], metric, bootstrap)?.pop().context("an experiment that is there has a report")?;
+    let arms = design::arms(&definition)?;
+    let accepted = report.results.iter().filter(|run| run.valid && run.outcome == "accepted");
+    let observations: Vec<Observation> = accepted
+        .filter_map(|run| {
+            let levels = arms.iter().find(|one| one.arm.name == run.arm)?.levels.clone();
+            Some(Observation {
+                levels,
+                task: run.task.clone(),
+                block: run.block,
+                value: *run.values.get(&report.metric)?,
+            })
+        })
+        .collect();
+    let levels: Vec<usize> = definition.factors.iter().map(|factor| factor.levels.len()).collect();
+    let more = report.more_is_better;
+    let bootstrap = bootstrap.with_confidence(definition.decision.confidence);
+    let (found, why_not) = match effects(&levels, &observations, together, &bootstrap) {
+        Ok(found) => (found, None),
+        Err(problem) => (Vec::new(), Some(problem.to_string())),
+    };
+    let named = found
+        .into_iter()
+        .map(|effect| {
+            let names: Vec<String> = effect
+                .of
+                .iter()
+                .map(|&(factor, level)| {
+                    let factor = &definition.factors[factor];
+                    format!("{} = {}", factor.name, factor.levels[level].name)
+                })
+                .collect();
+            let up = match (effect.ratio.low > 1.0, effect.ratio.high < 1.0) {
+                (true, _) => Some(true),
+                (_, true) => Some(false),
+                _ => None,
+            };
+            Named {
+                name: names.join(" and "),
+                interaction: effect.of.len() > 1,
+                better: up.zip(more).map(|(up, more)| up == more),
+                effect,
+            }
+        })
+        .collect::<Vec<_>>();
+
+    let mut notes = Vec::new();
+    let failed: usize = report.arms.iter().map(|arm| arm.side.runs - arm.side.accepted).sum();
+    if failed > 0 {
+        notes.push(format!("not accepted, and so in no effect: {}. They are below", say::many(failed, "run")));
+    }
+    if named.iter().any(|one| one.interaction && one.better.is_some()) {
+        notes.push(
+            "some factors touch each other, so what each one does alone cannot be multiplied: only a combination that \
+             was measured counts"
+                .to_owned(),
+        );
+    }
+    if named.len() > 1 {
+        notes.push(format!(
+            "of {} effects some can look sure by luck: whoever picks one has to confirm it",
+            named.len()
+        ));
+    }
+    if let Some(best) = best(&report) {
+        notes.push(format!(
+            "the best combination that was measured is `{best}`. Confirm it in tasks that were kept apart before \
+             believing it"
+        ));
+    }
+    Ok(Factorial {
+        id: id.clone(),
+        dataset,
+        metric: report.metric.clone(),
+        factors: definition
+            .factors
+            .iter()
+            .map(|factor| (factor.name.clone(), factor.levels.iter().map(|level| level.name.clone()).collect()))
+            .collect(),
+        effects: named,
+        why_not,
+        notes,
+        report,
+    })
+}
+
+/// The combination that is the most times better than the baseline, if one is better.
+fn best(report: &ExperimentReport) -> Option<String> {
+    let speedups = report.arms.iter().filter_map(|arm| {
+        let speedup = report.verdict_of(&arm.name)?.comparison.speedup?;
+        (speedup.estimate > 1.0).then_some((speedup.estimate, &arm.name))
+    });
+    speedups.max_by(|one, other| one.0.total_cmp(&other.0)).map(|(_, arm)| arm.clone())
+}
+
+impl Factorial {
+    /// For people.
+    pub fn doc(&self) -> Doc {
+        let mut doc = Doc::new();
+        doc.title(say::heading(self.dataset, &format!("{}: what each factor does to {}", self.id, self.metric)));
+        if let Some(warning) = say::warning(self.dataset) {
+            doc.warning(warning);
+        }
+        let factors = self.factors.iter().map(|(name, levels)| format!("{name}: {}", levels.join(", ")));
+        doc.list(factors.collect());
+        if let Some(why) = &self.why_not {
+            doc.text(format!("There are no effects: {why}"));
+        }
+        for (interaction, name) in [(false, "Each one alone"), (true, "What they do together beyond that")] {
+            let mut table = Table::new(&["factor", "times the metric", "what it means"]);
+            for one in self.effects.iter().filter(|one| one.interaction == interaction) {
+                let means = match (one.better, interaction) {
+                    (Some(true), false) => "better",
+                    (Some(false), false) => "worse",
+                    (Some(true), true) => "together, better than each one promises",
+                    (Some(false), true) => "together, worse than each one promises",
+                    (None, _) => "these runs cannot tell",
+                };
+                table.row(vec![
+                    one.name.clone(),
+                    say::interval(Some(&one.effect.ratio), |value| format!("{value:.3}x")),
+                    means.to_owned(),
+                ]);
+            }
+            doc.table(&say::heading(self.dataset, name), table);
+        }
+        doc.list(self.notes.clone());
+        let mut table = Table::new(&["combination", ">accepted", ">median", "times better"]);
+        for arm in &self.report.arms {
+            let speedup = self.report.verdict_of(&arm.name).and_then(|verdict| verdict.comparison.speedup);
+            table.row(vec![
+                arm.name.clone(),
+                format!("{} of {}", arm.side.accepted, arm.side.runs),
+                arm.side
+                    .summary
+                    .as_ref()
+                    .map_or_else(|| say::UNKNOWN.to_owned(), |one| say::number(&self.metric, one.median)),
+                match arm.role {
+                    Some(Role::Baseline) => "the baseline".to_owned(),
+                    _ => say::interval(speedup.as_ref(), say::times),
+                },
+            ]);
+        }
+        doc.table(&say::heading(self.dataset, "Every combination"), table);
+        doc
+    }
+}
