@@ -57,7 +57,7 @@ async fn lists_have_pages_and_an_end() {
     for era in [Era::Modern, Era::Legacy] {
         let whole = Client::start(&server(&[]), &only(era)).await.unwrap();
         let expected = whole.tools().await.unwrap();
-        assert!(expected.oddities.is_empty() && expected.tools.len() == 12, "{expected:?}");
+        assert!(expected.oddities.is_empty() && expected.tools.len() == 13, "{expected:?}");
         let pages = Client::start(&server(&["--page", "5"]), &only(era)).await.unwrap();
         assert_eq!(pages.tools().await.unwrap().tools, expected.tools);
     }
@@ -171,7 +171,7 @@ async fn over_http_it_is_the_same() {
         let client = Client::connect(&at(&web.url, &[]), &options()).await.unwrap();
         assert_eq!(client.hello.era, era, "{faults:?}");
         let tools = client.tools().await.unwrap();
-        assert_eq!(tools.tools.len(), 12, "{faults:?}");
+        assert_eq!(tools.tools.len(), 13, "{faults:?}");
         // Its parameter goes in a header too, and this one does not fit in one as it is.
         let real = tools.tools.iter().find(|tool| tool.name == "echo").unwrap();
         for text in ["plain", " ñ\n"] {

@@ -53,7 +53,7 @@ fn a_catalog_starts_only_what_it_may() {
         (&two["era"], &two["name"], &two["ending"]),
         (&json!("modern"), &json!("test-server"), &json!("by_itself"))
     );
-    assert_eq!(two["tools"].as_array().unwrap().len(), 12);
+    assert_eq!(two["tools"].as_array().unwrap().len(), 13);
     assert_eq!(two["tools"][0]["effects"]["read_only"], true);
     assert!(two["tools_tokens"].as_u64().unwrap() > 50);
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "started\n");
@@ -157,7 +157,7 @@ fn one_in_place_of_another() {
     let (code, same) = compare("one", "two", &cases);
     assert_eq!((code, &same["verdict"]), (Some(1), &json!("not_proven")), "{same}");
     assert!(same["cases"].as_array().unwrap().iter().all(|case| case["same"] == true), "{same}");
-    assert_eq!(same["untried"].as_array().unwrap().len(), 9);
+    assert_eq!(same["untried"].as_array().unwrap().len(), 10);
     // With one of the old age, both speak the old one.
     assert_eq!(compare("one", "old", &cases).1["version"], "2025-11-25");
 

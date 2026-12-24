@@ -130,6 +130,13 @@ impl Service for TestServer {
             tool("fails", "Fails.", json!({"how": {"enum": ["tool", "protocol"]}}), &[], reads.clone()),
             tool("log", "Says something in the log.", json!({}), &[], reads),
             tool("write", "Writes a line.", json!({"text": {"type": "string"}}), &["text"], writes),
+            tool(
+                "touch",
+                "Says that a resource is another now.",
+                json!({"uri": {"type": "string"}}),
+                &["uri"],
+                json!({}),
+            ),
             tool("change", "Has one tool more from now on.", json!({}), &[], json!({"idempotentHint": true})),
             json!({"name": "die", "description": "Ends.", "inputSchema": {"type": "object"}}),
         ];
@@ -152,6 +159,16 @@ impl Service for TestServer {
             tools.push(json!({"name": "new", "inputSchema": {"type": "object"}}));
         }
         tools
+    }
+
+    fn other(&self, method: &str, params: &serde_json::Map<String, Value>, era: Era) -> Option<Value> {
+        let what = match method {
+            "resources/subscribe" => "wants",
+            "resources/unsubscribe" => "does not want",
+            _ => return None,
+        };
+        let uri = params.get("uri").and_then(Value::as_str).unwrap_or_default();
+        self.write(&format!("{what} {uri}")).ok().filter(|()| era == Era::Legacy).map(|()| json!({}))
     }
 
     async fn call(&self, call: Call) -> Result<Value, Failure> {
@@ -214,6 +231,11 @@ impl Service for TestServer {
                 Ok(()) => structured(&json!({"written": text})),
                 Err(problem) => failed(&problem.to_string()),
             },
+            "touch" => {
+                let params = json!({"uri": call.arguments["uri"]});
+                call.peer.notify("notifications/resources/updated", params).await;
+                structured(&json!({}))
+            }
             "change" => {
                 self.changed.store(true, Ordering::Relaxed);
                 call.peer.tools_changed().await;

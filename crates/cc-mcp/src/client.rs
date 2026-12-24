@@ -133,7 +133,7 @@ pub struct Hello {
 }
 
 enum Link {
-    Stdio(Stdio),
+    Stdio(Box<Stdio>),
     Http(Box<Http>),
 }
 
@@ -319,7 +319,7 @@ impl Client {
         let new = |era| {
             let heard: Arc<Mutex<BTreeMap<String, u64>>> = Arc::default();
             let started = Instant::now();
-            let mut client = Self::with(Link::Stdio(Stdio::start(start, era, heard.clone())?), options);
+            let mut client = Self::with(Link::Stdio(Box::new(Stdio::start(start, era, heard.clone())?)), options);
             client.heard = heard;
             Ok::<_, Problem>((client, started))
         };
@@ -643,7 +643,8 @@ impl Client {
     /// Ends it as it should be ended. For a program, how it took that.
     pub async fn close(self) -> Option<Ending> {
         match self.link {
-            Link::Stdio(Stdio { process, input, .. }) => {
+            Link::Stdio(stdio) => {
+                let Stdio { process, input, .. } = *stdio;
                 drop(input);
                 Some(process.stop().await)
             }

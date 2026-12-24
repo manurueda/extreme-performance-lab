@@ -330,16 +330,16 @@ fn expand(text: &str, variable: &dyn Fn(&str) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("${") {
-        out.push_str(&rest[..at]);
         let inside = &rest[at + 2..];
         let Some(end) = inside.find('}') else { break };
+        out.push_str(&rest[..at]);
         let (name, instead) = match inside[..end].split_once(":-") {
             Some((name, instead)) => (name, Some(instead)),
             None => (&inside[..end], None),
         };
         let good = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
         match (good, instead) {
-            (true, Some(instead)) => out.push_str(&variable_or(variable, name, instead)),
+            (true, Some(instead)) => out.push_str(&variable(name).unwrap_or_else(|| instead.to_owned())),
             (true, None) => match variable(name) {
                 Some(value) => out.push_str(&value),
                 None => out.push_str(&rest[at..at + end + 3]),
@@ -349,10 +349,6 @@ fn expand(text: &str, variable: &dyn Fn(&str) -> Option<String>) -> String {
         rest = &inside[end + 1..];
     }
     out + rest
-}
-
-fn variable_or(variable: &dyn Fn(&str) -> Option<String>, name: &str, instead: &str) -> String {
-    variable(name).unwrap_or_else(|| instead.to_owned())
 }
 
 #[cfg(test)]

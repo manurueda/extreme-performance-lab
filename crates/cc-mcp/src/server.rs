@@ -35,6 +35,10 @@ pub trait Service: Send + Sync + 'static {
     fn changes(&self) -> bool {
         false
     }
+    /// The answer to a request that is not about tools. Nothing if it does not know it.
+    fn other(&self, _method: &str, _params: &Map<String, Value>, _era: Era) -> Option<Value> {
+        None
+    }
     /// Uses a tool. The answer is a `CallToolResult`.
     fn call(&self, call: Call) -> impl Future<Output = Result<Value, Failure>> + Send;
 }
@@ -370,7 +374,10 @@ fn decide(service: &impl Service, eras: Eras, peer: &Peer, id: &Id, message: &Me
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             Ok(First::Call(Box::new(Call { name, arguments, params, era, peer: peer.clone() })))
         }
-        _ => unknown(),
+        _ => match service.other(method, &params, era) {
+            Some(value) => answer(era, value),
+            None => unknown(),
+        },
     }
 }
 

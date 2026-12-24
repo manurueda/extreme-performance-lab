@@ -159,7 +159,7 @@ async fn a_server_that_dies_comes_back() {
         }
         // Nobody had to begin again.
         assert_eq!(say(&one, "echo", json!({"text": "a"})).await["text"], "a");
-        assert_eq!(other.tools().await.unwrap().tools.len(), 12);
+        assert_eq!(other.tools().await.unwrap().tools.len(), 13);
     }
     let status = lab.status().await;
     assert_eq!(status.servers.iter().map(|one| one.starts).collect::<Vec<_>>(), [2, 2]);
@@ -362,4 +362,46 @@ async fn it_ends_with_its_servers() {
     until("its server has gone", || rustix::process::test_kill_process(pid).is_err()).await;
     let after = client.call(&tool("echo"), &json!({}), Duration::from_secs(20)).await;
     assert!(after.is_err());
+}
+
+#[tokio::test]
+async fn a_resource_is_told_to_whoever_wants_it() {
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("log");
+    let mut lab = Lab::new(&[("docs", &["--writes-to", file.to_str().unwrap()], "")]);
+    lab.daemon().await;
+    let mut all = Vec::new();
+    for _ in 0..3 {
+        let mut one = Raw::new(&lab.shim("docs", &[]));
+        one.begin(json!({})).await;
+        all.push(one);
+    }
+    let about = async |one: &mut Raw, method: &str| {
+        one.send(json!({"jsonrpc": "2.0", "id": 5, "method": method, "params": {"uri": "a:b"}})).await;
+        assert_eq!(one.answer().await.0["result"], json!({}));
+    };
+    about(&mut all[0], "resources/subscribe").await;
+    about(&mut all[1], "resources/subscribe").await;
+    let log = || std::fs::read_to_string(&file).unwrap();
+    assert_eq!(log(), "started\nwants a:b\n", "the server only has to hear it once");
+
+    all[2].call(1, "touch", json!({"uri": "a:b"})).await;
+    assert!(all[2].answer().await.1.is_empty());
+    for one in &mut all[..2] {
+        let told = one.next().await;
+        assert_eq!(
+            (&told["method"], &told["params"]["uri"]),
+            (&json!("notifications/resources/updated"), &json!("a:b"))
+        );
+    }
+    about(&mut all[0], "resources/unsubscribe").await;
+    assert_eq!(log().lines().count(), 2, "one still wants it");
+
+    // Another process has to hear it again, because it does not know.
+    all[2].call(2, "die", json!({})).await;
+    assert_eq!(all[2].answer().await.0["error"]["code"], -31001);
+    until("the next one knows", || log() == "started\nwants a:b\nstarted\nwants a:b\n").await;
+    // The last one that wants it goes without a word.
+    drop(all.remove(1));
+    until("nobody wants it", || log().ends_with("does not want a:b\n")).await;
 }
