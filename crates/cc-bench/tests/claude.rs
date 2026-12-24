@@ -9,6 +9,7 @@ use lab_core::run::{Dataset, Outcome, RunRecord};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -181,7 +182,9 @@ fn work_that_is_right_has_a_time_and_work_that_is_wrong_has_none() {
         assert!(record.first_delivery_ms.unwrap() > 0.0 && record.validation_ms.unwrap() > 0.0);
         let setup = record.environment.claude.as_ref().unwrap();
         assert_eq!((setup.version.as_deref(), setup.mode.as_deref()), (Some("2.1.358"), Some("headless")));
+        // Its record knows the stream, which is not there any more.
         assert!(record.files.contains_key("claude.stream.jsonl"), "{:?}", record.files);
+        assert!(record.gone["claude.stream.jsonl"] > 0 && !record.gone.contains_key("work.patch"), "{:?}", record.gone);
         // What was hidden is not in what was made.
         let patch = lab.file_of(record, "work.patch");
         assert!(patch.contains("-bye") && !patch.contains("tests/hello.sh"), "{patch}");
@@ -392,7 +395,7 @@ fn in_a_terminal_it_is_another_variant() {
     let lab = lab(&["good", "wrong"], &workload(", mode = \"interactive\"", "", 1));
     let (_, plan, _) = lab.bench(&["plan", "EXP-0001", "--limit-usd", "3"]);
     assert!(plan.contains("3.00 USD at most") && plan.contains("only looked at between runs"), "{plan}");
-    assert_eq!(lab.bench(&PAY).0, Some(0));
+    assert_eq!(lab.bench(&[&PAY[..], &["--keep-conversation"]].concat()).0, Some(0));
     let records = lab.records();
     let good = of(&records, "good");
     assert_eq!(good.outcome, Outcome::Accepted);
@@ -518,4 +521,156 @@ fn ctrl_c_ends_the_run_and_it_can_go_on() {
     assert!(!of(&records, "late").valid());
     let (_, said, _) = lab.bench(&["run", "EXP-0001", "--spend", "--limit-usd", "9", "--resume", "--only", "good"]);
     assert!(said.contains("1 runs, 1 accepted") || said.contains("0 runs, 0 accepted, and 1"), "{said}");
+}
+
+/// Words that are in no other place of the lab than what somebody says to Claude Code, what it answers, what it writes as
+/// an error and what a check prints.
+const WORDS: [&str; 4] = ["quetzal-asked", "axolotl-answered", "tapir-complained", "ocelot-checked"];
+
+/// A lab where all of them are said, and what Claude Code makes has none.
+fn talkative(arms: &[&str], more: &str) -> Lab {
+    let lab = lab(arms, more);
+    let [asked, answered, complained, checked] = WORDS;
+    lab.write("fixtures/ep-90/prompt.md", &format!("Make hello.txt say hello. {asked}"));
+    lab.write("fixtures/ep-90/hidden/tests/hello.sh", &format!("echo {checked}; test \"$(cat hello.txt)\" = hello\n"));
+    let text = STAND_IN
+        .replace("Done.", &format!("Done, {answered}."))
+        .replace("printf '> Yes, I trust this folder", &format!("printf '{answered} > Yes, I trust this folder"))
+        .replace("case \"$DOES\" in\n", &format!("echo {complained} >&2\ncase \"$DOES\" in\n"))
+        .replace(
+            "sleep 600 ;;\n  crash",
+            "echo $$ > \"$SAW/sleeps\"; echo '\"'$prompt'\"'; exec sleep 600 ;;\n  crash",
+        );
+    assert!(text.contains("exec sleep") && text.matches(answered).count() == 3 && text.contains(complained));
+    lab.write("claude", &text);
+    lab
+}
+
+/// The files of a folder that have one of these words.
+fn say(folder: &Path, words: &[&str]) -> Vec<String> {
+    let files = cc_bench::files::walk(folder).unwrap().into_iter().filter(|entry| entry.is.is_file());
+    let says = |path: &Path| {
+        let bytes = fs::read(folder.join(path)).unwrap();
+        words.iter().any(|word| bytes.windows(word.len()).any(|part| part == word.as_bytes()))
+    };
+    files.filter(|entry| says(&entry.path)).map(|entry| entry.path.to_string_lossy().into_owned()).collect()
+}
+
+#[test]
+fn nothing_that_was_said_outlives_a_run() {
+    for mode in ["", ", mode = \"interactive\""] {
+        let lab = talkative(&["good", "wrong"], &workload(mode, "", 1));
+        assert_eq!(lab.bench(&PAY).0, Some(0));
+        let records = lab.records();
+        assert_eq!(records.len(), 2);
+        assert_eq!(say(&lab.path().join("data"), &WORDS), Vec::<String>::new());
+        for record in &records {
+            let folder = lab.folder_of(record);
+            assert!(record.gone.len() >= 2, "{:?}", record.gone);
+            for (name, bytes) in &record.gone {
+                assert!(!folder.join(name).exists() && record.files[name].len() == 64, "{name}");
+                assert!(*bytes > 0 || !name.contains("stream"), "{name}");
+            }
+            // What was made is there, for whoever reviews it, and so is everything else that the record has.
+            assert!(folder.join("work.patch").is_file() && !folder.join("stays.txt").exists());
+            for name in record.files.keys().filter(|name| !record.gone.contains_key(*name)) {
+                assert!(folder.join(name).is_file(), "{name}");
+            }
+        }
+        // The folders outside of the lab went by themselves, and nobody has to look for them.
+        assert_eq!(fs::read_to_string(lab.path().join("data/scratch.jsonl")).unwrap(), "");
+    }
+}
+
+#[test]
+fn whoever_looks_for_a_problem_keeps_what_was_said() {
+    let flag = [&PAY[..], &["--keep-conversation"]].concat();
+    for (config, words) in [("", &flag[..]), ("[keep]\nconversation = true\n", &PAY[..])] {
+        let lab = talkative(&["good", "crash"], &workload("", "", 1));
+        lab.write("lab.toml", config);
+        assert_eq!(lab.bench(words).0, Some(0));
+        let records = lab.records();
+        assert!(records.iter().all(|record| record.gone.is_empty()), "{records:?}");
+        let good = lab.folder_of(of(&records, "good"));
+        for word in &WORDS[1..] {
+            assert!(!say(&good, &[word]).is_empty(), "{word}");
+        }
+        assert!(!good.join("stays.txt").exists());
+        // Nor does the next one take it away.
+        assert_eq!(lab.bench(&[&PAY[..], &["--resume"]].concat()).0, Some(0));
+        assert!(good.join("claude.stream.jsonl").is_file());
+    }
+
+    // Whoever did not ask hears how, if something failed that is not the work.
+    let lab = talkative(&["good", "crash", "wrong"], &workload("", "", 1));
+    let (_, _, said) = lab.bench(&PAY);
+    assert_eq!(said.matches("--keep-conversation").count(), 1, "{said}");
+}
+
+#[expect(deprecated, reason = "the keys that people have")]
+#[test]
+fn if_somebody_can_open_it_what_was_said_is_encrypted() {
+    use age::secrecy::ExposeSecret;
+    let key = age::x25519::Identity::generate();
+    let lab = talkative(&["good", "crash"], &workload("", "", 1));
+    lab.write("lab.toml", "encrypt_to = [\"age1nonsense\"]\n");
+    let (code, _, why) = lab.bench(&PAY);
+    assert!(code == Some(2) && why.contains("not a public key"), "{why}");
+    assert!(lab.records().is_empty() && saw(&lab, "arguments.").is_empty());
+
+    lab.write("lab.toml", &format!("encrypt_to = [\"{}\"]\n", key.to_public()));
+    let (code, _, said) = lab.bench(&PAY);
+    assert!(code == Some(0) && said.contains("NAME.age"), "{said}");
+    assert_eq!(say(&lab.path().join("data"), &WORDS[..2]), Vec::<String>::new());
+    let records = lab.records();
+    let good = of(&records, "good");
+    let folder = lab.folder_of(good);
+    assert!(folder.join("events.jsonl").is_file() && folder.join("work.patch").is_file());
+    let here = lab_core::lab::Lab::open(lab.path()).unwrap();
+    for name in good.gone.keys() {
+        let (sealed, mut out) = (format!("{name}.age"), Vec::new());
+        let secret = key.to_string();
+        let hash = lab_store::away::take_out(&here, &good.run_id, sealed.as_ref(), secret.expose_secret(), &mut out);
+        assert_eq!(hash.unwrap(), good.files[name]);
+        assert_eq!(out.len() as u64, good.gone[name]);
+        assert!(!folder.join(name).exists());
+        assert!(name != "claude.stream.jsonl" || String::from_utf8(out).unwrap().contains(WORDS[1]));
+    }
+}
+
+#[test]
+fn what_a_program_that_was_killed_left_goes_with_the_next_run() {
+    let lab = talkative(&["late", "good"], &workload("", "", 1));
+    let outside = tempfile::tempdir().unwrap();
+    let words = [&PAY[..], &["--work", outside.path().to_str().unwrap(), "--resume"]].concat();
+    let mut command = lab.command(&[&words[..], &["--only", "late"]].concat());
+    let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let runs = lab.path().join("data/runs");
+    let until = Instant::now() + Duration::from_secs(60);
+    let said = || {
+        let folder = fs::read_dir(&runs).ok()?.next()?.ok()?.path();
+        fs::read_to_string(folder.join("claude.stream.jsonl")).ok()
+    };
+    while !said().is_some_and(|text| text.contains(WORDS[0])) {
+        assert!(Instant::now() < until, "it never began");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // While it runs, nobody else touches it.
+    let (code, _, why) = lab.bench(&words);
+    assert!(code == Some(2) && why.contains("another experiment is running"), "{why}");
+    child.kill().unwrap();
+    child.wait().unwrap();
+    // On a Mac nobody ends whoever it had started.
+    let _ = std::process::Command::new("kill").args(["-KILL", saw(&lab, "sleeps").trim()]).output();
+    let left = fs::read_dir(&runs).unwrap().next().unwrap().unwrap().path();
+    let stream = fs::read(left.join("claude.stream.jsonl")).unwrap();
+    assert!(!say(&left, &WORDS).is_empty() && fs::read_dir(outside.path()).unwrap().count() > 0);
+
+    assert_eq!(lab.bench(&[&words[..], &["--only", "good"]].concat()).0, Some(0));
+    assert_eq!(say(&lab.path().join("data"), &WORDS), Vec::<String>::new());
+    assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 0);
+    let gone = lab_core::jsonl::read_all::<lab_store::conversation::Gone>(&left.join("gone.jsonl")).unwrap().0;
+    let of_stream = gone.iter().find(|one| one.name == "claude.stream.jsonl").unwrap();
+    assert_eq!((of_stream.bytes, &of_stream.sha256), (stream.len() as u64, &lab_core::private::sha256(&stream)));
+    assert!(left.join("events.jsonl").is_file());
 }

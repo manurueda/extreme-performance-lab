@@ -365,6 +365,9 @@ fn a_raw_result_that_somebody_changed_stops_it() {
     place.good(&["propose", "EXP-0001"]);
     place.measure("h-1", 0.5, |run| {
         run.files.insert("out.txt".into(), lab_core::private::sha256(b"one"));
+        // This one went when the run ended, and nobody calls that a change.
+        run.files.insert("claude.stream.jsonl".into(), lab_core::private::sha256(b"said"));
+        run.gone.insert("claude.stream.jsonl".into(), 4);
         write(
             &place.lab.run(&run.run_id).join("out.txt"),
             if run.arm == "A" && run.block == 3 { "two" } else { "one" },
@@ -372,7 +375,38 @@ fn a_raw_result_that_somebody_changed_stops_it() {
     });
     let (code, text) = place.run(&["baseline", "EXP-0001"]);
     assert_eq!(code, 1);
-    assert!(text.contains("out.txt was changed after the run"), "{text}");
+    assert!(text.contains("out.txt was changed after the run") && !text.contains("claude.stream.jsonl"), "{text}");
+}
+
+#[test]
+fn an_incident_is_written_down_and_listed() {
+    let place = place();
+    assert!(place.good(&["incident", "list"]).contains("nobody has written"));
+    let late = ["--from", "2026-12-24T12:00:00Z", "--to", "2026-12-24T14:00:00+01:00", "it was \"slow\""];
+    place.good(&[&["incident", "add"][..], &late].concat());
+    let early = ["--from", "2026-12-23 10:00", "--to", "2026-12-23 10:30", "--about", "network", "the cable"];
+    let mut command = place.command(&[&["incident", "add"][..], &early].concat());
+    assert_eq!(said(command.env("TZ", "UTC").output().unwrap()).0, 0);
+    let text = place.good(&["incident", "list"]);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "network from 2026-12-23T10:00:00Z to 2026-12-23T10:30:00Z: the cable");
+    assert_eq!(lines[1], "service from 2026-12-24T12:00:00Z to 2026-12-24T13:00:00Z: it was \"slow\"");
+    let json = place.good(&["--json", "incident", "list"]);
+    let first: serde_json::Value = serde_json::from_str(json.lines().next().unwrap()).unwrap();
+    assert_eq!((first["about"].as_str(), first["what"].as_str()), (Some("network"), Some("the cable")));
+
+    for (from, to, about) in [
+        ("yesterday", "now", "service"),
+        ("2026-12-24", "now", "service"),
+        ("2026-12-24T12:00:00Z", "2026-12-24T11:00:00Z", "service"),
+        ("2026-12-24T12:00:00Z", "now", "weather"),
+    ] {
+        let (code, text) = place.run(&["incident", "add", "--from", from, "--to", to, "--about", about, "x"]);
+        assert_eq!(code, 2, "{from} {to} {about}: {text}");
+    }
+    write(&place.lab.incidents(), "[[incident]]\nform = 1\n");
+    let (code, text) = place.run(&["incident", "list"]);
+    assert!(code == 2 && text.contains("incidents.toml") && text.contains("form"), "{text}");
 }
 
 #[test]

@@ -25,10 +25,12 @@ private_fixtures = [PRIVATE]
 # Who can open what is put away encrypted: what `age-keygen` calls the public key.
 encrypt_to = []
 
-# How many days things are kept: what each run printed, and the records of the runs.
+# How many days things are kept: what each run printed, and the records of the runs. With `conversation = true`, what
+# Claude Code was told and answered stays in the folder of each run in clear, for whoever looks for a problem.
 [keep]
 raw_days = 30
 runs_days = 365
+conversation = false
 "#;
 
 const IGNORE: [&str; 3] = ["/data/", "/private/", "*.local.*"];

@@ -108,7 +108,8 @@ fn one_piece_after_another_with_a_cut_in_the_middle() {
             assert!(piece["tvc_ms"].as_f64().unwrap() > 100.0);
         }
         assert!(number(record, "ran_ms") >= 9000.0);
-        assert!(record.files.contains_key("piece-0001.patch") && record.tvc_ms.is_none());
+        assert!(record.gone.contains_key("piece-0001.patch") && record.tvc_ms.is_none());
+        assert!(record.gone.keys().all(|name| !lab.folder_of(record).join(name).exists()), "{:?}", record.gone);
     }
     let (one, each) = (of(&records, "one"), of(&records, "each"));
     assert_eq!((number(one, "cuts"), number(one, "processes"), number(one, "sessions_lost")), (1.0, 2.0, 0.0));
@@ -168,6 +169,10 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     assert!(folders().count() == 1 && folders().all(|folder| !folder.join("run.json").exists()));
     let (code, _, why) = lab.bench(&only);
     assert!(code == Some(2) && why.contains("--resume goes on"), "{why}");
+    // What was said until then went already, and the record will know it.
+    let stream = "claude-01.stream.jsonl";
+    let here = folders().next().unwrap();
+    assert!(!here.join(stream).exists() && fs::read_to_string(here.join("gone.jsonl")).unwrap().contains(stream));
     // Then without any chance to say goodbye.
     let began = Instant::now();
     let mut child = start(&lab, &again);
@@ -180,6 +185,7 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     let records = lab.records();
     assert_eq!(records.len(), 1);
     let one = &records[0];
+    assert!(one.gone[stream] > 0 && one.files.contains_key(stream), "{:?}", one.gone);
     assert_eq!((one.outcome.clone(), one.problems.clone()), (Outcome::Accepted, Vec::new()));
     assert_eq!((number(one, "lab_stops"), number(one, "sessions_lost")), (2.0, 0.0));
     assert_eq!(number(one, "facts_right_ratio"), 1.0);

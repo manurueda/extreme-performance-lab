@@ -125,7 +125,9 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
                 );
             }
             state.stops += 1;
-            (Going::again(folder, which.clone())?, state)
+            let mut going = Going::again(folder, which.clone())?;
+            going.conversation(here.lab, here.stays(&which.arm))?;
+            (going, state)
         }
         None => {
             let mut place = here.places.scratch()?;

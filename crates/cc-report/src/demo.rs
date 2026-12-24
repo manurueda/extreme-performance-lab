@@ -219,6 +219,7 @@ fn one(arm: &str, block: u32, order: u32, tvc: Option<f64>, with_events: bool) -
         problems: Vec::new(),
         critical: Vec::new(),
         files: BTreeMap::new(),
+        gone: BTreeMap::new(),
     };
     Invented { record, events }
 }
@@ -575,7 +576,7 @@ mod tests {
             runs().into_iter().map(|one| one.record).filter(|run| run.experiment.is_some()).collect();
         assert!(runs.iter().all(|run| run.dataset == Dataset::Demo && run.run_id.as_str().starts_with(PREFIX)));
         let quick = Bootstrap { resamples: 500, ..Bootstrap::default() };
-        let judged = Judged { experiment: Some(experiment.clone()), notes: Vec::new() };
+        let judged = Judged { experiment: Some(experiment.clone()), ..Judged::default() };
         let report = report(&judged, &experiment.id, Dataset::Demo, runs, None, &quick);
         let median = |arm: usize| report.arms[arm].side.summary.as_ref().unwrap().median;
         assert_eq!((median(0), median(1)), (BASELINE_MS, CANDIDATE_MS));

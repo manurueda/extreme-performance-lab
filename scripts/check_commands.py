@@ -143,7 +143,8 @@ def questions(words):
     """What to ask about a command, and whether it has to be in the repository."""
     yield [*words, "--help"], False
     if words[0] == "cc-bench" and "run" in words and any(map(EXPERIMENT.fullmatch, words)):
-        plan = [word for word in words if word not in ("--spend", "--without-permissions", "--resume")]
+        only_run = ("--spend", "--without-permissions", "--resume", "--keep-conversation")
+        plan = [word for word in words if word not in only_run]
         plan[plan.index("run")] = "plan"
         yield plan, True
 

@@ -5,6 +5,7 @@ use crate::say;
 use anyhow::Result;
 use jiff::Timestamp;
 use lab_core::experiment::{Decision, Experiment, Metrics, Role};
+use lab_core::incident::{self, Incident, Touch};
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId};
@@ -42,10 +43,57 @@ pub struct ExperimentReport {
     pub against: Vec<Against>,
     /// Each arm by how many ran at once, if there was more than one number of them.
     pub at_once: Vec<AtOnce>,
+    /// What was wrong with the service, the network or the machine while some of these ran, by arm. Those runs are in the
+    /// numbers like the others: whether they should be is for a person.
+    pub incidents: Vec<InIncident>,
     /// Every run, also those that failed and those that are in no number.
     pub results: Vec<RunRow>,
     /// What else has to be known.
     pub notes: Vec<String>,
+}
+
+/// The runs of an arm that were in an incident.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InIncident {
+    /// What was wrong, and when.
+    pub incident: Incident,
+    /// The arm.
+    pub arm: String,
+    /// Those that were in it.
+    pub runs: Vec<RunId>,
+    /// Those that could have been: they began before it, and nobody knows how long they took.
+    pub perhaps: Vec<RunId>,
+    /// How many runs the arm has.
+    pub of: usize,
+}
+
+/// Which runs of each arm were in each incident. Nothing for those where nobody ran.
+fn in_incidents(names: &[(String, Option<Role>)], runs: &[RunRecord], incidents: &[Incident]) -> Vec<InIncident> {
+    let mut found = Vec::new();
+    for incident in incidents {
+        for (arm, _) in names {
+            let here: Vec<&RunRecord> = runs.iter().filter(|run| run.arm == *arm).collect();
+            let that = |touch: Touch| {
+                let those = here.iter().filter(|run| incident.touches(run) == Some(touch));
+                those.map(|run| run.run_id.clone()).collect::<Vec<_>>()
+            };
+            let (surely, perhaps) = (that(Touch::Yes), that(Touch::Perhaps));
+            if !surely.is_empty() || !perhaps.is_empty() {
+                let (incident, arm) = (incident.clone(), arm.clone());
+                found.push(InIncident { incident, arm, runs: surely, perhaps, of: here.len() });
+            }
+        }
+    }
+    found
+}
+
+/// The incidents of the lab. If they cannot be read, that is something that whoever reads the answer has to know.
+pub fn incidents(store: &Store, notes: &mut Vec<String>) -> Vec<Incident> {
+    incident::read(store.lab()).unwrap_or_else(|problem| {
+        notes
+            .push(format!("nobody knows whether these ran in an incident, because the list cannot be read: {problem}"));
+        Vec::new()
+    })
 }
 
 /// What one arm did.
@@ -275,6 +323,8 @@ pub struct Judged {
     pub experiment: Option<Experiment>,
     /// What whoever reads the answer has to know about that.
     pub notes: Vec<String>,
+    /// When something was wrong that no arm has to do with.
+    pub incidents: Vec<Incident>,
 }
 
 /// What these runs of an experiment are judged by. What would convince us is written before measuring, and a file can be
@@ -283,6 +333,7 @@ pub struct Judged {
 pub fn judged(store: &Store, id: &ExperimentId, runs: &[RunRecord]) -> Result<Judged> {
     let now = definition(store, id)?;
     let mut notes = Vec::new();
+    let incidents = incidents(store, &mut notes);
     let mut then = None;
     let mut runs: Vec<&RunRecord> = runs.iter().collect();
     runs.sort_by_key(|run| run.started.utc);
@@ -324,7 +375,7 @@ pub fn judged(store: &Store, id: &ExperimentId, runs: &[RunRecord]) -> Result<Ju
         }
         (now, None) => now,
     };
-    Ok(Judged { experiment, notes })
+    Ok(Judged { experiment, notes, incidents })
 }
 
 /// What decides and is not the same.
@@ -464,6 +515,25 @@ pub fn report(
     if runs.is_empty() {
         notes.push("nothing has run yet".to_owned());
     }
+    let incidents = in_incidents(&names, &runs, &judged.incidents);
+    if !incidents.is_empty() {
+        let all: BTreeSet<&RunId> = incidents.iter().flat_map(|one| one.runs.iter().chain(&one.perhaps)).collect();
+        let arms = names.iter().filter_map(|(arm, _)| {
+            let here: BTreeSet<&RunId> = incidents
+                .iter()
+                .filter(|one| one.arm == *arm)
+                .flat_map(|one| one.runs.iter().chain(&one.perhaps))
+                .collect();
+            (!here.is_empty()).then(|| format!("{} of {arm}", here.len()))
+        });
+        notes.push(format!(
+            "{} of {} ran, or could have, while something was wrong with the service, the network or the machine ({}). \
+             None is left out because of that",
+            all.len(),
+            say::many(runs.len(), "run"),
+            arms.collect::<Vec<_>>().join(", ")
+        ));
+    }
     let mut more = secondary;
     more.push(metric.clone());
     ExperimentReport {
@@ -477,6 +547,7 @@ pub fn report(
         more_is_better,
         arms,
         against: against.unwrap_or_default(),
+        incidents,
         results: runs.iter().map(|run| RunRow::of(run, &more)).collect(),
         notes,
     }
@@ -784,6 +855,7 @@ impl ExperimentReport {
         }
         doc.table(&self.heading("By how many ran at once"), self.at_once_table());
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
+        doc.table(&self.heading("Runs in an incident"), self.incidents_table());
         doc.table(&self.heading("Every run"), self.results_table());
         doc
     }
@@ -914,6 +986,24 @@ impl ExperimentReport {
                 None => say::UNKNOWN.to_owned(),
             };
             table.row(std::iter::once(metric.clone()).chain(arms.iter().map(cell)).collect());
+        }
+        table
+    }
+
+    fn incidents_table(&self) -> Table {
+        let mut table = Table::new(&["arm", ">in it", ">perhaps", "what was wrong", "from", "to", "which runs"]);
+        for one in &self.incidents {
+            let surely = one.runs.iter().map(ToString::to_string);
+            let perhaps = one.perhaps.iter().map(|run| format!("{run} (perhaps)"));
+            table.row(vec![
+                one.arm.clone(),
+                format!("{} of {}", one.runs.len(), one.of),
+                one.perhaps.len().to_string(),
+                format!("{}: {}", one.incident.about.word(), one.incident.what),
+                one.incident.from.to_string(),
+                one.incident.to.to_string(),
+                surely.chain(perhaps).collect::<Vec<_>>().join(", "),
+            ]);
         }
         table
     }

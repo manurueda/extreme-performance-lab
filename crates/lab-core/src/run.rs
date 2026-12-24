@@ -150,14 +150,29 @@ pub struct RunRecord {
     /// also in one that does not name them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub critical: Vec<String>,
-    /// The files with the raw results, next to the record, and the SHA-256 of each.
+    /// The files with the raw results, next to the record, and the SHA-256 of each. Some are not there any more: see
+    /// [`RunRecord::gone`].
     pub files: BTreeMap<String, String>,
+    /// Those of `files` that went when the run ended, because they had the conversation, and how many bytes each had. If
+    /// the lab encrypts, `NAME.age` is there in the place of `NAME`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub gone: BTreeMap<String, u64>,
 }
 
 impl RunRecord {
     /// Whether it goes into the statistics.
     pub fn valid(&self) -> bool {
         self.problems.is_empty() && self.outcome.counts()
+    }
+
+    /// How long it took, in milliseconds, from what the record says. The time of a run that was not accepted is not
+    /// always in there, and then nobody knows.
+    pub fn took_ms(&self) -> Option<f64> {
+        let metric = |name: &str| self.metrics.get(name).and_then(|value| value.value().copied());
+        let delivered = self.first_delivery_ms.map(|first| first + self.validation_ms.unwrap_or_default());
+        let known = [self.tvc_ms, delivered, metric("wall_ms"), metric("ran_ms")];
+        let whole = (self.outcome == Outcome::TimedOut).then_some(self.horizon_ms);
+        known.into_iter().chain([whole]).flatten().filter(|ms| ms.is_finite() && *ms >= 0.0).max_by(f64::total_cmp)
     }
 
     /// The time until the work was right, or the horizon if it never was, and whether it was. This is what the
@@ -218,6 +233,7 @@ pub fn example(arm: &str, tvc_ms: f64) -> RunRecord {
         problems: Vec::new(),
         critical: Vec::new(),
         files: BTreeMap::new(),
+        gone: BTreeMap::new(),
     }
 }
 
@@ -244,12 +260,16 @@ mod tests {
         let mut run = example("B", 12.5);
         run.metrics.insert("agents_peak".into(), Observed::estimated(48.0, "overlap"));
         run.critical = vec!["on the disk".into()];
+        run.gone.insert("claude.stream.jsonl".into(), 12);
         run.write(folder.path()).unwrap();
         assert_eq!(RunRecord::read(folder.path()).unwrap(), run);
         // Records from before these checks were written down are good too.
         let mut old: serde_json::Value = serde_json::to_value(&run).unwrap();
-        old.as_object_mut().unwrap().remove("critical");
-        assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), RunRecord { critical: Vec::new(), ..run });
+        for new in ["critical", "gone"] {
+            old.as_object_mut().unwrap().remove(new);
+        }
+        let expected = RunRecord { critical: Vec::new(), gone: BTreeMap::new(), ..run };
+        assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), expected);
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 

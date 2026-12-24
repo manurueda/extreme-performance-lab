@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
 /// How many folders one inside of the other we go into. Nobody has more by accident.
@@ -231,6 +231,28 @@ impl Folder {
     pub fn sync(&self) -> Result<()> {
         Ok(rustix::fs::fsync(&self.fd)?)
     }
+}
+
+/// Takes away whatever is at this path, which is of whoever says it. A link goes, and what it points to stays. Nothing
+/// there is fine.
+pub fn take_away(path: &Path) -> Result<()> {
+    let Ok(is) = std::fs::symlink_metadata(path) else { return Ok(()) };
+    if !is.is_dir() {
+        return std::fs::remove_file(path);
+    }
+    if std::fs::remove_dir_all(path).is_ok() {
+        return Ok(());
+    }
+    // Some tools leave folders that nobody may write in, such as the modules of Go.
+    let mut all = vec![path.to_owned()];
+    let mut at = 0;
+    while at < all.len() {
+        let _ = std::fs::set_permissions(&all[at], PermissionsExt::from_mode(0o700));
+        let inside = std::fs::read_dir(&all[at]).into_iter().flatten().flatten();
+        all.extend(inside.filter(|one| one.file_type().is_ok_and(|is| is.is_dir())).map(|one| one.path()));
+        at += 1;
+    }
+    std::fs::remove_dir_all(path)
 }
 
 fn kind(of: FileType) -> Kind {

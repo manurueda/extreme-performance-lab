@@ -21,6 +21,7 @@ cc-term = { workspace = true }
 clap = { workspace = true }
 lab-core = { workspace = true }
 lab-stats = { workspace = true }
+lab-store = { workspace = true }
 lab-trace = { workspace = true }
 libc = { workspace = true }
 rustix = { workspace = true }
@@ -30,4 +31,5 @@ tempfile = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+age = { workspace = true }
 toml = { workspace = true }

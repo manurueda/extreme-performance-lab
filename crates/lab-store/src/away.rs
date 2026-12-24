@@ -98,6 +98,22 @@ impl Store {
     }
 }
 
+/// Whether something could be put away for those in `encrypt_to`. Whoever is going to need it asks before there is
+/// anything to encrypt.
+pub fn ready(lab: &Lab) -> Result<(), Error> {
+    encryptor(lab).map(drop)
+}
+
+/// What encrypts for everybody in `encrypt_to`, and the key that opens it again to look.
+fn encryptor(lab: &Lab) -> Result<(age::Encryptor, Box<dyn Identity>), Error> {
+    let (key, public) = passing_key(lab);
+    let everybody = recipients(lab)?;
+    let everybody = everybody.iter().map(|one| &**one as &dyn Recipient).chain([&*public as &dyn Recipient]);
+    let encryptor = age::Encryptor::with_recipients(everybody)
+        .map_err(|why| Error::Encryption(format!("age cannot encrypt for `encrypt_to`: {why}")))?;
+    Ok((encryptor, key))
+}
+
 fn down(lab: &Lab, folder: &Folder, at: &Path, done: &mut PutAway, deeper: usize) -> Result<(), Error> {
     let entries = folder.entries().map_err(|source| lab_core::Error::file(folder.path(), source))?;
     for (name, kind) in entries {
@@ -124,7 +140,7 @@ fn down(lab: &Lab, folder: &Folder, at: &Path, done: &mut PutAway, deeper: usize
 }
 
 /// Encrypts one file, looks whether it can be opened again, and only then deletes the original.
-fn one(lab: &Lab, folder: &Folder, name: &OsString) -> Result<(OsString, u64), Error> {
+pub(crate) fn one(lab: &Lab, folder: &Folder, name: &OsString) -> Result<(OsString, u64), Error> {
     let path = folder.path().join(name);
     let failed = |source: std::io::Error| Error::from(lab_core::Error::file(&path, source));
     let fresh = format!(".{}.new", RunId::fresh());
@@ -132,11 +148,7 @@ fn one(lab: &Lab, folder: &Folder, name: &OsString) -> Result<(OsString, u64), E
     let seal = || -> Result<(OsString, u64), Error> {
         let mut original = folder.read(name).map_err(failed)?;
         let before = Mark::of(&original).map_err(failed)?;
-        let (key, public) = passing_key(lab);
-        let everybody = recipients(lab)?;
-        let everybody = everybody.iter().map(|one| &**one as &dyn Recipient).chain([&*public as &dyn Recipient]);
-        let encryptor = age::Encryptor::with_recipients(everybody)
-            .map_err(|why| Error::Encryption(format!("age cannot encrypt for `encrypt_to`: {why}")))?;
+        let (encryptor, key) = encryptor(lab)?;
         let mut sealed = folder.create(&fresh, 0o600).map_err(failed)?;
         let mut out = encryptor.wrap_output(BufWriter::new(&mut sealed)).map_err(failed)?;
         let hash = copy(&mut original, &mut out).map_err(failed)?;

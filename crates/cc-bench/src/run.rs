@@ -24,7 +24,7 @@ use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
 use lab_core::task::Task;
 use lab_core::{ExperimentId, Observed, TaskId};
 use lab_stats::design::Slot;
-use rustix::fs::{FlockOperation, flock};
+use lab_store::conversation;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -82,6 +82,8 @@ pub struct Options {
     pub without_permissions: bool,
     /// How much at most, in all the runs of this time.
     pub limit_usd: Option<f64>,
+    /// Somebody looks for a problem, so what Claude Code was told and answered stays in the folders of these runs.
+    pub keep_conversation: bool,
     /// In the place of the moments at which the experiment cuts a long session: a cut comes when this file is there, and
     /// the file goes. For tests, that want a cut at one exact moment and cannot wait for a clock. No command has it.
     pub cut_when: Option<PathBuf>,
@@ -120,6 +122,8 @@ pub(crate) struct Here<'a> {
     pub places: &'a Places,
     pub stop: &'a Stop,
     pub dataset: Dataset,
+    /// See [`Options::keep_conversation`].
+    keep_conversation: bool,
     tools: Vec<&'static str>,
     /// The fingerprint of everything that each task has.
     tasks: BTreeMap<TaskId, String>,
@@ -137,15 +141,39 @@ impl Here<'_> {
 
     /// The folder where runs go. Those to warm up go somewhere that is thrown away.
     pub fn begin(&self, which: &Which, warmup: Option<&Path>) -> Result<Going> {
-        let going = match warmup {
+        let mut going = match warmup {
             Some(folder) => Going::begin_in(folder, which.clone(), &self.loaded.experiment),
             None => Going::begin(self.lab, which.clone(), &self.loaded.experiment),
         }?;
+        // What warms up is thrown away whole.
+        if warmup.is_none() {
+            going.conversation(self.lab, self.stays(&which.arm))?;
+        }
         // Its print goes into the record with those of the other files, and stays there when they are deleted.
         if let Some(print) = which.task.as_ref().and_then(|(task, _)| self.tasks.get(task)) {
             lab_core::jsonl::replace(&going.folder.join(TASK), print.as_bytes())?;
         }
         Ok(going)
+    }
+
+    /// Why everything that a run of this arm leaves stays when it ends. Nothing if there is a conversation that goes.
+    pub fn stays(&self, arm: &str) -> Option<&'static str> {
+        if self.keep_conversation || self.lab.config.keep.conversation {
+            return Some("somebody asked for the conversation to stay");
+        }
+        let one = self.loaded.arms.iter().map(|one| &one.arm).find(|one| one.name == arm);
+        let starts = |arm: &Arm| spends::commands_of(self.loaded, arm).iter().any(|words| spends::starts_claude(words));
+        let alone = self.loaded.scenario().is_none()
+            && !matches!(self.loaded.experiment.workload, Workload::Claude { .. } | Workload::Long { .. });
+        (alone && !one.is_some_and(starts)).then_some("nothing here starts Claude Code")
+    }
+}
+
+/// Sends away what programs that were killed left, and what a session leaves that goes on another day.
+fn sweep(lab: &Lab) {
+    match conversation::sweep(lab) {
+        Ok(left) => left.problems.iter().for_each(|problem| eprintln!("cc-bench: {problem}")),
+        Err(problem) => eprintln!("cc-bench: what other runs left cannot be looked at: {problem}"),
     }
 }
 
@@ -243,6 +271,24 @@ pub fn run(
     places: &Places,
     options: &Options,
     stop: &Stop,
+    tell: impl FnMut(&RunRecord),
+) -> Result<Summary> {
+    let Some(_alone) = lab.alone()? else {
+        bail!("another experiment is running in this lab, and it would notice us");
+    };
+    sweep(lab);
+    let summary = run_alone(lab, loaded, places, options, stop, tell);
+    // However it ended, nothing else goes on.
+    sweep(lab);
+    summary
+}
+
+fn run_alone(
+    lab: &Lab,
+    loaded: &Loaded,
+    places: &Places,
+    options: &Options,
+    stop: &Stop,
     mut tell: impl FnMut(&RunRecord),
 ) -> Result<Summary> {
     let plan = Plan::of(loaded, &options.only)?;
@@ -252,7 +298,9 @@ pub fn run(
         let cold = experiment.schedule.cache.contains(&Cache::Cold);
         (0..loaded.arms.len()).try_for_each(|arm| claude::preflight(&loaded.claude(arm), cold))?;
     }
-    let _alone = alone(lab)?;
+    if !lab.config.encrypt_to.is_empty() {
+        lab_store::away::ready(lab)?;
+    }
     let paused = long::state::unfinished(lab, &experiment.id)?;
     for (folder, _) in &paused {
         same_experiment(folder, experiment)?;
@@ -287,6 +335,7 @@ pub fn run(
         places,
         stop,
         dataset: plan.dataset,
+        keep_conversation: options.keep_conversation,
         tools: tools(loaded),
         tasks: prints,
         configuration: places.scratch()?,
@@ -718,20 +767,6 @@ fn same_experiment(folder: &Path, now: &Experiment) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// Two experiments at once would measure each other.
-fn alone(lab: &Lab) -> Result<std::fs::File> {
-    let path = lab.data().join("bench.lock");
-    std::fs::create_dir_all(lab.data()).with_context(|| format!("{} cannot be made", lab.data().display()))?;
-    let file = std::fs::File::options().create(true).append(true).open(&path)?;
-    match flock(&file, FlockOperation::NonBlockingLockExclusive) {
-        Ok(()) => Ok(file),
-        Err(rustix::io::Errno::WOULDBLOCK) => {
-            bail!("another experiment is running in this lab, and it would notice us")
-        }
-        Err(problem) => Err(problem).with_context(|| path.display().to_string()),
-    }
 }
 
 /// The tools whose versions matter here: those that tasks use, and those that some arm names. They are the same for all

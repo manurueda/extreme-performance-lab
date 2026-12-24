@@ -26,6 +26,7 @@ const READ_FROM_ABOVE: [&str; 5] = [".git", "CLAUDE.md", "CLAUDE.local.md", ".cl
 pub struct Places {
     base: PathBuf,
     kept: Kept,
+    list: Option<PathBuf>,
 }
 
 impl Places {
@@ -46,12 +47,22 @@ impl Places {
                 );
             }
         }
-        Ok(Self { base, kept: Kept::new(kept) })
+        Ok(Self { base, kept: Kept::new(kept), list: None })
+    }
+
+    /// Writes every folder that is made in this list too, so that whoever comes later can take away those of a program
+    /// that was killed.
+    pub fn listed(self, list: impl Into<PathBuf>) -> Self {
+        Self { list: Some(list.into()), ..self }
     }
 
     /// A folder of ours that goes away with its owner.
     pub fn scratch(&self) -> Result<Scratch> {
-        Scratch::new(&self.base)
+        let scratch = Scratch::new(&self.base)?;
+        if let Some(list) = &self.list {
+            lab_core::jsonl::Writer::open(list)?.write(&scratch.path())?;
+        }
+        Ok(scratch)
     }
 }
 

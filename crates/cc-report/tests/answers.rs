@@ -550,3 +550,97 @@ fn more_at_once_is_only_better_while_more_gets_done() {
     experiment(&lab, "EXP-0002", TWO_ARMS);
     assert!(lines(&lab, &["experiment", "EXP-0002"], 0)[0]["at_once"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn what_killed_runs_left_goes_when_somebody_says_yes() {
+    let (_folder, lab) = lab();
+    let outside = tempfile::tempdir().unwrap();
+    let made = |name: &str| {
+        let path = outside.path().join(name);
+        std::fs::create_dir_all(path.join("work")).unwrap();
+        path
+    };
+    let (left, needed, theirs) = (made("cc-bench-0123456789"), made("cc-bench-abcdefghij"), made("precious"));
+    let mut list = Writer::open(lab.scratches()).unwrap();
+    [&left, &needed, &theirs].into_iter().for_each(|path| list.write(path).unwrap());
+    let put = |run: &str, name: &str, text: &str| {
+        let folder = lab.run(&run.into());
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(name), text).unwrap();
+        folder.join(name)
+    };
+    let stream = "claude.stream.jsonl";
+    // One that was killed, a session that goes on another day, one that somebody wants to look at, one of another
+    // program, and one that had its record and not the time to send its files away.
+    put("r-dead", "experiment.json", "{}");
+    put("r-long", "experiment.json", "{}");
+    put("r-long", "long.json", &serde_json::json!({ "place": needed }).to_string());
+    put("r-kept", "experiment.json", "{}");
+    put("r-kept", "stays.txt", "somebody asked");
+    let mut ended = run("r-ended", "EXP-0001", "A", 0, 5.0);
+    ended.started = SystemClock.now();
+    ended.gone.insert(stream.into(), 4);
+    write(&lab, &[ended]);
+    let there = ["r-dead", "r-long", "r-kept", "r-other", "r-ended"].map(|run| put(run, stream, "said"));
+    let exist = || there.each_ref().map(|path| path.exists());
+
+    let before = &lines(&lab, &["prune"], 0)[0]["conversation"];
+    assert_eq!(before["left"]["runs"].as_object().unwrap().len(), 3, "{before:#}");
+    assert_eq!(before["left"]["scratches"], serde_json::json!([left]));
+    assert!(exist().iter().all(|there| *there) && left.exists());
+    // Whoever runs something needs its files.
+    let holds = lab.alone().unwrap().unwrap();
+    assert!(said(&lab, &["prune", "--yes"], 0).contains("Somebody runs an experiment"));
+    assert!(exist().iter().all(|there| *there) && left.exists());
+    drop(holds);
+    assert!(said(&lab, &["prune", "--yes"], 0).contains("were deleted"));
+    assert_eq!(exist(), [false, false, true, true, false]);
+    assert_eq!((left.exists(), needed.exists(), theirs.exists()), (false, true, true));
+    assert_eq!(lines(&lab, &["prune"], 0)[0]["conversation"]["left"]["runs"], serde_json::json!({}));
+}
+
+#[test]
+fn who_ran_in_an_incident_is_said_and_stays() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    // Nobody knows how long this one took. It had one hour.
+    let lost = run("EXP-0001-a-late", "EXP-0001", "A", 8, 1.0);
+    runs.push(failed(lost, Outcome::Failed { why: "it broke".into() }));
+    write(&lab, &runs);
+    let quiet = lines(&lab, &["experiment", "EXP-0001"], 0).remove(0);
+    assert_eq!(quiet["incidents"], serde_json::json!([]));
+
+    // Blocks begin one hour after another: in this one is the second block, and perhaps the last run.
+    let at = |hours: u64, minutes: u64| runs[0].started.plus(Duration::from_secs(hours * 3600 + minutes * 60)).utc;
+    let one = |from, to, what: &str| format!("[[incident]]\nfrom = \"{from}\"\nto = \"{to}\"\nwhat = \"{what}\"\n");
+    let text =
+        one(at(1, 1), at(1, 2), "overloaded") + &one(at(8, 30), at(8, 40), "slow") + &one(at(20, 0), at(21, 0), "far");
+    std::fs::write(lab.incidents(), text).unwrap();
+    let answer = lines(&lab, &["experiment", "EXP-0001"], 0).remove(0);
+    let found = answer["incidents"].as_array().unwrap();
+    let short: Vec<_> = found
+        .iter()
+        .map(|one| (one["arm"].as_str().unwrap(), &one["runs"], &one["perhaps"], one["of"].as_u64().unwrap()))
+        .collect();
+    let (none, json) = (serde_json::json!([]), |name: &str| serde_json::json!([name]));
+    assert_eq!(
+        short,
+        [
+            ("A", &json("EXP-0001-a-1"), &none, 9),
+            ("C", &json("EXP-0001-c-1"), &none, 8),
+            ("A", &none, &json("EXP-0001-a-late"), 9),
+        ]
+    );
+    // Every number is as it was.
+    assert_eq!((&answer["arms"], &answer["against"]), (&quiet["arms"], &quiet["against"]));
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("3 of 17 runs ran, or could have") && text.contains("2 of A, 1 of C"), "{text}");
+    assert!(text.contains("service: overloaded"), "{text}");
+    assert!(said(&lab, &["run", "EXP-0001-a-1"], 0).contains("it was in an incident of the service"));
+    assert!(said(&lab, &["run", "EXP-0001-a-late"], 0).contains("could have been in an incident"));
+    assert!(!said(&lab, &["run", "EXP-0001-a-0"], 0).contains("incident"));
+
+    std::fs::write(lab.incidents(), "[[incident]]\n").unwrap();
+    assert!(said(&lab, &["experiment", "EXP-0001"], 0).contains("nobody knows whether these ran in an incident"));
+}

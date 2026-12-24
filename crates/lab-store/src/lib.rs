@@ -20,6 +20,7 @@
 //! ```
 
 pub mod away;
+pub mod conversation;
 pub mod export;
 mod import;
 pub mod keep;
@@ -171,6 +172,11 @@ impl Store {
         store.forget_everything()?;
         let all = store.import_all()?;
         Ok((store, all))
+    }
+
+    /// The lab that it is of.
+    pub fn lab(&self) -> &Lab {
+        &self.lab
     }
 
     /// Where the database is.

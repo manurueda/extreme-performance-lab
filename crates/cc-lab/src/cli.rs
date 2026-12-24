@@ -7,9 +7,13 @@ use crate::status::{Is, Known};
 use crate::{Refused, adopt, card, change, doctor, init, person, siblings, stale, status};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
+use jiff::Timestamp;
+use jiff::civil::DateTime;
+use jiff::tz::TimeZone;
 use lab_core::ExperimentId;
 use lab_core::experiment::{Level, Line};
 use lab_core::folder::Folder;
+use lab_core::incident::{self, About, Incident};
 use lab_core::lab::Lab;
 use serde::Serialize;
 use serde_json::json;
@@ -164,6 +168,11 @@ enum Action {
         #[arg(long, value_name = "FILE")]
         environment: Option<PathBuf>,
     },
+    /// When something was wrong with the service, the network or the machine. `cc-report` says which runs were in one.
+    Incident {
+        #[command(subcommand)]
+        what: Incidents,
+    },
     /// One experiment whole, as a page in Markdown.
     Record {
         /// Which experiment.
@@ -209,6 +218,26 @@ enum Experiments {
     },
 }
 
+#[derive(Debug, Subcommand)]
+enum Incidents {
+    /// Write one down in `incidents.toml`.
+    Add {
+        /// Since when: `2026-12-24T10:00:00Z`, or `2026-12-24 10:00` on the clock of this computer, or `now`.
+        #[arg(long, value_name = "WHEN", value_parser = when)]
+        from: Timestamp,
+        /// Until when.
+        #[arg(long, value_name = "WHEN", value_parser = when)]
+        to: Timestamp,
+        /// What was wrong: `service`, `network` or `machine`.
+        #[arg(long, default_value = "service", value_parser = parse::<About>)]
+        about: About,
+        /// What happened, in one line.
+        what: String,
+    },
+    /// All of them, by when they began.
+    List,
+}
+
 #[derive(Debug, Default, Args)]
 struct Filter {
     /// Only of this line of research.
@@ -224,6 +253,21 @@ struct Filter {
 
 fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, String> {
     serde_json::from_value(text.into()).map_err(|problem| problem.to_string())
+}
+
+/// A moment, as a person says it.
+fn when(text: &str) -> Result<Timestamp, String> {
+    if text == "now" {
+        return Ok(Timestamp::now());
+    }
+    if let Ok(at) = text.parse() {
+        return Ok(at);
+    }
+    let how =
+        "it is a day and a time, such as 2026-12-24T10:00:00Z, or `2026-12-24 10:00` on the clock of this computer";
+    // A day alone could be its beginning or its end.
+    let here = text.parse::<DateTime>().ok().filter(|_| text.contains(':')).ok_or(how)?;
+    TimeZone::system().to_timestamp(here).map_err(|problem| problem.to_string())
 }
 
 /// Does what the arguments say. 0: done. 1: done, and the answer is no. 2: it could not.
@@ -287,6 +331,7 @@ fn run(cli: Cli) -> Result<bool> {
     match cli.command {
         Action::Sibling(_) | Action::Init { .. } => Ok(true),
         Action::Doctor => look(&lab, json),
+        Action::Incident { what } => incidents(&lab, what, json),
         Action::Experiments { what } => experiments(&lab, what.unwrap_or(Experiments::List(Filter::default())), json),
         Action::Propose { id, who } => propose(&lab, &id, &who, json),
         Action::Baseline { id, choice, who } => {
@@ -695,6 +740,27 @@ fn row<'a>(known: &'a Known, id: &'a ExperimentId, life: &'a Life, filter: &Filt
         }
     }
     Some(row)
+}
+
+fn incidents(lab: &Lab, what: Incidents, json: bool) -> Result<bool> {
+    let (all, before) = match what {
+        Incidents::Add { from, to, about, what } => {
+            let one = Incident { from, to, about, what: what.trim().to_owned() };
+            incident::add(lab, &one)?;
+            (vec![one], format!("written in {}\n", lab.incidents().display()))
+        }
+        Incidents::List => (incident::read(lab)?, String::new()),
+    };
+    if json {
+        all.iter().try_for_each(line)?;
+        return Ok(true);
+    }
+    let lines: String = all.iter().map(|one| format!("{one}\n")).collect();
+    print(if all.is_empty() { "nobody has written down any incident" } else { &lines })?;
+    if !before.is_empty() {
+        eprint!("{before}");
+    }
+    Ok(true)
 }
 
 fn show(lab: &Lab, id: &str, json: bool) -> Result<bool> {
