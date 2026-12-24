@@ -1,0 +1,38 @@
+id = "EP-01"
+title = "Transactions in a key-value store with a log, snapshots and a small language"
+size = "medium"
+split = "development"
+reference = "reference.patch"
+timeout_s = 3600
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "lints"
+command = ["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"
+
+[[check]]
+name = "what it did before"
+command = ["cargo", "test", "--offline", "--locked", "--lib", "--bins", "--test", "shell", "--test", "accept_before"]
+hidden = "hidden"
+
+[[check]]
+name = "transactions"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept_transactions"]
+hidden = "hidden"
+
+[[check]]
+name = "savepoints"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept_savepoints"]
+hidden = "hidden"
+
+# All or nothing, old databases, the same files as before, and the large import.
+[[check]]
+name = "on the disk"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept_disk"]
+hidden = "hidden"
+critical = true

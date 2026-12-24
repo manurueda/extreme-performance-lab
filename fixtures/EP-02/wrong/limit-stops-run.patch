@@ -1,0 +1,1184 @@
+`run` stops when a limit has enough, so it does not see the mistakes that come later.
+Rejected by: the same as before
+
+diff --git a/README.md b/README.md
+index 2a8c34e..731bd09 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,18 @@ assert_eq!(totals.to_csv(), "shop,sum_total\nnorth,11.5\n");
+ # Ok::<(), rowpipe::Error>(())
+ ```
+ 
++What does not fit in memory, or comes little by little, goes from a reader to a writer:
++
++```rust
++# use rowpipe::{Pipeline, is};
++# let (input, output) = (&b"shop\nnorth\n"[..], Vec::new());
++let summary = Pipeline::new().filter(is("shop", "north")).limit(100).run_stream(input, output)?;
++assert_eq!((summary.rows_in, summary.rows_out), (1, 1));
++# Ok::<(), rowpipe::Error>(())
++```
++
++It writes the same as `to_csv` after `run`. Before it asks for more, what can be said about the rows that have come is written and flushed. It stops reading when a `limit` has enough. `group` and `distinct` keep something for each combination, `sort_by` and stages of yours keep the rows that get to them, and the others keep nothing. What was written before an error stays written.
++
+ | Stage | What it does |
+ |---|---|
+ | `filter(condition)` | Keeps the rows where it holds |
+@@ -28,7 +40,7 @@ assert_eq!(totals.to_csv(), "shop,sum_total\nnorth,11.5\n");
+ | `limit(n)` | The first `n` rows |
+ | `stage(yours)` | Anything that has the trait `Stage`: a table goes in and another one comes out |
+ 
+-A stage begins when the one before has done all its rows. If something is wrong in two stages, the error is that of the first stage, whichever row it is in.
++If something is wrong in two stages, the error of `run` is that of the first stage, whichever row it is in. `run_stream` says the first one that it comes across. A stage of yours gets the whole table, once, and only if everything before it went well.
+ 
+ ## CSV
+ 
+@@ -38,4 +50,4 @@ Numbers are decimal, with a point. Only the stages that calculate want them.
+ 
+ ## Where things are
+ 
+-`src/csv.rs` reads and writes the text, `src/table.rs` is the table, `src/condition.rs` and `src/formula.rs` are what looks at one row, `src/stages.rs` has a type for each stage, and `src/pipeline.rs` puts them one after another.
++`src/csv.rs` reads and writes the text, byte by byte, `src/table.rs` is the table, `src/condition.rs` and `src/formula.rs` are what looks at one row, `src/stages.rs` has an operator for each stage, that takes rows and gives rows, `src/flow.rs` takes a row through all of them and decides which error counts, and `src/pipeline.rs` is where rows come from and where they go, for `run` and for `run_stream`.
+diff --git a/src/csv.rs b/src/csv.rs
+index 1a5df9d..b5ea89d 100644
+--- a/src/csv.rs
++++ b/src/csv.rs
+@@ -1,62 +1,128 @@
+-//! The text of a table.
++//! The text of a table, piece by piece.
+ 
+ use crate::Error;
+ 
+-/// Reads all the rows of a text, the header too.
+-pub fn read(text: &str) -> Result<Vec<Vec<String>>, Error> {
+-    let mut records: Vec<Vec<String>> = Vec::new();
+-    let mut chars = text.chars().peekable();
+-    let mut line = 1;
+-    while chars.peek().is_some() {
+-        let begins = line;
+-        let mut fields = Vec::new();
+-        let mut quoted = false;
+-        loop {
+-            let mut field = String::new();
+-            if chars.next_if_eq(&'"').is_some() {
+-                quoted = true;
+-                loop {
+-                    match chars.next() {
+-                        Some('"') if chars.next_if_eq(&'"').is_some() => field.push('"'),
+-                        Some('"') => break,
+-                        Some(other) => {
+-                            line += usize::from(other == '\n');
+-                            field.push(other);
+-                        }
+-                        None => return Err(Error::UnclosedQuote { line: begins }),
+-                    }
+-                }
+-                if !matches!(chars.peek(), None | Some(',' | '\n' | '\r')) {
+-                    return Err(Error::AfterQuote { line: begins });
+-                }
++/// Where in a field we are.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum State {
++    /// Nothing of it has come.
++    Begins,
++    /// It has no quotes, or they are closed and what comes is a `\r`.
++    Plain,
++    /// Between quotes.
++    Quoted,
++    /// After a quote that closes, or that is the first one of two.
++    Closed,
++}
++
++/// Turns bytes into rows. It keeps only the row that has not ended.
++pub struct Splitter {
++    state: State,
++    field: Vec<u8>,
++    fields: Vec<String>,
++    /// Whether the last byte was a `\r` that can be part of the end of the line.
++    carriage: bool,
++    /// Whether the row has had a quoted field.
++    quoted: bool,
++    /// Whether the row has had anything, be it only a comma.
++    something: bool,
++    /// Whether some field of the row is not UTF-8.
++    not_text: bool,
++    line: usize,
++    begins: usize,
++    width: Option<usize>,
++}
++
++impl Splitter {
++    pub fn new() -> Self {
++        Self {
++            state: State::Begins,
++            field: Vec::new(),
++            fields: Vec::new(),
++            carriage: false,
++            quoted: false,
++            something: false,
++            not_text: false,
++            line: 1,
++            begins: 1,
++            width: None,
++        }
++    }
++
++    /// The next byte. A row comes out when its line ends.
++    pub fn byte(&mut self, byte: u8) -> Result<Option<Vec<String>>, Error> {
++        self.something = true;
++        self.line += usize::from(byte == b'\n');
++        match (self.state, byte) {
++            (State::Begins, b'"') => {
++                self.state = State::Quoted;
++                self.quoted = true;
+             }
+-            let mut rest = String::new();
+-            while let Some(next) = chars.next_if(|next| !matches!(next, ',' | '\n')) {
+-                rest.push(next);
++            (State::Quoted, b'"') => self.state = State::Closed,
++            (State::Quoted, _) => self.field.push(byte),
++            (State::Closed, b'"') => {
++                self.state = State::Quoted;
++                self.field.push(byte);
+             }
+-            if chars.peek() == Some(&'\n') && rest.ends_with('\r') {
+-                rest.pop();
++            (_, b',') => self.end_field(),
++            (_, b'\n') => return self.end_row(),
++            (State::Closed, other) if other != b'\r' => return Err(Error::AfterQuote { line: self.begins }),
++            _ => {
++                self.state = State::Plain;
++                self.field.push(byte);
++                self.carriage = byte == b'\r';
+             }
+-            field.push_str(&rest);
+-            fields.push(field);
+-            if chars.next_if_eq(&',').is_none() {
+-                break;
++        }
++        Ok(None)
++    }
++
++    /// There are no more bytes. If the last line has no end, its row comes out now.
++    pub fn end(&mut self) -> Result<Option<Vec<String>>, Error> {
++        if self.state == State::Quoted {
++            return Err(Error::UnclosedQuote { line: self.begins });
++        }
++        if !self.something {
++            return Ok(None);
++        }
++        // Only before a line break is it part of the end of the line.
++        self.carriage = false;
++        self.end_row()
++    }
++
++    fn end_field(&mut self) {
++        let bytes = std::mem::take(&mut self.field);
++        match String::from_utf8(bytes) {
++            Ok(field) => self.fields.push(field),
++            Err(_) => {
++                self.not_text = true;
++                self.fields.push(String::new());
+             }
+         }
+-        if chars.next().is_some() {
+-            line += 1;
++        self.state = State::Begins;
++        self.carriage = false;
++    }
++
++    fn end_row(&mut self) -> Result<Option<Vec<String>>, Error> {
++        if self.carriage {
++            self.field.pop();
++        }
++        self.end_field();
++        let line = std::mem::replace(&mut self.begins, self.line);
++        let fields = std::mem::take(&mut self.fields);
++        let quoted = std::mem::take(&mut self.quoted);
++        self.something = false;
++        if std::mem::take(&mut self.not_text) {
++            return Err(Error::NotText { line });
+         }
+         if fields.len() == 1 && fields[0].is_empty() && !quoted {
+-            continue;
++            return Ok(None);
+         }
+-        if let Some(header) = records.first()
+-            && header.len() != fields.len()
+-        {
+-            return Err(Error::WrongWidth { line: begins, expected: header.len(), found: fields.len() });
++        let expected = *self.width.get_or_insert(fields.len());
++        if expected != fields.len() {
++            return Err(Error::WrongWidth { line, expected, found: fields.len() });
+         }
+-        records.push(fields);
++        Ok(Some(fields))
+     }
+-    if records.is_empty() { Err(Error::Empty) } else { Ok(records) }
+ }
+ 
+ /// Writes a row at the end of a text.
+diff --git a/src/error.rs b/src/error.rs
+index fc9ca0b..eebdb2c 100644
+--- a/src/error.rs
++++ b/src/error.rs
+@@ -18,6 +18,10 @@ pub enum Error {
+     DuplicateColumn(String),
+     /// Somebody wants to calculate with something that is not a number.
+     NotANumber { column: String, value: String },
++    /// The row that begins in this line is not UTF-8.
++    NotText { line: usize },
++    /// Reading or writing failed.
++    Io(std::io::ErrorKind),
+     /// A stage that is not ours says that it cannot.
+     Stage { name: String, reason: String },
+ }
+@@ -34,6 +38,8 @@ impl fmt::Display for Error {
+             Self::UnknownColumn(name) => write!(f, "there is no column `{name}`"),
+             Self::DuplicateColumn(name) => write!(f, "there is a column `{name}` already"),
+             Self::NotANumber { column, value } => write!(f, "`{value}` in `{column}` is not a number"),
++            Self::NotText { line } => write!(f, "line {line}: it is not UTF-8"),
++            Self::Io(kind) => write!(f, "{kind}"),
+             Self::Stage { name, reason } => write!(f, "{name}: {reason}"),
+         }
+     }
+diff --git a/src/flow.rs b/src/flow.rs
+new file mode 100644
+index 0000000..b9f22b0
+--- /dev/null
++++ b/src/flow.rs
+@@ -0,0 +1,85 @@
++//! How rows go through the stages: one by one, each as far as it gets.
++
++use crate::Error;
++
++/// What goes from one operator to the next: one header, then rows, then the end.
++pub enum Event {
++    Header(Vec<String>),
++    Row(Vec<String>),
++    End,
++}
++
++/// Who takes what an operator gives.
++pub type Next<'a> = &'a mut dyn FnMut(Event);
++
++/// A stage while it works. There is a new one for each run.
++pub trait Operator {
++    /// Takes something, and gives to the next one whatever can be said already. After an error it gets nothing else.
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error>;
++
++    /// Whether more rows would change nothing.
++    fn has_enough(&self) -> bool {
++        false
++    }
++
++    /// Whether it has to see all the rows before it can say anything.
++    fn waits(&self) -> bool {
++        false
++    }
++}
++
++/// Operators, one after another.
++pub struct Flow<'a> {
++    operators: Vec<Box<dyn Operator + 'a>>,
++    /// The first one that failed. It and those that come after do nothing any more.
++    failed: Option<(usize, Error)>,
++}
++
++impl<'a> Flow<'a> {
++    pub fn new(operators: Vec<Box<dyn Operator + 'a>>) -> Self {
++        Self { operators, failed: None }
++    }
++
++    /// Gives something to the first operator. What comes out of the last one goes to `out`.
++    pub fn give(&mut self, event: Event, out: Next<'_>) {
++        give(&mut self.operators, 0, &mut self.failed, event, out);
++    }
++
++    /// Whether something has failed. The stages before that one can go on, and if one of them fails too, that is the
++    /// error of the whole.
++    pub fn has_failed(&self) -> bool {
++        self.failed.is_some()
++    }
++
++    /// Whether nothing that comes from now on can change what `into_result` says.
++    pub fn is_decided(&self) -> bool {
++        matches!(self.failed, Some((0, _)))
++    }
++
++    /// Whether somebody on the way has all the rows that it wants. Who comes after one that waits has seen none yet.
++    pub fn has_enough(&self) -> bool {
++        self.operators.iter().take_while(|operator| !operator.waits()).any(|operator| operator.has_enough())
++    }
++
++    pub fn into_result(self) -> Result<(), Error> {
++        self.failed.map_or(Ok(()), |(_, error)| Err(error))
++    }
++}
++
++fn give(
++    operators: &mut [Box<dyn Operator + '_>],
++    index: usize,
++    failed: &mut Option<(usize, Error)>,
++    event: Event,
++    out: Next<'_>,
++) {
++    if failed.as_ref().is_some_and(|(first, _)| index >= *first) {
++        return;
++    }
++    let Some((operator, rest)) = operators.split_first_mut() else { return out(event) };
++    let result = operator.take(event, &mut |event| give(rest, index + 1, failed, event, out));
++    if let Err(error) = result {
++        // Whoever failed before is after this one, because those before it would have taken nothing away from it.
++        *failed = Some((index, error));
++    }
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index f9c37a6..3800f4c 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,8 +1,9 @@
+-//! Takes a table in CSV through some stages and gives another one.
++//! Takes a table in CSV through some stages and gives another one, at once or row by row.
+ 
+ mod condition;
+ mod csv;
+ mod error;
++mod flow;
+ mod formula;
+ mod pipeline;
+ mod stages;
+@@ -11,6 +12,6 @@ mod table;
+ pub use condition::{Condition, contains, greater, is, less};
+ pub use error::Error;
+ pub use formula::{Formula, difference, joined, product, sum};
+-pub use pipeline::Pipeline;
++pub use pipeline::{Pipeline, Summary};
+ pub use stages::{Aggregate, Order, Stage};
+ pub use table::Table;
+diff --git a/src/pipeline.rs b/src/pipeline.rs
+index e73c2b5..aab5fed 100644
+--- a/src/pipeline.rs
++++ b/src/pipeline.rs
+@@ -1,10 +1,13 @@
+-use crate::stages::{Derive, Distinct, Filter, Group, Limit, Rename, Select, SortBy};
++use crate::csv::{self, Splitter};
++use crate::flow::{Event, Flow};
++use crate::stages::Step;
+ use crate::{Aggregate, Condition, Error, Formula, Order, Stage, Table};
++use std::io::{ErrorKind, Read, Write};
+ 
+ /// Stages, one after another. It can be used as many times as one likes, also from several threads at once.
+ #[derive(Default)]
+ pub struct Pipeline {
+-    stages: Vec<Box<dyn Stage>>,
++    steps: Vec<Step>,
+ }
+ 
+ impl Pipeline {
+@@ -15,62 +18,192 @@ impl Pipeline {
+ 
+     /// Keeps the rows where this holds.
+     pub fn filter(self, condition: Condition) -> Self {
+-        self.stage(Filter(condition))
++        self.step(Step::Filter(condition))
+     }
+ 
+     /// Only these columns, in this order.
+     pub fn select(self, columns: &[&str]) -> Self {
+-        self.stage(Select(owned(columns)))
++        self.step(Step::Select(owned(columns)))
+     }
+ 
+     /// Another name for a column.
+     pub fn rename(self, from: &str, to: &str) -> Self {
+-        self.stage(Rename { from: from.to_owned(), to: to.to_owned() })
++        self.step(Step::Rename { from: from.to_owned(), to: to.to_owned() })
+     }
+ 
+     /// A new column at the end.
+     pub fn derive(self, name: &str, formula: Formula) -> Self {
+-        self.stage(Derive { name: name.to_owned(), formula })
++        self.step(Step::Derive { name: name.to_owned(), formula })
+     }
+ 
+     /// The first row of each combination of these columns.
+     pub fn distinct(self, columns: &[&str]) -> Self {
+-        self.stage(Distinct(owned(columns)))
++        self.step(Step::Distinct(owned(columns)))
+     }
+ 
+     /// Sorts the rows. Equal ones stay as they were.
+     pub fn sort_by(self, column: &str, order: Order) -> Self {
+-        self.stage(SortBy { column: column.to_owned(), order })
++        self.step(Step::SortBy { column: column.to_owned(), order })
+     }
+ 
+     /// A row for each combination of these columns, with what is asked of its rows.
+     pub fn group(self, by: &[&str], aggregates: &[Aggregate]) -> Self {
+-        self.stage(Group { by: owned(by), aggregates: aggregates.to_vec() })
++        self.step(Step::Group { by: owned(by), aggregates: aggregates.to_vec() })
+     }
+ 
+     /// The first rows.
+     pub fn limit(self, rows: usize) -> Self {
+-        self.stage(Limit(rows))
++        self.step(Step::Limit(rows))
+     }
+ 
+     /// A stage of yours.
+-    pub fn stage(mut self, stage: impl Stage + 'static) -> Self {
+-        self.stages.push(Box::new(stage));
++    pub fn stage(self, stage: impl Stage + 'static) -> Self {
++        self.step(Step::Custom(Box::new(stage)))
++    }
++
++    fn step(mut self, step: Step) -> Self {
++        self.steps.push(step);
+         self
+     }
+ 
+     /// What it does, stage by stage.
+     pub fn explain(&self) -> Vec<String> {
+-        self.stages.iter().map(|stage| stage.name()).collect()
++        self.steps.iter().map(Step::name).collect()
+     }
+ 
+     /// Takes a table through all the stages.
+     pub fn run(&self, table: &Table) -> Result<Table, Error> {
+-        let mut table = table.clone();
+-        for stage in &self.stages {
+-            table = stage.apply(table)?;
++        let mut flow = self.flow();
++        let mut result = Table { header: Vec::new(), rows: Vec::new() };
++        let mut out = |event| match event {
++            Event::Header(header) => result.header = header,
++            Event::Row(row) => result.rows.push(row),
++            Event::End => {}
++        };
++        flow.give(Event::Header(table.header.clone()), &mut out);
++        for row in &table.rows {
++            if flow.is_decided() || flow.has_enough() {
++                break;
++            }
++            flow.give(Event::Row(row.clone()), &mut out);
++        }
++        flow.give(Event::End, &mut out);
++        flow.into_result().map(|()| result)
++    }
++
++    /// Takes CSV from `input` through all the stages to `output`, row by row where that is possible.
++    ///
++    /// Before it asks for more, it has written and flushed all that can be said about what has come. When a `limit` has
++    /// enough, it does not read any more. After an error, what was written stays written.
++    pub fn run_stream<R: Read, W: Write>(&self, mut input: R, mut output: W) -> Result<Summary, Error> {
++        let mut flow = self.flow();
++        let mut writer = Writer { output: &mut output, text: String::new(), rows: 0, error: None };
++        let mut splitter = Splitter::new();
++        let mut rows_in = 0;
++        let mut header = true;
++        let mut buffer = vec![0; BUFFER];
++        // A row out of the splitter goes into the flow, and the first one is the header.
++        let mut enter = |row, flow: &mut Flow<'_>, writer: &mut Writer<'_, W>| {
++            let event = if std::mem::take(&mut header) {
++                Event::Header(row)
++            } else {
++                rows_in += 1;
++                Event::Row(row)
++            };
++            flow.give(event, &mut |event| writer.take(event));
++            flow.has_failed() || writer.error.is_some() || flow.has_enough()
++        };
++        let read = 'read: loop {
++            let count = match input.read(&mut buffer) {
++                Ok(count) => count,
++                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
++                Err(error) => break Err(Error::Io(error.kind())),
++            };
++            for byte in &buffer[..count] {
++                let row = match splitter.byte(*byte) {
++                    Ok(row) => row,
++                    Err(error) => break 'read Err(error),
++                };
++                if let Some(row) = row
++                    && enter(row, &mut flow, &mut writer)
++                {
++                    break 'read Ok(());
++                }
++            }
++            if count == 0 {
++                break splitter.end().map(|row| {
++                    if let Some(row) = row {
++                        enter(row, &mut flow, &mut writer);
++                    }
++                });
++            }
++            writer.flush();
++            if writer.error.is_some() {
++                break Ok(());
++            }
++        };
++        if read.is_ok() && !header {
++            flow.give(Event::End, &mut |event| writer.take(event));
++        }
++        writer.flush();
++        let Writer { rows: rows_out, error, .. } = writer;
++        read?;
++        flow.into_result()?;
++        match error {
++            Some(error) => Err(error),
++            None if header => Err(Error::Empty),
++            None => Ok(Summary { rows_in, rows_out }),
++        }
++    }
++
++    fn flow(&self) -> Flow<'_> {
++        Flow::new(self.steps.iter().map(Step::operator).collect())
++    }
++}
++
++/// How many rows there were, without the header.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct Summary {
++    /// How many were read.
++    pub rows_in: u64,
++    /// How many were written.
++    pub rows_out: u64,
++}
++
++/// How much is read at once, and how much may wait to be written.
++const BUFFER: usize = 64 * 1024;
++
++/// Writes the rows that come out. After an error it does nothing any more.
++struct Writer<'a, W> {
++    output: &'a mut W,
++    text: String,
++    rows: u64,
++    error: Option<Error>,
++}
++
++impl<W: Write> Writer<'_, W> {
++    fn take(&mut self, event: Event) {
++        match event {
++            Event::Header(header) => csv::write(&mut self.text, &header),
++            Event::Row(row) => {
++                csv::write(&mut self.text, &row);
++                self.rows += 1;
++            }
++            Event::End => {}
++        }
++        if self.text.len() >= BUFFER {
++            self.flush();
++        }
++    }
++
++    fn flush(&mut self) {
++        if self.error.is_none()
++            && !self.text.is_empty()
++            && let Err(error) = self.output.write_all(self.text.as_bytes()).and_then(|()| self.output.flush())
++        {
++            self.error = Some(Error::Io(error.kind()));
+         }
+-        Ok(table)
++        self.text.clear();
+     }
+ }
+ 
+diff --git a/src/stages.rs b/src/stages.rs
+index 816f0f7..cd5b07d 100644
+--- a/src/stages.rs
++++ b/src/stages.rs
+@@ -1,5 +1,6 @@
+-//! What can be done to a table, one type for each thing.
++//! What can be done to a table. A `Step` says what, and it makes an operator that does it, once for each run.
+ 
++use crate::flow::{Event, Next, Operator};
+ use crate::table::{Table, find, number};
+ use crate::{Condition, Error, Formula};
+ use std::cmp::Ordering;
+@@ -53,36 +54,80 @@ impl Aggregate {
+         }
+     }
+ 
+-    fn of(&self, numbers: &[f64]) -> f64 {
++    /// What it is before the first row.
++    fn begin(&self) -> f64 {
+         match self {
+-            Self::Count => numbers.len() as f64,
+-            Self::Sum(_) => numbers.iter().fold(0.0, |sum, number| sum + number),
+-            Self::Min(_) => numbers.iter().copied().fold(f64::INFINITY, f64::min),
+-            Self::Max(_) => numbers.iter().copied().fold(f64::NEG_INFINITY, f64::max),
++            Self::Count | Self::Sum(_) => 0.0,
++            Self::Min(_) => f64::INFINITY,
++            Self::Max(_) => f64::NEG_INFINITY,
+         }
+     }
+-}
+ 
+-pub struct Filter(pub Condition);
+-pub struct Select(pub Vec<String>);
+-pub struct Rename {
+-    pub from: String,
+-    pub to: String,
+-}
+-pub struct Derive {
+-    pub name: String,
+-    pub formula: Formula,
++    /// What it is with one more row.
++    fn add(&self, so_far: f64, number: f64) -> f64 {
++        match self {
++            Self::Count => so_far + 1.0,
++            Self::Sum(_) => so_far + number,
++            Self::Min(_) => so_far.min(number),
++            Self::Max(_) => so_far.max(number),
++        }
++    }
+ }
+-pub struct Distinct(pub Vec<String>);
+-pub struct SortBy {
+-    pub column: String,
+-    pub order: Order,
++
++/// A stage of a pipeline.
++pub enum Step {
++    Filter(Condition),
++    Select(Vec<String>),
++    Rename { from: String, to: String },
++    Derive { name: String, formula: Formula },
++    Distinct(Vec<String>),
++    SortBy { column: String, order: Order },
++    Group { by: Vec<String>, aggregates: Vec<Aggregate> },
++    Limit(usize),
++    Custom(Box<dyn Stage>),
+ }
+-pub struct Group {
+-    pub by: Vec<String>,
+-    pub aggregates: Vec<Aggregate>,
++
++impl Step {
++    pub fn name(&self) -> String {
++        match self {
++            Self::Filter(_) => "filter".to_owned(),
++            Self::Select(columns) => format!("select {}", columns.join(", ")),
++            Self::Rename { from, to } => format!("rename {from} to {to}"),
++            Self::Derive { name, .. } => format!("derive {name}"),
++            Self::Distinct(columns) => format!("distinct {}", columns.join(", ")),
++            Self::SortBy { column, order: Order::Ascending } => format!("sort by {column}"),
++            Self::SortBy { column, order: Order::Descending } => format!("sort by {column} from the largest"),
++            Self::Group { by, .. } => format!("group by {}", by.join(", ")),
++            Self::Limit(rows) => format!("limit {rows}"),
++            Self::Custom(stage) => stage.name(),
++        }
++    }
++
++    /// Something that does it, for one run.
++    pub fn operator(&self) -> Box<dyn Operator + '_> {
++        match self {
++            Self::Filter(condition) => Box::new(Filter { condition, header: Vec::new() }),
++            Self::Select(names) => Box::new(Select { names, columns: Vec::new() }),
++            Self::Rename { from, to } => Box::new(Rename { from, to }),
++            Self::Derive { name, formula } => Box::new(Derive { name, formula, header: Vec::new(), columns: (0, 0) }),
++            Self::Distinct(names) => Box::new(Distinct { names, columns: Vec::new(), seen: HashSet::new() }),
++            Self::SortBy { column, order } => {
++                Box::new(SortBy { name: column, order: *order, column: 0, rows: Vec::new() })
++            }
++            Self::Group { by, aggregates } => Box::new(Group {
++                names: by,
++                aggregates,
++                header: Vec::new(),
++                by: Vec::new(),
++                calculated: Vec::new(),
++                places: HashMap::new(),
++                groups: Vec::new(),
++            }),
++            Self::Limit(rows) => Box::new(Limit { left: *rows }),
++            Self::Custom(stage) => Box::new(Custom { stage: stage.as_ref(), header: Vec::new(), rows: Vec::new() }),
++        }
++    }
+ }
+-pub struct Limit(pub usize);
+ 
+ /// Several columns, by their names.
+ fn columns(header: &[String], names: &[String]) -> Result<Vec<usize>, Error> {
+@@ -93,96 +138,157 @@ fn pick(row: &[String], columns: &[usize]) -> Vec<String> {
+     columns.iter().map(|column| row[*column].clone()).collect()
+ }
+ 
+-impl Stage for Filter {
+-    fn name(&self) -> String {
+-        "filter".to_owned()
+-    }
++struct Filter<'a> {
++    condition: &'a Condition,
++    header: Vec<String>,
++}
+ 
+-    fn apply(&self, table: Table) -> Result<Table, Error> {
+-        self.0.check(&table.header)?;
+-        let mut rows = Vec::new();
+-        for row in table.rows {
+-            if self.0.holds(&table.header, &row)? {
+-                rows.push(row);
++impl Operator for Filter<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        match event {
++            Event::Header(header) => {
++                self.condition.check(&header)?;
++                self.header.clone_from(&header);
++                next(Event::Header(header));
+             }
++            Event::Row(row) => {
++                if self.condition.holds(&self.header, &row)? {
++                    next(Event::Row(row));
++                }
++            }
++            Event::End => next(Event::End),
+         }
+-        Ok(Table { header: table.header, rows })
++        Ok(())
+     }
+ }
+ 
+-impl Stage for Select {
+-    fn name(&self) -> String {
+-        format!("select {}", self.0.join(", "))
+-    }
++struct Select<'a> {
++    names: &'a [String],
++    columns: Vec<usize>,
++}
+ 
+-    fn apply(&self, table: Table) -> Result<Table, Error> {
+-        let columns = columns(&table.header, &self.0)?;
+-        Table::new(pick(&table.header, &columns), table.rows.iter().map(|row| pick(row, &columns)).collect())
++impl Operator for Select<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        next(match event {
++            Event::Header(header) => {
++                self.columns = columns(&header, self.names)?;
++                if self.columns.is_empty() {
++                    return Err(Error::Empty);
++                }
++                Event::Header(pick(&header, &self.columns))
++            }
++            Event::Row(row) => Event::Row(pick(&row, &self.columns)),
++            Event::End => Event::End,
++        });
++        Ok(())
+     }
+ }
+ 
+-impl Stage for Rename {
+-    fn name(&self) -> String {
+-        format!("rename {} to {}", self.from, self.to)
+-    }
++struct Rename<'a> {
++    from: &'a str,
++    to: &'a str,
++}
+ 
+-    fn apply(&self, mut table: Table) -> Result<Table, Error> {
+-        let column = table.column(&self.from)?;
+-        if table.header.contains(&self.to) {
+-            return Err(Error::DuplicateColumn(self.to.clone()));
+-        }
+-        table.header[column] = self.to.clone();
+-        Ok(table)
++impl Operator for Rename<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        next(match event {
++            Event::Header(mut header) => {
++                let column = find(&header, self.from)?;
++                if header.iter().any(|name| name == self.to) {
++                    return Err(Error::DuplicateColumn(self.to.to_owned()));
++                }
++                header[column] = self.to.to_owned();
++                Event::Header(header)
++            }
++            other => other,
++        });
++        Ok(())
+     }
+ }
+ 
+-impl Stage for Derive {
+-    fn name(&self) -> String {
+-        format!("derive {}", self.name)
+-    }
++struct Derive<'a> {
++    name: &'a String,
++    formula: &'a Formula,
++    header: Vec<String>,
++    columns: (usize, usize),
++}
+ 
+-    fn apply(&self, mut table: Table) -> Result<Table, Error> {
+-        if table.header.contains(&self.name) {
+-            return Err(Error::DuplicateColumn(self.name.clone()));
+-        }
+-        let columns = self.formula.columns(&table.header)?;
+-        for row in &mut table.rows {
+-            let value = self.formula.value(&table.header, row, columns)?;
+-            row.push(value);
+-        }
+-        table.header.push(self.name.clone());
+-        Ok(table)
++impl Operator for Derive<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        next(match event {
++            Event::Header(mut header) => {
++                if header.contains(self.name) {
++                    return Err(Error::DuplicateColumn(self.name.clone()));
++                }
++                self.columns = self.formula.columns(&header)?;
++                self.header.clone_from(&header);
++                header.push(self.name.clone());
++                Event::Header(header)
++            }
++            Event::Row(mut row) => {
++                row.push(self.formula.value(&self.header, &row, self.columns)?);
++                Event::Row(row)
++            }
++            Event::End => Event::End,
++        });
++        Ok(())
+     }
+ }
+ 
+-impl Stage for Distinct {
+-    fn name(&self) -> String {
+-        format!("distinct {}", self.0.join(", "))
+-    }
++struct Distinct<'a> {
++    names: &'a [String],
++    columns: Vec<usize>,
++    seen: HashSet<Vec<String>>,
++}
+ 
+-    fn apply(&self, mut table: Table) -> Result<Table, Error> {
+-        let columns = columns(&table.header, &self.0)?;
+-        let mut seen = HashSet::new();
+-        table.rows.retain(|row| seen.insert(pick(row, &columns)));
+-        Ok(table)
++impl Operator for Distinct<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        match event {
++            Event::Header(header) => {
++                self.columns = columns(&header, self.names)?;
++                next(Event::Header(header));
++            }
++            Event::Row(row) => {
++                if self.seen.insert(pick(&row, &self.columns)) {
++                    next(Event::Row(row));
++                }
++            }
++            Event::End => next(Event::End),
++        }
++        Ok(())
+     }
+ }
+ 
+-impl Stage for SortBy {
+-    fn name(&self) -> String {
+-        match self.order {
+-            Order::Ascending => format!("sort by {}", self.column),
+-            Order::Descending => format!("sort by {} from the largest", self.column),
++struct SortBy<'a> {
++    name: &'a str,
++    order: Order,
++    column: usize,
++    rows: Vec<Vec<String>>,
++}
++
++impl Operator for SortBy<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        match event {
++            Event::Header(header) => {
++                self.column = find(&header, self.name)?;
++                next(Event::Header(header));
++            }
++            Event::Row(row) => self.rows.push(row),
++            Event::End => {
++                let column = self.column;
++                self.rows.sort_by(|a, b| {
++                    let ordering = compare(&a[column], &b[column]);
++                    if self.order == Order::Descending { ordering.reverse() } else { ordering }
++                });
++                std::mem::take(&mut self.rows).into_iter().for_each(|row| next(Event::Row(row)));
++                next(Event::End);
++            }
+         }
++        Ok(())
+     }
+ 
+-    fn apply(&self, mut table: Table) -> Result<Table, Error> {
+-        let column = table.column(&self.column)?;
+-        table.rows.sort_by(|a, b| {
+-            let ordering = compare(&a[column], &b[column]);
+-            if self.order == Order::Descending { ordering.reverse() } else { ordering }
+-        });
+-        Ok(table)
++    fn waits(&self) -> bool {
++        true
+     }
+ }
+ 
+@@ -197,49 +303,108 @@ fn compare(a: &str, b: &str) -> Ordering {
+     }
+ }
+ 
+-impl Stage for Group {
+-    fn name(&self) -> String {
+-        format!("group by {}", self.by.join(", "))
+-    }
++struct Group<'a> {
++    names: &'a [String],
++    aggregates: &'a [Aggregate],
++    header: Vec<String>,
++    by: Vec<usize>,
++    /// The column that each aggregate needs.
++    calculated: Vec<Option<usize>>,
++    /// Where each combination is in `groups`, which are in the order in which they came.
++    places: HashMap<Vec<String>, usize>,
++    groups: Vec<Vec<f64>>,
++}
+ 
+-    fn apply(&self, table: Table) -> Result<Table, Error> {
+-        let by = columns(&table.header, &self.by)?;
+-        let mut calculated = Vec::new();
+-        for aggregate in &self.aggregates {
+-            calculated.push(aggregate.column().map(|column| find(&table.header, column)).transpose()?);
++impl Operator for Group<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        match event {
++            Event::Header(header) => {
++                self.by = columns(&header, self.names)?;
++                for aggregate in self.aggregates {
++                    self.calculated.push(aggregate.column().map(|column| find(&header, column)).transpose()?);
++                }
++                self.header = header;
++            }
++            Event::Row(row) => {
++                let place = *self.places.entry(pick(&row, &self.by)).or_insert_with(|| {
++                    self.groups.push(self.aggregates.iter().map(Aggregate::begin).collect());
++                    self.groups.len() - 1
++                });
++                let so_far = self.groups[place].iter_mut();
++                for ((so_far, aggregate), column) in so_far.zip(self.aggregates).zip(&self.calculated) {
++                    let number = column.map_or(Ok(0.0), |column| number(&self.header, &row, column))?;
++                    *so_far = aggregate.add(*so_far, number);
++                }
++            }
++            Event::End => {
++                let mut header = pick(&self.header, &self.by);
++                header.extend(self.aggregates.iter().map(Aggregate::name));
++                if header.is_empty() {
++                    return Err(Error::Empty);
++                }
++                next(Event::Header(header));
++                let mut keys: Vec<_> = std::mem::take(&mut self.places).into_iter().collect();
++                keys.sort_unstable_by_key(|(_, place)| *place);
++                for (mut row, place) in keys {
++                    row.extend(self.groups[place].iter().map(f64::to_string));
++                    next(Event::Row(row));
++                }
++                next(Event::End);
++            }
+         }
+-        let mut order: Vec<Vec<String>> = Vec::new();
+-        let mut groups: HashMap<Vec<String>, Vec<Vec<f64>>> = HashMap::new();
+-        for row in &table.rows {
+-            let key = pick(row, &by);
+-            let numbers = groups.entry(key.clone()).or_insert_with(|| {
+-                order.push(key);
+-                vec![Vec::new(); self.aggregates.len()]
+-            });
+-            for (numbers, column) in numbers.iter_mut().zip(&calculated) {
+-                numbers.push(column.map_or(Ok(0.0), |column| number(&table.header, row, column))?);
++        Ok(())
++    }
++
++    fn waits(&self) -> bool {
++        true
++    }
++}
++
++struct Limit {
++    left: usize,
++}
++
++impl Operator for Limit {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        if matches!(event, Event::Row(_)) {
++            if self.left == 0 {
++                return Ok(());
+             }
++            self.left -= 1;
+         }
+-        let mut header = pick(&table.header, &by);
+-        header.extend(self.aggregates.iter().map(Aggregate::name));
+-        let rows = order.into_iter().map(|mut key| {
+-            let numbers = &groups[&key];
+-            key.extend(
+-                self.aggregates.iter().zip(numbers).map(|(aggregate, numbers)| aggregate.of(numbers).to_string()),
+-            );
+-            key
+-        });
+-        Table::new(header, rows.collect())
++        next(event);
++        Ok(())
++    }
++
++    fn has_enough(&self) -> bool {
++        self.left == 0
+     }
+ }
+ 
+-impl Stage for Limit {
+-    fn name(&self) -> String {
+-        format!("limit {}", self.0)
++/// A stage that is not ours wants the whole table, so it waits until it is there.
++struct Custom<'a> {
++    stage: &'a dyn Stage,
++    header: Vec<String>,
++    rows: Vec<Vec<String>>,
++}
++
++impl Operator for Custom<'_> {
++    fn take(&mut self, event: Event, next: Next<'_>) -> Result<(), Error> {
++        match event {
++            Event::Header(header) => self.header = header,
++            Event::Row(row) => self.rows.push(row),
++            Event::End => {
++                let table = Table { header: std::mem::take(&mut self.header), rows: std::mem::take(&mut self.rows) };
++                let table = self.stage.apply(table)?;
++                next(Event::Header(table.header));
++                table.rows.into_iter().for_each(|row| next(Event::Row(row)));
++                next(Event::End);
++            }
++        }
++        Ok(())
+     }
+ 
+-    fn apply(&self, mut table: Table) -> Result<Table, Error> {
+-        table.rows.truncate(self.0);
+-        Ok(table)
++    fn waits(&self) -> bool {
++        true
+     }
+ }
+diff --git a/src/table.rs b/src/table.rs
+index a989918..2924e1e 100644
+--- a/src/table.rs
++++ b/src/table.rs
+@@ -1,4 +1,5 @@
+-use crate::{Error, csv};
++use crate::Error;
++use crate::csv::{self, Splitter};
+ 
+ /// Names of columns, and rows with a field for each of them.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+@@ -21,9 +22,15 @@ impl Table {
+ 
+     /// Reads CSV.
+     pub fn parse(text: &str) -> Result<Self, Error> {
+-        let mut records = csv::read(text)?.into_iter();
+-        let header = records.next().ok_or(Error::Empty)?;
+-        Ok(Self { header, rows: records.collect() })
++        let mut splitter = Splitter::new();
++        let mut rows = Vec::new();
++        for byte in text.bytes() {
++            rows.extend(splitter.byte(byte)?);
++        }
++        rows.extend(splitter.end()?);
++        let mut rows = rows.into_iter();
++        let header = rows.next().ok_or(Error::Empty)?;
++        Ok(Self { header, rows: rows.collect() })
+     }
+ 
+     /// Writes CSV.
+diff --git a/tests/stream.rs b/tests/stream.rs
+new file mode 100644
+index 0000000..09bf930
+--- /dev/null
++++ b/tests/stream.rs
+@@ -0,0 +1,79 @@
++//! Rows that come little by little.
++
++use rowpipe::{Aggregate, Error, Order, Pipeline, Summary, greater, is, sum};
++use std::cell::RefCell;
++use std::io::{self, Read, Write};
++
++const TEXT: &str = "a,b\n1,2\r\n\n\"x, y\",3\nñ,4\n1,5";
++
++/// Gives one line each time, and writes down how much had come out by then.
++struct Lines<'a> {
++    left: Vec<&'a str>,
++    out: &'a RefCell<Vec<u8>>,
++    seen: Vec<usize>,
++}
++
++impl Read for Lines<'_> {
++    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
++        self.seen.push(self.out.borrow().len());
++        if self.left.is_empty() {
++            return Ok(0);
++        }
++        self.left.remove(0).as_bytes().read(buffer)
++    }
++}
++
++struct Out<'a>(&'a RefCell<Vec<u8>>);
++
++impl Write for Out<'_> {
++    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
++        self.0.borrow_mut().write(bytes)
++    }
++    fn flush(&mut self) -> io::Result<()> {
++        Ok(())
++    }
++}
++
++/// Gives one byte each time.
++struct Slow<'a>(&'a [u8]);
++
++impl Read for Slow<'_> {
++    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
++        self.0.read(&mut buffer[..1])
++    }
++}
++
++#[test]
++fn it_is_the_same_as_at_once() {
++    let table = rowpipe::Table::parse(TEXT).unwrap();
++    for pipeline in [
++        Pipeline::new(),
++        Pipeline::new().filter(is("a", "1")).derive("c", sum("a", "b")),
++        Pipeline::new().distinct(&["a"]).sort_by("b", Order::Descending),
++        Pipeline::new().group(&["a"], &[Aggregate::Count, Aggregate::Max("b".into())]),
++    ] {
++        let mut out = Vec::new();
++        let summary = pipeline.run_stream(Slow(TEXT.as_bytes()), &mut out).unwrap();
++        let expected = pipeline.run(&table).unwrap();
++        assert_eq!(String::from_utf8(out).unwrap(), expected.to_csv());
++        assert_eq!(summary, Summary { rows_in: 4, rows_out: expected.rows().len() as u64 });
++    }
++}
++
++#[test]
++fn a_row_goes_out_before_the_next_one_comes() {
++    let out = RefCell::default();
++    let mut input = Lines { left: vec!["a\n", "1\n", "2\n", "3\n", "4\n"], out: &out, seen: Vec::new() };
++    Pipeline::new().filter(greater("a", 1.0)).limit(2).run_stream(&mut input, Out(&out)).unwrap();
++    assert_eq!(input.seen, [0, 2, 2, 4]);
++    assert_eq!(out.into_inner(), b"a\n2\n3\n");
++}
++
++#[test]
++fn what_goes_wrong() {
++    let run = |bytes: &[u8]| Pipeline::new().filter(greater("a", 0.0)).run_stream(bytes, io::sink());
++    assert_eq!(run(b""), Err(Error::Empty));
++    assert_eq!(run(b"a\n1\n\xff\n"), Err(Error::NotText { line: 3 }));
++    assert_eq!(run(b"a\n1\n1,2\n"), Err(Error::WrongWidth { line: 3, expected: 1, found: 2 }));
++    assert_eq!(run(b"b\n1\n"), Err(Error::UnknownColumn("a".into())));
++}

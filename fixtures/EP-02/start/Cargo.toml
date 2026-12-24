@@ -1,0 +1,10 @@
+[package]
+name = "rowpipe"
+version = "1.6.2"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+
+[workspace]

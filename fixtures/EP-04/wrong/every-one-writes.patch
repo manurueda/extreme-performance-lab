@@ -1,0 +1,1717 @@
+Nobody takes turns, so what one writes is lost when another one writes at the same time.
+
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..e889c60
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,46 @@
++# shed
++
++Keeps which tool of the workshop is where: who has it, until when, and who is waiting for it. Everything that it has to do is in [REQUIREMENTS.md](REQUIREMENTS.md).
++
++```console
++$ cargo build --release
++$ alias shed="$PWD/target/release/shed --data $HOME/shed"
++```
++
++It does not know what day it is: say it with `--on`.
++
++## At the counter
++
++| What for | How |
++|---|---|
++| A new tool | `shed item add drill-1 --name "Big drill" --category power` |
++| A new neighbour | `shed member add ana --name "Ana Ruiz"` |
++| Somebody takes it, for 14 days or for as many as you say | `shed lend drill-1 ana --on 2026-03-02 --days 7` |
++| Somebody brings it back | `shed return drill-1 --on 2026-03-07` |
++| Somebody wants it for longer | `shed renew drill-1 --on 2026-03-07` |
++| It is lent, and somebody else wants it | `shed wait drill-1 bo --on 2026-03-05` |
++| Where everything is | `shed item list --on 2026-03-05`, also with `--state free` or `--category power` |
++| Who has to be called | `shed overdue --on 2026-03-20` |
++| Who has had it | `shed history drill-1` |
++| It is broken for good | `shed item remove drill-1 --on 2026-03-08` |
++
++Each answer is a line of JSON. If something cannot be done, it says why, and nothing changes. When a tool comes back and somebody is waiting, it is held for that person until 3 days later, and then for the next one.
++
++## For the page
++
++```console
++$ shed serve --port 8080
++listening on http://127.0.0.1:8080
++$ curl 'http://127.0.0.1:8080/items?on=2026-03-05'
++$ curl http://127.0.0.1:8080/items/drill-1/lend -d '{"member":"ana","on":"2026-03-05"}'
++```
++
++Only this computer can reach it. It can run while others use the commands.
++
++## Where the data is
++
++In the folder that you say with `--data`: `shed.json` has everything, and `lock` is only there to take turns. To make a copy, copy `shed.json`. If it says `damaged`, put the last good copy in its place: the program does not touch a file that it does not understand.
++
++## Where things are in the code
++
++`model.rs` has the rules, and knows nothing about files or networks. `store.rs` keeps the data, `cli.rs` and `server.rs` ask the model from the two sides, and `http.rs`, `json.rs` and `date.rs` are what the standard library does not have.
+diff --git a/src/cli.rs b/src/cli.rs
+new file mode 100644
+index 0000000..81401df
+--- /dev/null
++++ b/src/cli.rs
+@@ -0,0 +1,131 @@
++//! The command line.
++
++use crate::date::Date;
++use crate::error::Error;
++use crate::json::Json;
++use crate::model::Condition;
++use crate::server;
++use crate::store::Store;
++
++const USAGE: &str = "shed --data FOLDER item add|list|show|remove, member add|list, lend, return, renew, wait, history, \
++                     overdue or serve";
++
++/// Does what the arguments say, and gives what to print.
++pub fn run(arguments: &[String]) -> Result<String, Error> {
++    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
++    let ["--data", folder, rest @ ..] = words.as_slice() else { return Err(Error::invalid(USAGE)) };
++    if folder.is_empty() {
++        return Err(Error::invalid("the folder of the data has no name"));
++    }
++    let store = Store::new(folder);
++    let one = |json: Json| format!("{json}\n");
++    let many = |list: Vec<Json>| list.iter().map(|json| format!("{json}\n")).collect::<String>();
++    match rest {
++        ["item", "add", rest @ ..] => {
++            let ([id], given) = read(rest, ["--name", "--category"])?;
++            let [name, category] = given;
++            let name = needed(name, "--name")?;
++            store.change(|state| state.add_item(id, name, category)).map(one)
++        }
++        ["item", "list", rest @ ..] => {
++            let ([], [on, category, state]) = read(rest, ["--on", "--category", "--state"])?;
++            let on = date(on)?;
++            let condition = state.map(Condition::parse).transpose()?;
++            store.read(|state| Ok(state.list_items(on, category, condition))).map(many)
++        }
++        ["item", "show", rest @ ..] => {
++            let ([id], [on]) = read(rest, ["--on"])?;
++            let on = date(on)?;
++            store.read(|state| state.item(id, on)).map(one)
++        }
++        ["item", "remove", rest @ ..] => {
++            let ([id], [on]) = read(rest, ["--on"])?;
++            let on = date(on)?;
++            store.change(|state| state.remove_item(id, on)).map(|()| String::new())
++        }
++        ["member", "add", rest @ ..] => {
++            let ([id], [name]) = read(rest, ["--name"])?;
++            let name = needed(name, "--name")?;
++            store.change(|state| state.add_member(id, name)).map(one)
++        }
++        ["member", "list", rest @ ..] => {
++            let ([], []) = read(rest, [])?;
++            store.read(|state| Ok(state.list_members())).map(many)
++        }
++        ["lend", rest @ ..] => {
++            let ([item, member], [on, days]) = read(rest, ["--on", "--days"])?;
++            let on = date(on)?;
++            let days = days.map(|days| number(days, "days")).transpose()?;
++            store.change(|state| state.lend(item, member, on, days)).map(one)
++        }
++        ["return", rest @ ..] => {
++            let ([item], [on]) = read(rest, ["--on"])?;
++            let on = date(on)?;
++            store.change(|state| state.give_back(item, on)).map(one)
++        }
++        ["renew", rest @ ..] => {
++            let ([item], [on]) = read(rest, ["--on"])?;
++            let on = date(on)?;
++            store.change(|state| state.renew(item, on)).map(one)
++        }
++        ["wait", rest @ ..] => {
++            let ([item, member], [on]) = read(rest, ["--on"])?;
++            let on = date(on)?;
++            store.change(|state| state.wait(item, member, on)).map(one)
++        }
++        ["history", rest @ ..] => {
++            let ([item], []) = read(rest, [])?;
++            store.read(|state| state.history(item)).map(many)
++        }
++        ["overdue", rest @ ..] => {
++            let ([], [on]) = read(rest, ["--on"])?;
++            let on = date(on)?;
++            store.read(|state| Ok(state.overdue(on))).map(many)
++        }
++        ["serve", rest @ ..] => {
++            let ([], [port]) = read(rest, ["--port"])?;
++            let port: u16 = number(needed(port, "--port")?, "port")?;
++            server::serve(store, port).map(|()| String::new())
++        }
++        _ => Err(Error::invalid(USAGE)),
++    }
++}
++
++/// The words of a command and its options, exactly as many words as there have to be.
++fn read<'a, const W: usize, const O: usize>(
++    arguments: &[&'a str],
++    names: [&str; O],
++) -> Result<([&'a str; W], [Option<&'a str>; O]), Error> {
++    let mut words = Vec::new();
++    let mut options = [None; O];
++    let mut arguments = arguments.iter();
++    while let Some(argument) = arguments.next() {
++        if !argument.starts_with("--") {
++            words.push(*argument);
++            continue;
++        }
++        let index = names.iter().position(|name| name == argument);
++        let index = index.ok_or_else(|| Error::invalid(format!("there is no option `{argument}` here")))?;
++        let value = arguments.next().ok_or_else(|| Error::invalid(format!("`{argument}` wants a value")))?;
++        if options[index].replace(*value).is_some() {
++            return Err(Error::invalid(format!("`{argument}` is there twice")));
++        }
++    }
++    let count = words.len();
++    let words = words.try_into().map_err(|_| Error::invalid(format!("there are {count} words, and it wants {W}")))?;
++    Ok((words, options))
++}
++
++fn needed<'a>(value: Option<&'a str>, name: &str) -> Result<&'a str, Error> {
++    value.ok_or_else(|| Error::invalid(format!("`{name}` is missing")))
++}
++
++fn date(value: Option<&str>) -> Result<Date, Error> {
++    Date::parse(needed(value, "--on")?)
++}
++
++fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, Error> {
++    let digits = text.bytes().all(|byte| byte.is_ascii_digit());
++    let number = if digits { text.parse().ok() } else { None };
++    number.ok_or_else(|| Error::invalid(format!("`{text}` is not good for the {what}")))
++}
+diff --git a/src/date.rs b/src/date.rs
+new file mode 100644
+index 0000000..ab24c0f
+--- /dev/null
++++ b/src/date.rs
+@@ -0,0 +1,101 @@
++//! Days, counted from the first one of the year 1.
++
++use crate::error::Error;
++use std::fmt;
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
++pub struct Date(i32);
++
++fn is_leap(year: i32) -> bool {
++    year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
++}
++
++fn days_in_month(year: i32, month: i32) -> i32 {
++    match month {
++        2 => 28 + i32::from(is_leap(year)),
++        4 | 6 | 9 | 11 => 30,
++        _ => 31,
++    }
++}
++
++/// How many days there are before a year begins.
++fn before(year: i32) -> i32 {
++    let past = year - 1;
++    past * 365 + past / 4 - past / 100 + past / 400
++}
++
++impl Date {
++    pub fn parse(text: &str) -> Result<Self, Error> {
++        Self::read(text).ok_or_else(|| Error::invalid(format!("`{text}` is not a date like 2026-03-02")))
++    }
++
++    fn read(text: &str) -> Option<Self> {
++        let bytes = text.as_bytes();
++        let shape =
++            |(index, byte): (usize, &u8)| if index == 4 || index == 7 { *byte == b'-' } else { byte.is_ascii_digit() };
++        if bytes.len() != 10 || !bytes.iter().enumerate().all(shape) {
++            return None;
++        }
++        let number = |from: usize, to: usize| text[from..to].parse::<i32>().ok();
++        let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
++        if year < 1 || !(1..=12).contains(&month) || day < 1 || day > days_in_month(year, month) {
++            return None;
++        }
++        Some(Self(before(year) + (1..month).map(|month| days_in_month(year, month)).sum::<i32>() + day - 1))
++    }
++
++    /// Some days later. It is an error if that has no name with four digits.
++    pub fn after(self, days: i32) -> Result<Self, Error> {
++        let day = Self(self.0 + days);
++        if day.0 < before(10_000) { Ok(day) } else { Err(Error::invalid("that is after the last day that there is")) }
++    }
++
++    /// How many days there are from another one to this one.
++    pub fn since(self, other: Self) -> i32 {
++        self.0 - other.0
++    }
++}
++
++impl fmt::Display for Date {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        // Close from above, and then down to the right one.
++        let mut year = self.0 / 365 + 1;
++        while before(year) > self.0 {
++            year -= 1;
++        }
++        let mut day = self.0 - before(year) + 1;
++        let mut month = 1;
++        while day > days_in_month(year, month) {
++            day -= days_in_month(year, month);
++            month += 1;
++        }
++        write!(f, "{year:04}-{month:02}-{day:02}")
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn every_day_comes_back() {
++        for day in 0..before(10_000) {
++            let text = Date(day).to_string();
++            assert_eq!(Date::read(&text), Some(Date(day)), "{text}");
++        }
++    }
++
++    #[test]
++    fn some_days_later() {
++        let date = |text| Date::parse(text).unwrap();
++        assert_eq!(date("2028-02-15").after(14).unwrap().to_string(), "2028-02-29");
++        assert_eq!(date("2026-12-31").after(1).unwrap().to_string(), "2027-01-01");
++        assert_eq!(date("2026-03-16").since(date("2026-02-16")), 28);
++        assert!(date("9999-12-31").after(1).is_err());
++        for text in
++            ["2026-02-29", "0000-01-01", "2026-3-02", "2026-13-01", "2026-04-31", "2026-03-0ñ", "+026-03-02", ""]
++        {
++            assert!(Date::parse(text).is_err(), "{text}");
++        }
++    }
++}
+diff --git a/src/error.rs b/src/error.rs
+new file mode 100644
+index 0000000..349f05f
+--- /dev/null
++++ b/src/error.rs
+@@ -0,0 +1,66 @@
++//! Why something was not done.
++
++/// The codes of REQUIREMENTS.md.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Code {
++    Invalid,
++    Unknown,
++    Exists,
++    Conflict,
++    Limit,
++    Overdue,
++    Damaged,
++}
++
++impl Code {
++    pub fn name(self) -> &'static str {
++        match self {
++            Self::Invalid => "invalid",
++            Self::Unknown => "unknown",
++            Self::Exists => "exists",
++            Self::Conflict => "conflict",
++            Self::Limit => "limit",
++            Self::Overdue => "overdue",
++            Self::Damaged => "damaged",
++        }
++    }
++
++    /// What the program ends with.
++    pub fn exit(self) -> u8 {
++        match self {
++            Self::Invalid => 2,
++            Self::Damaged => 3,
++            _ => 1,
++        }
++    }
++
++    /// The status of an answer through HTTP.
++    pub fn status(self) -> u16 {
++        match self {
++            Self::Invalid => 400,
++            Self::Unknown => 404,
++            Self::Damaged => 500,
++            _ => 409,
++        }
++    }
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct Error {
++    pub code: Code,
++    pub message: String,
++}
++
++impl Error {
++    pub fn new(code: Code, message: impl Into<String>) -> Self {
++        Self { code, message: message.into() }
++    }
++
++    pub fn invalid(message: impl Into<String>) -> Self {
++        Self::new(Code::Invalid, message)
++    }
++
++    pub fn conflict(message: impl Into<String>) -> Self {
++        Self::new(Code::Conflict, message)
++    }
++}
+diff --git a/src/http.rs b/src/http.rs
+new file mode 100644
+index 0000000..57ac87c
+--- /dev/null
++++ b/src/http.rs
+@@ -0,0 +1,210 @@
++//! As much of HTTP/1.1 as a local server needs.
++
++use std::io::{self, BufRead, Read, Write};
++
++/// The most bytes of the first line and the headers together.
++const MOST_HEAD: u64 = 16 * 1024;
++/// The most bytes of a body.
++pub const MOST_BODY: u64 = 64 * 1024;
++
++#[derive(Debug, PartialEq, Eq)]
++pub struct Request {
++    pub method: String,
++    /// The parts of the address between `/`, decoded.
++    pub path: Vec<String>,
++    /// The parameters after the `?`, decoded, in order.
++    pub query: Vec<(String, String)>,
++    pub body: Vec<u8>,
++    /// Whether the connection ends after the answer.
++    pub close: bool,
++}
++
++/// Why there is no request.
++#[derive(Debug)]
++pub enum Trouble {
++    /// Nobody asks for anything else, or nobody is there.
++    Gone,
++    /// It gets this status, and nothing else is read.
++    Refused(u16, &'static str),
++}
++
++impl From<io::Error> for Trouble {
++    fn from(_: io::Error) -> Self {
++        Self::Gone
++    }
++}
++
++/// Reads one request.
++pub fn read(input: &mut impl BufRead) -> Result<Request, Trouble> {
++    let mut head = input.take(MOST_HEAD);
++    let mut first = line(&mut head)?;
++    // Some clients leave an empty line after a body.
++    if first.is_empty() {
++        first = line(&mut head)?;
++    }
++    let refused = |what| Trouble::Refused(400, what);
++    let mut parts = first.split(' ');
++    let (Some(method), Some(target), Some(version), None) = (parts.next(), parts.next(), parts.next(), parts.next())
++    else {
++        return Err(refused("the first line is not one of HTTP"));
++    };
++    if !matches!(version, "HTTP/1.1" | "HTTP/1.0") || method.is_empty() || !target.starts_with('/') {
++        return Err(refused("the first line is not one of HTTP/1.1"));
++    }
++    let mut close = version == "HTTP/1.0";
++    let mut length: Option<u64> = None;
++    let mut waits = false;
++    loop {
++        let header = line(&mut head)?;
++        if header.is_empty() {
++            break;
++        }
++        let (name, value) = header.split_once(':').ok_or_else(|| refused("a header has no `:`"))?;
++        let value = value.trim();
++        match name.to_ascii_lowercase().as_str() {
++            "content-length" => {
++                let good = !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit());
++                // One that does not fit in 64 bits is too large too.
++                let new = if good { value.parse().unwrap_or(u64::MAX) } else { return Err(refused("a wrong length")) };
++                if length.is_some_and(|length| length != new) {
++                    return Err(refused("two different lengths"));
++                }
++                length = Some(new);
++            }
++            "transfer-encoding" => return Err(Trouble::Refused(501, "say how long the body is with Content-Length")),
++            "connection" => close |= value.split(',').any(|word| word.trim().eq_ignore_ascii_case("close")),
++            "expect" => waits = value.eq_ignore_ascii_case("100-continue"),
++            _ => {}
++        }
++    }
++    let length = length.unwrap_or(0);
++    // Whoever waits for a permission to send the body gets the answer to a request without it, and that says why.
++    if length > MOST_BODY || (waits && length > 0) {
++        return Err(Trouble::Refused(
++            if waits && length <= MOST_BODY { 417 } else { 413 },
++            "a body of that size does not go",
++        ));
++    }
++    let (path, query) = target.split_once('?').unwrap_or((target, ""));
++    let path = path[1..].split('/').map(|part| decode(part, false)).collect::<Option<Vec<_>>>();
++    let pairs = query.split('&').filter(|pair| !pair.is_empty());
++    let query = pairs.map(|pair| {
++        let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
++        Some((decode(name, true)?, decode(value, true)?))
++    });
++    let query = query.collect::<Option<Vec<_>>>();
++    let mut body = vec![0; length as usize];
++    head.into_inner().read_exact(&mut body)?;
++    let (Some(path), Some(query)) = (path, query) else { return Err(refused("the address is not UTF-8 in `%`")) };
++    Ok(Request { method: method.to_owned(), path, query, body, close })
++}
++
++/// One line of the head, without its end.
++fn line(head: &mut io::Take<impl BufRead>) -> Result<String, Trouble> {
++    let mut bytes = Vec::new();
++    head.read_until(b'\n', &mut bytes)?;
++    if bytes.pop() != Some(b'\n') {
++        return Err(if head.limit() == 0 { Trouble::Refused(431, "the headers are too long") } else { Trouble::Gone });
++    }
++    if bytes.last() == Some(&b'\r') {
++        bytes.pop();
++    }
++    String::from_utf8(bytes).map_err(|_| Trouble::Refused(400, "the headers are not UTF-8"))
++}
++
++/// Undoes `%C3%B1`, and `+` where it is a space.
++fn decode(text: &str, plus: bool) -> Option<String> {
++    let mut bytes = text.bytes();
++    let mut out = Vec::with_capacity(text.len());
++    while let Some(byte) = bytes.next() {
++        out.push(match byte {
++            b'%' => {
++                let digit = |byte: Option<u8>| char::from(byte?).to_digit(16);
++                (digit(bytes.next())? * 16 + digit(bytes.next())?) as u8
++            }
++            b'+' if plus => b' ',
++            other => other,
++        });
++    }
++    String::from_utf8(out).ok()
++}
++
++/// What a request gets.
++#[derive(Debug, PartialEq, Eq)]
++pub struct Response {
++    pub status: u16,
++    /// JSON, or nothing.
++    pub body: Option<String>,
++    /// The methods that the address has, for whoever used another one.
++    pub allow: Option<&'static str>,
++}
++
++pub fn write(output: &mut impl Write, response: &Response, close: bool) -> io::Result<()> {
++    let reason = match response.status {
++        200 => "OK",
++        201 => "Created",
++        204 => "No Content",
++        400 => "Bad Request",
++        404 => "Not Found",
++        405 => "Method Not Allowed",
++        409 => "Conflict",
++        413 => "Content Too Large",
++        417 => "Expectation Failed",
++        431 => "Request Header Fields Too Large",
++        501 => "Not Implemented",
++        _ => "Internal Server Error",
++    };
++    let mut text = format!("HTTP/1.1 {} {reason}\r\n", response.status);
++    if let Some(allow) = response.allow {
++        text.push_str(&format!("Allow: {allow}\r\n"));
++    }
++    if close {
++        text.push_str("Connection: close\r\n");
++    }
++    match &response.body {
++        Some(body) => {
++            text.push_str(&format!("Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
++        }
++        // A 204 says by itself that it has no body.
++        None => text.push_str("\r\n"),
++    }
++    output.write_all(text.as_bytes())?;
++    output.flush()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn two_requests_one_after_another() {
++        let text = "POST /a%2Fb/c?x=%C3%B1+1&y HTTP/1.1\r\nCONTENT-length: 3\r\n\r\nabcGET / HTTP/1.1\r\nConnection: Close\r\n\r\n";
++        let mut input = io::BufReader::with_capacity(5, text.as_bytes());
++        let first = read(&mut input).unwrap();
++        assert_eq!((first.method.as_str(), first.body.as_slice(), first.close), ("POST", &b"abc"[..], false));
++        assert_eq!(first.path, ["a/b", "c"]);
++        assert_eq!(first.query, [("x".to_owned(), "ñ 1".to_owned()), ("y".to_owned(), String::new())]);
++        let second = read(&mut input).unwrap();
++        assert_eq!((second.path, second.close), (vec![String::new()], true));
++        assert!(matches!(read(&mut input), Err(Trouble::Gone)));
++    }
++
++    #[test]
++    fn what_is_refused() {
++        let long = format!("GET / HTTP/1.1\r\nA: {}\r\n\r\n", "a".repeat(20_000));
++        for (text, status) in [
++            ("hello\r\n\r\n", 400),
++            ("GET / HTTP/2\r\n\r\n", 400),
++            ("GET /%zz HTTP/1.1\r\n\r\n", 400),
++            ("GET /%ff HTTP/1.1\r\n\r\n", 400),
++            ("POST / HTTP/1.1\r\nContent-Length: -1\r\n\r\n", 400),
++            ("POST / HTTP/1.1\r\nContent-Length: 65537\r\n\r\n", 413),
++            ("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999999\r\n\r\n", 413),
++            ("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n", 501),
++            (long.as_str(), 431),
++        ] {
++            let result = read(&mut text.as_bytes());
++            assert!(matches!(result, Err(Trouble::Refused(found, _)) if found == status), "{text:.60}: {result:?}");
++        }
++    }
++}
+diff --git a/src/json.rs b/src/json.rs
+new file mode 100644
+index 0000000..065bd6b
+--- /dev/null
++++ b/src/json.rs
+@@ -0,0 +1,327 @@
++//! JSON, as much of it as we need: reading a value from a text, and writing one.
++
++use std::fmt::{self, Write};
++
++#[derive(Debug, Clone, PartialEq)]
++pub enum Json {
++    Null,
++    Bool(bool),
++    Number(f64),
++    Text(String),
++    List(Vec<Json>),
++    Object(Vec<(String, Json)>),
++}
++
++/// What is deeper is not read, so that nobody can fill the stack.
++const DEPTH: usize = 64;
++
++impl Json {
++    pub fn parse(text: &str) -> Result<Self, String> {
++        let mut parser = Parser { text, at: 0 };
++        let value = parser.value(DEPTH)?;
++        parser.space();
++        if parser.at == text.len() { Ok(value) } else { Err(parser.wrong("something after the end")) }
++    }
++
++    pub fn get(&self, name: &str) -> Option<&Self> {
++        let Self::Object(fields) = self else { return None };
++        fields.iter().find(|(field, _)| field == name).map(|(_, value)| value)
++    }
++
++    pub fn text(&self) -> Option<&str> {
++        if let Self::Text(text) = self { Some(text) } else { None }
++    }
++
++    pub fn list(&self) -> Option<&[Self]> {
++        if let Self::List(list) = self { Some(list) } else { None }
++    }
++
++    /// A number without a part after the point.
++    pub fn whole(&self) -> Option<i32> {
++        match self {
++            Self::Number(number) if number.fract() == 0.0 && number.abs() < 1e9 => Some(*number as i32),
++            _ => None,
++        }
++    }
++}
++
++impl From<&str> for Json {
++    fn from(text: &str) -> Self {
++        Self::Text(text.to_owned())
++    }
++}
++
++impl From<i32> for Json {
++    fn from(number: i32) -> Self {
++        Self::Number(number.into())
++    }
++}
++
++impl From<usize> for Json {
++    fn from(number: usize) -> Self {
++        Self::Number(number as f64)
++    }
++}
++
++impl<T: Into<Json>> From<Option<T>> for Json {
++    fn from(value: Option<T>) -> Self {
++        value.map_or(Self::Null, Into::into)
++    }
++}
++
++/// An object with these fields.
++pub fn object<const N: usize>(fields: [(&str, Json); N]) -> Json {
++    Json::Object(fields.into_iter().map(|(name, value)| (name.to_owned(), value)).collect())
++}
++
++impl fmt::Display for Json {
++    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Null => f.write_str("null"),
++            Self::Bool(value) => write!(f, "{value}"),
++            Self::Number(number) => write!(f, "{number}"),
++            Self::Text(text) => quoted(text, f),
++            Self::List(list) => {
++                f.write_char('[')?;
++                for (index, value) in list.iter().enumerate() {
++                    write!(f, "{}{value}", if index > 0 { "," } else { "" })?;
++                }
++                f.write_char(']')
++            }
++            Self::Object(fields) => {
++                f.write_char('{')?;
++                for (index, (name, value)) in fields.iter().enumerate() {
++                    f.write_str(if index > 0 { "," } else { "" })?;
++                    quoted(name, f)?;
++                    write!(f, ":{value}")?;
++                }
++                f.write_char('}')
++            }
++        }
++    }
++}
++
++fn quoted(text: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
++    f.write_char('"')?;
++    for letter in text.chars() {
++        match letter {
++            '"' | '\\' => write!(f, "\\{letter}")?,
++            // Line separators are good JSON, but not in every reader of lines.
++            '\0'..='\u{1f}' | '\u{7f}' | '\u{85}' | '\u{2028}' | '\u{2029}' => write!(f, "\\u{:04x}", letter as u32)?,
++            _ => f.write_char(letter)?,
++        }
++    }
++    f.write_char('"')
++}
++
++struct Parser<'a> {
++    text: &'a str,
++    at: usize,
++}
++
++impl Parser<'_> {
++    fn wrong(&self, what: &str) -> String {
++        format!("{what} at byte {}", self.at)
++    }
++
++    fn peek(&self) -> Option<u8> {
++        self.text.as_bytes().get(self.at).copied()
++    }
++
++    /// Takes the next byte if it is this one.
++    fn take(&mut self, byte: u8) -> bool {
++        let is = self.peek() == Some(byte);
++        self.at += usize::from(is);
++        is
++    }
++
++    fn space(&mut self) {
++        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
++            self.at += 1;
++        }
++    }
++
++    fn value(&mut self, depth: usize) -> Result<Json, String> {
++        let Some(deeper) = depth.checked_sub(1) else { return Err(self.wrong("too deep")) };
++        self.space();
++        match self.peek() {
++            Some(b'{') => {
++                self.at += 1;
++                let mut fields: Vec<(String, Json)> = Vec::new();
++                self.space();
++                if self.take(b'}') {
++                    return Ok(Json::Object(fields));
++                }
++                loop {
++                    self.space();
++                    let name = self.string()?;
++                    if fields.iter().any(|(other, _)| *other == name) {
++                        return Err(self.wrong("a field that is there twice"));
++                    }
++                    self.space();
++                    if !self.take(b':') {
++                        return Err(self.wrong("`:` is missing"));
++                    }
++                    fields.push((name, self.value(deeper)?));
++                    self.space();
++                    if self.take(b'}') {
++                        return Ok(Json::Object(fields));
++                    }
++                    if !self.take(b',') {
++                        return Err(self.wrong("`,` or `}` is missing"));
++                    }
++                }
++            }
++            Some(b'[') => {
++                self.at += 1;
++                let mut list = Vec::new();
++                self.space();
++                if self.take(b']') {
++                    return Ok(Json::List(list));
++                }
++                loop {
++                    list.push(self.value(deeper)?);
++                    self.space();
++                    if self.take(b']') {
++                        return Ok(Json::List(list));
++                    }
++                    if !self.take(b',') {
++                        return Err(self.wrong("`,` or `]` is missing"));
++                    }
++                }
++            }
++            Some(b'"') => self.string().map(Json::Text),
++            Some(b'-' | b'0'..=b'9') => self.number(),
++            _ => {
++                for (word, value) in [("null", Json::Null), ("true", Json::Bool(true)), ("false", Json::Bool(false))] {
++                    if self.text[self.at..].starts_with(word) {
++                        self.at += word.len();
++                        return Ok(value);
++                    }
++                }
++                Err(self.wrong("no value"))
++            }
++        }
++    }
++
++    fn digits(&mut self) -> Result<(), String> {
++        let begins = self.at;
++        while matches!(self.peek(), Some(b'0'..=b'9')) {
++            self.at += 1;
++        }
++        if self.at > begins { Ok(()) } else { Err(self.wrong("a digit is missing")) }
++    }
++
++    fn number(&mut self) -> Result<Json, String> {
++        let begins = self.at;
++        self.take(b'-');
++        // A number does not begin with a 0, unless that is all before the point.
++        if !self.take(b'0') {
++            self.digits()?;
++        }
++        if self.take(b'.') {
++            self.digits()?;
++        }
++        if self.take(b'e') || self.take(b'E') {
++            let _ = self.take(b'+') || self.take(b'-');
++            self.digits()?;
++        }
++        self.text[begins..self.at].parse().map(Json::Number).map_err(|_| self.wrong("no number"))
++    }
++
++    fn string(&mut self) -> Result<String, String> {
++        if !self.take(b'"') {
++            return Err(self.wrong("`\"` is missing"));
++        }
++        let mut out = String::new();
++        loop {
++            let rest = &self.text[self.at..];
++            let Some(letter) = rest.chars().next() else { return Err(self.wrong("a text without an end")) };
++            self.at += letter.len_utf8();
++            match letter {
++                '"' => return Ok(out),
++                '\\' => out.push(self.escaped()?),
++                '\0'..='\u{1f}' => return Err(self.wrong("a control character in a text")),
++                other => out.push(other),
++            }
++        }
++    }
++
++    fn escaped(&mut self) -> Result<char, String> {
++        let kind = self.peek();
++        self.at += usize::from(kind.is_some_and(|byte| byte.is_ascii()));
++        Ok(match kind {
++            Some(b'n') => '\n',
++            Some(b't') => '\t',
++            Some(b'r') => '\r',
++            Some(b'b') => '\u{8}',
++            Some(b'f') => '\u{c}',
++            Some(same @ (b'"' | b'\\' | b'/')) => same.into(),
++            Some(b'u') => {
++                let first = self.unit()?;
++                let mut units = vec![first];
++                // The first half of a pair wants the other one behind it.
++                if (0xD800..0xDC00).contains(&first) && self.take(b'\\') && self.take(b'u') {
++                    units.push(self.unit()?);
++                }
++                match char::decode_utf16(units).collect::<Result<Vec<_>, _>>().as_deref() {
++                    Ok([letter]) => *letter,
++                    _ => return Err(self.wrong("half of a pair of surrogates")),
++                }
++            }
++            _ => return Err(self.wrong("nobody knows this escape")),
++        })
++    }
++
++    fn unit(&mut self) -> Result<u16, String> {
++        let digits =
++            self.text.get(self.at..self.at + 4).filter(|text| text.bytes().all(|byte| byte.is_ascii_hexdigit()));
++        let unit = digits.and_then(|digits| u16::from_str_radix(digits, 16).ok());
++        let unit = unit.ok_or_else(|| self.wrong("four digits are missing"))?;
++        self.at += 4;
++        Ok(unit)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn what_is_written_is_what_is_read() {
++        let text = r#"{"a":[1,-2.5,null,true,{}],"ñ":"\"\\\u0001🦀","b":[]}"#;
++        assert_eq!(Json::parse(text).unwrap().to_string(), text);
++        let escapes = Json::parse(r#" [ "\u00f1\ud83e\udd80\/\n" , 1e2 ] "#).unwrap();
++        assert_eq!(escapes, Json::List(vec!["ñ🦀/\n".into(), 100.into()]));
++    }
++
++    #[test]
++    fn what_is_not_json() {
++        for text in [
++            "",
++            "{",
++            "[1,]",
++            "{\"a\":1,}",
++            "{\"a\" 1}",
++            "01",
++            "1.",
++            "-",
++            "nul",
++            "\"",
++            "\"\\x\"",
++            "\"\\ud83e\"",
++            "\"\\udd80\"",
++            "\"\\u12\"",
++            "\"\\ñ\"",
++            "\"\n\"",
++            "1 2",
++            "{\"a\":1,\"a\":2}",
++            "'a'",
++            "+1",
++            "\"\\ud83e\\n\"",
++        ] {
++            assert!(Json::parse(text).is_err(), "{text}");
++        }
++        assert!(Json::parse(&"[".repeat(100_000)).is_err());
++    }
++}
+diff --git a/src/main.rs b/src/main.rs
+index 77792b0..fb3c879 100644
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1,4 +1,31 @@
+-fn main() {
+-    eprintln!("shed: nothing is written yet, see REQUIREMENTS.md");
+-    std::process::exit(70);
++//! `shed`: lends the tools of a workshop, from the command line and through HTTP.
++
++mod cli;
++mod date;
++mod error;
++mod http;
++mod json;
++mod model;
++mod server;
++mod store;
++
++use std::io::Write;
++use std::process::ExitCode;
++
++fn main() -> ExitCode {
++    let arguments: Option<Vec<String>> = std::env::args_os().skip(1).map(|word| word.into_string().ok()).collect();
++    let answer = match arguments {
++        Some(arguments) => cli::run(&arguments),
++        None => Err(error::Error::invalid("the arguments are not UTF-8")),
++    };
++    match answer {
++        Ok(text) => match std::io::stdout().write_all(text.as_bytes()) {
++            Ok(()) => ExitCode::SUCCESS,
++            Err(_) => ExitCode::FAILURE,
++        },
++        Err(error) => {
++            eprintln!("{}: {}", error.code.name(), error.message.replace('\n', " "));
++            ExitCode::from(error.code.exit())
++        }
++    }
+ }
+diff --git a/src/model.rs b/src/model.rs
+new file mode 100644
+index 0000000..5d948b8
+--- /dev/null
++++ b/src/model.rs
+@@ -0,0 +1,332 @@
++//! The items, the members and the loans, and the rules of the workshop.
++
++use crate::date::Date;
++use crate::error::{Code, Error};
++use crate::json::{Json, object};
++use std::collections::BTreeMap;
++
++const MOST_LOANS: usize = 3;
++const MOST_RENEWALS: i32 = 2;
++const MOST_DAYS: i32 = 60;
++const USUAL_DAYS: i32 = 14;
++/// How many days after the first one an item is held.
++const HELD: i32 = 3;
++
++#[derive(Debug, Clone, Default, PartialEq)]
++pub struct State {
++    pub items: BTreeMap<String, Item>,
++    /// Their names.
++    pub members: BTreeMap<String, String>,
++    /// All that there have been, in order.
++    pub loans: Vec<Loan>,
++}
++
++#[derive(Debug, Clone, PartialEq)]
++pub struct Item {
++    pub name: String,
++    pub category: Option<String>,
++    /// Who is waiting, the first one first.
++    pub waiting: Vec<String>,
++    /// Since when it is held for the first one who waits.
++    pub held: Option<Date>,
++    /// When something was done with it for the last time.
++    pub last: Option<Date>,
++}
++
++#[derive(Debug, Clone, PartialEq)]
++pub struct Loan {
++    pub item: String,
++    pub member: String,
++    pub from: Date,
++    pub due: Date,
++    /// For how many days it was lent.
++    pub days: i32,
++    pub renewed: i32,
++    pub returned: Option<Date>,
++}
++
++/// How an item is on one day.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum Condition {
++    Free,
++    Lent,
++    Held,
++}
++
++impl Condition {
++    pub fn parse(text: &str) -> Result<Self, Error> {
++        match text {
++            "free" => Ok(Self::Free),
++            "lent" => Ok(Self::Lent),
++            "held" => Ok(Self::Held),
++            _ => Err(Error::invalid(format!("`{text}` is not `free`, `lent` or `held`"))),
++        }
++    }
++
++    fn name(self) -> &'static str {
++        match self {
++            Self::Free => "free",
++            Self::Lent => "lent",
++            Self::Held => "held",
++        }
++    }
++}
++
++pub fn check_id(id: &str) -> Result<(), Error> {
++    let good = |byte: u8| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-';
++    if (1..=32).contains(&id.len()) && id.bytes().all(good) {
++        return Ok(());
++    }
++    Err(Error::invalid("an id has from 1 to 32 characters: a to z, 0 to 9 and -"))
++}
++
++fn check_name(name: &str) -> Result<(), Error> {
++    if (1..=200).contains(&name.chars().count()) && !name.contains(char::is_control) {
++        return Ok(());
++    }
++    Err(Error::invalid("names and categories have from 1 to 200 characters, without control characters"))
++}
++
++fn unknown(what: &str, id: &str) -> Error {
++    Error::new(Code::Unknown, format!("there is no {what} `{id}`"))
++}
++
++impl Item {
++    /// Takes those out of the line whose days have passed.
++    fn settle(&mut self, on: Date) {
++        while let Some(held) = self.held
++            && on.since(held) > HELD
++        {
++            self.waiting.remove(0);
++            // This cannot be after the last day that there is, because `on` is not before it.
++            self.held = if self.waiting.is_empty() { None } else { held.after(HELD + 1).ok() };
++        }
++    }
++}
++
++impl Loan {
++    pub fn json(&self) -> Json {
++        object([
++            ("item", self.item.as_str().into()),
++            ("member", self.member.as_str().into()),
++            ("from", self.from.to_string().as_str().into()),
++            ("due", self.due.to_string().as_str().into()),
++            ("renewed", self.renewed.into()),
++            ("returned", self.returned.map(|date| date.to_string()).as_deref().into()),
++            ("late", self.returned.map(|date| date.since(self.due).max(0)).into()),
++        ])
++    }
++}
++
++impl State {
++    /// The loan of an item that has not been returned.
++    fn open(&self, item: &str) -> Option<usize> {
++        self.loans.iter().rposition(|loan| loan.item == item && loan.returned.is_none())
++    }
++
++    fn open_of<'a>(&'a self, member: &'a str) -> impl Iterator<Item = &'a Loan> {
++        self.loans.iter().filter(move |loan| loan.member == member && loan.returned.is_none())
++    }
++
++    /// An item with which something will be done on that day.
++    fn touch(&mut self, id: &str, on: Date) -> Result<&mut Item, Error> {
++        check_id(id)?;
++        let item = self.items.get_mut(id).ok_or_else(|| unknown("item", id))?;
++        if item.last.is_some_and(|last| on < last) {
++            return Err(Error::invalid(format!("something was done with `{id}` after {on} already")));
++        }
++        item.settle(on);
++        item.last = Some(on);
++        Ok(item)
++    }
++
++    fn check_member(&self, id: &str) -> Result<(), Error> {
++        check_id(id)?;
++        if self.members.contains_key(id) { Ok(()) } else { Err(unknown("member", id)) }
++    }
++
++    fn describe(&self, id: &str, item: &Item, on: Option<Date>) -> (Condition, Json) {
++        let mut item = item.clone();
++        if let Some(on) = on {
++            item.settle(on);
++        }
++        let (condition, member, until) = if let Some(loan) = self.open(id) {
++            let loan = &self.loans[loan];
++            (Condition::Lent, Some(loan.member.as_str()), Some(loan.due.to_string()))
++        } else if let Some(held) = item.held {
++            let last = held.after(HELD).map_or_else(|_| "9999-12-31".to_owned(), |date| date.to_string());
++            (Condition::Held, item.waiting.first().map(String::as_str), Some(last))
++        } else {
++            (Condition::Free, None, None)
++        };
++        let json = object([
++            ("id", id.into()),
++            ("name", item.name.as_str().into()),
++            ("category", item.category.as_deref().into()),
++            ("state", condition.name().into()),
++            ("member", member.into()),
++            ("until", until.as_deref().into()),
++            ("waiting", item.waiting.len().into()),
++        ]);
++        (condition, json)
++    }
++
++    pub fn add_item(&mut self, id: &str, name: &str, category: Option<&str>) -> Result<Json, Error> {
++        check_id(id)?;
++        check_name(name)?;
++        category.map_or(Ok(()), check_name)?;
++        if self.items.contains_key(id) {
++            return Err(Error::new(Code::Exists, format!("there is an item `{id}` already")));
++        }
++        let item = Item {
++            name: name.to_owned(),
++            category: category.map(str::to_owned),
++            waiting: Vec::new(),
++            held: None,
++            last: None,
++        };
++        let json = self.describe(id, &item, None).1;
++        self.items.insert(id.to_owned(), item);
++        Ok(json)
++    }
++
++    pub fn item(&self, id: &str, on: Date) -> Result<Json, Error> {
++        check_id(id)?;
++        let item = self.items.get(id).ok_or_else(|| unknown("item", id))?;
++        Ok(self.describe(id, item, Some(on)).1)
++    }
++
++    pub fn list_items(&self, on: Date, category: Option<&str>, state: Option<Condition>) -> Vec<Json> {
++        let items = self.items.iter().filter(|(_, item)| category.is_none() || item.category.as_deref() == category);
++        items
++            .map(|(id, item)| self.describe(id, item, Some(on)))
++            .filter(|(condition, _)| state.is_none_or(|state| state == *condition))
++            .map(|(_, json)| json)
++            .collect()
++    }
++
++    pub fn remove_item(&mut self, id: &str, on: Date) -> Result<(), Error> {
++        let held = self.touch(id, on)?.held.is_some();
++        if held || self.open(id).is_some() {
++            return Err(Error::conflict(format!("`{id}` is not free")));
++        }
++        self.items.remove(id);
++        Ok(())
++    }
++
++    pub fn add_member(&mut self, id: &str, name: &str) -> Result<Json, Error> {
++        check_id(id)?;
++        check_name(name)?;
++        if self.members.contains_key(id) {
++            return Err(Error::new(Code::Exists, format!("there is a member `{id}` already")));
++        }
++        self.members.insert(id.to_owned(), name.to_owned());
++        Ok(self.member(id, name))
++    }
++
++    fn member(&self, id: &str, name: &str) -> Json {
++        object([("id", id.into()), ("name", name.into()), ("loans", self.open_of(id).count().into())])
++    }
++
++    pub fn list_members(&self) -> Vec<Json> {
++        self.members.iter().map(|(id, name)| self.member(id, name)).collect()
++    }
++
++    pub fn lend(&mut self, id: &str, member: &str, on: Date, days: Option<i32>) -> Result<Json, Error> {
++        let days = days.unwrap_or(USUAL_DAYS);
++        if !(1..=MOST_DAYS).contains(&days) {
++            return Err(Error::invalid(format!("something is lent for 1 to {MOST_DAYS} days")));
++        }
++        let due = on.after(days)?;
++        self.check_member(member)?;
++        let lent = self.open(id).is_some();
++        let item = self.touch(id, on)?;
++        if lent {
++            return Err(Error::conflict(format!("`{id}` is lent")));
++        }
++        if item.held.take().is_some() {
++            if item.waiting[0] != member {
++                return Err(Error::conflict(format!("`{id}` is held for somebody else")));
++            }
++            item.waiting.remove(0);
++        }
++        if self.open_of(member).any(|loan| loan.due < on) {
++            return Err(Error::new(Code::Overdue, format!("`{member}` has something that is late")));
++        }
++        if self.open_of(member).count() >= MOST_LOANS {
++            return Err(Error::new(Code::Limit, format!("`{member}` has {MOST_LOANS} loans already")));
++        }
++        let loan =
++            Loan { item: id.to_owned(), member: member.to_owned(), from: on, due, days, renewed: 0, returned: None };
++        let json = loan.json();
++        self.loans.push(loan);
++        Ok(json)
++    }
++
++    /// The loan of an item with which something will be done on that day.
++    fn touch_loan(&mut self, id: &str, on: Date) -> Result<(&mut Loan, &mut Item), Error> {
++        self.touch(id, on)?;
++        let open = self.open(id).ok_or_else(|| Error::conflict(format!("`{id}` is not lent")))?;
++        let item = self.items.get_mut(id).ok_or_else(|| unknown("item", id))?;
++        Ok((&mut self.loans[open], item))
++    }
++
++    pub fn give_back(&mut self, id: &str, on: Date) -> Result<Json, Error> {
++        let (loan, item) = self.touch_loan(id, on)?;
++        loan.returned = Some(on);
++        item.held = (!item.waiting.is_empty()).then_some(on);
++        Ok(loan.json())
++    }
++
++    pub fn renew(&mut self, id: &str, on: Date) -> Result<Json, Error> {
++        let (loan, item) = self.touch_loan(id, on)?;
++        if !item.waiting.is_empty() {
++            return Err(Error::conflict(format!("somebody is waiting for `{id}`")));
++        }
++        if loan.due < on {
++            return Err(Error::new(Code::Overdue, format!("`{id}` is late")));
++        }
++        if loan.renewed >= MOST_RENEWALS {
++            return Err(Error::new(Code::Limit, format!("`{id}` was renewed {MOST_RENEWALS} times already")));
++        }
++        loan.due = on.after(loan.days)?;
++        loan.renewed += 1;
++        Ok(loan.json())
++    }
++
++    pub fn wait(&mut self, id: &str, member: &str, on: Date) -> Result<Json, Error> {
++        self.check_member(member)?;
++        let has_it = self.open(id).map(|loan| self.loans[loan].member == member);
++        let item = self.touch(id, on)?;
++        match has_it {
++            Some(true) => return Err(Error::conflict(format!("`{member}` has `{id}`"))),
++            None if item.held.is_none() => return Err(Error::conflict(format!("`{id}` is free"))),
++            _ => {}
++        }
++        if item.waiting.iter().any(|other| other == member) {
++            return Err(Error::new(Code::Exists, format!("`{member}` is waiting for `{id}` already")));
++        }
++        item.waiting.push(member.to_owned());
++        Ok(object([("item", id.into()), ("member", member.into()), ("position", item.waiting.len().into())]))
++    }
++
++    pub fn history(&self, id: &str) -> Result<Vec<Json>, Error> {
++        check_id(id)?;
++        let loans: Vec<Json> = self.loans.iter().filter(|loan| loan.item == id).map(Loan::json).collect();
++        if loans.is_empty() && !self.items.contains_key(id) { Err(unknown("item", id)) } else { Ok(loans) }
++    }
++
++    pub fn overdue(&self, on: Date) -> Vec<Json> {
++        let mut late: Vec<&Loan> = self.loans.iter().filter(|loan| loan.returned.is_none() && loan.due < on).collect();
++        late.sort_by(|a, b| (a.due, &a.item).cmp(&(b.due, &b.item)));
++        let json = |loan: &Loan| {
++            object([
++                ("item", loan.item.as_str().into()),
++                ("member", loan.member.as_str().into()),
++                ("due", loan.due.to_string().as_str().into()),
++                ("late", on.since(loan.due).into()),
++            ])
++        };
++        late.into_iter().map(json).collect()
++    }
++}
+diff --git a/src/server.rs b/src/server.rs
+new file mode 100644
+index 0000000..e4496fe
+--- /dev/null
++++ b/src/server.rs
+@@ -0,0 +1,222 @@
++//! The HTTP server: which address does what.
++
++use crate::date::Date;
++use crate::error::{Code, Error};
++use crate::http::{self, Request, Response, Trouble};
++use crate::json::{Json, object};
++use crate::model::Condition;
++use crate::store::Store;
++use std::io::{BufReader, Read, Write};
++use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
++use std::sync::Arc;
++use std::time::Duration;
++
++/// How long a connection may say nothing.
++const IDLE: Duration = Duration::from_secs(60);
++
++/// Listens until somebody ends the program.
++pub fn serve(store: Store, port: u16) -> Result<(), Error> {
++    let cannot = |error: std::io::Error| Error::conflict(format!("nobody can listen on port {port}: {error}"));
++    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(cannot)?;
++    let address = listener.local_addr().map_err(cannot)?;
++    let mut output = std::io::stdout();
++    writeln!(output, "listening on http://{address}").and_then(|()| output.flush()).map_err(cannot)?;
++    let store = Arc::new(store);
++    for connection in listener.incoming() {
++        let Ok(connection) = connection else {
++            // Too many files are open, most likely. Somebody will close one.
++            std::thread::sleep(Duration::from_millis(20));
++            continue;
++        };
++        let store = Arc::clone(&store);
++        // One thread for each, so that whoever is slow only makes itself wait. If there cannot be another one, the
++        // connection is closed.
++        let _ = std::thread::Builder::new().spawn(move || talk(&store, &connection));
++    }
++    Ok(())
++}
++
++/// Answers all the requests of a connection.
++fn talk(store: &Store, connection: &TcpStream) {
++    let _ = connection.set_read_timeout(Some(IDLE));
++    let _ = connection.set_write_timeout(Some(IDLE));
++    let _ = connection.set_nodelay(true);
++    let mut input = BufReader::new(connection);
++    let mut output = connection;
++    loop {
++        match http::read(&mut input) {
++            Ok(request) => {
++                let response = answer(store, &request);
++                // Whoever asks with HEAD does not expect the body that this has.
++                let close = request.close || request.method == "HEAD";
++                if http::write(&mut output, &response, close).is_err() || close {
++                    break;
++                }
++            }
++            Err(Trouble::Gone) => break,
++            Err(Trouble::Refused(status, why)) => {
++                let response = Response { status, body: Some(error_json("invalid", why)), allow: None };
++                if http::write(&mut output, &response, true).is_ok() {
++                    let _ = connection.shutdown(Shutdown::Write);
++                    // Closing with something that nobody has read would take the answer away from the client.
++                    let _ = connection.set_read_timeout(Some(Duration::from_millis(500)));
++                    let _ = std::io::copy(&mut input.by_ref().take(1 << 20), &mut std::io::sink());
++                }
++                break;
++            }
++        }
++    }
++    let _ = connection.shutdown(Shutdown::Both);
++}
++
++fn error_json(code: &str, message: &str) -> String {
++    object([("error", code.into()), ("message", message.into())]).to_string()
++}
++
++/// What an address does with a method.
++type Action = fn(&Store, &Request, &str) -> Result<(u16, Option<Json>), Error>;
++
++fn answer(store: &Store, request: &Request) -> Response {
++    let path: Vec<&str> = request.path.iter().map(String::as_str).collect();
++    let (id, allow, actions): (&str, &'static str, &[(&str, Action)]) = match path.as_slice() {
++        ["items"] => ("", "GET, POST", &[("GET", list_items), ("POST", add_item)]),
++        ["items", id] => (id, "GET, DELETE", &[("GET", show_item), ("DELETE", remove_item)]),
++        ["items", id, "history"] => (id, "GET", &[("GET", history)]),
++        ["items", id, "lend"] => (id, "POST", &[("POST", lend)]),
++        ["items", id, "wait"] => (id, "POST", &[("POST", wait)]),
++        ["items", id, "return"] => (id, "POST", &[("POST", give_back)]),
++        ["items", id, "renew"] => (id, "POST", &[("POST", renew)]),
++        ["members"] => ("", "GET, POST", &[("GET", list_members), ("POST", add_member)]),
++        ["overdue"] => ("", "GET", &[("GET", overdue)]),
++        _ => {
++            let body = error_json(Code::Unknown.name(), "there is nothing at this address");
++            return Response { status: 404, body: Some(body), allow: None };
++        }
++    };
++    let Some((_, action)) = actions.iter().find(|(method, _)| *method == request.method) else {
++        let body = error_json(Code::Invalid.name(), &format!("this address only has {allow}"));
++        return Response { status: 405, body: Some(body), allow: Some(allow) };
++    };
++    match action(store, request, id) {
++        Ok((status, body)) => Response { status, body: body.map(|json| json.to_string()), allow: None },
++        Err(error) => {
++            let body = error_json(error.code.name(), &error.message);
++            Response { status: error.code.status(), body: Some(body), allow: None }
++        }
++    }
++}
++
++/// The parameters with these names, and no others.
++fn query<'a, const N: usize>(request: &'a Request, names: [&str; N]) -> Result<[Option<&'a str>; N], Error> {
++    let mut found = [None; N];
++    for (name, value) in &request.query {
++        let index = names.iter().position(|known| known == name);
++        let index = index.ok_or_else(|| Error::invalid(format!("there is no parameter `{name}` here")))?;
++        if found[index].replace(value.as_str()).is_some() {
++            return Err(Error::invalid(format!("`{name}` is there twice")));
++        }
++    }
++    Ok(found)
++}
++
++/// The fields with these names, and no others. `null` is the same as nothing.
++fn fields<const N: usize>(request: &Request, names: [&str; N]) -> Result<[Option<Json>; N], Error> {
++    query(request, [])?;
++    let text = std::str::from_utf8(&request.body).map_err(|_| Error::invalid("the body is not UTF-8"))?;
++    let json = Json::parse(text).map_err(|what| Error::invalid(format!("the body is not JSON: {what}")))?;
++    let Json::Object(fields) = json else { return Err(Error::invalid("the body is not an object")) };
++    let mut found = [const { None }; N];
++    for (name, value) in fields {
++        let index = names.iter().position(|known| *known == name);
++        let index = index.ok_or_else(|| Error::invalid(format!("there is no field `{name}` here")))?;
++        found[index] = Some(value).filter(|value| *value != Json::Null);
++    }
++    Ok(found)
++}
++
++fn text<'a>(value: &'a Option<Json>, name: &str) -> Result<&'a str, Error> {
++    let value = value.as_ref().ok_or_else(|| Error::invalid(format!("`{name}` is missing")))?;
++    value.text().ok_or_else(|| Error::invalid(format!("`{name}` is not a text")))
++}
++
++fn day(value: Option<&str>) -> Result<Date, Error> {
++    Date::parse(value.ok_or_else(|| Error::invalid("`on` is missing"))?)
++}
++
++fn list_items(store: &Store, request: &Request, _: &str) -> Result<(u16, Option<Json>), Error> {
++    let [on, category, condition] = query(request, ["on", "category", "state"])?;
++    let on = day(on)?;
++    let condition = condition.map(Condition::parse).transpose()?;
++    let items = store.read(|state| Ok(state.list_items(on, category, condition)))?;
++    Ok((200, Some(Json::List(items))))
++}
++
++fn add_item(store: &Store, request: &Request, _: &str) -> Result<(u16, Option<Json>), Error> {
++    let [id, name, category] = fields(request, ["id", "name", "category"])?;
++    let (id, name) = (text(&id, "id")?, text(&name, "name")?);
++    let category = if category.is_some() { Some(text(&category, "category")?) } else { None };
++    Ok((201, Some(store.change(|state| state.add_item(id, name, category))?)))
++}
++
++fn show_item(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    let [on] = query(request, ["on"])?;
++    let on = day(on)?;
++    Ok((200, Some(store.read(|state| state.item(id, on))?)))
++}
++
++fn remove_item(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    let [on] = query(request, ["on"])?;
++    let on = day(on)?;
++    store.change(|state| state.remove_item(id, on))?;
++    Ok((204, None))
++}
++
++fn history(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    query(request, [])?;
++    Ok((200, Some(Json::List(store.read(|state| state.history(id))?))))
++}
++
++fn lend(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    let [member, on, days] = fields(request, ["member", "on", "days"])?;
++    let member = text(&member, "member")?;
++    let on = Date::parse(text(&on, "on")?)?;
++    let whole = |days: Json| days.whole().ok_or_else(|| Error::invalid("`days` is not a whole number"));
++    let days = days.map(whole).transpose()?;
++    Ok((201, Some(store.change(|state| state.lend(id, member, on, days))?)))
++}
++
++fn wait(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    let [member, on] = fields(request, ["member", "on"])?;
++    let member = text(&member, "member")?;
++    let on = Date::parse(text(&on, "on")?)?;
++    Ok((201, Some(store.change(|state| state.wait(id, member, on))?)))
++}
++
++fn give_back(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    let [on] = fields(request, ["on"])?;
++    let on = Date::parse(text(&on, "on")?)?;
++    Ok((200, Some(store.change(|state| state.give_back(id, on))?)))
++}
++
++fn renew(store: &Store, request: &Request, id: &str) -> Result<(u16, Option<Json>), Error> {
++    let [on] = fields(request, ["on"])?;
++    let on = Date::parse(text(&on, "on")?)?;
++    Ok((200, Some(store.change(|state| state.renew(id, on))?)))
++}
++
++fn list_members(store: &Store, request: &Request, _: &str) -> Result<(u16, Option<Json>), Error> {
++    query(request, [])?;
++    Ok((200, Some(Json::List(store.read(|state| Ok(state.list_members()))?))))
++}
++
++fn add_member(store: &Store, request: &Request, _: &str) -> Result<(u16, Option<Json>), Error> {
++    let [id, name] = fields(request, ["id", "name"])?;
++    let (id, name) = (text(&id, "id")?, text(&name, "name")?);
++    Ok((201, Some(store.change(|state| state.add_member(id, name))?)))
++}
++
++fn overdue(store: &Store, request: &Request, _: &str) -> Result<(u16, Option<Json>), Error> {
++    let [on] = query(request, ["on"])?;
++    let on = day(on)?;
++    Ok((200, Some(Json::List(store.read(|state| Ok(state.overdue(on)))?))))
++}
+diff --git a/src/store.rs b/src/store.rs
+new file mode 100644
+index 0000000..113892b
+--- /dev/null
++++ b/src/store.rs
+@@ -0,0 +1,187 @@
++//! The data in its folder: one file with everything, that is replaced at once, and another one to take turns.
++
++use crate::date::Date;
++use crate::error::{Code, Error};
++use crate::json::{Json, object};
++use crate::model::{Item, Loan, State, check_id};
++use std::fs::{self, File, OpenOptions};
++use std::io::{self, Write};
++use std::path::{Path, PathBuf};
++
++#[derive(Debug, Clone)]
++pub struct Store {
++    folder: PathBuf,
++}
++
++impl Store {
++    pub fn new(folder: impl Into<PathBuf>) -> Self {
++        Self { folder: folder.into() }
++    }
++
++    fn file(&self) -> PathBuf {
++        self.folder.join("shed.json")
++    }
++
++    /// Whoever has this file open and locked is alone. It is unlocked when it is closed, also if the program dies.
++    fn turn(&self) -> io::Result<File> {
++        fs::create_dir_all(&self.folder)?;
++        OpenOptions::new().create(true).truncate(false).write(true).open(self.folder.join("lock"))
++    }
++
++    /// Looks at the data.
++    pub fn read<T>(&self, look: impl FnOnce(&State) -> Result<T, Error>) -> Result<T, Error> {
++        let turn = self.turn().and_then(|turn| turn.lock_shared().map(|()| turn)).map_err(|error| self.lost(&error))?;
++        let state = self.load()?;
++        drop(turn);
++        look(&state)
++    }
++
++    /// Changes the data, alone. If the change is an error, nothing is written. It comes back when it is on the disk.
++    pub fn change<T>(&self, change: impl FnOnce(&mut State) -> Result<T, Error>) -> Result<T, Error> {
++        let turn = self.turn().map_err(|error| self.lost(&error))?;
++        let mut state = self.load()?;
++        let answer = change(&mut state)?;
++        self.save(&state).map_err(|error| self.lost(&error))?;
++        drop(turn);
++        Ok(answer)
++    }
++
++    fn lost(&self, error: &io::Error) -> Error {
++        Error::new(Code::Damaged, format!("{}: {error}", self.folder.display()))
++    }
++
++    fn load(&self) -> Result<State, Error> {
++        let path = self.file();
++        let damaged = |what: &str| Error::new(Code::Damaged, format!("{}: {what}", path.display()));
++        let text = match fs::read_to_string(&path) {
++            Ok(text) => text,
++            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(State::default()),
++            Err(error) => return Err(damaged(&error.to_string())),
++        };
++        let json = Json::parse(&text).map_err(|what| damaged(&what))?;
++        from_json(&json).ok_or_else(|| damaged("it is not what we write"))
++    }
++
++    fn save(&self, state: &State) -> io::Result<()> {
++        let temporary = self.folder.join("shed.json.new");
++        let mut file = File::create(&temporary)?;
++        file.write_all(to_json(state).to_string().as_bytes())?;
++        file.sync_all()?;
++        fs::rename(&temporary, self.file())?;
++        File::open(existing(&self.folder))?.sync_all()
++    }
++}
++
++/// The folder of a path that has no parts is this one.
++fn existing(folder: &Path) -> &Path {
++    if folder.as_os_str().is_empty() { Path::new(".") } else { folder }
++}
++
++fn day(date: Date) -> Json {
++    date.to_string().as_str().into()
++}
++
++fn to_json(state: &State) -> Json {
++    let item = |(id, item): (&String, &Item)| {
++        object([
++            ("id", id.as_str().into()),
++            ("name", item.name.as_str().into()),
++            ("category", item.category.as_deref().into()),
++            ("waiting", Json::List(item.waiting.iter().map(|member| member.as_str().into()).collect())),
++            ("held", item.held.map(day).unwrap_or(Json::Null)),
++            ("last", item.last.map(day).unwrap_or(Json::Null)),
++        ])
++    };
++    let member = |(id, name): (&String, &String)| object([("id", id.as_str().into()), ("name", name.as_str().into())]);
++    let loan = |loan: &Loan| {
++        object([
++            ("item", loan.item.as_str().into()),
++            ("member", loan.member.as_str().into()),
++            ("from", day(loan.from)),
++            ("due", day(loan.due)),
++            ("days", loan.days.into()),
++            ("renewed", loan.renewed.into()),
++            ("returned", loan.returned.map(day).unwrap_or(Json::Null)),
++        ])
++    };
++    object([
++        ("format", 1.into()),
++        ("items", Json::List(state.items.iter().map(item).collect())),
++        ("members", Json::List(state.members.iter().map(member).collect())),
++        ("loans", Json::List(state.loans.iter().map(loan).collect())),
++    ])
++}
++
++/// Nothing if it is not what `to_json` writes.
++fn from_json(json: &Json) -> Option<State> {
++    let text = |json: &Json, name: &str| json.get(name)?.text().map(str::to_owned);
++    // Nothing if it is wrong, and nothing inside of something if it says that there is none.
++    let optional = |json: &Json, name: &str| match json.get(name)? {
++        Json::Null => Some(None),
++        value => value.text().map(|text| Some(text.to_owned())),
++    };
++    let date = |json: &Json, name: &str| Date::parse(json.get(name)?.text()?).ok();
++    let maybe_date = |json: &Json, name: &str| match optional(json, name)? {
++        None => Some(None),
++        Some(text) => Date::parse(&text).ok().map(Some),
++    };
++    if json.get("format")?.whole()? != 1 {
++        return None;
++    }
++    let mut state = State::default();
++    for one in json.get("members")?.list()? {
++        state.members.insert(text(one, "id")?, text(one, "name")?);
++    }
++    for one in json.get("items")?.list()? {
++        let waiting = one.get("waiting")?.list()?.iter().map(|member| member.text().map(str::to_owned));
++        let item = Item {
++            name: text(one, "name")?,
++            category: optional(one, "category")?,
++            waiting: waiting.collect::<Option<Vec<_>>>()?,
++            held: maybe_date(one, "held")?,
++            last: maybe_date(one, "last")?,
++        };
++        if item.held.is_some() && item.waiting.is_empty() {
++            return None;
++        }
++        let id = text(one, "id")?;
++        check_id(&id).ok()?;
++        state.items.insert(id, item);
++    }
++    for one in json.get("loans")?.list()? {
++        state.loans.push(Loan {
++            item: text(one, "item")?,
++            member: text(one, "member")?,
++            from: date(one, "from")?,
++            due: date(one, "due")?,
++            days: one.get("days")?.whole()?,
++            renewed: one.get("renewed")?.whole()?,
++            returned: maybe_date(one, "returned")?,
++        });
++    }
++    Some(state)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn what_is_saved_is_what_is_loaded() {
++        let on = |text| Date::parse(text).unwrap();
++        let mut state = State::default();
++        state.add_item("a", "Name \"ñ\"", Some("x y")).unwrap();
++        state.add_item("b", "B", None).unwrap();
++        for member in ["m1", "m2", "m3"] {
++            state.add_member(member, "M").unwrap();
++        }
++        state.lend("a", "m1", on("2026-03-02"), Some(5)).unwrap();
++        state.wait("a", "m2", on("2026-03-03")).unwrap();
++        state.wait("a", "m3", on("2026-03-03")).unwrap();
++        state.give_back("a", on("2026-03-09")).unwrap();
++        state.lend("b", "m1", on("2026-03-09"), None).unwrap();
++        let text = to_json(&state).to_string();
++        assert_eq!(from_json(&Json::parse(&text).unwrap()), Some(state));
++        assert_eq!(from_json(&Json::parse("{\"format\":1}").unwrap()), None);
++    }
++}

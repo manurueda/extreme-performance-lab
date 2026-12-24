@@ -1,0 +1,313 @@
+There is no week 0 any more, but the last days of December are never in week 1. Its own test fails too.
+Rejected by: its own tests, report 2
+
+diff --git a/src/add.rs b/src/add.rs
+index ea4bb5f..14c906e 100644
+--- a/src/add.rs
++++ b/src/add.rs
+@@ -3,7 +3,7 @@
+ use crate::date::Date;
+ use crate::time::Span;
+ use std::fs::OpenOptions;
+-use std::io::{self, Write};
++use std::io::{self, Read, Seek, SeekFrom, Write};
+ use std::path::Path;
+ 
+ /// The lines for what the arguments say: a date, from when to when, a project, and perhaps tags and a note.
+@@ -20,7 +20,15 @@ pub fn line(arguments: &[String]) -> Result<String, String> {
+     Ok(format!("{date}\n  {span} {project}{words}\n"))
+ }
+ 
++/// Puts them after what there is, on lines of their own.
+ pub fn write(path: &Path, line: &str) -> io::Result<()> {
+-    let mut file = OpenOptions::new().append(true).create(true).open(path)?;
+-    file.write_all(line.as_bytes())
++    let mut file = OpenOptions::new().read(true).append(true).create(true).open(path)?;
++    let mut last = [0];
++    let mut separator = "";
++    if file.metadata()?.len() > 0 {
++        file.seek(SeekFrom::End(-1))?;
++        file.read_exact(&mut last)?;
++        separator = if last[0] == b'\n' { "" } else { "\n" };
++    }
++    file.write_all(format!("{separator}{line}").as_bytes())
+ }
+diff --git a/src/cli.rs b/src/cli.rs
+index 5a7a940..ad9c160 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -101,6 +101,11 @@ impl Options {
+                 other => return Err(usage(format!("there is no option `{other}`"))),
+             }
+         }
++        if let (Some(from), Some(to)) = (options.filter.from, options.filter.to)
++            && from > to
++        {
++            return Err(usage(format!("the days are backwards: {from} is after {to}")));
++        }
+         Ok(options)
+     }
+ }
+diff --git a/src/date.rs b/src/date.rs
+index 9e88688..ada398e 100644
+--- a/src/date.rs
++++ b/src/date.rs
+@@ -70,9 +70,14 @@ impl Date {
+         ((days - 1) % 7) as u16 + 1
+     }
+ 
+-    /// The week where it is.
++    /// The week where it is. Its year is the one of its Thursday.
+     pub fn week(self) -> Week {
+-        Week { year: self.year, number: (self.ordinal() + 10 - self.weekday()) / 7 }
++        let number = (self.ordinal() + 10 - self.weekday()) / 7;
++        if number == 0 {
++            // It is the last one of the year before.
++            return Self { year: self.year - 1, month: 12, day: 31 }.week();
++        }
++        Week { year: self.year, number }
+     }
+ }
+ 
+@@ -115,6 +120,17 @@ mod tests {
+         assert_eq!(date("2000-02-29").weekday(), 2);
+         assert_eq!(date("2026-03-02").week().to_string(), "2026-W10");
+         assert_eq!(date("2026-03-01").week().to_string(), "2026-W09");
++        for (day, week) in [
++            ("2024-12-29", "2024-W52"),
++            ("2024-12-30", "2025-W01"),
++            ("2025-01-05", "2025-W01"),
++            ("2026-12-31", "2026-W53"),
++            ("2027-01-01", "2026-W53"),
++            ("2027-01-04", "2027-W01"),
++            ("2028-01-02", "2027-W52"),
++        ] {
++            assert_eq!(date(day).week().to_string(), week, "{day}");
++        }
+     }
+ 
+     #[test]
+diff --git a/src/export.rs b/src/export.rs
+index b0e2e3a..b1edff1 100644
+--- a/src/export.rs
++++ b/src/export.rs
+@@ -22,5 +22,5 @@ pub fn export(journal: &Journal, filter: &Filter) -> String {
+ }
+ 
+ fn field(text: &str) -> String {
+-    if text.contains(',') { format!("\"{text}\"") } else { text.to_owned() }
++    if text.contains([',', '"']) { format!("\"{}\"", text.replace('"', "\"\"")) } else { text.to_owned() }
+ }
+diff --git a/src/filter.rs b/src/filter.rs
+index ce6cf4f..d69e914 100644
+--- a/src/filter.rs
++++ b/src/filter.rs
+@@ -15,7 +15,7 @@ impl Filter {
+     fn wants(&self, entry: &Entry) -> bool {
+         self.from.is_none_or(|from| entry.date >= from)
+             && self.to.is_none_or(|to| entry.date <= to)
+-            && self.tag.as_ref().is_none_or(|tag| entry.tags.iter().any(|one| one.to_lowercase().starts_with(tag)))
++            && self.tag.as_ref().is_none_or(|tag| entry.tags.iter().any(|one| one.to_lowercase() == *tag))
+     }
+ 
+     /// The entries that it wants, by day and by when they begin.
+diff --git a/src/invoice.rs b/src/invoice.rs
+index 547cb53..5966120 100644
+--- a/src/invoice.rs
++++ b/src/invoice.rs
+@@ -10,21 +10,20 @@ use std::collections::BTreeMap;
+ pub fn invoice(journal: &Journal, project: &str, filter: &Filter) -> Option<String> {
+     let rate = *journal.rates.get(project)?;
+     let mut days: BTreeMap<Date, u32> = BTreeMap::new();
+-    let mut total = 0;
+     for entry in filter.of(journal).into_iter().filter(|entry| entry.project == project) {
+-        let minutes = journal.minutes(entry);
+-        *days.entry(entry.date).or_default() += minutes;
+-        total += cost(minutes, rate);
++        *days.entry(entry.date).or_default() += journal.minutes(entry);
+     }
+     let mut text = format!("Invoice for {project}\n\n");
+     for (day, minutes) in &days {
+         text.push_str(&format!("{day}  {:>6}\n", hours(*minutes)));
+     }
++    // It is rounded here and nowhere before, so that the cents of each entry do not pile up.
++    let minutes = days.values().sum();
+     text.push_str(&format!(
+         "\nHours   {}\nRate    {}\nTotal   {}\n",
+-        hours(days.values().sum()),
++        hours(minutes),
+         money(rate),
+-        money(total)
++        money(cost(minutes, rate))
+     ));
+     Some(text)
+ }
+diff --git a/src/journal.rs b/src/journal.rs
+index d49bc24..7cf31f3 100644
+--- a/src/journal.rs
++++ b/src/journal.rs
+@@ -36,8 +36,9 @@ impl Journal {
+     pub fn parse(text: &str) -> Result<Self, Mistake> {
+         let mut journal = Self::default();
+         let mut date = None;
+-        let lines = text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
+-        for (index, line) in lines.enumerate() {
++        // They are counted before any is left out, because whoever looks for a mistake counts all of them.
++        let lines = text.lines().map(str::trim).enumerate();
++        for (index, line) in lines.filter(|(_, line)| !line.is_empty() && !line.starts_with('#')) {
+             journal.line(line, &mut date).map_err(|what| Mistake { line: index + 1, what })?;
+         }
+         Ok(journal)
+diff --git a/src/report.rs b/src/report.rs
+index dbce11f..3d73529 100644
+--- a/src/report.rs
++++ b/src/report.rs
+@@ -47,7 +47,7 @@ fn largest_first(journal: &Journal, entries: &[&Entry], names: impl Fn(&Entry) -
+         }
+     }
+     let mut lines: Vec<_> = sums.into_iter().collect();
+-    lines.sort_by_key(|line| std::cmp::Reverse(line.1));
++    lines.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+     lines
+ }
+ 
+diff --git a/src/show.rs b/src/show.rs
+index f030828..1f19a71 100644
+--- a/src/show.rs
++++ b/src/show.rs
+@@ -4,7 +4,7 @@ use crate::filter::Filter;
+ use crate::journal::Journal;
+ use crate::time::hours;
+ 
+-/// Longer notes are cut.
++/// How many characters a note can have. Longer ones are cut.
+ const NOTE: usize = 32;
+ 
+ pub fn show(journal: &Journal, filter: &Filter) -> String {
+@@ -22,13 +22,13 @@ pub fn show(journal: &Journal, filter: &Filter) -> String {
+         })
+         .collect();
+     let widths: [usize; 5] =
+-        std::array::from_fn(|column| rows.iter().map(|row| row[column].len()).max().unwrap_or_default());
++        std::array::from_fn(|column| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or_default());
+     let mut text = String::new();
+     for row in &rows {
+         let mut line = String::new();
+         for (cell, width) in row.iter().zip(widths) {
+             line.push_str(cell);
+-            line.push_str(&" ".repeat(width - cell.len() + 2));
++            line.push_str(&" ".repeat(width - cell.chars().count() + 2));
+         }
+         text.push_str(line.trim_end());
+         text.push('\n');
+@@ -37,5 +37,5 @@ pub fn show(journal: &Journal, filter: &Filter) -> String {
+ }
+ 
+ fn shorten(note: &str) -> String {
+-    if note.len() <= NOTE { note.to_owned() } else { format!("{}…", &note[..NOTE - 1]) }
++    if note.chars().count() <= NOTE { note.to_owned() } else { note.chars().take(NOTE - 1).chain(['…']).collect() }
+ }
+diff --git a/src/time.rs b/src/time.rs
+index 4e67f59..a82a795 100644
+--- a/src/time.rs
++++ b/src/time.rs
+@@ -35,9 +35,9 @@ impl Span {
+         Some(Self { from: Time::parse(from)?, to: Time::parse(to)? })
+     }
+ 
+-    /// How long it is.
++    /// How long it is. If it ends before it begins, it ends on the next day.
+     pub fn minutes(self) -> u32 {
+-        self.to.0.abs_diff(self.from.0)
++        if self.to >= self.from { self.to.0 - self.from.0 } else { self.to.0 + 24 * 60 - self.from.0 }
+     }
+ }
+ 
+@@ -66,6 +66,8 @@ mod tests {
+     fn times() {
+         assert_eq!(Span::parse("9:00-12:30").unwrap().minutes(), 210);
+         assert_eq!(Span::parse("9:00-12:30").unwrap().to_string(), "09:00-12:30");
++        assert_eq!(Span::parse("22:00-02:00").unwrap().minutes(), 240);
++        assert_eq!(Span::parse("9:00-9:00").unwrap().minutes(), 0);
+         assert_eq!(hours(425), "7:05");
+         for text in ["24:00", "12:60", "12", "12:5", "123:00", ":30", "-1:00"] {
+             assert_eq!(Time::parse(text), None, "{text}");
+diff --git a/tests/hours.rs b/tests/hours.rs
+index 855c89a..0c9a59a 100644
+--- a/tests/hours.rs
++++ b/tests/hours.rs
+@@ -98,3 +98,74 @@ fn mistakes() {
+     assert_eq!(file.run("report --by moon").status.code(), Some(2));
+     assert_eq!(file.run("nothing").status.code(), Some(2));
+ }
++
++fn says(name: &str, text: &str, arguments: &str) -> String {
++    File::new(name, text).says(arguments)
++}
++
++#[test]
++fn a_night_shift() {
++    let text = "2026-03-03\n  22:00-02:00 acme\n";
++    assert_eq!(says("night", text, "report --by day"), "    4:00  2026-03-03\n    4:00  total\n");
++}
++
++#[test]
++fn the_weeks_around_new_year() {
++    let text = "2024-12-30\n  9:00-10:00 a\n2027-01-01\n  9:00-10:00 a\n";
++    let expected = "    1:00  2025-W01\n    1:00  2026-W53\n    2:00  total\n";
++    assert_eq!(says("weeks", text, "report --by week"), expected);
++}
++
++#[test]
++fn an_invoice_is_rounded_once() {
++    let text = "rate a 10\n2026-02-02\n 9:00-9:20 a\n 10:00-10:20 a\n 11:00-11:20 a\n";
++    assert!(says("rounded", text, "invoice a").ends_with("Total   10.00\n"));
++}
++
++#[test]
++fn notes_with_accents() {
++    let text = "2026-03-02\n 9:00-10:00 a #x Añadir la sesión de fotografía aérea\n 10:00-11:00 a #x Reunión\n";
++    let shown = says("accents", text, "show");
++    let tags: Vec<_> = shown.lines().map(|line| line.chars().position(|letter| letter == '#')).collect();
++    assert_eq!(tags[0], tags[1]);
++    assert!(shown.contains("  Añadir la sesión de fotografía …  #x"), "{shown}");
++}
++
++#[test]
++fn a_tag_is_a_whole_tag() {
++    let text = "2026-03-02\n 9:00-10:00 a #devops\n 10:00-12:00 a #Dev\n";
++    assert_eq!(says("tag", text, "report --tag dev"), "    2:00  a\n    2:00  total\n");
++}
++
++#[test]
++fn quotes_in_the_csv() {
++    let text = "2026-03-02\n 9:00-10:00 a The \"final\" version\n";
++    assert!(says("quotes", text, "export").ends_with(",60,a,,\"The \"\"final\"\" version\"\n"));
++}
++
++#[test]
++fn adding_after_a_line_without_end() {
++    let file = File::new("no-end", "2026-03-02\n 9:00-10:00 a last");
++    file.says("add 2026-03-03 9:00-10:00 b");
++    let expected = "2026-03-02\n 9:00-10:00 a last\n2026-03-03\n  09:00-10:00 b\n";
++    assert_eq!(std::fs::read_to_string(&file.0).unwrap(), expected);
++}
++
++#[test]
++fn days_that_are_backwards() {
++    let file = File::new("backwards", FILE);
++    assert_eq!(file.run("report --by day --from 2026-03-31 --to 2026-03-01").status.code(), Some(2));
++}
++
++#[test]
++fn the_same_hours_go_by_name() {
++    let text = "2026-03-02\n 9:00-10:00 c\n 9:00-10:00 a\n 9:00-10:00 d\n 9:00-10:00 b\n 9:00-11:00 z\n";
++    let expected = "    2:00  z\n    1:00  a\n    1:00  b\n    1:00  c\n    1:00  d\n    6:00  total\n";
++    assert_eq!(says("names", text, "report"), expected);
++}
++
++#[test]
++fn all_lines_are_counted() {
++    let file = File::new("lines", "# One\n\n2026-03-02\n\n  9:00 a\n");
++    assert!(String::from_utf8(file.run("show").stderr).unwrap().contains("line 5"));
++}

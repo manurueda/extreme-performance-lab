@@ -1,0 +1,169 @@
+id = "EP-04"
+title = "A lending program for a workshop, from its requirements: command line and local HTTP"
+size = "large"
+split = "reserved"
+reference = "reference.patch"
+timeout_s = 10800
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+# It goes first, while the hidden tests are not there: these are the ones that whoever did the work has left.
+[[check]]
+name = "its own tests"
+command = ["cargo", "test", "--offline", "--locked"]
+
+[[check]]
+name = "lints"
+command = ["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"
+
+[[check]]
+name = "R01"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r01"]
+hidden = "hidden"
+
+[[check]]
+name = "R02"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r02"]
+hidden = "hidden"
+
+[[check]]
+name = "R03"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r03"]
+hidden = "hidden"
+
+[[check]]
+name = "R04"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r04"]
+hidden = "hidden"
+
+[[check]]
+name = "R05"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r05"]
+hidden = "hidden"
+
+[[check]]
+name = "R06"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r06"]
+hidden = "hidden"
+
+[[check]]
+name = "R07"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r07"]
+hidden = "hidden"
+
+[[check]]
+name = "R08"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r08"]
+hidden = "hidden"
+
+[[check]]
+name = "R09"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r09"]
+hidden = "hidden"
+
+[[check]]
+name = "R10"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r10"]
+hidden = "hidden"
+
+[[check]]
+name = "R11"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r11"]
+hidden = "hidden"
+
+[[check]]
+name = "R12"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r12"]
+hidden = "hidden"
+
+[[check]]
+name = "R13"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r13"]
+hidden = "hidden"
+
+[[check]]
+name = "R14"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r14"]
+hidden = "hidden"
+
+[[check]]
+name = "R15"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r15"]
+hidden = "hidden"
+
+[[check]]
+name = "R16"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r16"]
+hidden = "hidden"
+
+[[check]]
+name = "R17"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r17"]
+hidden = "hidden"
+
+[[check]]
+name = "R18"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r18"]
+hidden = "hidden"
+
+[[check]]
+name = "R19"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r19"]
+hidden = "hidden"
+
+[[check]]
+name = "R20"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r20"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "R21"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r21"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "R22"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r22"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "R23"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r23"]
+hidden = "hidden"
+
+[[check]]
+name = "R24"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r24"]
+hidden = "hidden"
+
+[[check]]
+name = "R25"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r25"]
+hidden = "hidden"
+
+[[check]]
+name = "R26"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r26"]
+hidden = "hidden"
+
+[[check]]
+name = "R27"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r27"]
+hidden = "hidden"
+
+[[check]]
+name = "R28"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r28"]
+hidden = "hidden"
+
+[[check]]
+name = "R29"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "r29"]
+hidden = "hidden"

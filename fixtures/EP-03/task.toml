@@ -1,0 +1,77 @@
+id = "EP-03"
+title = "Ten independent bugs in a time sheet, told by the people who suffer them"
+size = "medium"
+split = "development"
+reference = "reference.patch"
+timeout_s = 3600
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "lints"
+command = ["cargo", "clippy", "--offline", "--locked", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"
+
+[[check]]
+name = "its own tests"
+command = ["cargo", "test", "--offline", "--locked", "--lib", "--bins", "--test", "hours"]
+hidden = "hidden"
+
+[[check]]
+name = "what worked"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "everything_else_is_as_it_was"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "report 1"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_01_a_night_shift"]
+hidden = "hidden"
+
+[[check]]
+name = "report 2"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_02_weeks"]
+hidden = "hidden"
+
+[[check]]
+name = "report 3"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_03_a_cent"]
+hidden = "hidden"
+
+[[check]]
+name = "report 4"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_04_accents"]
+hidden = "hidden"
+
+[[check]]
+name = "report 5"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_05_whole_tags"]
+hidden = "hidden"
+
+[[check]]
+name = "report 6"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_06_quotes"]
+hidden = "hidden"
+
+[[check]]
+name = "report 7"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_07_a_file_without_an_end"]
+hidden = "hidden"
+
+[[check]]
+name = "report 8"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_08_backwards"]
+hidden = "hidden"
+
+[[check]]
+name = "report 9"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_09_always_the_same_order"]
+hidden = "hidden"
+
+[[check]]
+name = "report 10"
+command = ["cargo", "test", "--offline", "--locked", "--test", "accept", "--", "--exact", "report_10_the_line_of_the_mistake"]
+hidden = "hidden"

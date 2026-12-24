@@ -1,0 +1,15 @@
+[package]
+name = "rowpipe"
+version = "1.6.2"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+build = false
+
+[dependencies]
+
+# Only for the hidden tests.
+[dev-dependencies]
+rowpipe-old = { path = "accept_old" }
+
+[workspace]
