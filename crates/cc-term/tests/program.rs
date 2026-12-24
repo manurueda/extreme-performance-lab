@@ -133,10 +133,10 @@ fn a_recording_can_be_shared_after_it_is_sanitized() {
     let folder = tempfile::tempdir().unwrap();
     let (one, two) = (folder.path().join("one.cast"), folder.path().join("two.cast"));
     let to = one.to_str().unwrap();
-    run(&["record", "-o", to, "--", "sh", "-c", "printf 'secret \\033[1mZanahoria 42\\033[m\\r\\nsecret'"]);
+    run(&["record", "-o", to, "--", "sh", "-c", "printf 'secret \\033[1mZanahoria 4815162342\\033[m\\r\\nsecret'"]);
     good(run(&["sanitize", to, two.to_str().unwrap()]));
     let text = std::fs::read_to_string(&two).unwrap();
-    assert!(!text.contains("secret") && !text.contains("Zanahoria") && !text.contains("42"), "{text}");
+    assert!(!text.contains("secret") && !text.contains("Zanahoria") && !text.contains("4815162342"), "{text}");
     let lengths = |path: &Path| Recording::read(path).unwrap().text().chars().map(char::len_utf8).collect::<Vec<_>>();
     assert_eq!(lengths(&one), lengths(&two));
 }
@@ -322,6 +322,60 @@ fn a_multiplexer_is_compared_with_nothing() {
             assert!(one.metrics["mux_memory_bytes"].samples[0] > 100_000.0, "{one:?}");
         }
         assert_eq!(of(mux).len(), 2);
+    }
+}
+
+#[test]
+fn a_multiplexer_that_hangs_is_a_failure_and_the_rest_goes_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let pids = folder.path().join("pids");
+    // Whatever they are asked, to stop too, they do not end. The second one leaves somebody behind that keeps its
+    // terminal open, and ends.
+    let write = |name: &str, script: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, format!("#!/bin/sh\ntrap '' HUP TERM INT\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    write("tmux", &format!("echo $$ >> '{}'; while :; do sleep 1; done", pids.display()));
+    write("zellij", &format!("(while :; do sleep 1; done) & echo $! >> '{}'", pids.display()));
+    let paths = format!("{}:{}", folder.path().display(), std::env::var("PATH").unwrap());
+    let args = ["--json", "--rounds", "3", "--times", "1", "--round-trips", "1", "--bytes", "100000"];
+    let start = Instant::now();
+    let output = program()
+        .args(["probe", "mux", "--limit-seconds", "4"])
+        .args(args)
+        .env("PATH", paths)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    // Four cases of 4 seconds, what it takes to stop them, and three times nothing.
+    assert!(start.elapsed() < Duration::from_secs(55), "{:?}", start.elapsed());
+    let all = measures(&good(output));
+    let of = |mux: &str| {
+        let of = all.iter().filter(|one| one.probe == "term.mux" && one.labels["mux"] == mux);
+        of.cloned().collect::<Vec<_>>()
+    };
+    let none = of("none");
+    assert!(none[0].failures.is_empty() && none[0].metrics["drain_ms"].samples.len() == 3, "{none:?}");
+    for mux in ["tmux", "zellij"] {
+        let cases = of(mux);
+        assert_eq!(cases.len(), 2);
+        for case in cases {
+            assert!(case.metrics.is_empty() && case.failures.values().sum::<u64>() == 1, "{case:?}");
+        }
+    }
+    let late = |one: &Measure| one.failures.contains_key("it did not end in 4 s");
+    assert!(of("tmux").iter().all(late), "{all:?}");
+    let pids = std::fs::read_to_string(&pids).unwrap();
+    assert!(pids.lines().count() >= 4, "{pids}");
+    for pid in pids.lines() {
+        let pid = Pid::from_raw(pid.parse().unwrap()).unwrap();
+        // Whoever was left behind is taken away by the system, soon but not at once.
+        while test_kill_process(pid).is_ok() {
+            assert!(start.elapsed() < LONG * 2, "somebody is still there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }
 
