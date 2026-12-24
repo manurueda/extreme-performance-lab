@@ -45,7 +45,8 @@ $ cc-bench run EXP-0033                              # what costs nothing: progr
 $ cc-bench run EXP-0020 --spend --limit-usd 40       # the real provider, which somebody pays
 $ cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions   # and Claude Code may do anything: read below
 $ cc-bench run EXP-0033 --resume                     # goes on with what is missing, in the same order
-$ cc-bench run B01 --only "zsh -f"                   # a suite, and only one arm; it takes tasks too
+$ cc-bench run EXP-0028 --only zsh --only "zsh -f"   # only two arms; it takes tasks too
+$ cc-bench run B08                                   # a suite
 ```
 
 An experiment is a TOML file in `experiments/` ([its fields](../lab-core/src/experiment.rs)), and a suite is a file in `suites/` with `id`, `title` and `experiments`, a list of ids. In each block every arm runs once with every task, in an order that is drawn from the seed.

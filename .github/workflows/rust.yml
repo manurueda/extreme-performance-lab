@@ -57,6 +57,9 @@ jobs:
         run: |
           cargo --config .github/cargo.toml build --workspace --bins --locked
           PATH="$PWD/target/debug:$PATH" python3 scripts/first_minutes.py
+      - name: Every command that a document or an experiment shows
+        if: ${{ !cancelled() }}
+        run: PATH="$PWD/target/debug:$PATH" python3 scripts/check_commands.py
       - name: Examples in the comments
         run: cargo --config .github/cargo.toml test --workspace --locked --doc
       - name: Links in the comments
