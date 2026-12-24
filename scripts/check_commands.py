@@ -25,7 +25,8 @@ FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*(\w*)")
 CODE = re.compile(r"(`+)(.+?)\1")
 VARIABLE = re.compile(r"\w+=")
 # Words of the shell that have a command behind.
-BEFORE = {"do", "then", "else", "time", "!"}
+BEFORE = {"do", "then", "else", "time", "exec", "!"}
+SHELLS = {"sh", "bash", "zsh"}
 EXPERIMENT = re.compile(r"EXP-\w?\d+|B\d\d")
 SPECIAL = re.compile(r"[();<>|&]+")
 NAME = re.compile(r"\{(\w+)\}")
@@ -87,10 +88,14 @@ def split(line):
 
 
 def of_ours(words, programs):
-    """The commands of ours in there: this one, and the one that it starts behind `--`."""
+    """The commands of ours in there: this one, and those that it starts behind `--` or gives to a shell with `-c`."""
     while words and (words[0] in BEFORE or VARIABLE.match(words[0])):
         words = words[1:]
     if not words:
+        return
+    if words[0] in SHELLS and words[1:2] == ["-c"]:
+        for command in split(" ".join(words[2:3])):
+            yield from of_ours(command, programs)
         return
     own, inside = words, []
     if "--" in words:
