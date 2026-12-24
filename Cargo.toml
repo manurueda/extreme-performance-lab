@@ -34,6 +34,8 @@ jiff = { version = "1.1.1", features = ["serde"] }
 memchr = "2.8.4"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
+# The heading of a skill, a rule or an agent is YAML. This one has limits of its own against files made to do harm.
+serde-saphyr = { version = "3.1.0", default-features = false, features = ["deserialize"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = "0.11.3"
 thiserror = "2.0.24"
