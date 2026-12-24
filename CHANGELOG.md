@@ -10,5 +10,12 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 - `cc-remote spread` runs the tests of a workspace in parts, and makes its programs, on several machines at once.
 - The first version: sixteen programs that measure, compare and decide, ten tasks with hidden checks, twelve benchmarks and an initial list of experiments. [docs/architecture.md](docs/architecture.md) has the parts, and [docs/coverage.md](docs/coverage.md) what is missing.
+- [`pieces/`](pieces): experiments that cost nothing, also the real Claude Code with our provider, and [what came out of them on Linux](results/2026-12-github-linux/README.md). For them, `simulate` and `select` in a command or a probe.
+
+### Fixed
+
+- `cc-bench check` and an arm with `mcp_config` did not find their files if `--lab` was a relative path, and two labs that were both said as `.` shared their sockets.
+- `cc-disk worktree add` failed if somebody was making another worktree at that moment, and could leave its branch behind.
+- `cc-bench` measured for hours with a program that did not say the number that decides. Now that is a failure.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main
