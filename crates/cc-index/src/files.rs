@@ -474,7 +474,7 @@ pub fn read_file(path: &Path, largest: u64) -> std::io::Result<Option<Vec<u8>>> 
 type Known = (PieceId, Option<LeftOut>);
 
 /// The piece of this content, and why it is not in the index if it is not. `read` hears of it if it is.
-fn piece(content: &[u8], language: Option<Language>, read: &(dyn Fn(PieceId, &[u8]) + Sync)) -> Read {
+fn piece(content: &[u8], language: Option<Language>, read: &(dyn Fn(PieceId, &[u8]) + Sync)) -> Known {
     let id = PieceId::of(content, language);
     if content.contains(&0) {
         return (id, Some(LeftOut::Binary));
