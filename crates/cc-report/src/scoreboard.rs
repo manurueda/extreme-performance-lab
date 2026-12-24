@@ -62,6 +62,10 @@ pub struct Row {
     pub tps_active: Option<f64>,
     /// How much came from the cache, as a median of the accepted runs.
     pub cache_share: Option<f64>,
+    /// How busy the processors were, from 0 to 1, as a median of the accepted runs. Nothing if nobody measured it.
+    pub cpu_ratio: Option<f64>,
+    /// The most memory that the machine had in use, as a median of the accepted runs. Nothing if nobody measured it.
+    pub memory_used_bytes: Option<f64>,
     /// Requests that failed for good, in all the runs that count and say it.
     pub requests_failed: Option<f64>,
     /// All the tokens for each accepted run.
@@ -132,6 +136,8 @@ fn rows(report: &ExperimentReport) -> impl Iterator<Item = Row> {
             tps_task: median("tps_task"),
             tps_active: median("tps_active"),
             cache_share: median("cache_share"),
+            cpu_ratio: median("cpu_ratio"),
+            memory_used_bytes: median("memory_used_bytes"),
             requests_failed: (!failed.is_empty()).then(|| failed.iter().sum()),
             tokens_per_accepted: arm.tokens_per_accepted.clone(),
             cost_per_accepted_usd: arm.side.cost_per_accepted_usd.clone(),
@@ -171,6 +177,8 @@ impl Scoreboard {
             ">tokens/s, all agents",
             ">tokens/s, each agent",
             ">from the cache",
+            ">processors",
+            ">memory, the most",
             ">failed requests",
             ">tokens/accepted",
             ">cost/accepted",
@@ -212,6 +220,8 @@ impl Scoreboard {
                 or_unknown("tps_task", row.tps_task),
                 or_unknown("tps_active", row.tps_active),
                 or_unknown("cache_share", row.cache_share),
+                or_unknown("cpu_ratio", row.cpu_ratio),
+                or_unknown("memory_used_bytes", row.memory_used_bytes),
                 or_unknown("requests_failed", row.requests_failed),
                 say::observed("tokens", &row.tokens_per_accepted),
                 say::observed("cost_usd", &row.cost_per_accepted_usd),

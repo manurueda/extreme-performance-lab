@@ -38,6 +38,9 @@ jobs:
         run: cargo fmt --all --check
       - name: Lints
         run: cargo --config .github/cargo.toml clippy --workspace --all-targets --locked -- -D warnings
+      # A test of cc-net has a network of its own with a router in the middle, and Ubuntu lets no program have one.
+      - name: Networks for the tests
+        run: sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Tests
         env:
           CC_REPORT_PICTURES: ${{ runner.temp }}/pictures

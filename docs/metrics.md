@@ -99,6 +99,17 @@ Of a session that gets one piece of work after another. Each number is of the wh
 | `backoff_ms` | All the waiting before trying again |
 | `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took. One that failed is not counted, and its time is |
 
+## The way to a server
+
+`cc-net probe route` has these. No record has the address of a hop, only a fingerprint with the key of the lab.
+
+| Name | What it is |
+|---|---|
+| `hops` | How many there are until the server, with it. Only if the server answers |
+| `last_hop`, `silent_hops` | The number of the last one that answers, and how many before it do not |
+| `hop_ms` | There and back to one hop. One that is slow to answer can be quick to pass on what goes further |
+| `other_way_ratio` | Of all the times, in how many some hop was not the usual one |
+
 ## What a wait is made of
 
 Only `cc-report waiting` has these, from many requests to one model. They are **estimates**, with their interval, and no run has them: the queue of the provider is not a phase that anybody sees. [network.md](network.md#the-queue-guessed-from-many-requests) says how, and what makes them not valid.
@@ -119,6 +130,11 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `max_rss_bytes` | The most memory that a program had |
 | `cpu_ratio`, `gpu_ratio` | How busy, from 0 to 1 |
 | `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
+| `memory_pressure_worst` | How short of memory the system said that it was, at worst: 0 `normal`, 1 `warning`, 2 `critical` |
+| `memory_pressure_ratio` | For what share of the time it was more than `normal`. What somebody saw holds until the next look |
+| `thermal_worst` | How hot the system said that it was, at worst: 0 `nominal`, 1 `fair`, 2 `serious`, 3 `critical` |
+| `thermal_ratio` | For what share of the time it was more than `nominal` |
+| `temperature_c` | The highest temperature of the processor, in degrees Celsius |
 | `energy_mj` | Millijoules |
 | `io_read_bytes`, `io_write_bytes` | To and from the disk |
 | `queue_ms` | How long a build waited for its turn |

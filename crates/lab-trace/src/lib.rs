@@ -33,7 +33,7 @@ mod timeline;
 mod tokens;
 mod view;
 
-pub use agents::Agent;
+pub use agents::{Agent, Runs};
 pub use path::{Path, Segment};
 pub use service::{CacheLoss, Service};
 pub use timeline::{Edge, Kind, Phase, Piece, Request, Timeline, Who};

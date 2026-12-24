@@ -7,6 +7,7 @@ use crate::path::Path;
 use crate::timeline::{Kind, Phase, Timeline, Who};
 use crate::tokens::Flow;
 use lab_core::Observed;
+use lab_core::event::{Pressure, Thermal};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -98,7 +99,8 @@ pub struct Series {
     pub agents: Vec<f64>,
     /// Tokens written for each second, by all the agents. Always an estimate, because nobody says when each one came.
     pub tokens_per_s: Observed<Vec<f64>>,
-    /// How the machine was. Only the steps in which somebody looked, and the last thing that they saw.
+    /// How the machine was. Only the steps in which somebody looked, and the last thing that they saw. Of the pressure of
+    /// the memory and of the heat, the worst in the step, so that a short moment is not lost.
     pub host: Vec<HostPoint>,
 }
 
@@ -117,6 +119,12 @@ pub struct HostPoint {
     pub swap_used_bytes: Option<u64>,
     /// What the processors drew, in watts. On a Mac, what the whole machine did.
     pub power_w: Option<f64>,
+    /// How short of memory the system said it was.
+    pub memory_pressure: Option<Pressure>,
+    /// How hot the system said it was.
+    pub thermal: Option<Thermal>,
+    /// The temperature of the processor, in degrees Celsius.
+    pub temperature_c: Option<f64>,
 }
 
 /// Works out the series. They are part of the trace, because they need events that the trace does not keep.
@@ -157,17 +165,18 @@ pub(crate) fn series(all: &Gathered, timeline: &Timeline, flow: &Flow) -> Series
     let mut host: BTreeMap<usize, HostPoint> = BTreeMap::new();
     for (at, sample) in &all.host {
         if let Some(n) = place(*at) {
-            host.insert(
-                n,
-                HostPoint {
-                    at_ms: ms(at - from),
-                    cpu: sample.cpu,
-                    gpu: sample.gpu,
-                    memory_used_bytes: sample.memory_used_bytes,
-                    swap_used_bytes: sample.swap_used_bytes,
-                    power_w: sample.power_w,
-                },
-            );
+            let point = host.entry(n).or_default();
+            *point = HostPoint {
+                at_ms: ms(at - from),
+                cpu: sample.cpu,
+                gpu: sample.gpu,
+                memory_used_bytes: sample.memory_used_bytes,
+                swap_used_bytes: sample.swap_used_bytes,
+                power_w: sample.power_w,
+                memory_pressure: point.memory_pressure.max(sample.memory_pressure),
+                thermal: point.thermal.max(sample.thermal),
+                temperature_c: sample.temperature_c,
+            };
         }
     }
     Series { step_ms: ms(step), agents, tokens_per_s, host: host.into_values().collect() }

@@ -119,6 +119,52 @@ pub struct ArmReport {
     pub outcomes: BTreeMap<String, usize>,
     /// The median of other metrics in accepted runs, and in how many of them it is known.
     pub medians: BTreeMap<String, (f64, usize)>,
+    /// How short of memory the machine was. Nothing if no run says it.
+    pub memory_pressure: Option<Strain>,
+    /// How hot the machine was. Nothing if no run says it.
+    pub heat: Option<Strain>,
+    /// The highest temperature of the processor in any run that counts, in degrees Celsius.
+    pub temperature_c: Option<f64>,
+}
+
+/// What the machine went through in the runs of an arm that count, failures too: a median would hide the one that ran
+/// hot.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Strain {
+    /// The worst level of all of them, as in `docs/metrics.md`.
+    pub worst: f64,
+    /// In how many it was over the normal level.
+    pub over: usize,
+    /// How many say it.
+    pub runs: usize,
+    /// The largest share of the time of a run in which it was over the normal level.
+    pub share: Option<f64>,
+}
+
+impl Strain {
+    fn of(runs: &[&RunRecord], worst: &str, share: &str) -> Option<Self> {
+        let all = |metric: &str| -> Vec<f64> {
+            let values = runs.iter().filter_map(|run| compare::value(run, metric).value().copied());
+            values.filter(|value| value.is_finite()).collect()
+        };
+        let levels = all(worst);
+        Some(Self {
+            worst: levels.iter().copied().max_by(f64::total_cmp)?,
+            over: levels.iter().filter(|level| **level > 0.0).count(),
+            runs: levels.len(),
+            share: all(share).into_iter().max_by(f64::total_cmp),
+        })
+    }
+
+    /// For people: the worst, in how many runs, and for how long.
+    fn say(self, metric: &str) -> String {
+        let worst = say::number(metric, self.worst);
+        if self.over == 0 {
+            return format!("{worst} in all {}", self.runs);
+        }
+        let share = self.share.map_or_else(String::new, |share| format!(", up to {} of the time", say::percent(share)));
+        format!("{worst}: over normal in {} of {}{share}", self.over, self.runs)
+    }
 }
 
 /// What an arm did with so many runs at once. It says when the machine or the service has no more to give.
@@ -141,7 +187,15 @@ pub struct AtOnce {
 }
 
 /// What tells who has no more to give: the service or the machine.
-const FULL: [&str; 5] = ["throttled", "backoff_ms", "cpu_ratio", "memory_used_bytes", "swap_used_bytes"];
+const FULL: [&str; 7] = [
+    "throttled",
+    "backoff_ms",
+    "cpu_ratio",
+    "memory_used_bytes",
+    "swap_used_bytes",
+    "memory_pressure_worst",
+    "thermal_worst",
+];
 
 /// Each arm by how many ran at once. Nothing if it was always the same number.
 fn at_once(names: &[(String, Option<Role>)], runs: &[RunRecord], metric: &str) -> Vec<AtOnce> {
@@ -229,7 +283,7 @@ pub struct RunRow {
 }
 
 /// The metrics that are shown for every run, if it has them, apart from the one that decides.
-pub const SHOWN: [&str; 35] = [
+pub const SHOWN: [&str; 40] = [
     "tvc_ms",
     "first_delivery_ms",
     "validation_ms",
@@ -255,6 +309,11 @@ pub const SHOWN: [&str; 35] = [
     "gpu_ratio",
     "memory_used_bytes",
     "swap_used_bytes",
+    "memory_pressure_worst",
+    "memory_pressure_ratio",
+    "thermal_worst",
+    "thermal_ratio",
+    "temperature_c",
     "max_rss_bytes",
     "energy_mj",
     "queue_ms",
@@ -665,6 +724,13 @@ fn arm(
         goodput_per_h: goodput(&valid),
         outcomes,
         medians,
+        memory_pressure: Strain::of(&valid, "memory_pressure_worst", "memory_pressure_ratio"),
+        heat: Strain::of(&valid, "thermal_worst", "thermal_ratio"),
+        temperature_c: valid
+            .iter()
+            .filter_map(|run| compare::value(run, "temperature_c").value().copied())
+            .filter(|value| value.is_finite())
+            .max_by(f64::total_cmp),
     }
 }
 
@@ -853,6 +919,7 @@ impl ExperimentReport {
                 doc.table(&name, comparison_table(&verdict.comparison));
             }
         }
+        doc.table(&self.heading("How the machine was"), self.machine_table());
         doc.table(&self.heading("By how many ran at once"), self.at_once_table());
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
         doc.table(&self.heading("Runs in an incident"), self.incidents_table());
@@ -945,6 +1012,43 @@ impl ExperimentReport {
                 say::observed("goodput_per_h", &arm.goodput_per_h),
                 outcomes.join(", "),
             ]);
+        }
+        table
+    }
+
+    /// What the machine had to do for each arm. Nothing if nobody measured it.
+    fn machine_table(&self) -> Table {
+        let mut table = Table::new(&[
+            "arm",
+            ">processors, median",
+            ">memory, median of the most",
+            ">swap, median of the most",
+            "memory pressure, the worst",
+            "heat, the worst",
+            ">temperature, the most",
+        ]);
+        let usual = ["cpu_ratio", "memory_used_bytes", "swap_used_bytes"];
+        let measured = |arm: &ArmReport| {
+            usual.iter().any(|metric| arm.medians.contains_key(*metric))
+                || arm.memory_pressure.is_some()
+                || arm.heat.is_some()
+                || arm.temperature_c.is_some()
+        };
+        if !self.arms.iter().any(measured) {
+            return table;
+        }
+        let unknown = || say::UNKNOWN.to_owned();
+        for arm in self.arms.iter().filter(|arm| arm.side.runs > 0) {
+            let mut cells = vec![arm.name.clone()];
+            cells.extend(
+                usual.map(|metric| {
+                    arm.medians.get(metric).map_or_else(unknown, |(value, _)| say::number(metric, *value))
+                }),
+            );
+            cells.push(arm.memory_pressure.map_or_else(unknown, |one| one.say("memory_pressure_worst")));
+            cells.push(arm.heat.map_or_else(unknown, |one| one.say("thermal_worst")));
+            cells.push(arm.temperature_c.map_or_else(unknown, |value| say::number("temperature_c", value)));
+            table.row(cells);
         }
         table
     }

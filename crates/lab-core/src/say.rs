@@ -13,8 +13,16 @@ enum Unit {
     PerSecond,
     PerHour,
     Millijoules,
+    Celsius,
+    /// One of these words, from the best to the worst.
+    Level(&'static [&'static str]),
     Count,
 }
+
+/// How short of memory the system says it is: [`crate::event::Pressure`], in its order.
+const PRESSURE: &[&str] = &["normal", "warning", "critical"];
+/// How hot the system says it is: [`crate::event::Thermal`], in its order.
+const HEAT: &[&str] = &["nominal", "fair", "serious", "critical"];
 
 fn unit(metric: &str) -> Unit {
     let words: Vec<&str> = metric.split('_').collect();
@@ -33,6 +41,12 @@ fn unit(metric: &str) -> Unit {
         Unit::Millijoules
     } else if has("ratio") || has("share") || has("rate") {
         Unit::Share
+    } else if metric.starts_with("memory_pressure") {
+        Unit::Level(PRESSURE)
+    } else if metric.starts_with("thermal") {
+        Unit::Level(HEAT)
+    } else if metric.ends_with("_c") {
+        Unit::Celsius
     } else {
         Unit::Count
     }
@@ -51,7 +65,19 @@ pub fn number(metric: &str, value: f64) -> String {
         Unit::PerSecond => format!("{}/s", count(value)),
         Unit::PerHour => format!("{}/h", count(value)),
         Unit::Millijoules => format!("{} J", count(value / 1000.0)),
+        Unit::Celsius => format!("{} °C", digits(value)),
+        Unit::Level(words) => level(words, value),
         Unit::Count => count(value),
+    }
+}
+
+/// The word of a level. The median of some runs can be between two.
+fn level(words: &[&str], value: f64) -> String {
+    let word = |at: f64| (at >= 0.0).then(|| words.get(at as usize)).flatten();
+    match (word(value.floor()), word(value.ceil())) {
+        (Some(low), Some(high)) if low == high => (*low).to_owned(),
+        (Some(low), Some(high)) => format!("{low} to {high}"),
+        _ => count(value),
     }
 }
 
@@ -164,6 +190,12 @@ pub const EXAMPLES: &[(&str, f64, &str)] = &[
     ("goodput_per_h", 4.5, "4.5/h"),
     ("energy_mj", 1500.0, "1.5 J"),
     ("agents_peak", 48.0, "48"),
+    ("temperature_c", 91.53, "91.5 °C"),
+    ("memory_pressure_worst", 1.0, "warning"),
+    ("memory_pressure_worst", 0.5, "normal to warning"),
+    ("memory_pressure_ratio", 0.125, "12.5%"),
+    ("thermal_worst", 3.0, "critical"),
+    ("thermal_level", 4.0, "4"),
     ("output_tokens", 1_234_567.0, "1,234,567"),
 ];
 

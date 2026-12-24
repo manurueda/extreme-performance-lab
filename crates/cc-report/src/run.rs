@@ -13,7 +13,7 @@ use lab_core::run::{Dataset, RunRecord};
 use lab_core::{ExperimentId, Observed, RunId, folder};
 use lab_stats::compare;
 use lab_store::{EVENTS, RECORD, Raw, Store, Which};
-use lab_trace::{Kind, Lane, Phase, Trace, View, Who};
+use lab_trace::{Agent, Kind, Lane, Phase, Runs, Trace, View, Who};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -58,8 +58,132 @@ pub struct RunReport {
     pub builds: Option<Builds>,
     /// Every number, with how we know it or why we do not.
     pub metrics: BTreeMap<String, Observed<f64>>,
+    /// What each agent did, the main one first and then the ones that lived longest. Nothing if its events are not here.
+    pub agents: Option<Agents>,
     /// What else has to be known.
     pub notes: Vec<String>,
+}
+
+/// How many agents a report has at most, and how many of those a terminal shows.
+const AGENTS: usize = 100;
+const AGENTS_SHOWN: usize = 20;
+
+/// The agents of a run, with their figures.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Agents {
+    /// The main one, and then those that lived longest.
+    pub rows: Vec<AgentRow>,
+    /// How many lived less than these and are not here.
+    pub left_out: usize,
+}
+
+/// What one agent did. The times of an agent can go on at once, so they do not add up to its life.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AgentRow {
+    /// Which one.
+    pub who: Who,
+    /// The same, short enough for a table.
+    pub name: String,
+    /// Who launched it, as short. The main one has nobody.
+    pub parent: Option<String>,
+    /// Whether it is a native agent or a process of its own.
+    pub runs: Runs,
+    /// How long it lived.
+    pub life_ms: Observed<f64>,
+    /// How long it had some tool working.
+    pub tools_ms: Observed<f64>,
+    /// How long it waited for the model.
+    pub waiting_ms: Observed<f64>,
+    /// How long the model wrote for it.
+    pub generating_ms: Observed<f64>,
+    /// The tokens that it wrote.
+    pub output_tokens: Observed<f64>,
+    /// Those tokens for each second in which it was generating.
+    pub tps_active: Observed<f64>,
+}
+
+impl Agents {
+    fn of(all: &[Agent]) -> Self {
+        let ids: BTreeSet<&str> = all
+            .iter()
+            .filter_map(|agent| match &agent.who {
+                Who::Agent(id) => Some(id.as_str()),
+                _ => None,
+            })
+            .collect();
+        let short = |who: &Who| match who {
+            Who::Main => "main".to_owned(),
+            Who::Agent(id) => short(id.as_str(), &ids).to_owned(),
+            Who::Unsaid => "nobody says whose".to_owned(),
+        };
+        let mut order: Vec<&Agent> = all.iter().collect();
+        let life = |agent: &Agent| agent.life_ns.1.saturating_sub(agent.life_ns.0);
+        order.sort_by_key(|agent| (agent.who != Who::Main, std::cmp::Reverse(life(agent))));
+        let row = |agent: &&Agent| AgentRow {
+            who: agent.who.clone(),
+            name: match &agent.agent_type {
+                Some(kind) => format!("{} {}", kind.chars().take(24).collect::<String>(), short(&agent.who)),
+                None => short(&agent.who),
+            },
+            parent: agent.parent.as_ref().map(short),
+            runs: agent.runs,
+            life_ms: agent.life_ms.clone(),
+            tools_ms: agent.tools_ms.clone(),
+            waiting_ms: agent.waiting_ms.clone(),
+            generating_ms: agent.generating_ms.clone(),
+            output_tokens: agent.output_tokens.clone(),
+            tps_active: agent.tps_active.clone(),
+        };
+        Self { rows: order.iter().take(AGENTS).map(row).collect(), left_out: order.len().saturating_sub(AGENTS) }
+    }
+
+    fn table(&self) -> Table {
+        let mut table = Table::new(&[
+            "agent",
+            "launched by",
+            "runs as",
+            ">lived",
+            ">tools",
+            ">waiting",
+            ">generating",
+            ">tokens written",
+            ">tokens/s, writing",
+        ]);
+        for one in self.rows.iter().take(AGENTS_SHOWN) {
+            table.row(vec![
+                one.name.clone(),
+                one.parent.clone().unwrap_or_default(),
+                match one.runs {
+                    Runs::Native => "native agent".to_owned(),
+                    Runs::Process => "own process".to_owned(),
+                },
+                say::observed("life_ms", &one.life_ms),
+                say::observed("tools_ms", &one.tools_ms),
+                say::observed("waiting_ms", &one.waiting_ms),
+                say::observed("generating_ms", &one.generating_ms),
+                say::observed("output_tokens", &one.output_tokens),
+                say::observed("tps_active", &one.tps_active),
+            ]);
+        }
+        table
+    }
+
+    /// How many a terminal does not show.
+    fn hidden(&self) -> usize {
+        self.rows.len().saturating_sub(AGENTS_SHOWN) + self.left_out
+    }
+}
+
+/// The beginning of a name, as long as it takes to tell it from the others.
+fn short<'a>(id: &'a str, all: &BTreeSet<&str>) -> &'a str {
+    const LEAST: usize = 8;
+    // What is a bit longer is said whole: cutting it would save nothing.
+    if id.chars().count() <= LEAST + 4 {
+        return id;
+    }
+    let ends = id.char_indices().map(|(at, _)| at).skip(LEAST);
+    let alone = |end: &usize| !all.iter().any(|other| *other != id && other.starts_with(&id[..*end]));
+    ends.into_iter().find(alone).map_or(id, |end| &id[..end])
 }
 
 /// Where the time went, along the critical path. The parts add up to the whole.
@@ -238,6 +362,7 @@ fn ended(run: &RunRecord, trace: Option<&Trace>, mut notes: Vec<String>, most: u
         environment: Some(run.environment.clone()),
         phases: Phases::of_record(run).or_else(|| view.as_ref().map(Phases::of_view)),
         builds: trace.map(builds),
+        agents: trace.map(|trace| Agents::of(&trace.agents)),
         view,
         metrics,
         notes,
@@ -391,6 +516,7 @@ impl Live {
             environment: None,
             phases: Some(Phases::of_view(&view)),
             builds: Some(builds(&trace)),
+            agents: Some(Agents::of(&trace.agents)),
             metrics: trace.metrics.clone(),
             view: Some(view),
             notes,
@@ -441,6 +567,14 @@ impl RunReport {
         if let Some(view) = &self.view {
             doc.section(self.heading("Timeline by agent"));
             doc.push(Block::Drawing(drawing(view)));
+        }
+        if let Some(agents) = &self.agents {
+            doc.table(&self.heading("Agents, the longest lives first"), agents.table());
+            let mut about = "What an agent does can go on at once, so its times do not add up to its life.".to_owned();
+            if agents.hidden() > 0 {
+                about.push_str(&format!(" {} that lived less are not shown.", say::many(agents.hidden(), "agent")));
+            }
+            doc.text(about);
         }
         if let Some(phases) = &self.phases {
             doc.table(&self.heading("Where the time went, along the critical path"), phases_table(phases));
@@ -561,4 +695,21 @@ fn drawing(view: &View) -> Vec<String> {
         lines.push(format!("{} short pieces are not drawn", view.left_out));
     }
     lines
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_is_as_short_as_it_can_be_told_apart() {
+        let all: BTreeSet<&str> = ["a1b2c3d4e5f60718", "a1b2c3d4e9f60718", "ffee00112233445566", "demo-01"].into();
+        assert_eq!(short("a1b2c3d4e5f60718", &all), "a1b2c3d4e5");
+        assert_eq!(short("ffee00112233445566", &all), "ffee0011");
+        assert_eq!(short("demo-01", &all), "demo-01");
+        // Letters of more than one byte are not cut in the middle, and one that begins like another is whole.
+        let odd: BTreeSet<&str> = ["ñandú-ñandú-ñandú", "ñandú-ñandú-ñandú-2"].into();
+        assert_eq!(short("ñandú-ñandú-ñandú", &odd), "ñandú-ñandú-ñandú");
+        assert_eq!(short("ñandú-ñandú-ñandú-2", &odd), "ñandú-ñandú-ñandú-");
+    }
 }

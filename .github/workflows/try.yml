@@ -40,6 +40,10 @@ jobs:
       - name: Lints
         if: ${{ !cancelled() }}
         run: cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked -- -D warnings
+      # A test of cc-net has a network of its own with a router in the middle, and Ubuntu lets no program have one.
+      - name: Networks for the tests
+        if: ${{ !cancelled() }}
+        run: sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Tests
         if: ${{ !cancelled() }}
         env:
