@@ -11,6 +11,7 @@
 //! - [`mod@regressions`]: a metric over time, by version.
 //! - [`mod@factorial`]: what each factor does.
 //! - [`limits`]: what each part of a task could give at most, and what an account lets through.
+//! - [`mod@waiting`]: what the wait for the first event is made of, guessed from many requests.
 //! - [`page`]: the dashboard.
 //! - [`prometheus`]: the latest results for Prometheus.
 //! - [`demo`]: invented numbers.
@@ -29,5 +30,6 @@ pub mod regressions;
 pub mod run;
 pub mod say;
 pub mod scoreboard;
+pub mod waiting;
 
 pub use doc::{Doc, Style};

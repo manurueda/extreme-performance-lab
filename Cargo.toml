@@ -51,8 +51,12 @@ rustix = { version = "1.1.7", features = ["event", "fs", "net", "pipe", "process
 
 # Metal, for `cc-host probe gpu` on a Mac. These are the bindings that everybody uses, and only what we call of them.
 objc2 = "0.6.5"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError", "NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSError", "NSString", "NSValue"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLAllocation", "MTLBuffer", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLComputeCommandEncoder", "MTLComputePipeline", "MTLDevice", "MTLLibrary", "MTLResource", "MTLTypes"] }
+
+# The blocks with which Core ML says that something has ended, for `cc-host probe neural`. The bindings of Core ML itself
+# would link it into every program that uses cc-host, and all of them would start later.
+block2 = { version = "0.6.2", default-features = false, features = ["std"] }
 
 # What waits for many things at once.
 tokio = { version = "1.55.0", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }

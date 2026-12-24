@@ -28,5 +28,7 @@ tokio = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
+cc-sim = { workspace = true }
 proptest = { workspace = true }
+reqwest = { workspace = true }
 tempfile = { workspace = true }

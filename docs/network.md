@@ -20,7 +20,29 @@ flowchart LR
 | The rest of the answer | Claude Code, or the stream of `claude -p` | Duration, tokens, and the gaps between [events](https://platform.claude.com/docs/en/build-with-claude/streaming). An event is not a token |
 | Where the model ran | The provider, if it says it | Unless somebody asks for a geography, [it can be any](https://platform.claude.com/docs/en/manage-claude/data-residency). The address that answers is only the nearest door |
 
-So `phase_waiting_ms` is one number. Taking the round trip from it gives an idea of how much the network could be at most, and it is still not a measure of the queue. We do not publish it as one.
+So `phase_waiting_ms` is one number. Taking the round trip from it leaves the queue and the reading of the prompt together, and that is still not a measure of the queue. We do not publish it as one.
+
+## The queue, guessed from many requests
+
+One request has one time and several unknowns. Many requests of different sizes say more: a prompt with more tokens that the cache does not have takes longer to read, and the network and the queue do not care about its size.
+
+```sh
+cc-net probe path api.anthropic.com --rounds 300 > path.jsonl
+cc-report waiting EXP-0001 --net path.jsonl
+```
+
+| Part | How | What it is |
+|---|---|---|
+| Reading the prompt | The slope of a line by least squares: time to the first event against the tokens that did not come from the cache | `read_ms_per_1k`, and as a speed, `read_tps` |
+| All the rest | Where that line begins | `fixed_ms` |
+| The network, at least | The median round trip of `cc-net`. It ends at the nearest door of the provider | `rtt_ms` |
+| The queue, and what we cannot name | The rest without the network | `rest_ms`. The queue is not more than this, in the mean, and can be much less |
+
+It is an estimate, with its method, the number of requests and of runs, and an interval for which whole runs are drawn again. It never appears in a run as a phase. There is a line for each model, only with requests that went well the first time and that one source timed.
+
+**It is not valid**, and then there is no number but the reason, with fewer than 30 requests, with sizes that are alike, if the slope can be zero, if the line begins below zero, if one request alone decides it, or if the tokens from the cache go up and down with the others.
+
+And there are things that it cannot see. If large prompts go at the busiest hour, the queue of that hour looks like reading. If the first request of a session is the largest and also opens the connection, that looks like reading too. Take turns, as below, and do not compare lines of different weeks.
 
 ## What we do not do
 
