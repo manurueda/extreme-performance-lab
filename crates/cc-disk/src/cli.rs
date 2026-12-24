@@ -2,14 +2,13 @@
 
 use crate::compare;
 use crate::io;
-use crate::scratch;
 use crate::search;
 use crate::space;
 use crate::units::{Dice, duration, human, percentile, size};
 use crate::worktree::{self, New};
 use clap::{Args, Parser, Subcommand};
 use lab_core::measure::Measure;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -291,17 +290,9 @@ fn seed(said: Option<u64>) -> u64 {
     seed
 }
 
-/// Says what somebody else left, so that nobody wonders where the room went.
-fn warn(inside: &Path) {
-    for old in scratch::left_behind(inside) {
-        eprintln!("cc-disk: {} is of a probe that is still running or that was killed", old.display());
-    }
-}
-
 fn measure(probe: Probe) -> anyhow::Result<(Vec<Measure>, bool)> {
     match probe {
         Probe::Io(args) => {
-            warn(&args.path);
             let options = io::Options {
                 size: args.size,
                 blocks: args.blocks,
@@ -334,7 +325,6 @@ fn measure(probe: Probe) -> anyhow::Result<(Vec<Measure>, bool)> {
             compare::worktrees(&args.repo, &args.at_once, &options)
         }
         Probe::Search(args) => {
-            warn(&args.path);
             anyhow::ensure!(args.size <= 1 << 20, "files of more than 1m are not what this is about");
             let options = search::Options { files: args.files, size: args.size, watch: args.watch, name: args.name };
             search::probe(&args.path, &options)

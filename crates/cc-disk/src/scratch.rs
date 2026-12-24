@@ -15,7 +15,12 @@ pub struct Scratch {
 
 impl Scratch {
     /// Makes one in there. One that is hidden is not looked at by Spotlight, and so does not disturb what is measured.
+    ///
+    /// It says first what others left in the same place, so that nobody wonders where the room went.
     pub fn new(inside: &Path, hidden: bool) -> io::Result<Self> {
+        for old in left_behind(inside) {
+            eprintln!("cc-disk: {} is of a probe that is still running or that was killed", old.display());
+        }
         let point = if hidden { "." } else { "" };
         let path = inside.join(format!("{point}{PREFIX}{}", lab_core::RunId::fresh()));
         std::fs::create_dir(&path)?;

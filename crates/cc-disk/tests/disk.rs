@@ -150,6 +150,25 @@ fn whoever_stops_it_finds_the_disk_as_it_was() {
 }
 
 #[test]
+fn every_probe_says_what_a_killed_one_left() {
+    let repository = repository();
+    let left = ".cc-disk-r-20261224T000000-00000000";
+    std::fs::create_dir(repository.root.join(left)).unwrap();
+    let (root, path) = (text(&repository.root), text(&repository.path));
+    for arguments in [
+        &["probe", "io", root, "--size", "8m", "--blocks", "64k", "--depths", "1", "--time", "15ms", "--rounds", "1"][..],
+        &["probe", "clone", path, "--rounds", "1"],
+        &["probe", "worktree", path, "--at-once", "1", "--rounds", "1"],
+        &["probe", "search", root, "--files", "150", "--size", "1k", "--watch", "600ms"],
+    ] {
+        let said = String::from_utf8(run(arguments, 0).stderr).unwrap();
+        assert!(said.contains(&format!("{left} is of a probe that is still running or that was killed")), "{said}");
+    }
+    // Nobody has asked to remove it, and it can be of somebody who is still there.
+    assert_eq!(names(&repository.root), [left, "repo"]);
+}
+
+#[test]
 fn space_counts_names_once_and_says_the_sum() {
     let root = tempfile::tempdir().unwrap();
     let (one, two) = (root.path().join("one"), root.path().join("two"));
