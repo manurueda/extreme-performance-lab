@@ -36,3 +36,9 @@ jobs:
         run: cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo --config .github/cargo.toml nextest run $PACKAGES --locked --no-fail-fast --profile ci
+      # Whoever arrives types these first.
+      - name: The first five minutes, as README.md says them
+        if: ${{ !cancelled() && inputs.packages == '--workspace' }}
+        run: |
+          cargo --config .github/cargo.toml build --workspace --bins --locked
+          PATH="$PWD/target/debug:$PATH" python3 scripts/first_minutes.py
