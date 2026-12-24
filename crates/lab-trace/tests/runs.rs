@@ -127,7 +127,10 @@ fn three_sources_of_one_run_are_one_run() {
     let (one, three) = (Trace::of(&alone()), Trace::of(&events));
     whole(&three);
     assert_eq!(phases(&one), phases(&three));
-    for (name, value) in &one.metrics {
+    // The spans say how one of the two tools ended, and the others how both did.
+    estimated(&one, "tool_errors", 0.0);
+    measured(&three, "tool_errors", 0.0);
+    for (name, value) in one.metrics.iter().filter(|(name, _)| *name != "tool_errors") {
         // Three clocks, and the one that we believe says the same as when it was alone.
         assert_eq!(value, &three.metrics[name], "{name}");
     }
@@ -697,6 +700,33 @@ fn a_process_is_not_an_agent() {
 }
 
 #[test]
+fn the_processor_of_every_process_of_claude_code_is_added_up() {
+    let look = |at, label: &str, pid, processes, cpu_ms| {
+        let sample = ProcessSample { label: label.into(), pid, processes, cpu_ms, ..Default::default() };
+        saw(at, Source::Host, Body::ProcessSample(sample))
+    };
+    // It was started twice, and what it has used only grows. The last look at each one came when nobody was there.
+    let whole = [
+        prompt(),
+        look(100, "claude", 1, 3, Some(40.0)),
+        look(200, "claude", 1, 0, Some(90.0)),
+        look(300, "claude", 2, 1, Some(5.0)),
+        look(400, "claude", 2, 0, Some(25.0)),
+        look(400, "server", 3, 0, Some(1000.0)),
+        accepted(500),
+    ];
+    measured(&Trace::of(&whole), "claude_cpu_ms", 115.0);
+    // Without that last look, something is missing.
+    let cut = [&whole[..4], &whole[5..]].concat();
+    estimated(&Trace::of(&cut), "claude_cpu_ms", 95.0);
+    // Of one of them nobody knows it, so nobody knows the sum. And a whole machine says nothing of Claude Code.
+    let silent = [&whole[..], &[look(450, "claude", 4, 0, None)]].concat();
+    unknown(&Trace::of(&silent), "claude_cpu_ms");
+    let machine = saw(100, Source::Host, Body::HostSample(HostSample { cpu: Some(0.5), ..Default::default() }));
+    unknown(&Trace::of(&[prompt(), machine, accepted(500)]), "claude_cpu_ms");
+}
+
+#[test]
 fn a_moment_of_pressure_or_heat_is_seen_and_has_its_share_of_the_time() {
     use lab_core::event::{Pressure, Thermal};
     let machine = |at, memory_pressure, thermal, temperature_c| {
@@ -800,6 +830,55 @@ fn the_busiest_minute_is_what_a_limit_would_see() {
 }
 
 #[test]
+fn a_call_that_two_saw_is_one_and_one_that_launches_an_agent_counts() {
+    let over = |at, source, id: &str, name: &str, ok| {
+        let body = Body::ToolFinished { tool: name.into(), ok, duration_ms: None, output: None, exit_code: None };
+        saw(at, source, body).tool(id)
+    };
+    let mut events = vec![
+        prompt(),
+        started(100, Source::Cli, "toolu_a", "Agent"),
+        started(101, Source::Hook, "toolu_a", "Agent"),
+        agent_started(110, "a1"),
+        // The same call in the stream and in a hook, and it failed.
+        started(200, Source::Cli, "toolu_1", "Bash").agent("a1"),
+        started(204, Source::Hook, "toolu_1", "Bash").agent("a1"),
+        over(300, Source::Hook, "toolu_1", "Bash", Some(false)).agent("a1"),
+        over(305, Source::Cli, "toolu_1", "Bash", Some(false)).agent("a1"),
+        started(400, Source::Cli, "toolu_2", "Read").agent("a1"),
+        over(450, Source::Cli, "toolu_2", "Read", Some(true)).agent("a1"),
+        agent_ended(500, "a1"),
+        over(510, Source::Cli, "toolu_a", "Agent", Some(true)),
+        accepted(2000),
+    ];
+    let trace = Trace::of(&events);
+    measured(&trace, "tool_calls", 3.0);
+    measured(&trace, "tool_errors", 1.0);
+    // Each agent has its own, and together they are all.
+    assert_eq!(trace.agents.iter().map(|agent| agent.tools).collect::<Vec<_>>(), [1, 2]);
+
+    // Nobody saw how one more ended.
+    events.push(started(600, Source::Cli, "toolu_3", "Bash"));
+    let trace = Trace::of(&events);
+    measured(&trace, "tool_calls", 4.0);
+    estimated(&trace, "tool_errors", 1.0);
+    // And if nobody saw how any did, nobody knows how many failed.
+    let trace = Trace::of(&[prompt(), started(600, Source::Cli, "toolu_3", "Bash"), accepted(2000)]);
+    measured(&trace, "tool_calls", 1.0);
+    unknown(&trace, "tool_errors");
+}
+
+#[test]
+fn no_calls_is_a_zero_only_if_somebody_would_have_seen_them() {
+    let who_looks = |source| Trace::of(&[prompt(), finished(500, source, "req_1", [10, 5, 0, 0]), accepted(1000)]);
+    for name in ["tool_calls", "tool_errors"] {
+        // The provider only sees requests.
+        unknown(&who_looks(Source::Sim), name);
+        measured(&who_looks(Source::Cli), name, 0.0);
+    }
+}
+
+#[test]
 fn how_long_tools_take_does_not_count_agents() {
     let mut events = vec![prompt(), tool("toolu_a", "Agent", (0, 90_000)), tool("toolu_s", "Skill", (95_000, 95_105))];
     events.extend((0..20).map(|n| tool(&format!("toolu_{n}"), "Read", (n * 1000, n * 1000 + 10 * (n + 1)))));
@@ -808,6 +887,7 @@ fn how_long_tools_take_does_not_count_agents() {
     measured(&trace, "tool_ms_p50", 105.0);
     measured(&trace, "skills_used", 1.0);
     measured(&trace, "team_messages", 0.0);
+    measured(&trace, "tool_calls", 22.0);
     let p95 = *trace.metrics["tool_ms_p95"].measured().unwrap();
     assert!((190.0..=200.0).contains(&p95), "{p95}");
     // With twenty there is nothing beyond it.

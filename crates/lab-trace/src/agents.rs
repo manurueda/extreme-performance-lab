@@ -55,7 +55,7 @@ pub struct Agent {
     pub phases_ms: BTreeMap<Phase, f64>,
     /// How many requests of it were seen.
     pub requests: usize,
-    /// How many uses of tools of it were seen.
+    /// How many times it was seen calling a tool, also to launch another agent.
     pub tools: usize,
     /// The tokens that it wrote.
     pub output_tokens: Observed<f64>,

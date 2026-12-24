@@ -36,11 +36,11 @@ docs: keep
   needs the variable DOCS_TOKEN: it is not there
   goes to: unknown, a program can go wherever it wants, and its settings do not say where
   uses in real runs:
-  - search: 42 times, failed 2, answers p50 3.1 KiB and at most 48 KiB, took p50 120 ms and p95 640 ms
+  - search: 42 times, failed 2, answers p50 3.1 KiB (~907 tokens) and at most 48 KiB (~14044 tokens), took p50 120 ms and p95 640 ms
   - delete: 0 times
 ```
 
-The times are those of the real calls, as Claude Code or its telemetry said them. If nobody did, they are from the moment when a call was seen until its answer was, with a `~`. A p95 needs 20 calls. What the records do not say is `unknown`, with the reason, and runs with the real provider are never counted together with simulated ones.
+The tokens of the answers are estimated from their bytes, as those of the schemas. The times are those of the real calls, as Claude Code or its telemetry said them. If nobody did, they are from the moment when a call was seen until its answer was, with a `~`. A p95 needs 20 calls. What the records do not say is `unknown`, with the reason, and runs with the real provider are never counted together with simulated ones.
 
 It looks at where each server comes from, limits of time, tools that write or that do not say it, tools that two servers have, what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. It changes nothing. It ends with 1 if something is serious.
 

@@ -585,13 +585,20 @@ fn used(verdict: &Verdict) -> String {
         if tool.times == 0 {
             continue;
         }
-        let bytes = |size: &Observed<u64>| shown(size, |size| Unit::Bytes.say(*size as f64));
+        let size = |bytes: &Observed<u64>, tokens: &Observed<u64>| {
+            let said = shown(bytes, |bytes| Unit::Bytes.say(*bytes as f64));
+            // If nobody knows the size, once is enough.
+            match tokens {
+                Observed::Unknown(_) => said,
+                tokens => format!("{said} ({} tokens)", shown(tokens, u64::to_string)),
+            }
+        };
         let time = |time: &Observed<f64>| shown(time, |ms| Unit::Ms.say(*ms));
         text += &format!(
             ", failed {}, answers p50 {} and at most {}, took p50 {} and p95 {}",
             shown(&tool.failed, u64::to_string),
-            bytes(&tool.answer_bytes_p50),
-            bytes(&tool.answer_bytes_max),
+            size(&tool.answer_bytes_p50, &tool.answer_tokens_p50),
+            size(&tool.answer_bytes_max, &tool.answer_tokens_max),
             time(&tool.took_ms_p50),
             time(&tool.took_ms_p95),
         );

@@ -294,6 +294,7 @@ fn it_opens_by_itself_fits_and_can_be_read() {
                         "Timeline by agent",
                         "Where the time went",
                         "What each agent did",
+                        "Tool calls",
                         "own process",
                         "native agent",
                         "Heat, worst",

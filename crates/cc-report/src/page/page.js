@@ -691,9 +691,9 @@
     const more = found.rows.length + found.left_out - rows.length;
     return h("div", { class: "people" },
       heading("h3", "What each agent did", "The main one, and then the longest lives. What an agent does can go on at once, so its times do not add up to its life."),
-      table([{ name: "Agent" }, { name: "Launched by" }, { name: "Runs as" }, { name: "Lived", n: true }, { name: "Tools", n: true }, { name: "Waiting", n: true },
+      table([{ name: "Agent" }, { name: "Launched by" }, { name: "Runs as" }, { name: "Lived", n: true }, { name: "Tool calls", n: true }, { name: "Tools", n: true }, { name: "Waiting", n: true },
         { name: "Generating", n: true }, { name: "Tokens written", n: true }, { name: "Tokens/s, writing", n: true }],
-      rows.map((one) => [one.name, one.parent || "", one.runs === "process" ? "own process" : "native agent", cell("life_ms", one.life_ms), cell("tools_ms", one.tools_ms),
+      rows.map((one) => [one.name, one.parent || "", one.runs === "process" ? "own process" : "native agent", cell("life_ms", one.life_ms), cell("tool_calls", one.tool_calls), cell("tools_ms", one.tools_ms),
         cell("waiting_ms", one.waiting_ms), cell("generating_ms", one.generating_ms), cell("output_tokens", one.output_tokens), cell("tps_active", one.tps_active)]),
       { pin: true, label: "What each agent did" }),
       more > 0 && h("p", { class: "quiet", text: `${more} that lived less ${more === 1 ? "is" : "are"} not here.` }),

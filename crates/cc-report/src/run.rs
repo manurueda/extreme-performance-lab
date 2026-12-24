@@ -90,6 +90,8 @@ pub struct AgentRow {
     pub runs: Runs,
     /// How long it lived.
     pub life_ms: Observed<f64>,
+    /// How many times it called a tool, also to launch another agent.
+    pub tool_calls: Observed<f64>,
     /// How long it had some tool working.
     pub tools_ms: Observed<f64>,
     /// How long it waited for the model.
@@ -103,7 +105,8 @@ pub struct AgentRow {
 }
 
 impl Agents {
-    fn of(all: &[Agent]) -> Self {
+    fn of(trace: &Trace) -> Self {
+        let all = &trace.agents;
         let ids: BTreeSet<&str> = all
             .iter()
             .filter_map(|agent| match &agent.who {
@@ -119,6 +122,17 @@ impl Agents {
         let mut order: Vec<&Agent> = all.iter().collect();
         let life = |agent: &Agent| agent.life_ns.1.saturating_sub(agent.life_ns.0);
         order.sort_by_key(|agent| (agent.who != Who::Main, std::cmp::Reverse(life(agent))));
+        // Nobody can say whose some of the calls are, and then an agent can have more than those that were seen.
+        let whose: usize = all.iter().map(|agent| agent.tools).sum();
+        let nobodys = trace.timeline.of(Kind::Tool).count().saturating_sub(whose);
+        let calls = |agent: &Agent| match trace.metrics.get("tool_calls") {
+            Some(Observed::Unknown(why)) => Observed::Unknown(why.clone()),
+            _ if nobodys > 0 => Observed::estimated(
+                agent.tools as f64,
+                format!("calls of the run of which nobody says whose they are: {nobodys}"),
+            ),
+            _ => Observed::Known(agent.tools as f64),
+        };
         let row = |agent: &&Agent| AgentRow {
             who: agent.who.clone(),
             name: match &agent.agent_type {
@@ -128,6 +142,7 @@ impl Agents {
             parent: agent.parent.as_ref().map(short),
             runs: agent.runs,
             life_ms: agent.life_ms.clone(),
+            tool_calls: calls(agent),
             tools_ms: agent.tools_ms.clone(),
             waiting_ms: agent.waiting_ms.clone(),
             generating_ms: agent.generating_ms.clone(),
@@ -143,6 +158,7 @@ impl Agents {
             "launched by",
             "runs as",
             ">lived",
+            ">tool calls",
             ">tools",
             ">waiting",
             ">generating",
@@ -158,6 +174,7 @@ impl Agents {
                     Runs::Process => "own process".to_owned(),
                 },
                 say::observed("life_ms", &one.life_ms),
+                say::observed("tool_calls", &one.tool_calls),
                 say::observed("tools_ms", &one.tools_ms),
                 say::observed("waiting_ms", &one.waiting_ms),
                 say::observed("generating_ms", &one.generating_ms),
@@ -398,7 +415,7 @@ fn ended(run: &RunRecord, trace: Option<&Trace>, mut notes: Vec<String>, most: u
         environment: Some(run.environment.clone()),
         phases: Phases::of_record(run).or_else(|| view.as_ref().map(Phases::of_view)),
         builds: trace.map(builds),
-        agents: trace.map(|trace| Agents::of(&trace.agents)),
+        agents: trace.map(Agents::of),
         view,
         metrics,
         notes,
@@ -556,7 +573,7 @@ impl Live {
             environment: None,
             phases: Some(Phases::of_view(&view)),
             builds: Some(builds(&trace)),
-            agents: Some(Agents::of(&trace.agents)),
+            agents: Some(Agents::of(&trace)),
             metrics: trace.metrics.clone(),
             view: Some(view),
             notes,

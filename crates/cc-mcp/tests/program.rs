@@ -121,6 +121,8 @@ fn an_audit_says_how_tools_were_used_and_what_a_server_needs() {
         json!({"known": [{
             "tool": "echo", "times": 20, "failed": {"known": 2},
             "answer_bytes_p50": {"known": 2048}, "answer_bytes_max": {"known": 2048},
+            "answer_tokens_p50": {"estimated": {"value": 586, "method": "one for every 3.5 bytes"}},
+            "answer_tokens_max": {"estimated": {"value": 586, "method": "one for every 3.5 bytes"}},
             "took_ms_p50": {"known": 9.0}, "took_ms_p95": {"known": 18.0},
         }]})
     );
@@ -136,7 +138,8 @@ fn an_audit_says_how_tools_were_used_and_what_a_server_needs() {
     let people = String::from_utf8_lossy(&people.stdout);
     for line in [
         "uses in simulated runs:",
-        "- echo: 20 times, failed 2, answers p50 2 KiB and at most 2 KiB, took p50 9 ms and p95 18 ms",
+        "- echo: 20 times, failed 2, answers p50 2 KiB (~586 tokens) and at most 2 KiB (~586 tokens), took p50 9 ms and \
+         p95 18 ms",
         "needs the program no-such-program-here: it is not there",
         "needs the variable NOT_HERE: it is not there",
         "goes to example.com",
