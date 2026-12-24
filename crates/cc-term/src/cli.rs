@@ -1,7 +1,9 @@
 //! What can be asked for in the command line.
 
 use crate::inside;
-use crate::probe::{latency, mux, render as light, scale, shells, terminals};
+use crate::keyboard;
+use crate::probe::terminals::{self, Way};
+use crate::probe::{keys, latency, mux, render as light, scale, shells, windows};
 use crate::pty::Session;
 use crate::recording::{Recorder, Recording};
 use crate::relay;
@@ -13,7 +15,7 @@ use crate::sanitize::Sanitizer;
 use crate::screen::{Role, Screen};
 use crate::signals;
 use crate::synth::{self, Kind, Length};
-use crate::tty::{Outer, Question};
+use crate::tty::Outer;
 use crate::{Size, probe::DIFFERENT};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
@@ -191,8 +193,35 @@ enum Probe {
         /// Only these: ghostty, rio, tern, tern-stencil, alacritty, apple-terminal
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
+        /// How the output gets there, taking turns: pass, as it comes, and render, through our light renderer
+        #[arg(long, value_delimiter = ',', default_value = "pass")]
+        ways: Vec<Way>,
+        /// So many windows of each terminal at once, one level after another, such as 1,5,10,25,50,100
+        #[arg(long, value_delimiter = ',')]
+        windows: Vec<usize>,
+        /// With --windows, it is too much if one of 20 answers takes longer than this, in milliseconds
+        #[arg(long, default_value_t = 100.0)]
+        late_ms: f64,
         #[command(flatten)]
         source: Source,
+    },
+    /// How long a key takes until a program in each terminal has it. It opens windows, and only works on a Mac
+    Keys {
+        /// Yes, open windows and post keys to them. Do not type until it is over
+        #[arg(long)]
+        open_windows: bool,
+        /// How many times each terminal is started
+        #[arg(long, default_value_t = 3)]
+        rounds: u32,
+        /// How many keys each time, with nothing to draw, and as many while it draws
+        #[arg(long, default_value_t = 50)]
+        times: u32,
+        /// Only these: ghostty, rio, tern, alacritty, apple-terminal
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
+        /// For the order. Without it, a new one
+        #[arg(long)]
+        seed: Option<u64>,
     },
     /// The same output without a multiplexer, in tmux and in Zellij, seen and hidden
     Mux {
@@ -420,23 +449,6 @@ fn replay(replay: &Replay, json: bool) -> Result<()> {
     Ok(show(&measure, json)?)
 }
 
-/// Where the cursor of this terminal is, to draw below what is there.
-fn where_to_start(outer: &Outer) -> Start {
-    match outer.ask(Question::Cursor, Duration::from_millis(500)) {
-        Ok(Some(place)) if place[0] > 0 => {
-            // If it is not at the beginning of a line, it goes to the next one, as a shell does.
-            let row = usize::from(place[0]) - 1;
-            let last = outer.size().map_or(row, |size| usize::from(size.rows) - 1);
-            match place[1] {
-                0 | 1 => Start::Below(row),
-                _ if outer.write_all(b"\r\n").is_ok() => Start::Below((row + 1).min(last)),
-                _ => Start::Clean,
-            }
-        }
-        _ => Start::Clean,
-    }
-}
-
 fn render(render: &Render) -> Result<ExitCode> {
     let mut outer = if render.headless { None } else { Outer::open().filter(|_| io::stdout().is_terminal()) };
     let size = outer.as_ref().and_then(Outer::size).or(render.size).unwrap_or(Size::USUAL);
@@ -451,7 +463,7 @@ fn render(render: &Render) -> Result<ExitCode> {
     let mut start = Start::Clean;
     if let Some(outer) = &mut outer {
         outer.raw()?;
-        start = where_to_start(outer);
+        start = relay::where_to_start(outer);
         if render.command.is_empty() {
             // Whoever writes to us may want to ask for a password.
             outer.restore();
@@ -583,6 +595,22 @@ fn tell_missing(missing: &[String]) {
     }
 }
 
+fn tell_left_out(left_out: &[String]) {
+    left_out.iter().for_each(|why| eprintln!("left out: {why}"));
+}
+
+/// Which terminals are installed and which are not. It is an error if somebody wants one that we do not know.
+fn what_is_here(only: &[String]) -> Result<String> {
+    let (found, missing) = terminals::find();
+    let found: Vec<&str> = found.iter().map(|one| one.kind.name()).collect();
+    if let Some(wrong) = only.iter().find(|only| !found.iter().chain(&missing).any(|known| known == only)) {
+        let known: Vec<&str> = found.iter().chain(&missing).copied().collect();
+        bail!("{wrong:?} is none of these: {}", known.join(", "));
+    }
+    let list = |names: &[&str]| if names.is_empty() { "none".to_owned() } else { names.join(", ") };
+    Ok(format!("Installed: {}. Not installed: {}.", list(&found), list(&missing)))
+}
+
 /// No, if not one of them has anything.
 fn answer(measures: &[Measure]) -> ExitCode {
     if measures.iter().all(|measure| measure.metrics.is_empty()) { NO } else { ExitCode::SUCCESS }
@@ -606,25 +634,61 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
             show_all(&measures, json)?;
             Ok(answer(&measures))
         }
-        Probe::Terminals { open_windows, rounds, times, round_trips, only, source } => {
-            let (found, missing) = terminals::find();
-            let known: Vec<&str> = found.iter().map(|one| one.kind.name()).chain(missing.iter().copied()).collect();
-            if let Some(wrong) = only.iter().find(|only| !known.contains(&only.as_str())) {
-                bail!("{wrong:?} is none of these: {}", known.join(", "));
+        Probe::Terminals { open_windows, rounds, times, round_trips, only, ways, windows, late_ms, source } => {
+            let here = what_is_here(&only)?;
+            if windows.iter().any(|count| !(1..=windows::MOST).contains(count)) {
+                bail!("a level has from 1 to {} windows", windows::MOST);
             }
+            let late = Duration::try_from_secs_f64(late_ms / 1e3).context("that is not a time")?;
+            let mut different = Vec::new();
+            ways.into_iter().for_each(|way| {
+                if !different.contains(&way) {
+                    different.push(way)
+                }
+            });
+            let ways = different;
             if !open_windows {
-                let names: Vec<&str> = found.iter().map(|one| one.kind.name()).collect();
+                let most = windows.iter().max().map_or("a window".to_owned(), |most| format!("up to {most} windows"));
                 eprintln!(
-                    "It opens a window of each terminal {rounds} times, and they take the keyboard for some seconds. Nothing was done. With --open-windows it is.\nInstalled: {}. Not installed: {}.",
-                    if names.is_empty() { "none".into() } else { names.join(", ") },
-                    if missing.is_empty() { "none".into() } else { missing.join(", ") }
+                    "It opens {most} of each terminal {rounds} times, and they take the keyboard for some seconds. Nothing was done. With --open-windows it is.\n{here}"
                 );
                 return Ok(ExitCode::SUCCESS);
             }
             let seed = source.seed();
-            let options = terminals::Options { rounds, times, round_trips, only, seed };
-            let (measures, left_out) = terminals::measure(&source.recording(seed)?, &options)?;
-            left_out.iter().for_each(|why| eprintln!("left out: {why}"));
+            let recording = source.recording(seed)?;
+            if !windows.is_empty() {
+                let questions = round_trips;
+                let options = windows::Options { levels: windows, rounds, times, questions, late, only, ways, seed };
+                let mut code = NO;
+                let left_out = windows::measure(&recording, &options, &mut |measure| {
+                    if !measure.metrics.is_empty() {
+                        code = ExitCode::SUCCESS;
+                    }
+                    show(measure, json)
+                })?;
+                tell_left_out(&left_out);
+                return Ok(code);
+            }
+            let options = terminals::Options { rounds, times, round_trips, only, ways, seed };
+            let (measures, left_out) = terminals::measure(&recording, &options)?;
+            tell_left_out(&left_out);
+            show_all(&measures, json)?;
+            Ok(answer(&measures))
+        }
+        Probe::Keys { open_windows, rounds, times, only, seed } => {
+            let here = what_is_here(&only)?;
+            if !open_windows {
+                eprintln!(
+                    "It opens a window of each terminal {rounds} times and posts F13 to it {} times, and they take the keyboard for some seconds. Nothing was done. With --open-windows it is.\n{here}",
+                    times.saturating_mul(2)
+                );
+                return Ok(ExitCode::SUCCESS);
+            }
+            // Before any window is there.
+            keyboard::allowed()?;
+            let seed = seed.unwrap_or_else(Rng::fresh_seed);
+            let (measures, left_out) = keys::measure(&keys::Options { rounds, times, only, seed })?;
+            tell_left_out(&left_out);
             show_all(&measures, json)?;
             Ok(answer(&measures))
         }

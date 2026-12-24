@@ -3,7 +3,7 @@
 //! Only what the system tells without root. What it does not tell is `None`, and never a zero.
 
 use rustix::process::{Pid, Signal, kill_process};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -57,11 +57,28 @@ pub fn with_children(roots: &[Pid]) -> BTreeSet<i32> {
     }
 }
 
+/// What each of these programs has used, by its number. One that is named twice is there once.
+pub fn each(pids: impl IntoIterator<Item = Pid>) -> BTreeMap<i32, Usage> {
+    pids.into_iter().filter_map(|pid| Some((pid.as_raw_nonzero().get(), usage(pid)?))).collect()
+}
+
 /// What these programs have used together. Nothing if none of them says.
 pub fn total(pids: impl IntoIterator<Item = Pid>) -> Option<Usage> {
-    pids.into_iter()
-        .filter_map(usage)
+    together(&each(pids))
+}
+
+/// The same, of what [`each`] gave.
+pub fn together(each: &BTreeMap<i32, Usage>) -> Option<Usage> {
+    each.values()
+        .copied()
         .reduce(|one, other| Usage { cpu: one.cpu + other.cpu, memory_bytes: one.memory_bytes + other.memory_bytes })
+}
+
+/// How much processor they used from one look to another one. All that somebody new has used is from in between. What
+/// somebody used who has ended since then nobody can say any more, so it is not in it.
+pub fn spent(before: &BTreeMap<i32, Usage>, after: &BTreeMap<i32, Usage>) -> Duration {
+    let had = |pid| before.get(pid).map_or(Duration::ZERO, |usage| usage.cpu);
+    after.iter().map(|(pid, usage)| usage.cpu.saturating_sub(had(pid))).sum()
 }
 
 /// Kills everybody in the session of this leader, whatever group they are in, and looks again until there is nobody new.
@@ -225,6 +242,19 @@ mod tests {
         assert_eq!(path.canonicalize().unwrap(), std::env::current_exe().unwrap().canonicalize().unwrap());
         assert!(usage.memory_bytes > 100_000, "{usage:?}");
         assert_eq!(super::usage(pid), None);
+    }
+
+    #[test]
+    fn each_program_counts_once_whoever_comes_and_goes() {
+        let me = rustix::process::getpid();
+        assert_eq!(each([me, me, me]).len(), 1);
+        let used = |ms, memory_bytes| Usage { cpu: Duration::from_millis(ms), memory_bytes };
+        let before = BTreeMap::from([(1, used(100, 10)), (2, used(5000, 20))]);
+        // The second one has ended, and the third one is new.
+        let after = BTreeMap::from([(1, used(130, 15)), (3, used(7, 30))]);
+        assert_eq!(spent(&before, &after), Duration::from_millis(37));
+        assert_eq!(together(&after), Some(used(137, 45)));
+        assert_eq!(together(&BTreeMap::new()), None);
     }
 
     #[test]

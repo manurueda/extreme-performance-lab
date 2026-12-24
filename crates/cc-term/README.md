@@ -57,9 +57,18 @@ cc-term probe shells                 # zsh, bash, dash, fish and nushell, with a
 cc-term probe shells --interactive   # and as they start for you
 cc-term probe latency                # how long this terminal takes to answer, idle and with output in front
 cc-term probe terminals              # what is installed. With --open-windows, it measures each one
+cc-term probe keys                   # the same, and with --open-windows it times a key in each one. Only on a Mac
 cc-term probe mux                    # the same output without a multiplexer, in tmux and in Zellij
 cc-term probe scale                  # 1, 2, 5, 10, 25, 50, 100… terminals at once, until it is too much
 cc-term probe render                 # what the renderer saves and what it costs
+```
+
+In real windows, with one or several at once, and with our renderer or without it:
+
+```sh
+cc-term probe terminals --open-windows --only ghostty --ways pass,render
+cc-term probe terminals --open-windows --only ghostty,alacritty --windows 1,5,10,25,50,100
+cc-term probe keys --open-windows --only ghostty,alacritty --times 50
 ```
 
 | Probe | Metrics |
@@ -67,7 +76,9 @@ cc-term probe render                 # what the renderer saves and what it costs
 | `term.shells` | `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes` (only on a Mac: Linux does not tell the memory of such a small program from ours), and `over_direct_ms`: what it took over a program started without any shell in the same round |
 | `term.latency` | `round_trip_ms`, for the questions `dsr`, `cursor` and `da1`, with the load `idle` and `busy` (behind 32 KiB of output) |
 | `term.replay` | `drain_ms`: from the first byte until the terminal had read the last one. `throughput_bytes_per_s`, `written_bytes`. At its own pace, `late_ms` and `round_trip_ms` |
-| `term.terminals` | `start_ms`: from launching it until our program runs inside. `drain_ms`, `throughput_bytes_per_s`, `cpu_ms`, `memory_before_bytes` and `memory_after_bytes` of all its processes. And `term.terminals.latency` |
+| `term.terminals` | `start_ms`: from launching it until our program runs inside. `drain_ms`, `throughput_bytes_per_s`, `cpu_ms`, `memory_before_bytes` and `memory_after_bytes` of all its processes, and `gpu_ratio` of the whole machine meanwhile. For the way `render`, `renderer_cpu_ms` and `renderer_memory_bytes` too. And `term.terminals.latency` |
+| `term.windows` | The same for so many `windows` at once. `ready_ms`: from the first launch until each one was there, and `all_ready_ms` until the last one was. `drain_ms` and `throughput_bytes_per_s` of each one, and `all_throughput_bytes_per_s` of all together, until the last one had ended. `round_trip_ms`: a question in one window while the others write. `cpu_ms`, `cpu_ratio` of the whole processor, and the memory, of all the `terminal_processes`, each counted once |
+| `term.keys` | `key_ms`: from posting a key until our program had read its first byte, with the load `idle` and `busy` |
 | `term.mux` | `drain_ms`, `throughput_bytes_per_s`, `outside_bytes`: what came out for the terminal outside. `mux_cpu_ms`, `mux_memory_bytes`. And `term.mux.latency` |
 | `term.scale` | For each number of `terminals`: `start_ms`, `ready_ms`, `late_ms_p95` and `round_trip_ms_p50` of each one, `cpu_ratio` of the whole processor, `programs_memory_bytes` |
 | `term.render` | For the ways `pass` and `render`: `bytes_in`, `bytes_out`, `terminal_ms`, `render_ms`, `total_ms`, `frames`, `state_bytes` |
@@ -75,13 +86,16 @@ cc-term probe render                 # what the renderer saves and what it costs
 What to know before believing them:
 
 - **Shells.** A faster shell does not make the one that Claude Code uses inside faster: that is the one that it chooses. Fish and Nushell do not understand the same scripts as the others.
-- **Latency.** It is the way there and back of a question. Nobody can see from here how long a key takes to reach the screen. Inside of tmux or Zellij, they answer and not the terminal.
-- **Terminals.** It opens windows that take the keyboard, so it does nothing without `--open-windows`. On a Mac each terminal is a signed copy with an identifier and a configuration of its own, in a folder that goes away: your windows and settings are not touched. There are two terminals called Tern, and it tells them apart by their identifier. The one of Stencil shares its windows, so it is left out if it is running. The time of the graphics processor is not measured. On Linux it looks for `ghostty`, `rio` and `alacritty`.
+- **Latency.** It is the way there and back of a question. How long a key takes to get to the program, `probe keys` says. Nobody can see from here how long it takes to reach the screen. Inside of tmux or Zellij, they answer and not the terminal.
+- **Terminals.** It opens windows that take the keyboard, so it does nothing without `--open-windows`. On a Mac each terminal is a signed copy with an identifier and a configuration of its own, in a folder that goes away: your windows and settings are not touched. There are two terminals called Tern, and it tells them apart by their identifier. The one of Stencil shares its windows, so it is left out if it is running. How busy the graphics processor is, is of the whole machine, whoever uses it. On Linux it looks for `ghostty`, `rio` and `alacritty`.
+- **Ways.** With `--ways pass,render` each terminal gets the same output as it comes and through our renderer, in windows of its own, taking turns. To know when the terminal has read it all, we ask what only the terminal answers. The renderer answers `dsr` and `cursor` by itself, so of the latencies only `da1` is of the terminal. What it saves in the terminal has to be more than `renderer_cpu_ms`.
+- **Windows.** With `--windows` all of them wait for each other and begin at the same moment. It goes up until a window does not work, one of 20 answers takes longer than `--late-ms`, or the machine gets short of memory, and it says which. The processor is not a sign, because whoever writes as fast as possible uses all of it. Alacritty opens all of its windows in one process, and so does the Tern of Stencil. The others get one process for each, which takes more memory than several windows that a person opens in one. They lie on top of each other, and a terminal may draw less of what nobody can see. Ctrl-C closes all.
+- **Keys.** The system posts F13 to the terminal, because hardly anything else does something with it, and our program inside says when it read it, by the same clock. **It is not the time until somebody sees the letter**: that needs a camera or a capture of the screen. It goes only to the process that we started, and only while that has a window on the screen, so the Tern of Stencil is left out. macOS has to allow it in System Settings > Privacy & Security > Accessibility, for the application where you start this. We ask whether it is allowed, and never open the dialog. If it is not, nothing is opened.
 - **Multiplexers.** tmux and Zellij get sockets and folders of their own, and never see your sessions. It is the multiplexer that says when it has read everything, and the terminal outside can be behind: that is why it is so fast to write to one that is hidden.
 - **What hangs.** Each start has `--limit-seconds`, 60 if nobody says. After that its session is ended, it is a failure in the measure, and the rest goes on. What has only failed is not started again.
 - **Zellij** runs with the configuration that it has when nobody gives it one. With `--config` in a folder where it has never run, version 0.46.2 shows its welcome and does not open the layout, so there is nothing to measure. A session that nobody looks at has 50x50 and not the size that we ask for, and the answer says so.
 - **Scale.** It says by which sign it stopped: the processor, how late what was written is, or that the system does not give more terminals. On Linux, `programs_memory_bytes` counts what they share once for each one. **These are synthetic sessions and not agents.** An agent builds, searches and waits for a model, and a native subagent of Claude Code does not even have a terminal of its own.
-- **Render.** The terminal in this comparison reads and draws nothing, so what a real one saves by drawing less is not there. `probe terminals --recording` with and without it says that.
+- **Render.** The terminal in this comparison reads and draws nothing, so what a real one saves by drawing less is not there. `probe terminals --open-windows --ways pass,render` says that.
 
 ## For other programs
 

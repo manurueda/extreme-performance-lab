@@ -1,0 +1,71 @@
+# Cost: 60 runs of the probe, of at most 15 min each. Only on a Mac. **It opens up to 25 windows at once that take the
+# keyboard**: do not type meanwhile. No tokens. For another terminal, change its name. Take out the levels that are too much for your Mac: `cc-term probe
+# terminals --open-windows --windows 1,5,10,25,50,100` goes up by itself and says where that is.
+# Synthetic: the output, which is invented and always the same. They are windows, and not agents.
+id = "EXP-0046"
+title = "More and more windows of a real terminal at once"
+line = "terminal"
+hypothesis = "Whoever types in one window waits longer the more windows write, because all of them share the processor, the graphics processor and, in some terminals, one process. With 5 windows nobody should notice, and with 25 somebody could."
+impact = "low"
+owner = "manurueda"
+risks = [
+  "The windows write as fast as they can, and an agent writes far less",
+  "The windows lie on top of each other, and a terminal may draw less of what is covered",
+]
+rollback = "Nothing to undo: it only measures, and all its windows are closed."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-term",
+  "--json",
+  "probe",
+  "terminals",
+  "--open-windows",
+  "--only",
+  "ghostty",
+  "--windows",
+  "{windows}",
+  "--rounds",
+  "1",
+  "--seed",
+  "1",
+  "--late-ms",
+  "60000",
+]
+
+[metrics]
+primary = "round_trip_ms"
+secondary = [
+  "all_ready_ms",
+  "throughput_bytes_per_s",
+  "all_throughput_bytes_per_s",
+  "cpu_ms",
+  "memory_after_bytes",
+  "gpu_ratio",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 15
+rest_s = 5.0
+timeout_s = 900.0
+
+[[arm]]
+name = "1 window"
+role = "baseline"
+vars = { windows = "1" }
+
+[[arm]]
+name = "5 windows"
+vars = { windows = "5" }
+
+[[arm]]
+name = "10 windows"
+vars = { windows = "10" }
+
+[[arm]]
+name = "25 windows"
+vars = { windows = "25" }

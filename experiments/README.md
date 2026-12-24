@@ -53,6 +53,8 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0037](EXP-0037.toml) | The programs of a workspace, made on one machine or on several | build | low | `wall_ms` |
 | [EXP-0039](EXP-0039.toml) | The energy mode of a Mac | hardware | low | `work_per_s` |
 | [EXP-0040](EXP-0040.toml) | The disk of the computer, or another one | filesystem | low | `latency_ms_p50` |
+| [EXP-0046](EXP-0046.toml) | More and more windows of a real terminal at once | terminal | low | `round_trip_ms` |
+| [EXP-0047](EXP-0047.toml) | A key, until the program has it | terminal | low | `key_ms` |
 
 ## Before running one
 

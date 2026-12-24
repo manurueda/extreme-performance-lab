@@ -43,7 +43,7 @@ Libraries are called `lab-*` and programs `cc-*`. Each program is also a library
 | [`cc-index`](../crates/cc-index) | One index of the code for each revision, and a comparison with other ways to search | |
 | [`cc-disk`](../crates/cc-disk) | Disks, clones and worktrees | |
 | [`cc-net`](../crates/cc-net) | DNS, TCP, TLS, HTTP, distance and stability, without any credential | |
-| [`cc-term`](../crates/cc-term) | Terminals, shells, multiplexers, and a light renderer | |
+| [`cc-term`](../crates/cc-term) | Terminals, shells, multiplexers, and a light renderer | `cc-host` |
 | [`cc-remote`](../crates/cc-remote) | Runs tools on other machines, shares the tests and programs of a workspace among them, and says when it is worth it | `cc-cache` |
 | [`cc-resources`](../crates/cc-resources) | Turns for builds, one jobserver for all, shared services | `cc-host` |
 | [`cc-mcp`](../crates/cc-mcp) | Measures, audits, compares and shares MCP servers, and is one | `cc-index` |

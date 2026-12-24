@@ -68,6 +68,14 @@ ask terminals-here 60 cc-term probe terminals
 (for shot in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 7; screencapture -x -t jpg "$out/screen-$(printf %02d "$shot").jpg" 2> /dev/null; done) &
 shots=$!
 ask terminals 1500 cc-term probe terminals --open-windows --rounds 3
+# Our renderer in a real window, several windows at once, and a key.
+ask terminals-ways 300 cc-term probe terminals --open-windows --only ghostty,apple-terminal --ways pass,render --rounds 2
+kill "$shots" 2> /dev/null
+wait "$shots" 2> /dev/null
+(for shot in 1 2 3 4 5 6 7 8; do sleep 7; screencapture -x -t jpg "$out/windows-$shot.jpg" 2> /dev/null; done) &
+shots=$!
+ask windows 900 cc-term probe terminals --open-windows --only ghostty,alacritty,apple-terminal --windows 1,5 --rounds 1
+ask keys 300 cc-term probe keys --open-windows --only ghostty,alacritty,apple-terminal --rounds 1 --times 30
 kill "$shots" 2> /dev/null
 wait "$shots" 2> /dev/null
 ps -Ao pid,ppid,etime,command | grep -E 'Bench.app|cc-term|cc-host' | grep -v grep > "$out/left-behind.txt"

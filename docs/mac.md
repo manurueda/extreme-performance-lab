@@ -20,6 +20,7 @@ It is a virtual machine. It has no battery, no fan that we hear, one way to the 
 ## What a person has to look at
 
 - `cc-term probe terminals --open-windows` opens windows, and has never run.
+- `cc-term probe terminals --open-windows --windows 1,5` and `cc-term probe keys --open-windows`, for the same reason. The second one needs the permission of Accessibility.
 - `cc-net how` on Wi-Fi, on cable and with a VPN.
 - `cc-disk probe search`, because Spotlight answers what it likes.
 - On a Mac nothing ends the children of a program that is killed with SIGKILL. If you do that to `cc-bench` or `cc-profiler`, look for a `claude` that is still running.

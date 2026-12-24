@@ -124,16 +124,11 @@ fn one_level(
         if signals::stopped().is_some() {
             return Ok((measure, None));
         }
+        let recording = recordings[at % recordings.len()].clone();
         let job = Job {
-            recording: recordings[at % recordings.len()].clone(),
-            rounds: 0,
             own_pace: true,
-            round_trips: 0,
-            size: options.size,
-            settle_ms: 0,
             wait_for_go: true,
-            whose: None,
-            report: folder.join(format!("{at}.report")),
+            ..Job::new(recording, options.size, folder.join(format!("{at}.report")))
         };
         let path = folder.join(format!("{at}.job"));
         let started = put(&path, &serde_json::to_vec(&job)?)

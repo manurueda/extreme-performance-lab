@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+cc-host = { workspace = true }
 clap = { workspace = true }
 lab-core = { workspace = true }
 libc = { workspace = true }

@@ -30,6 +30,8 @@ pub struct Ready {
     text: String,
     /// Where each moment ends in the text, and when it is.
     moments: Vec<(Duration, usize)>,
+    /// What is asked to know that the terminal has read everything.
+    question: Question,
     /// How large the terminal was.
     pub size: Size,
 }
@@ -74,7 +76,13 @@ impl Ready {
             }
             moments.push((when, text.len()));
         }
-        Self { text, moments, size: recording.size }
+        Self { text, moments, question: Question::Status, size: recording.size }
+    }
+
+    /// Asks this to know that everything was read. Our renderer answers some questions by itself, so to know it of the
+    /// terminal behind it takes [`Question::Attributes`], that only the terminal answers.
+    pub fn asking(self, question: Question) -> Self {
+        Self { question, ..self }
     }
 
     /// How many bytes it has.
@@ -99,14 +107,14 @@ impl Ready {
     pub fn play(&self, outer: &Outer, pace: Pace) -> io::Result<Played> {
         // Whatever is before us is not in our time.
         outer.write_all(b"\x1b[22;0t")?;
-        ask(outer)?;
+        self.ask(outer)?;
         let start = Instant::now();
         let mut played = Played { bytes: self.bytes(), ..Played::default() };
         match pace {
             Pace::Fast => outer.write_all(self.text.as_bytes())?,
             Pace::Own(speed) => self.play_slowly(outer, speed, start, &mut played)?,
         }
-        ask(outer)?;
+        self.ask(outer)?;
         played.took = start.elapsed();
         outer.write_all(CLEAN)?;
         Ok(played)
@@ -123,28 +131,47 @@ impl Ready {
             outer.write_all(piece)?;
             if asked.elapsed() > Duration::from_millis(500) {
                 asked = Instant::now();
-                ask(outer)?;
+                self.ask(outer)?;
                 played.round_trips.push(asked.elapsed());
+            }
+        }
+        Ok(())
+    }
+
+    /// Waits until the terminal has read everything that was written before.
+    pub(crate) fn ask(&self, outer: &Outer) -> io::Result<()> {
+        match outer.ask(self.question, PATIENCE)? {
+            Some(_) => Ok(()),
+            None => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                format!("the terminal did not answer in {} s", PATIENCE.as_secs()),
+            )),
+        }
+    }
+
+    /// Writes it again and again, as fast as the terminal takes it, until somebody says that it is enough. It is asked
+    /// after each [`PIECE`], and what is left of the text then is not written.
+    pub(crate) fn keep_writing(&self, outer: &Outer, is_enough: &mut dyn FnMut() -> bool) -> io::Result<()> {
+        // Without anything to write it would only turn around.
+        while !self.text.is_empty() {
+            for piece in self.text.as_bytes().chunks(PIECE) {
+                if is_enough() {
+                    return Ok(());
+                }
+                outer.write_all(piece)?;
             }
         }
         Ok(())
     }
 }
 
+/// How much [`Ready::keep_writing`] writes at once.
+pub(crate) const PIECE: usize = 32 * 1024;
+
 /// Leaves a terminal as programs expect it, whatever the recording did with it: colours, screen, region, keys, mouse.
 const CLEAN: &[u8] =
     b"\x1b[?2026l\x1b[m\x1b]8;;\x1b\\\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\x1b[?1006l\
 \x1b[?2004l\x1b[?1l\x1b>\x1b[=0u\x1b[4l\x1b[?6l\x1b[?7h\x1b(B\x0f\x1b[r\x1b[?25h\x1b[999;1H\x1b[23;0t\r\n";
-
-fn ask(outer: &Outer) -> io::Result<()> {
-    match outer.ask(Question::Status, PATIENCE)? {
-        Some(_) => Ok(()),
-        None => Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            format!("the terminal did not answer in {} s", PATIENCE.as_secs()),
-        )),
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -1,12 +1,15 @@
 //! What can be measured. Each one gives a [`Measure`](lab_core::measure::Measure) for each thing that it looked at, as
 //! soon as it has it.
 
+pub mod keys;
 pub mod latency;
 pub mod mux;
 pub mod render;
 pub mod scale;
 pub mod shells;
 pub mod terminals;
+pub(crate) mod watch;
+pub mod windows;
 
 pub use render::DIFFERENT;
 
