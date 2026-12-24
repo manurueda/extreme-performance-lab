@@ -15,8 +15,8 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0005](EXP-0005.toml) | Tools of MCP on demand, or all of them from the beginning | mcp | high | `tvc_ms` |
 | [EXP-0006](EXP-0006.toml) | When to summarise a long conversation | tokens | high | `tvc_ms` |
 | [EXP-0007](EXP-0007.toml) | How long the cache of a subagent lasts | tokens | medium | `tvc_ms` |
-| [EXP-0008](EXP-0008.toml) | The same rules, once or several times | prompts | medium | `tvc_ms` |
-| [EXP-0009](EXP-0009.toml) | A guide that is always there, or that is loaded when it is needed | configuration | medium | `tvc_ms` |
+| [EXP-0008](EXP-0008.toml) | The same rules, once, several times or in another form | prompts | medium | `tvc_ms` |
+| [EXP-0009](EXP-0009.toml) | A guide that is always there, as a skill, or as a rule for some files | configuration | medium | `tvc_ms` |
 | [EXP-0010](EXP-0010.toml) | A profile for exploring, against the ones that Claude Code brings | tools | medium | `tvc_ms` |
 | [EXP-0011](EXP-0011.toml) | Symbols from rust-analyzer, or text | mcp | medium | `tvc_ms` |
 | [EXP-0012](EXP-0012.toml) | Tools for searching, or the shell | tools | medium | `tvc_ms` |
@@ -30,6 +30,8 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
 | [EXP-0034](EXP-0034.toml) | Agents that go on by themselves, or that whoever launched them waits for | runtime | medium | `tvc_ms` |
 | [EXP-0035](EXP-0035.toml) | A team of agents that talk to each other, or agents that only answer | runtime | medium | `tvc_ms` |
+| [EXP-0044](EXP-0044.toml) | A new session, one that goes on, and one that was summarised | tokens | medium | `tvc_ms` |
+| [EXP-0045](EXP-0045.toml) | What a stale conversation gives back: the value of now, or the one of before | tokens | medium | `facts_right_ratio` |
 | [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
 | [EXP-0022](EXP-0022.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
 | [EXP-0023](EXP-0023.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
@@ -59,7 +61,6 @@ These are in the programme, and have no file because something does not fit in o
 
 | What | Why |
 |---|---|
-| Resuming a session, against a new one | It needs a conversation to go on from, that somebody has to write: `cc-bench` takes it in `session` |
 | The energy mode of the Mac | Changing it needs root, so a person does it between two rounds. The mode is in the record of each run |
 | Another city, or another machine | The two arms are not in the same place, so they cannot take turns. Run the same experiment in both, and compare with `varies` |
 | One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |

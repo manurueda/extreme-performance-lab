@@ -380,6 +380,202 @@ fn a_plugin_brings_its_things_only_when_it_is_on() {
 }
 
 #[test]
+fn what_skills_and_plugins_need_is_looked_for() {
+    let world = World::new();
+    with_plugin(&world);
+    let root = "home/.claude/plugins/cache/m/kit/1.0.0";
+    let other = "home/.claude/plugins/cache/m/quiet/1.0.0";
+    world
+        .program("bin/jq", "")
+        .write("bin/plain", "nobody may start it")
+        .program(&format!("{root}/bin/kit-cli"), "")
+        .json(
+            &format!("{root}/.claude-plugin/plugin.json"),
+            json!({
+                "name": "kit",
+                "dependencies": ["quiet", "gone@else", {"name": "quiet", "marketplace": "m", "version": "^1.2"}, 3],
+                "lspServers": {"rust": {"command": "rust-analyzer"}},
+            }),
+        )
+        .write(
+            &format!("{root}/skills/lift/SKILL.md"),
+            "---\nallowed-tools: Read, Bash(kit-cli *) Bash(jq:*) Bash(plain *) mcp__shared__go mcp__plugin_kit_shared__go\n---\nRun `secret-prose`.\n",
+        )
+        .json(&format!("{other}/.claude-plugin/plugin.json"), json!({"name": "quiet"}))
+        .json(
+            "home/.claude/plugins/installed_plugins.json",
+            json!({"plugins": {
+                "kit@m": [{"installPath": world.path(root)}], "quiet@m": [{"installPath": world.path(other)}],
+            }}),
+        )
+        .json("home/.claude/settings.json", json!({"enabledPlugins": {"kit@m": true, "quiet@m": false}}))
+        .json("home/work/app/.mcp.json", json!({"mcpServers": {"my.box": {"command": "x"}}}))
+        .write(
+            "home/.claude/skills/own/SKILL.md",
+            "---\nallowed-tools:\n  - mcp__my_box__open\n  - mcp__claude_ai_Mail__send\n  - mcp__none\n  - Bash(kit-cli)\nhooks:\n  Stop:\n    - hooks:\n        - {type: command, command: '\"$CLAUDE_SKILL_DIR\"/end.sh; kit-cli; $TOOLS/x'}\n        - {type: mcp_tool, server: my.box, tool: t}\n---\nx\n",
+        )
+        .program("home/.claude/skills/own/end.sh", "");
+    let all = world.audit().inventory;
+    let needs = |needs: &[cc_audit::needs::Need]| -> Vec<(String, String, Option<bool>)> {
+        needs.iter().map(|one| (one.name.clone(), one.named_in.clone(), one.there.value().copied())).collect()
+    };
+    let is = |name: &str, named_in: &str, there| (name.to_owned(), named_in.to_owned(), there);
+    let skill = |name: &str| all.skills.iter().find(|one| one.name == name).unwrap();
+    let tools = "allowed-tools";
+    assert_eq!(
+        needs(&skill("kit:lift").needs),
+        [
+            is("kit-cli", tools, Some(true)),
+            is("jq", tools, Some(true)),
+            is("plain", tools, Some(false)),
+            // Its tools have another name, and it says which one.
+            is("shared", tools, None),
+            is("plugin_kit_shared", tools, Some(true)),
+        ]
+    );
+    assert!(matches!(&skill("kit:lift").needs[3].there, Observed::Unknown(why) if why.contains("plugin_kit_shared")));
+    let stop = "a hook of Stop";
+    assert_eq!(
+        needs(&skill("own").needs),
+        [
+            // Nobody has accepted that server yet.
+            is("my_box", tools, Some(false)),
+            is("claude_ai_Mail", tools, None),
+            is("none", tools, Some(false)),
+            is("kit-cli", tools, Some(true)),
+            is("$CLAUDE_SKILL_DIR/end.sh", stop, Some(true)),
+            // Only the commands of Claude find what a plugin has in `bin`.
+            is("kit-cli", stop, Some(false)),
+            is("$TOOLS/x", stop, None),
+            is("my.box", stop, Some(false)),
+        ]
+    );
+    let kit = all.plugins.iter().find(|one| one.id == "kit@m").unwrap();
+    assert_eq!(
+        needs(&kit.needs),
+        [
+            // It is there, and nobody may execute it.
+            is("${CLAUDE_PLUGIN_ROOT}/scripts/done.sh", stop, Some(false)),
+            is("kit-server", "its MCP server shared", Some(false)),
+            is("rust-analyzer", "its LSP server rust", Some(false)),
+            is("quiet", "dependencies", Some(false)),
+            is("gone@else", "dependencies", Some(false)),
+            is("quiet@m", "dependencies", Some(false)),
+        ]
+    );
+    let output = world.run(&["claude"], &[]);
+    let said = text(&output.stdout);
+    assert!(said.contains("What skills and plugins need") && said.contains("rust-analyzer"), "{said}");
+    assert!(!said.contains("secret-prose"));
+
+    world.json("home/.claude/settings.json", json!({"enabledPlugins": {"kit@m": true, "quiet@m": true}}));
+    let all = world.audit().inventory;
+    let kit = all.plugins.iter().find(|one| one.id == "kit@m").unwrap();
+    assert_eq!(kit.needs[3].there, Observed::Known(true));
+    assert!(kit.needs[5].there == Observed::Known(true) && kit.needs[5].note.as_ref().unwrap().contains("^1.2"));
+
+    // Without a PATH nobody knows, and that is no "no".
+    let mut places = world.places();
+    places.environment.clear();
+    let all = audit(&places, None).unwrap().inventory;
+    let lift = all.skills.iter().find(|one| one.name == "kit:lift").unwrap();
+    assert!(!lift.needs[1].there.is_known(), "{:?}", lift.needs[1]);
+}
+
+/// The events of a session with these tools, and the experiment that it was of.
+fn record(world: &World, run: &str, version: &str, tools: &[&str], experiment: Option<Value>) {
+    let at = json!({"v": 1, "mono_ns": 5, "utc": "2026-12-24T10:00:00Z", "source": "cli"});
+    let line = |more: Value| {
+        let mut line = at.clone();
+        line.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        format!("{line}\n")
+    };
+    let begins = line(json!({"kind": "run_started", "arm": "some"}));
+    let session = line(json!({"kind": "session_started", "claude_version": version, "tool_names": tools}));
+    world.write(&format!("lab/data/runs/{run}/events.jsonl"), &format!("{begins}not JSON\n{session}"));
+    if let Some(experiment) = experiment {
+        world.json(&format!("lab/data/runs/{run}/experiment.json"), experiment);
+    }
+}
+
+#[test]
+fn the_tools_of_claude_code_come_from_the_last_record() {
+    let world = World::new();
+    let ask = || -> Value {
+        let output = world.run(&["claude", "--json"], &[]);
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    assert!(ask()["native_tools"]["unknown"].as_str().unwrap().contains("cc-profiler run"));
+
+    record(&world, "r-20261201T000000-aaaaaaaa", "2.1.350", &["Bash", "Read", "mcp__box__open", "Old"], None);
+    let export = |name: &str| {
+        let folder = world.path(name).display().to_string();
+        let output = world.run(&["export", &folder], &[]);
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        folder
+    };
+    let before = export("lab/before");
+    record(&world, "r-20261202T000000-aaaaaaaa", "2.1.358", &["Read", "New", "Bash"], None);
+    // These say less than there is: one was given only some, one says nothing that we understand, and one has no names.
+    let only_some = lab_core::read_toml::<Value>(&experiment(&world, "tools = [\"Read\"]")).unwrap();
+    record(&world, "r-20261203T000000-aaaaaaaa", "2.1.358", &["Read"], Some(only_some));
+    record(&world, "r-20261204T000000-aaaaaaaa", "2.1.358", &["Read"], Some(json!({"future": true})));
+    record(&world, "r-20261205T000000-aaaaaaaa", "2.1.358", &[], None);
+    let tools = &ask()["native_tools"]["known"];
+    assert_eq!(tools["names"], json!(["Bash", "New", "Read"]));
+    assert_eq!((&tools["claude_version"], &tools["run"]), (&json!("2.1.358"), &json!("r-20261202T000000-aaaaaaaa")));
+    assert!(tools["when"].as_str().unwrap().starts_with("2026-12-24T10:00:00"));
+    let all = lab_core::read_toml::<Value>(&experiment(&world, "effort = \"high\"")).unwrap();
+    record(&world, "r-20261206T000000-aaaaaaaa", "2.1.358", &["Read", "New", "Bash"], Some(all));
+    assert_eq!(ask()["native_tools"]["known"]["run"], "r-20261206T000000-aaaaaaaa");
+
+    let after = export("lab/after");
+    let output = world.run(&["diff", &before, &after, "--json"], &[]);
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let found: cc_audit::diff::Diff = serde_json::from_slice(&output.stdout).unwrap();
+    let tools: Vec<_> = found.changes.iter().filter(|one| one.what.starts_with("tool of Claude Code")).collect();
+    assert_eq!(tools.len(), 2);
+    assert_eq!((tools[0].what.as_str(), tools[0].after.as_deref()), ("tool of Claude Code: New", Some("in 2.1.358")));
+    assert_eq!((tools[1].what.as_str(), tools[1].before.as_deref()), ("tool of Claude Code: Old", Some("in 2.1.350")));
+    assert!(tools[0].before.is_none() && tools[1].after.is_none() && found.repeat_baselines);
+
+    // An inventory from before there were tools in it is still read, and no tool came or went.
+    let mut old = serde_json::to_value(cc_audit::export::read(Path::new(&before)).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("native_tools");
+    let old: Inventory = serde_json::from_value(old).unwrap();
+    let found = diff(&old, &cc_audit::export::read(Path::new(&after)).unwrap());
+    assert!(!found.changes.iter().any(|one| one.what.starts_with("tool of")));
+    assert!(found.notes.iter().any(|note| note.contains("no tools of Claude Code")), "{:?}", found.notes);
+}
+
+/// An experiment whose arm `some` says this of Claude Code.
+fn experiment(world: &World, claude: &str) -> PathBuf {
+    let text = format!(
+        r#"
+        id = "EXP-9001"
+        title = "x"
+        line = "runtime"
+        hypothesis = "x"
+        impact = "low"
+        owner = "x"
+        rollback = "x"
+        workload = {{ kind = "claude", tasks = ["EP-01"] }}
+        metrics = {{ primary = "tvc_ms" }}
+
+        [[arm]]
+        name = "all"
+        role = "baseline"
+
+        [[arm]]
+        name = "some"
+        claude = {{ {claude} }}
+        "#
+    );
+    world.write("lab/one.toml", &text).path("lab/one.toml")
+}
+
+#[test]
 fn hooks_say_whether_claude_waits_and_who_turned_them_off() {
     let world = World::new();
     let log = json!({"type": "command", "command": "cat >> /tmp/log"});

@@ -234,8 +234,13 @@ impl One<'_> {
         {
             // The same facts for all the arms of a block, and others in the next one.
             let seed = self.here.loaded.experiment.schedule.seed.wrapping_mul(1_000_003) + u64::from(which.block);
-            let (planted, key) = recall::plant(first, session.facts as usize, seed)?;
+            let (planted, mut key) = recall::plant(first, session.facts as usize, seed)?;
             *first = planted;
+            if session.changed > 0
+                && let Some(last) = turns.last_mut()
+            {
+                (*last, key) = recall::change(last, &key, session.changed as usize)?;
+            }
             ready.key = Some(key);
         }
         if session.then == Then::Compact {
@@ -443,11 +448,19 @@ impl One<'_> {
         let goes_on = session.then != Then::Fresh;
         let mut before_is_inside = goes_on && self.claude.mode.unwrap_or_default() != Mode::Interactive;
         if let Some((score, spent)) = recalled {
-            let right = match score {
-                Ok(score) => Observed::Known(score.right.estimate),
-                Err(why) => Observed::unknown(why.clone()),
+            let mut put = |name: &str, of: fn(&recall::Score) -> f64| {
+                let value = match score {
+                    Ok(score) => Observed::Known(of(score)),
+                    Err(why) => Observed::unknown(why.clone()),
+                };
+                found.metrics.insert(name.to_owned(), value);
             };
-            found.metrics.insert("facts_right_ratio".into(), right);
+            put("facts_right_ratio", |score| score.right.estimate);
+            put("facts_wrong_ratio", recall::Score::wrong);
+            put("facts_missing_ratio", recall::Score::missing);
+            if session.changed > 0 {
+                put("facts_stale_ratio", |score| score.stale().unwrap_or_default());
+            }
             if !spent.unknown {
                 // This is the last word of the same session, with everything inside.
                 found.cost_usd = Observed::Known(spent.cost_usd);

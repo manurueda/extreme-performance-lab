@@ -1,11 +1,12 @@
-# Cost: 90 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# Cost: 150 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
 # tasks in EXP-0001.
-# Synthetic: the instructions, which we wrote for this. The tasks and the service are real. For your own CLAUDE.md,
+# Synthetic: the instructions, which we wrote for this. The rules are the same in all the arms but `none`: only the form
+# changes. The tasks and the service are real. For your own CLAUDE.md,
 # copy this file and change the two paths.
 id = "EXP-0008"
-title = "The same rules, once or several times"
+title = "The same rules, once, several times or in another form"
 line = "prompts"
-hypothesis = "Instructions that say the same in three ways, and ask for steps that nobody needs, make Claude write more and decide nothing better. The rules said once should give the same quality with fewer tokens."
+hypothesis = "Instructions that say the same in three ways, and ask for steps that nobody needs, make Claude write more and decide nothing better. The rules said once should give the same quality with fewer tokens. The same rules with headings and tables, or said again for each kind of task, are longer, and should only be worth it if Claude keeps them better."
 impact = "medium"
 owner = "manurueda"
 risks = ["A rule that seemed superfluous was not"]
@@ -49,6 +50,14 @@ claude = { files = { "CLAUDE.md" = "files/rules-repeated.md" } }
 [[arm]]
 name = "once"
 claude = { files = { "CLAUDE.md" = "files/rules.md" } }
+
+[[arm]]
+name = "with a structure"
+claude = { files = { "CLAUDE.md" = "files/rules-structured.md" } }
+
+[[arm]]
+name = "for each kind of task"
+claude = { files = { "CLAUDE.md" = "files/rules-by-task.md" } }
 
 [[arm]]
 name = "none"

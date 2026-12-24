@@ -146,7 +146,8 @@ fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
 fn the_files_that_an_arm_needs_are_there() {
     let mut used = BTreeSet::new();
     for (path, _, experiment) in everything() {
-        for file in arms(&experiment).flat_map(|arm| arm.claude.files.values()) {
+        let said = |arm: &Arm| arm.claude.session.iter().flat_map(|session| session.before.clone()).collect::<Vec<_>>();
+        for file in arms(&experiment).flat_map(|arm| arm.claude.files.values().cloned().chain(said(arm))) {
             let file = path.parent().unwrap().join(file);
             assert!(file.is_file(), "{} wants {}", path.display(), file.display());
             used.insert(file.file_name().unwrap().to_owned());

@@ -131,7 +131,7 @@ pub(crate) fn only_plugins(settings: &Settings, what: &str) -> bool {
 }
 
 /// Each handler, with its event and its matcher.
-fn handlers(hooks: &Value) -> Vec<(&str, Option<&str>, &Value)> {
+pub(crate) fn handlers(hooks: &Value) -> Vec<(&str, Option<&str>, &Value)> {
     let mut all = Vec::new();
     for (event, groups) in hooks.as_object().into_iter().flatten() {
         for group in groups.as_array().into_iter().flatten() {

@@ -131,6 +131,14 @@ fn either<'a>(value: &'a Value, one: &str, other: &str) -> &'a Value {
     value.get(one).unwrap_or(&value[other])
 }
 
+/// The names of the tools. Somebody chooses those of an MCP server, so neither many nor long ones are kept.
+fn tool_names(tools: &Value) -> Vec<String> {
+    const MOST: usize = 512;
+    const LONGEST: usize = 128;
+    let names = tools.as_array().into_iter().flatten().filter_map(name);
+    names.filter(|name| !name.is_empty() && name.chars().count() <= LONGEST).take(MOST).collect()
+}
+
 fn count(value: &Value) -> Option<u64> {
     value.as_array().map(|all| all.len() as u64)
 }
@@ -543,6 +551,7 @@ impl Parser {
                     permission_mode: name(&line["permissionMode"]),
                     start: None,
                     tools: count(&line["tools"]),
+                    tool_names: tool_names(&line["tools"]),
                     mcp_servers: count(&line["mcp_servers"]),
                     skills: count(&line["skills"]),
                     agents: count(&line["agents"]),

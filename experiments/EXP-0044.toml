@@ -1,0 +1,70 @@
+# Cost: 30 runs of Claude Code, each as long as its task allows, and four short turns before each one. The money of the
+# tasks is these runs times `cost_usd` of EP-01 in EXP-0001, and `before_cost_usd` says what the turns before cost.
+# Synthetic: the conversation, which we wrote for this: four turns of somebody who gets to know the repository, some of
+# them on what the task will need and some on what it will not. The answers, the task and the service are real.
+# All the arms have the same conversation, also the one that then begins again, so that the cache of the service and the
+# files that were read are as warm in all of them.
+id = "EXP-0044"
+title = "A new session, one that goes on, and one that was summarised"
+line = "tokens"
+hypothesis = "Whoever goes on with a conversation about the same repository does not have to read it again, but carries what does not matter in each request. A new session begins with less and reads again. A summary should be in between, and it costs the time to make it, that is not in the clock of the task."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "One task and one conversation: another one can be more useful, or less",
+  "What Claude learnt before the task is wrong, and it does not look again",
+]
+rollback = "Begin each task in a new session, or with /clear."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "before_cost_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "input_tokens",
+  "output_tokens",
+  "ttft_ms_p50",
+  "compactions",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "a new session"
+role = "baseline"
+
+[arm.claude.session]
+before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversation-3.md", "files/conversation-4.md"]
+then = "fresh"
+
+[[arm]]
+name = "it goes on"
+
+[arm.claude.session]
+before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversation-3.md", "files/conversation-4.md"]
+then = "resume"
+
+[[arm]]
+name = "it goes on, summarised"
+
+[arm.claude.session]
+before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversation-3.md", "files/conversation-4.md"]
+then = "compact"

@@ -17,6 +17,12 @@ cc-prompt ablate CLAUDE.md --out experiments --id EXP-0100 --owner ada \
 
 The first one shows the parts: items of lists, paragraphs and blocks of code, or with `--by section` headings with everything below them. With `--out`, which is the `experiments` of your lab, it writes the experiment, `EXP-0100.toml`, and in `variants/EXP-0100/` the whole file and one variant without each part. `cc-bench plan EXP-0100` finds it. Claude Code runs there with everything allowed, because nobody is there to say yes (`--permission-mode`), and without your own settings, or your file would be in all the arms. `--do to-start` and `--do to-end` move each part instead.
 
+```sh
+cc-prompt ablate CLAUDE.md --do to-rule --only u7 --paths 'src/**' --paths 'tests/**'
+```
+
+This one moves a part to a rule of its own, `.claude/rules/u7.md`, that Claude Code only loads when Claude touches one of those files. You say which files, and `--only` says which part they are about. A part that brings another file with `@` stays, because from there it would not find it.
+
 What looks critical (security, never, must not, secrets, approval…) stays in all of them. To try without it, name it: `--only u7`.
 
 With many variants at once, one of them looks good by chance. Measure the winner again, by itself, with the reserved tasks.
@@ -70,7 +76,17 @@ cc-prompt recall plant prompt.md --facts 20 --seed 77 --out prompt-with-facts.md
 cc-prompt recall score --key private/facts.toml before.txt after.txt
 ```
 
-`plant` puts numbered facts that nobody could guess between the parts of a text, from the beginning to the end, and prints the question to ask afterwards. `score` counts which came back right, wrong or not at all, and where in the text they were. Claude Code can open files, so keep the key and the text out of its reach.
+`plant` puts numbered facts that nobody could guess between the parts of a text, from the beginning to the end, and prints the question to ask afterwards. `score` counts which came back right, wrong or not at all, and where in the text they were.
+
+```sh
+cc-prompt recall change next-prompt.md --facts 8 --key private/facts.toml \
+  --out next-with-changes.md --new-key private/facts-now.toml
+cc-prompt recall score --key private/facts-now.toml after.txt
+```
+
+What was said at the beginning can stop being true. `change` says in a later text that some of the facts are now others, always the same ones for the same key, and `score` with the new key counts apart those that came back as they were before: that is a stale context, and not a bad memory. Whoever gives both values is wrong, because that does not say which one holds.
+
+Claude Code can open files, so keep the key and the text out of its reach.
 
 ## `version`: to be able to go back
 

@@ -75,6 +75,9 @@ struct Ablate {
     /// What to do to each part.
     #[arg(long = "do", value_enum, default_value_t)]
     change: ablate::Change,
+    /// With `--do to-rule`, the files that the rule is for, such as `src/**`. It can be said several times.
+    #[arg(long, value_name = "PATTERN")]
+    paths: Vec<String>,
     /// Only these parts, by the names that this command says without `--out`. Also those that look critical.
     #[arg(long, value_delimiter = ',', value_name = "PARTS")]
     only: Vec<String>,
@@ -189,6 +192,23 @@ enum Recall {
         /// Where what was planted goes. Out of reach of Claude Code.
         #[arg(long, value_name = "FILE")]
         key: PathBuf,
+    },
+    /// Says in a later text that some of the facts have changed. The answer is the question to ask afterwards.
+    Change {
+        /// The text that goes in later.
+        file: PathBuf,
+        /// How many facts change. Which ones, and to what, depends only on the key.
+        #[arg(long, default_value_t = 8)]
+        facts: usize,
+        /// What `plant` wrote.
+        #[arg(long, value_name = "FILE")]
+        key: PathBuf,
+        /// Where the text with the changes goes.
+        #[arg(long, value_name = "FILE")]
+        out: PathBuf,
+        /// Where the key goes that has how everything is now, and how it was. This is the one for `score`.
+        #[arg(long, value_name = "FILE")]
+        new_key: PathBuf,
     },
     /// Counts what an answer remembers.
     Score {
@@ -318,7 +338,7 @@ fn percent(interval: &Interval) -> String {
 
 fn ablate(asked: &Ablate) -> Result<Answer> {
     let document = Document::new(files::read_text(&asked.file)?);
-    let (variants, kept) = ablate::variants(&document, asked.by, asked.change, &asked.only)?;
+    let (variants, kept) = ablate::variants(&document, asked.by, asked.change, &asked.only, &asked.paths)?;
     let mut text = String::new();
     for one in &variants {
         let _ = writeln!(text, "{:<14} ~{:>5} tokens  {}", one.name, one.tokens, one.excerpt);
@@ -572,20 +592,32 @@ fn review(asked: Review) -> Result<Answer> {
     }
 }
 
+/// Writes a text with facts and its key, and answers with the question.
+fn planted_in(out: &Path, text: &str, key: &Path, made: &recall::Key) -> Result<Answer> {
+    ensure!(
+        !out.exists() && !key.exists(),
+        "{} or {} is there already, and nothing is written over",
+        out.display(),
+        key.display()
+    );
+    files::write_new(key, toml::to_string(made)?.as_bytes())?;
+    files::write_new(out, text.as_bytes())?;
+    let question = made.question();
+    let changed = made.facts.iter().filter(|fact| !fact.was.is_empty()).count();
+    let json = serde_json::json!({ "facts": made.facts.len(), "changed": changed, "question": question });
+    Answer::new(question, &json)
+}
+
 fn recall(asked: Recall) -> Result<Answer> {
     match asked {
         Recall::Plant { file, facts, seed, out, key } => {
             let (planted, made) = recall::plant(&files::read_text(&file)?, facts, seed)?;
-            ensure!(
-                !out.exists() && !key.exists(),
-                "{} or {} is there already, and nothing is written over",
-                out.display(),
-                key.display()
-            );
-            files::write_new(&key, toml::to_string(&made)?.as_bytes())?;
-            files::write_new(&out, planted.as_bytes())?;
-            let question = made.question();
-            Answer::new(question.clone(), &serde_json::json!({ "facts": facts, "question": question }))
+            planted_in(&out, &planted, &key, &made)
+        }
+        Recall::Change { file, facts, key, out, new_key } => {
+            let before: recall::Key = lab_core::read_toml(&key)?;
+            let (changed, made) = recall::change(&files::read_text(&file)?, &before, facts)?;
+            planted_in(&out, &changed, &new_key, &made)
         }
         Recall::Score { key, answers } => {
             let key: recall::Key = lab_core::read_toml(&key)?;
@@ -596,7 +628,9 @@ fn recall(asked: Recall) -> Result<Answer> {
                 let score = recall::score(&key, &files::read_text(path)?)?;
                 let _ = writeln!(text, "{}: {} right, of {}", path.display(), percent(&score.right), key.facts.len());
                 let list = |ones: &[usize]| ones.iter().map(usize::to_string).collect::<Vec<_>>().join(", ");
-                for (what, ones) in [("wrong", &score.wrong_ones), ("lost", &score.lost_ones)] {
+                let not_right =
+                    [("as it was before", &score.old_ones), ("wrong", &score.wrong_ones), ("lost", &score.lost_ones)];
+                for (what, ones) in not_right {
                     if !ones.is_empty() {
                         let _ = writeln!(text, "  {what}: {}", list(ones));
                     }
