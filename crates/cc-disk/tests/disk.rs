@@ -279,7 +279,7 @@ fn hook(repository: &Repository, asked: &Value, more: &[&str], ends: i32) -> (St
 }
 
 #[test]
-fn claude_code_gets_its_worktrees_warm() {
+fn the_worktrees_of_claude_code_are_warm() {
     use lab_core::event::Body;
     let repository = repository();
     let create = |name: &str| serde_json::json!({"hook_event_name": "WorktreeCreate", "session_id": "s", "cwd": repository.path.join("small"), "name": name});
