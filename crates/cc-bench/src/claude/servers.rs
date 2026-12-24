@@ -151,7 +151,11 @@ mod tests {
         };
         let used = |ok| {
             let tool = "mcp__my_docs__search".to_owned();
-            Event::new(at, Source::Cli, Body::ToolFinished { tool, ok: Some(ok), duration_ms: None, output: None })
+            Event::new(
+                at,
+                Source::Cli,
+                Body::ToolFinished { tool, ok: Some(ok), duration_ms: None, output: None, exit_code: None },
+            )
         };
         let look = |events: &[Event]| missing(&["my docs".to_owned()], events);
         for good in [

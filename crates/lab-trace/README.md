@@ -43,8 +43,9 @@ trace.view(5_000);                         // for a dashboard: milliseconds from
 
 ## What it cannot know
 
-- Which command is a build, unless the telemetry gives its class or its program, or the build went through `cc-resources`. If not, it is a tool, and `phase_build_ms` is unknown.
+- Which command is a build, unless the telemetry gives its class or its program, or the build went through `cc-resources`, whose turns `cc-bench` adds to the events when a run ends. If not, it is a tool, and `phase_build_ms` is unknown.
 - How many tokens there are in a piece of an answer. `tps_peak_*` shares them by size and is always an estimate, or unknown if the pieces came many at once.
+- What a command of Claude Code ended with, unless it failed. No source has a field for it. When a `Bash` or a `PowerShell` fails, the stream and the hooks answer with a text that begins with `Exit code 3`, and from there it is read, always as an estimate. Of one that went well nobody says anything, and it can have ended with something else than 0 that Claude Code takes for good, as `grep` does when it finds nothing. The telemetry never says it. Builds that had a turn of `cc-resources`, and checks, have the real one.
 - What a subagent does between its tools, if only the stream saw it.
 - Which agent a retry was of, when the stream tells it while several work. It goes to the request that was going on.
 - Processes are never agents. How many there are says nothing about how many subagents there were.

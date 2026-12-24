@@ -105,6 +105,7 @@ fn an_audit_says_how_tools_were_used_and_what_a_server_needs() {
             ok: Some(number > 1),
             duration_ms: Some(f64::from(number)),
             output: Some(lab_core::private::Sealed::size_only(2048)),
+            exit_code: None,
         };
         let mut event = lab_core::Event::new(at, lab_core::event::Source::Cli, body);
         event.session_id = Some("s".into());

@@ -147,7 +147,7 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `temperature_c` | The highest temperature of the processor, in degrees Celsius |
 | `energy_mj` | Millijoules |
 | `io_read_bytes`, `io_write_bytes` | To and from the disk |
-| `queue_ms` | How long a build waited for its turn |
+| `queue_ms` | How long a build waited for its turn of `cc-resources`. Unknown if none asked for one |
 | `runs_per_s` | Under load: programs that ended well in each second |
 | `failed_ratio` | Of the programs under load, or of the tries of a probe, how many failed. Their times are in no other number |
 

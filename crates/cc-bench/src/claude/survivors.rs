@@ -76,7 +76,7 @@ impl Survivors {
 }
 
 /// Ends all that are there, and looks again: somebody can start another one meanwhile.
-fn end(tree: &mut TreeSampler) -> Vec<u32> {
+pub(crate) fn end(tree: &mut TreeSampler) -> Vec<u32> {
     let mut ended = Vec::new();
     for _ in 0..20 {
         tree.sample();

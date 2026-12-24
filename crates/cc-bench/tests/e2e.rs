@@ -199,6 +199,48 @@ fn team() {
     assert_eq!(of(&records, "right").outcome, Outcome::Accepted);
 }
 
+#[test]
+fn a_command_that_fails_says_its_return_code() {
+    let scenario = r#"
+[[rule]]
+name = "one that fails, and the work"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [
+  { tool = "Bash", input = { command = "echo not here >&2; exit 3", description = "Fail" } },
+  { tool = "Bash", input = { command = "cat WORD.txt > hello.txt", description = "Write the file" } },
+]
+usage = { input = 100, cache_write = 5000 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", turn_from = 2 }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }
+"#;
+    let Some((lab, code)) = play_with("headless", "", scenario, "return-code") else { return };
+    assert_eq!(code, Some(0));
+    let records = lab.records();
+    assert_eq!((records.len(), &of(&records, "right").outcome), (2, &Outcome::Accepted));
+    for record in &records {
+        let path = lab.folder_of(record).join("events.jsonl");
+        let (events, _) = lab_core::jsonl::read_all::<lab_core::Event>(&path).unwrap();
+        let trace = lab_trace::Trace::of(&events);
+        let commands = trace.timeline.of(lab_trace::Kind::Tool).map(|(_, piece)| piece);
+        let codes: Vec<_> = commands.map(|piece| (piece.ok, piece.exit_code.clone().unwrap())).collect();
+        eprintln!("{codes:?}");
+        assert_eq!(codes.len(), 2);
+        for (ok, code) in codes {
+            // It is read from words, and there are none when all goes well.
+            assert_eq!(code.value(), if ok == Some(false) { Some(&3) } else { None });
+            assert!(code.measured().is_none());
+        }
+        // No build asked for a turn, and that is no zero.
+        assert!(record.metrics["queue_ms"].value().is_none());
+    }
+}
+
 /// The work is right in both arms, and then the provider does not let Claude Code say so.
 fn work_and_then(end: &str) -> String {
     format!(

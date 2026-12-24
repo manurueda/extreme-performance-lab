@@ -193,6 +193,28 @@ async fn an_agent_that_somebody_waits_for_and_commands_of_all_kinds() {
     }
     let failed = trace.timeline.of(Kind::Tool).filter(|(_, piece)| piece.ok == Some(false)).count();
     assert!(failed >= 2, "{failed}");
+    // The return code is only in the words of the stream and of the hooks, and both say the same one.
+    for source in [Source::Cli, Source::Hook, Source::Otel] {
+        let of_source = events.iter().filter(|event| event.source == source);
+        let codes: Vec<_> = of_source
+            .filter_map(|event| match &event.body {
+                Body::ToolFinished { tool, ok: Some(false), exit_code, .. } if tool == "Bash" => {
+                    Some(exit_code.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        eprintln!("{source:?}: {codes:?}");
+        let said = codes.iter().flatten().filter(|code| code.value() == Some(&3)).count();
+        assert_eq!(said, usize::from(source != Source::Otel), "{source:?}");
+        assert!(codes.iter().flatten().all(|code| code.measured().is_none()));
+    }
+    let commands = || trace.timeline.of(Kind::Tool).map(|(_, piece)| piece).filter(|piece| piece.name == "Bash");
+    let codes = |ok: bool| commands().filter(move |piece| piece.ok == Some(ok)).map(|piece| piece.exit_code.as_ref());
+    assert_eq!(codes(false).filter(|code| code.unwrap().value() == Some(&3)).count(), 1);
+    // Of one that went well nobody says it, and a tool that is no command has none.
+    assert!(codes(true).count() >= 1 && codes(true).all(|code| code.unwrap().value().is_none()));
+    assert!(trace.timeline.of(Kind::Tool).all(|(_, piece)| piece.name != "Read" || piece.exit_code.is_none()));
     assert!(known(&trace, "parent_wait_ms") >= 200.0);
     assert!(known(&trace, "phase_build_ms") > 0.0);
 }

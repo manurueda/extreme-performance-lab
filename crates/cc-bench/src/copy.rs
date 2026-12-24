@@ -218,9 +218,14 @@ pub(crate) fn command(words: &[String], work: &Path, folder: &Path, env: &BTreeM
     command
 }
 
-/// What Cargo, Git and the tests say to who runs inside of them. For whoever we start it would be a lie.
+/// What Cargo, Git, the tests and our own programs say to who runs inside of them. For whoever we start it would be a lie.
 pub(crate) fn is_ours(name: &str) -> bool {
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 13] = [
+        lab_core::lab::VARIABLE,
+        cc_profiler::setup::EVENTS,
+        cc_profiler::setup::RUN,
+        cc_profiler::setup::KEY,
+        "CC_CACHE_DIR",
         "CARGO",
         "CARGO_TARGET_DIR",
         "CARGO_BUILD_TARGET_DIR",
@@ -229,9 +234,17 @@ pub(crate) fn is_ours(name: &str) -> bool {
         "RUST_RECURSION_COUNT",
         "MAKEFLAGS",
         "OLDPWD",
-        lab_core::lab::VARIABLE,
     ];
-    let begins = ["CARGO_PKG_", "CARGO_MANIFEST_", "CARGO_BIN_", "CARGO_CRATE_", "CARGO_PRIMARY_", "NEXTEST", "GIT_"];
+    let begins = [
+        "CARGO_PKG_",
+        "CARGO_MANIFEST_",
+        "CARGO_BIN_",
+        "CARGO_CRATE_",
+        "CARGO_PRIMARY_",
+        "NEXTEST",
+        "GIT_",
+        "CC_RESOURCES_",
+    ];
     NAMES.contains(&name) || begins.iter().any(|begin| name.starts_with(begin))
 }
 

@@ -18,6 +18,7 @@ use crate::claude::survivors::Survivors;
 use crate::claude::{GONE, answer, judge, problems};
 use crate::copy::{Copy, Prepared};
 use crate::network::Road;
+use crate::own_lab::{self, OwnLab, Turns};
 use crate::record::{EVENTS, Found, Going, Which};
 use crate::run::Here;
 use crate::verify::{Moment, Place, verify};
@@ -170,6 +171,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
     }
     let paid = state.used().cost_usd + state.aside_usd;
     let road = Road::of(&claude, arm_of, &state.place.join("work"));
+    let own = OwnLab::at(&state.place.join(lab_store::conversation::OWN_LAB))?;
     let session = Session {
         here,
         arm: arm_of,
@@ -194,6 +196,9 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
         road,
         failures: 0,
         notes: Vec::new(),
+        own,
+        turns: Turns::begin(here.places)?,
+        unknown_turns: None,
     };
     session.whole(&environment)
 }
@@ -236,6 +241,12 @@ struct Session<'a> {
     road: Road,
     failures: u32,
     notes: Vec<String>,
+    /// The lab of this run, that stays for as long as its session.
+    own: OwnLab,
+    /// Who gives the turns while this process of ours is there.
+    turns: Turns,
+    /// What nobody can say of them.
+    unknown_turns: Option<(String, Observed<f64>)>,
 }
 
 impl Session<'_> {
@@ -250,16 +261,27 @@ impl Session<'_> {
                 let last = self.remember();
                 self.state.write(&self.going.folder)?;
                 last?;
+                self.take_turns()?;
                 self.finish(now, outcome).map(|all| Ended::Whole(Box::new(all)))
             }
             Ok(Err(Pause(why))) => {
                 if let Some(server) = self.server.take() {
                     self.runtime.block_on(server.stop());
                 }
+                self.take_turns()?;
                 Ok(Ended::Paused { why, spent_usd: self.spent() })
             }
             Err(problem) => Err(problem),
         }
+    }
+
+    /// Ends whoever listens in the lab of the run, and writes down the turns that there were. They count from one again each
+    /// time that somebody goes on with the session.
+    fn take_turns(&mut self) -> Result<()> {
+        self.own.close();
+        let before = jsonl::read_all::<Event>(&self.going.folder.join(EVENTS)).map(|(all, _)| all).unwrap_or_default();
+        self.unknown_turns = self.going.turns(&self.turns, own_lab::last_ticket(&before), None)?;
+        Ok(())
     }
 
     /// One piece after another until the time is over. Says how the session ended, if it did not end well.
@@ -378,6 +400,8 @@ impl Session<'_> {
             let all = command::caches(&self.state.place.join("caches")).into_iter();
             env.extend(all.map(|(name, folder)| (name.to_owned(), folder.to_string_lossy().into_owned())));
         }
+        let own = self.own.variables(&self.turns, &self.going.id);
+        env.extend(own.map(|(name, value)| (name.to_owned(), value)));
         env
     }
 
@@ -812,6 +836,8 @@ impl Session<'_> {
         what.variables = setup.map(|setup| setup.variables.clone()).unwrap_or_default();
         what.key = Some(self.here.lab.private().join("seal.key"));
         what.variables.push((cc_profiler::setup::KEY.into(), None));
+        let own = self.own.variables(&self.turns, &self.going.id);
+        what.variables.extend(own.map(|(name, value)| (name.into(), Some(value.into()))));
         what.own_group = true;
         what
     }
@@ -938,6 +964,7 @@ impl Session<'_> {
             "parent_wait_ms",
         ];
         found.metrics = Trace::of(&all).metrics;
+        found.metrics.extend(self.unknown_turns.take());
         OF_A_TASK.iter().for_each(|name| drop(found.metrics.remove(*name)));
         let used = self.state.used();
         found.usage = Observed::Known(used.usage);

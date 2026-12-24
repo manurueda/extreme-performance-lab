@@ -642,7 +642,7 @@
           const [at, high] = model ? [y, 10] : [y + 11, 8];
           block(svg, name, from, at, to - from, high);
           items.push({ x: from, y: at, w: Math.max(to - from, 1), h: high, lines: [time(piece.end_ms - piece.begin_ms) + (piece.sure ? "" : ", estimated"),
-            piece.name || piece.kind, `${piece.kind}: ${piece.phase}${piece.ok === false ? ", it failed" : ""}`, laneName(lane), `from ${time(piece.begin_ms)}`] });
+            piece.name || piece.kind, `${piece.kind}: ${piece.phase}${piece.ok === false ? ", it failed" : ""}${ended(piece)}`, laneName(lane), `from ${time(piece.begin_ms)}`] });
         }
         for (const step of view.path) {
           if (who(step.who) === who(lane.who)) {
@@ -743,6 +743,13 @@
     return figure;
   }
 
+  // What a command ended with, if it is one. Of those that went well nobody says it, and that is no news.
+  const ended = (piece) => {
+    const code = valueOf(piece.exit_code);
+    if (code !== undefined) return ` with return code ${code}${"estimated" in piece.exit_code ? ", as Claude Code tells it" : ""}`;
+    return piece.exit_code && piece.ok === false ? ", and nobody says with which return code" : "";
+  };
+
   function series(run) {
     const view = run.view;
     if (!view || view.length_ms <= 0) return [];
@@ -755,7 +762,7 @@
       ["memory", "Memory used", "memory_used_bytes", host("memory_used_bytes")], ["swap", "Swap used", "swap_used_bytes", host("swap_used_bytes")],
       ["pressure", "Memory pressure", "memory_pressure_worst", words("memory_pressure", PRESSURE), 2], ["heat", "Heat", "thermal_worst", words("thermal", HEAT), 3],
       ["temperature", "Temperature of the processor", "temperature_c", host("temperature_c")],
-      ["builds", "Builds that run", "builds", run.builds ? step(run.builds.active) : []], ["queue", "Builds that wait for their turn", "builds", run.builds ? step(run.builds.waiting) : []],
+      ["builds", "Builds that run", "builds", step(valueOf(run.builds?.active) ?? [])], ["queue", "Builds that wait for their turn", "builds", step(valueOf(run.builds?.waiting) ?? [])],
     ];
     const known = all.filter((one) => one[3].length > 1), nobody = all.filter((one) => one[3].length <= 1).map((one) => one[1].toLowerCase());
     return [
@@ -769,6 +776,8 @@
     const of = (metric) => run.metrics[metric], last = (list) => (list && list.length ? list.at(-1) : undefined);
     const host = last(run.view?.series.host), known = (value) => (value === undefined || value === null ? undefined : { known: value });
     const live = run.goes_on;
+    // The last value of a series, known as well as the series is.
+    const newest = (o) => (!o || valueOf(o) === undefined ? o : "known" in o ? known(last(o.known)) : { estimated: { ...o.estimated, value: last(o.estimated.value) ?? 0 } });
     const level = (words, word) => known(words.includes(word) ? words.indexOf(word) : undefined);
     const overNormal = (metric) => valueOf(of(metric)) !== undefined && "over normal for " + observed(metric, of(metric)) + " of the time";
     const outcome = run.ended ? run.ended.outcome + (run.ended.why ? ": " + run.ended.why : "") : "it goes on";
@@ -792,7 +801,7 @@
         : tile("Memory pressure, worst", "memory_pressure_worst", of("memory_pressure_worst"), overNormal("memory_pressure_ratio")),
       live ? tile("Heat", "thermal_worst", level(HEAT, host?.thermal), "at worst " + observed("thermal_worst", of("thermal_worst")))
         : tile("Heat, worst", "thermal_worst", of("thermal_worst"), overNormal("thermal_ratio")),
-      tile(live ? "Builds now" : "Builds at once", "builds", known(live ? last(run.builds?.active) : run.builds?.peak), "waited " + observed("queue_ms", of("queue_ms"))),
+      tile(live ? "Builds now" : "Builds at once", "builds", live ? newest(run.builds?.active) : run.builds?.peak, "waited " + observed("queue_ms", of("queue_ms"))),
       tile("Cost", "cost_usd", of("cost_usd")));
   }
 

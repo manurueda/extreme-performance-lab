@@ -4,6 +4,7 @@
 //! [`Sight`]s, and whoever asks for a fact gets it from the one that we believe most.
 
 use crate::timeline::{Kind, Who};
+use lab_core::Observed;
 use lab_core::event::{Source, Usage};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -70,6 +71,8 @@ pub(crate) struct Sight {
     pub(crate) server: Option<String>,
     pub(crate) build: bool,
     pub(crate) input: Option<String>,
+    // A command: a tool, a build or a check.
+    pub(crate) exit_code: Option<Observed<i32>>,
     // An agent.
     pub(crate) parent: Option<String>,
     pub(crate) background: Option<bool>,
@@ -115,6 +118,7 @@ impl Sight {
             (a, b) => a.or(b),
         };
         self.model = self.model.take().or(other.model);
+        self.exit_code = self.exit_code.take().or(other.exit_code);
         self.usage = match (self.usage, other.usage) {
             // The stream says it once for each block of one answer, so this is not a sum.
             (Some(a), Some(b)) => Some(Usage {

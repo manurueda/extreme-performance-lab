@@ -1,6 +1,6 @@
 //! The commands of `cc-resources`.
 
-use crate::client::{self, Ask, INSIDE, RUN, Start};
+use crate::client::{self, Ask, INSIDE, RUN, Start, TURNS};
 use crate::execute;
 use crate::server::{Server, Settings};
 use crate::services::{self, Spec};
@@ -16,8 +16,9 @@ use std::time::Duration;
 #[derive(Debug, Parser)]
 #[command(name = "cc-resources", version)]
 struct Cli {
-    /// The folder of the lab. Without it, the nearest one above with a `lab.toml`.
-    #[arg(long, global = true, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
+    /// The folder of the lab. Without it, the one in `CC_LAB_HOME`, or the nearest one above with a `lab.toml`. If
+    /// `CC_RESOURCES_LAB` has another one, that one gives the turns.
+    #[arg(long, global = true, value_name = "FOLDER")]
     lab: Option<PathBuf>,
     /// Answer in JSON, one object for each line.
     #[arg(long, global = true)]
@@ -178,15 +179,19 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let lab = Lab::find(cli.lab.as_deref())?;
     // The server and what it starts run in other folders.
     let lab = Lab::open(std::path::absolute(lab.root())?)?;
+    let turns = match std::env::var_os(TURNS).filter(|root| cli.lab.is_none() && !root.is_empty()) {
+        Some(root) => Lab::open(root)?,
+        None => lab.clone(),
+    };
     let answer = |yes: bool| if yes { ExitCode::SUCCESS } else { ExitCode::from(1) };
     match cli.command {
-        Action::Serve(options) => serve(&lab, options),
+        Action::Serve(options) => serve(&turns, options),
         Action::Stop => {
-            let there = client::stop(&lab)?;
+            let there = client::stop(&turns)?;
             eprintln!("{}", if there { "it has ended" } else { "there was none" });
             Ok(ExitCode::SUCCESS)
         }
-        Action::Run(options) => queued(&lab, options),
+        Action::Run(options) => queued(&turns, options),
         Action::Digest(options) => digest(&lab, options, cli.json),
         Action::Affected { base, all } => {
             let found = crate::affected::affected(&std::env::current_dir()?, &base, all)?;
@@ -205,10 +210,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             Ok(ExitCode::SUCCESS)
         }
-        Action::Services(Services::List) => list(&lab, cli.json),
-        Action::Services(Services::With { names, command }) => with(&lab, &names, &command),
+        Action::Services(Services::List) => list(&lab, &turns, cli.json),
+        Action::Services(Services::With { names, command }) => with(&lab, &turns, &names, &command),
         Action::Status { prometheus } => {
-            let Some(status) = client::status(&lab)? else {
+            let Some(status) = client::status(&turns)? else {
                 eprintln!("no server is running");
                 return Ok(ExitCode::from(1));
             };
@@ -312,9 +317,9 @@ fn digest(lab: &Lab, options: Digest, json: bool) -> Result<ExitCode> {
     Ok(ended.follow())
 }
 
-fn list(lab: &Lab, json: bool) -> Result<ExitCode> {
+fn list(lab: &Lab, turns: &Lab, json: bool) -> Result<ExitCode> {
     let known = services::known(lab)?;
-    let running = client::status(lab)?.map(|status| status.services).unwrap_or_default();
+    let running = client::status(turns)?.map(|status| status.services).unwrap_or_default();
     let mut out = io::stdout().lock();
     let names: std::collections::BTreeSet<_> = known.keys().chain(running.iter().map(|one| &one.name)).collect();
     for name in names {
@@ -332,7 +337,7 @@ fn list(lab: &Lab, json: bool) -> Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn with(lab: &Lab, names: &[String], command: &[String]) -> Result<ExitCode> {
+fn with(lab: &Lab, turns: &Lab, names: &[String], command: &[String]) -> Result<ExitCode> {
     let known = services::known(lab)?;
     let start = Start::find();
     let spec = |name: &String| -> Result<Spec> {
@@ -345,7 +350,7 @@ fn with(lab: &Lab, names: &[String], command: &[String]) -> Result<ExitCode> {
     };
     let held = names
         .iter()
-        .map(|name| client::hold(lab, name, &spec(name)?, &start).with_context(|| name.clone()))
+        .map(|name| client::hold(turns, name, &spec(name)?, &start).with_context(|| name.clone()))
         .collect::<Result<Vec<_>>>()?;
     let mut run = Command::new(&command[0]);
     run.args(&command[1..]);

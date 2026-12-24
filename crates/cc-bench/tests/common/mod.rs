@@ -33,6 +33,9 @@ impl Lab {
         command.arg("--lab").arg(self.path()).args(words);
         // Nobody listens there, and nothing of a test goes further than this computer.
         command.env("ANTHROPIC_BASE_URL", "http://127.0.0.1:1");
+        if built("cc-resources") {
+            command.env("PROGRAMS", programs());
+        }
         for name in ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"] {
             command.env_remove(name);
         }
@@ -62,6 +65,16 @@ impl Lab {
         let path = self.folder_of(record).join(name);
         fs::read_to_string(&path).unwrap_or_else(|problem| panic!("{}: {problem}", path.display()))
     }
+}
+
+/// Where Cargo leaves the programs.
+pub fn programs() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_cc-bench")).parent().unwrap()
+}
+
+/// Whether another of our programs is there. It is if Cargo built it with the one that is tested.
+pub fn built(name: &str) -> bool {
+    programs().join(name).is_file()
 }
 
 pub fn said(output: Output, words: &[&str]) -> (Option<i32>, String, String) {

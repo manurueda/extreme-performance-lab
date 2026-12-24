@@ -173,7 +173,8 @@ fn anything() -> impl Strategy<Value = Event> {
             tool,
             ok: None,
             duration_ms,
-            output: None
+            output: None,
+            exit_code: None,
         }),
         tool().prop_map(|tool| Body::PermissionAsked { tool }),
         (tool(), time()).prop_map(|(tool, waited_ms)| Body::PermissionAnswered {

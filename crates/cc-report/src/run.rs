@@ -13,7 +13,7 @@ use lab_core::run::{Dataset, RunRecord};
 use lab_core::{ExperimentId, Observed, RunId, folder};
 use lab_stats::compare;
 use lab_store::{EVENTS, RECORD, Raw, Store, Which};
-use lab_trace::{Agent, Kind, Lane, Phase, Runs, Trace, View, Who};
+use lab_trace::{Agent, Kind, Lane, Phase, Piece, Runs, Trace, View, Who};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -200,12 +200,12 @@ pub struct Phases {
 /// Builds over time, on average in each step.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Builds {
-    /// Those that had their turn.
-    pub active: Vec<f64>,
-    /// Those that waited for it.
-    pub waiting: Vec<f64>,
-    /// The most that had their turn at the same instant.
-    pub peak: usize,
+    /// Those that ran.
+    pub active: Observed<Vec<f64>>,
+    /// Those that waited for their turn.
+    pub waiting: Observed<Vec<f64>>,
+    /// The most that ran at the same instant.
+    pub peak: Observed<usize>,
 }
 
 impl Phases {
@@ -249,14 +249,15 @@ impl Phases {
     }
 }
 
-/// How many builds there were in each step of the series.
+/// How many builds there were in each step of the series: those that had a turn of `cc-resources`, or if none asked for one,
+/// the commands that a source calls builds.
 fn builds(trace: &Trace) -> Builds {
     let line = &trace.timeline;
     let step = trace.series.step_ms * 1e6;
     let length = (line.end_ns - line.begin_ns) as f64;
-    let of = |kind: Kind| {
+    let over_time = |pieces: &[&Piece]| {
         let mut all = vec![0.0; trace.series.agents.len()];
-        for (_, piece) in line.of(kind) {
+        for piece in pieces {
             let from = piece.begin_ns.clamp(line.begin_ns, line.end_ns) - line.begin_ns;
             let to = piece.end_ns.clamp(line.begin_ns, line.end_ns) - line.begin_ns;
             for (n, here) in all.iter_mut().enumerate() {
@@ -269,11 +270,46 @@ fn builds(trace: &Trace) -> Builds {
         }
         all
     };
-    // Who ends at the same instant in which another one begins is not at the same time as it.
-    let mut edges: Vec<(u64, bool)> = line
-        .of(Kind::Build)
-        .filter(|(_, piece)| piece.begin_ns < piece.end_ns)
-        .flat_map(|(_, piece)| [(piece.begin_ns, true), (piece.end_ns, false)])
+    let of = |kind: Kind| line.of(kind).map(|(_, piece)| piece).collect::<Vec<_>>();
+    let (turns, queue) = (of(Kind::Build), of(Kind::Queue));
+    if !turns.is_empty() || !queue.is_empty() {
+        return Builds {
+            active: Observed::Known(over_time(&turns)),
+            waiting: Observed::Known(over_time(&queue)),
+            peak: Observed::Known(at_once(&turns)),
+        };
+    }
+    let why = |metric: &str| match trace.metrics.get(metric) {
+        Some(Observed::Unknown(why)) => Some(why.clone()),
+        _ => None,
+    };
+    let waiting = match why("queue_ms") {
+        Some(why) => Observed::Unknown(why),
+        None => Observed::Known(over_time(&queue)),
+    };
+    let commands: Vec<_> = of(Kind::Tool).into_iter().filter(|piece| piece.phase == Phase::Build).collect();
+    if !commands.is_empty() {
+        const HOW: &str = "the commands that Claude Code calls builds or tests, from their beginning to their end: none \
+                           of them asked for a turn";
+        return Builds {
+            active: Observed::estimated(over_time(&commands), HOW),
+            waiting,
+            peak: Observed::estimated(at_once(&commands), HOW),
+        };
+    }
+    // Nobody saw one. That is a zero only if somebody would have said it.
+    match why(Phase::Build.metric()).or_else(|| why(Phase::Tools.metric())) {
+        Some(why) => Builds { active: Observed::Unknown(why.clone()), waiting, peak: Observed::Unknown(why) },
+        None => Builds { active: Observed::Known(over_time(&[])), waiting, peak: Observed::Known(0) },
+    }
+}
+
+/// The most of these that there were at the same instant. Who ends when another one begins is not at the same time as it.
+fn at_once(pieces: &[&Piece]) -> usize {
+    let mut edges: Vec<(u64, bool)> = pieces
+        .iter()
+        .filter(|piece| piece.begin_ns < piece.end_ns)
+        .flat_map(|piece| [(piece.begin_ns, true), (piece.end_ns, false)])
         .collect();
     edges.sort_unstable();
     let (mut now, mut peak) = (0_usize, 0);
@@ -281,7 +317,7 @@ fn builds(trace: &Trace) -> Builds {
         now = if begins { now + 1 } else { now.saturating_sub(1) };
         peak = peak.max(now);
     }
-    Builds { active: of(Kind::Build), waiting: of(Kind::Queue), peak }
+    peak
 }
 
 /// What this run says, with at most this many pieces in its timeline.
@@ -479,7 +515,11 @@ impl Live {
 
     /// What can be said of it until now.
     pub fn report(&self, store: &Store, most: usize) -> RunReport {
-        let trace = Trace::of(&self.events);
+        let mut trace = Trace::of(&self.events);
+        if let Some(waited @ Observed::Unknown(_)) = trace.metrics.get_mut("queue_ms") {
+            *waited =
+                Observed::unknown("nobody has said yet that a build had a turn: cc-bench says it when a run ends");
+        }
         let view = trace.view(most);
         let said = self.events.iter().find_map(|event| match &event.body {
             Body::RunStarted(run) => Some(run.clone()),
@@ -526,6 +566,8 @@ impl Live {
 
 /// How many characters a line of the timeline has.
 const WIDE: usize = 72;
+/// How many commands that failed are in the report.
+const FAILED: usize = 50;
 /// How many agents are drawn in a terminal.
 const LANES: usize = 60;
 
@@ -576,6 +618,13 @@ impl RunReport {
             }
             doc.text(about);
         }
+        if let Some(view) = &self.view {
+            let (table, more) = failed_commands(view);
+            doc.table(&self.heading("Commands that failed"), table);
+            if more > 0 {
+                doc.text(format!("And {more} more, that began later."));
+            }
+        }
         if let Some(phases) = &self.phases {
             doc.table(&self.heading("Where the time went, along the critical path"), phases_table(phases));
             if let Some(why) = &phases.estimated {
@@ -602,6 +651,29 @@ impl RunReport {
     fn heading(&self, text: &str) -> String {
         self.dataset.map_or_else(|| text.to_owned(), |dataset| say::heading(dataset, text))
     }
+}
+
+/// The commands of Claude Code, the builds and the checks that failed, by when they began, and how many more there are.
+fn failed_commands(view: &View) -> (Table, usize) {
+    let pieces = view.lanes.iter().flat_map(|lane| lane.pieces.iter().map(move |piece| (lane, piece)));
+    let mut failed: Vec<_> = pieces
+        .filter_map(|(lane, piece)| Some((lane, piece, piece.exit_code.as_ref()?)))
+        .filter(|(_, piece, _)| piece.ok == Some(false))
+        .collect();
+    failed.sort_by(|one, other| one.1.begin_ms.total_cmp(&other.1.begin_ms));
+    let mut table = Table::new(&["command", "of", ">from", ">took", ">return code", "how we know"]);
+    for (lane, piece, code) in failed.iter().take(FAILED) {
+        let how = say::how(code);
+        table.row(vec![
+            piece.name.clone(),
+            name(lane),
+            exact(piece.begin_ms),
+            exact(piece.end_ms - piece.begin_ms),
+            code.value().map_or_else(|| "unknown".to_owned(), i32::to_string),
+            if how.is_empty() { "measured".to_owned() } else { how },
+        ]);
+    }
+    (table, failed.len().saturating_sub(FAILED))
 }
 
 /// The parts and their sum.

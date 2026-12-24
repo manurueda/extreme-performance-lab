@@ -8,6 +8,7 @@ use crate::claude::servers::Servers;
 use crate::copy::{Copy, Places, Prepared, files_in, hidden_files};
 use crate::files::{self, Scratch};
 use crate::git;
+use crate::own_lab::OwnLab;
 use crate::program::{How, tail_of};
 use crate::stop::Stop;
 use crate::verify::{Place, Verdict, verify};
@@ -127,7 +128,9 @@ fn look(
     report: &mut Report,
     stop: &Stop,
 ) -> Result<Option<Vec<Verdict>>> {
-    let env = BTreeMap::new();
+    let own = OwnLab::new(places)?;
+    let mut env = BTreeMap::new();
+    own.say_alone(&mut env);
     let said: Scratch = places.scratch()?;
     let log = said.path().join("setup.txt");
     let mut copy = match Copy::prepare(task, &BTreeMap::new(), &env, places, &log, stop) {

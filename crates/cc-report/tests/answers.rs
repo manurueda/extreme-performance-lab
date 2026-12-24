@@ -6,7 +6,7 @@ use common::*;
 use lab_core::event::{Body, Event, Source};
 use lab_core::jsonl::Writer;
 use lab_core::run::{Dataset, Outcome};
-use lab_core::{Clock, SystemClock, clock::ManualClock};
+use lab_core::{Clock, Observed, SystemClock, clock::ManualClock};
 use std::time::Duration;
 
 /// Eight blocks where C takes half the time of A.
@@ -458,6 +458,101 @@ fn a_run_that_goes_on_can_be_looked_at() {
     assert_eq!(answer["dataset"], "simulated");
     assert!(answer["notes"][0].as_str().unwrap().contains("nobody has accepted"));
     said(&lab, &["run", "r-dead"], 2);
+}
+
+/// What the report of a run that goes on says of its builds and of its commands, with these events after the prompt.
+fn live(events: &[(u64, Source, Body)]) -> (serde_json::Value, String) {
+    let (_folder, lab) = lab();
+    let folder = lab.run(&"r-live".into());
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut out = Writer::open(folder.join("events.jsonl")).unwrap();
+    let start = SystemClock.now();
+    out.write(&Event::new(start, Source::Harness, Body::PromptSent)).unwrap();
+    for (ms, source, body) in events {
+        out.write(&Event::new(start.plus(Duration::from_millis(*ms)), *source, body.clone())).unwrap();
+    }
+    (lines(&lab, &["run", "r-live"], 0).remove(0), said(&lab, &["run", "r-live"], 0))
+}
+
+/// A command as the telemetry tells of it, that lasted a second.
+fn command(id: &str, class: Option<&str>) -> Body {
+    let mut says = serde_json::json!({ "tool_name": "Bash", "tool_use_id": id });
+    if let Some(class) = class {
+        says["bash_command_class"] = class.into();
+    }
+    let serde_json::Value::Object(says) = says else { panic!("it is an object") };
+    Body::Span(lab_core::event::Span {
+        name: "claude_code.tool".into(),
+        trace_id: "trace".into(),
+        span_id: id.into(),
+        parent_span_id: None,
+        duration_ns: 1_000_000_000,
+        failed: false,
+        attributes: says.into_iter().collect(),
+    })
+}
+
+#[test]
+fn builds_are_counted_where_somebody_tells_of_them() {
+    let why = |value: &serde_json::Value| value["unknown"].as_str().unwrap_or_else(|| panic!("{value}")).to_owned();
+    let sum = |list: &serde_json::Value| list.as_array().unwrap().iter().map(|one| one.as_f64().unwrap()).sum::<f64>();
+
+    // Two tests at once, that asked nobody for a turn.
+    let two = [1000, 1500].map(|at| (at, Source::Otel, command(&format!("t-{at}"), Some("test"))));
+    let builds = &live(&two).0["builds"];
+    assert_eq!(builds["peak"]["estimated"]["value"], 2, "{builds}");
+    assert!(sum(&builds["active"]["estimated"]["value"]) > 0.0, "{builds}");
+    assert!(why(&builds["waiting"]).contains("when a run ends"), "{builds}");
+
+    // A command of which nobody says what it is.
+    let builds = &live(&[(1000, Source::Otel, command("t-1", None))]).0["builds"];
+    assert!(why(&builds["active"]).contains("which commands are builds"), "{builds}");
+    assert_eq!(why(&builds["active"]), why(&builds["peak"]));
+
+    // No command at all, and somebody would have told.
+    let started = (1000, Source::Otel, Body::RequestStarted { model: None });
+    let builds = &live(&[started]).0["builds"];
+    assert_eq!((&builds["peak"]["known"], sum(&builds["active"]["known"])), (&0.into(), 0.0), "{builds}");
+
+    // One that had its turn. The command that asked for it is the same build, and not another one.
+    let label = || "cargo test".to_owned();
+    let mut turn = vec![(1000, Source::Otel, command("t-1", Some("test")))];
+    turn.extend(
+        [
+            (1100, Body::BuildQueued { ticket: 1, label: label() }),
+            (1500, Body::BuildStarted { ticket: 1, label: label(), cpus: 1, memory_bytes: 0 }),
+            (1900, Body::BuildFinished { ticket: 1, label: label(), exit_code: Some(101) }),
+        ]
+        .map(|(ms, body)| (ms, Source::Resources, body)),
+    );
+    let (report, text) = live(&turn);
+    let builds = &report["builds"];
+    assert_eq!(builds["peak"]["known"], 1, "{builds}");
+    assert!(sum(&builds["waiting"]["known"]) > 0.0, "{builds}");
+    assert!((report["metrics"]["queue_ms"]["known"].as_f64().unwrap() - 400.0).abs() < 1e-6);
+    let line = text.lines().find(|line| line.contains("cargo test") && line.contains("101"));
+    assert!(text.contains("Commands that failed") && line.is_some_and(|line| line.contains("measured")), "{text}");
+}
+
+#[test]
+fn a_command_that_failed_is_said_with_its_return_code() {
+    let tool = || "Bash".to_owned();
+    let events = [(1000, 3), (2000, 0)].into_iter().flat_map(|(at, code)| {
+        let exit_code = (code != 0).then(|| Observed::estimated(code, "read from its words"));
+        let ok = Some(code == 0);
+        let ends = Body::ToolFinished { tool: tool(), ok, duration_ms: Some(10.0), output: None, exit_code };
+        [
+            (at, Source::Cli, Body::ToolStarted { tool: tool(), mcp_server: None, input: None }),
+            (at + 10, Source::Cli, ends),
+        ]
+    });
+    let (report, text) = live(&events.collect::<Vec<_>>());
+    let pieces = report["view"]["lanes"][0]["pieces"].as_array().unwrap();
+    let codes: Vec<_> = pieces.iter().filter(|one| one["kind"] == "tool").map(|one| &one["exit_code"]).collect();
+    assert_eq!(codes[0]["estimated"]["value"], 3, "{pieces:?}");
+    assert!(codes.len() == 2 && codes[1]["unknown"].is_string(), "{pieces:?}");
+    let table: Vec<_> = text.lines().skip_while(|line| !line.contains("Commands that failed")).take(8).collect();
+    assert_eq!(table.iter().filter(|line| line.contains("read from its words")).count(), 1, "{text}");
 }
 
 #[test]

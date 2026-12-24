@@ -1,5 +1,6 @@
 # Cost: 60 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
 # tasks in EXP-0001. It needs cc-cache in the PATH.
+# The cache is empty when each run begins, and the agents of that run share it.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0019"
 title = "Results of builds and tests that agents share"
@@ -8,7 +9,7 @@ hypothesis = "Several agents run the same tests over the same files. If the resu
 impact = "medium"
 owner = "manurueda"
 risks = ["A file that nobody named changes, and an old result looks right"]
-rollback = "Take the paragraph out of CLAUDE.md, and delete `data/cache` of the lab."
+rollback = "Take the paragraph out of CLAUDE.md. Whoever used cc-cache deletes the folder of its results, which is `data/cache` of the lab that `cc-cache` finds: the nearest folder above with a `lab.toml`, or if there is none `~/.local/share/cc-lab`, and on a Mac `~/Library/Application Support/cc-lab`. The runs leave nothing: each one has a cache of its own."
 
 [workload]
 kind = "claude"

@@ -15,7 +15,7 @@ pub fn observed(metric: &str, value: &Observed<f64>) -> String {
 }
 
 /// How we know a number: nothing if it was measured.
-pub fn how(value: &Observed<f64>) -> String {
+pub fn how<T>(value: &Observed<T>) -> String {
     match value {
         Observed::Known(_) => String::new(),
         Observed::Estimated { method, .. } => format!("estimated: {method}"),
@@ -64,6 +64,6 @@ mod tests {
         assert_eq!(number("tvc_ms", f64::NAN), "unknown");
         assert_eq!(observed("tvc_ms", &Observed::estimated(1000.0, "a guess")), "~1 s");
         assert_eq!(observed("tvc_ms", &Observed::unknown("no")), "unknown");
-        assert_eq!(how(&Observed::unknown("no")), "no");
+        assert_eq!(how(&Observed::<f64>::unknown("no")), "no");
     }
 }

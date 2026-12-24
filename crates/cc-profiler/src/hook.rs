@@ -4,7 +4,7 @@
 //! looks. It says nothing on standard output, because that would reach the model, and it always ends with 0, because
 //! with 2 it would stop what was going to happen.
 
-use crate::words::{Names, mcp_server, name, seal};
+use crate::words::{Names, exit_code, mcp_server, name, seal};
 use lab_core::Stamp;
 use lab_core::event::{Body, Event, RequestFailed, SessionFinished, SessionStarted, Source};
 use lab_core::private::Sealer;
@@ -48,6 +48,7 @@ pub fn events(input: &Value, at: Stamp, sealer: Option<&Sealer>) -> Vec<Event> {
         ok: Some(ok),
         duration_ms: input["duration_ms"].as_f64(),
         output: Some(seal(sealer, output)),
+        exit_code: if ok { None } else { exit_code(&tool(), output) },
     };
     let event = input["hook_event_name"].as_str().unwrap_or_default();
     // Claude Code has helpers of its own, such as the one that writes a summary. Nobody launched them and nothing says
@@ -178,6 +179,15 @@ mod tests {
             assert_eq!(events(&odd, ManualClock::new().now(), None), []);
         }
         let event = one(json!({ "hook_event_name": "PostToolUseFailure", "tool_name": 7, "error": "no" }));
-        assert!(matches!(event.body, Body::ToolFinished { ok: Some(false), .. }));
+        assert!(matches!(event.body, Body::ToolFinished { ok: Some(false), exit_code: None, .. }));
+        let code = |event: &str, field: &str| {
+            let mut input = json!({ "hook_event_name": event, "tool_name": "Bash" });
+            input[field] = "Exit code 3\nit is not there".into();
+            let Body::ToolFinished { exit_code, .. } = one(input).body else { panic!("no tool") };
+            exit_code.and_then(|code| code.value().copied())
+        };
+        assert_eq!(code("PostToolUseFailure", "error"), Some(3));
+        // A command that went well can print anything.
+        assert_eq!(code("PostToolUse", "tool_response"), None);
     }
 }

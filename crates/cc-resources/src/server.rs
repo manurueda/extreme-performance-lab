@@ -99,6 +99,11 @@ impl Stopper {
     pub fn stop(&self) {
         self.0.stop();
     }
+
+    /// Whether somebody of this run has a turn or waits for one. If not, all the events of that run are written.
+    pub fn has(&self, run: &RunId) -> bool {
+        self.0.lock().askers.values().any(|asker| asker.run.as_ref() == Some(run))
+    }
 }
 
 struct Shared {

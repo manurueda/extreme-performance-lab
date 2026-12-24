@@ -95,7 +95,8 @@ pub fn started(at: u64, source: Source, id: &str, name: &str) -> Event {
 }
 
 pub fn ended(at: u64, source: Source, id: &str, name: &str) -> Event {
-    let body = Body::ToolFinished { tool: name.into(), ok: Some(true), duration_ms: None, output: None };
+    let body =
+        Body::ToolFinished { tool: name.into(), ok: Some(true), duration_ms: None, output: None, exit_code: None };
     saw(at, source, body).tool(id)
 }
 

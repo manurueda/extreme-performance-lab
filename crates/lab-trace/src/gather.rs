@@ -8,7 +8,7 @@ use crate::thing::{Channel, Failure, Part, Sight, Things};
 use crate::timeline::{Kind, Who};
 use lab_core::event::{HostSample, Metric, ProcessSample, Source, Span, Usage};
 use lab_core::run::Outcome;
-use lab_core::{AgentId, Body, Event};
+use lab_core::{AgentId, Body, Event, Observed};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -17,6 +17,9 @@ const LAUNCHERS: [&str; 2] = ["Agent", "Task"];
 
 /// Requests with which Claude Code finds out whether it can work. They are not of the task.
 const CHECKS: [&str; 3] = ["model_validation", "quota_check", "verify_api_key"];
+
+/// Why nobody knows what a build or a check ended with.
+const STOPPED: &str = "it was stopped, or never began";
 
 /// Whether this tool launches subagents.
 pub(crate) fn launches(tool: &str) -> bool {
@@ -439,8 +442,14 @@ impl Reader<'_> {
             Body::CheckStarted { check } => {
                 self.begin(Kind::Check, channel, &[], Sight { name: Some(check.clone()), begin: Some(at), ..sight });
             }
-            Body::CheckFinished { check, passed, .. } => {
-                let sight = Sight { name: Some(check.clone()), end: Some(at), ok: Some(*passed), ..sight };
+            Body::CheckFinished { check, passed, exit_code } => {
+                let sight = Sight {
+                    name: Some(check.clone()),
+                    end: Some(at),
+                    ok: Some(*passed),
+                    exit_code: Some(Observed::from_option(*exit_code, STOPPED)),
+                    ..sight
+                };
                 self.end(Kind::Check, channel, &[], sight);
             }
             Body::AgentStarted { agent_type, background } => {
@@ -520,12 +529,13 @@ impl Reader<'_> {
                 };
                 self.begin(Kind::Tool, channel, &tool_id, sight);
             }
-            Body::ToolFinished { tool, ok, duration_ms, .. } => {
+            Body::ToolFinished { tool, ok, duration_ms, exit_code, .. } => {
                 let sight = Sight {
                     name: Some(tool.clone()),
                     end: Some(at),
                     lasted: duration_ms.and_then(ns),
                     ok: *ok,
+                    exit_code: exit_code.clone(),
                     server: server_in(tool),
                     ..sight
                 };
@@ -595,7 +605,12 @@ impl Reader<'_> {
             }
             Body::BuildFinished { ticket, label, exit_code } => {
                 let ok = Some(*exit_code == Some(0));
-                self.build(channel, *ticket, Sight { name: Some(label.clone()), end: Some(at), ok, ..sight });
+                let exit_code = Some(Observed::from_option(*exit_code, STOPPED));
+                self.build(
+                    channel,
+                    *ticket,
+                    Sight { name: Some(label.clone()), end: Some(at), ok, exit_code, ..sight },
+                );
             }
             Body::Span(span) => self.span(event, span, sight),
             Body::Metric(metric) => self.metric(event, metric),
