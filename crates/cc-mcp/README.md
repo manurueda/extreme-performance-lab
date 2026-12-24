@@ -42,7 +42,7 @@ docs: keep
 
 The times are those of the real calls, as Claude Code or its telemetry said them. If nobody did, they are from the moment when a call was seen until its answer was, with a `~`. A p95 needs 20 calls. What the records do not say is `unknown`, with the reason, and runs with the real provider are never counted together with simulated ones.
 
-It looks at where each server comes from, limits of time, tools that write or that do not say it, tools that two servers have, what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. It changes nothing. It ends with 1 if something is serious.
+It looks at where each server comes from, limits of time, what may not be tried again, tools that write or that do not say it, tools that two servers have, what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. It changes nothing. It ends with 1 if something is serious.
 
 ## How fast it is
 
@@ -70,6 +70,30 @@ All of them print a [`Measure`](../lab-core/src/measure.rs) for each thing:
 | `mcp.load` | `call_ms` and `answer_bytes` of each good call, and `calls_per_s`. Failures are counted apart: `tool error`, `protocol error`, `timed out`, `lost` |
 | `mcp.start` | `ready_ms` until it has answered the first question, `list_ms` for its tools, `start_ms` for all of it, and how many `tools` it has. `via` says whether it was `alone` or through the `proxy` |
 | `mcp.session` | `round_ms` of each round, with the start of the session and its list of tools if it is a new one, and without its end. `ready_ms` of each start, `call_ms` of each call, and `rounds_per_s` of all of it, ends too |
+| `mcp.twice`, `mcp.cancel`, `mcp.limit` | Those of [whether it obeys](#whether-it-obeys), and [what each number is](../../docs/metrics.md#what-a-server-obeys) |
+
+## Whether it obeys
+
+A lost answer, a person who presses a key and a limit of time end in the same questions: does the server stop, does it go on answering, and may somebody ask again? `audit` says what the tools say of themselves, and calls nothing. In one line for each server it names those that write and do not say that they can be repeated, because nobody, neither a client nor a script, may try those again without looking first. It also names those that contradict themselves, such as one that only reads and can destroy.
+
+`probe obeys` tries it with real calls, of the same tools that `load` may use:
+
+```console
+$ cc-mcp probe obeys docs --cases slow.toml --only-cases
+EXAMPLE
+```
+
+- **`mcp.twice`**: the same call twice, only of a tool that says that it reads or that it can be repeated. Both answers are compared as `compare` does, without what the `change` of the case takes away.
+- **`mcp.cancel`**: a call is cancelled after `--after` milliseconds, or in the middle if a whole one is shorter. In the old age, and over stdio, that is `notifications/cancelled`. Over HTTP in the new age it is closing the connection, and then nobody can hear whether an answer comes.
+- **`mcp.limit`**: we stop waiting after the same time and tell nobody, as a client that gives up. Its answer may come late, and it must not pass for the answer to something else. The next call has to be answered.
+
+A tool that writes and does not say that it can be repeated is called **once** in all, and that call is cancelled in the middle, so write it in the file only if that does no harm. A call that ended before we cut it proves nothing, and is `unknown`: use arguments that take longer.
+
+It ends with 1 if something is in `failures`: it `died`, gave `the answer of another call`, did not answer the next question in time (`timed out`), or a tool that says that it can be repeated gave `another answer`. The protocol promises the same effect there and not the same words, so what changes each time belongs in a `change`. An answer to a cancelled call is only a note: the protocol says that a server *should* not send it, and allows it for what cannot be cancelled.
+
+What a server goes on doing by itself after a cancellation, the protocol does not show. If it is a program that we started, `cpu_after_ms` says how much of a processor it still used. A lot of it means that it went on. Nothing does not mean that it stopped: it can be waiting for a network or a disk.
+
+**What Claude Code does.** Its [documentation](https://code.claude.com/docs/en/mcp#mark-tools-that-are-safe-to-call-twice) says that it repeats a call that was pending when a connection closed, once and on a new connection, only over HTTP or with a connector of claude.ai, and only if the tool has `readOnlyHint` or `idempotentHint`. Any other call fails. A program that ends in the middle of a session is not started again until somebody reconnects it, and with `claude -p` it is started at its next call. A call has about 28 hours (`MCP_TOOL_TIMEOUT`, or `timeout` of the server), and ends before if nothing comes for 30 minutes over stdio or for 5 over HTTP. Over HTTP, each request has 60 seconds to begin to answer. We have read this, on 2026-12-25, and not measured it.
 
 ## One in place of another
 
@@ -138,7 +162,7 @@ $ cc-mcp serve --root path/of/the/code
 
 ## Trying it
 
-`cc-mcp test-server` speaks both ages, also over HTTP (`--http 0`), and misbehaves as you ask: `--shy`, `--silent`, `--slow-start`, `--loops`, `--noisy`, `--lies`, `--forgets`, `--stays`, `--busy`, and tools that are slow, huge or that kill it. Our tests are made with it.
+`cc-mcp test-server` speaks both ages, also over HTTP (`--http 0`), and misbehaves as you ask: `--shy`, `--silent`, `--slow-start`, `--loops`, `--noisy`, `--lies`, `--forgets`, `--stays`, `--busy`, `--ignores-cancel`, `--dies-when-cancelled`, `--deaf`, `--mixes-up`, `--says-idempotent`, and tools that are slow, huge or that kill it. Our tests are made with it.
 
 With the reference servers, which need Node 24 or later and no credentials:
 

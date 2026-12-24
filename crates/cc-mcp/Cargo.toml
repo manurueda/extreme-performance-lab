@@ -21,7 +21,7 @@ clap = { workspace = true }
 futures-util = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }
-rustix = { workspace = true }
+rustix = { workspace = true, features = ["param"] }
 serde = { workspace = true }
 # Messages that go through us keep the bytes of what we do not look at.
 serde_json = { workspace = true, features = ["raw_value"] }

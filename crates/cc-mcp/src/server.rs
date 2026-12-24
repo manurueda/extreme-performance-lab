@@ -39,6 +39,14 @@ pub trait Service: Send + Sync + 'static {
     fn other(&self, _method: &str, _params: &Map<String, Value>, _era: Era) -> Option<Value> {
         None
     }
+    /// Somebody has cancelled a call that goes on. Whether it stops.
+    fn stops(&self) -> bool {
+        true
+    }
+    /// Whether it reads nothing else while a tool works.
+    fn one_at_a_time(&self) -> bool {
+        false
+    }
     /// Uses a tool. The answer is a `CallToolResult`.
     fn call(&self, call: Call) -> impl Future<Output = Result<Value, Failure>> + Send;
 }
@@ -133,6 +141,11 @@ impl Peer {
         }
     }
 
+    /// Whether a call goes on.
+    pub fn is_busy(&self) -> bool {
+        !lock(&self.state).running.is_empty()
+    }
+
     /// Stops all that runs.
     pub fn stop(&self) {
         let mut state = lock(&self.state);
@@ -225,7 +238,10 @@ pub async fn receive<S: Service>(service: &Arc<S>, eras: Eras, peer: &Peer, mess
             {
                 let mut state = lock(&peer.state);
                 state.listening.retain(|one| *one != id);
-                if let Some(running) = state.running.remove(&id) {
+                if state.running.contains_key(&id)
+                    && service.stops()
+                    && let Some(running) = state.running.remove(&id)
+                {
                     running.abort();
                 }
             }
@@ -249,6 +265,7 @@ pub async fn receive<S: Service>(service: &Arc<S>, eras: Eras, peer: &Peer, mess
                 peer.send(Message::refusal(Some(id), failure)).await;
                 return;
             }
+            let alone = service.one_at_a_time();
             let (service, own) = (service.clone(), peer.clone());
             let era = call.era;
             // It waits until it is written down, so that it cannot end before that.
@@ -265,6 +282,9 @@ pub async fn receive<S: Service>(service: &Arc<S>, eras: Eras, peer: &Peer, mess
             });
             lock(&peer.state).running.insert(id, task.abort_handle());
             let _ = go.send(());
+            if alone {
+                let _ = task.await;
+            }
         }
     }
 }

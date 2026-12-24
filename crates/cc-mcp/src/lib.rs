@@ -2,7 +2,8 @@
 //! sessions can share one.
 //!
 //! - [`config`] reads where Claude Code has its servers, [`catalog`] looks at them, and [`audit`] judges them.
-//! - [`client`] speaks both ages of the protocol, and [`load`], [`probe`] and [`compare`] measure with it.
+//! - [`client`] speaks both ages of the protocol, and [`load`], [`probe`], [`obeys`] and [`compare`] measure
+//!   with it.
 //! - [`proxy`] keeps servers alive and shares them between sessions.
 //! - [`serve`] is a server of our own over `cc-index`, and [`testserver`] one that misbehaves.
 //!
@@ -19,6 +20,7 @@ pub mod config;
 mod http;
 pub mod load;
 pub mod needs;
+pub mod obeys;
 mod plugins;
 pub mod probe;
 pub mod process;
@@ -29,6 +31,7 @@ pub mod rpc;
 pub mod schema;
 pub mod serve;
 pub mod server;
+mod spent;
 mod sse;
 pub mod testserver;
 pub mod usage;

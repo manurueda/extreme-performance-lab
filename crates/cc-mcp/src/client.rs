@@ -13,6 +13,7 @@ use crate::rpc::{Failure, Id, Kind, Message, Raw, code, field, object, raw};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -146,8 +147,14 @@ struct Stdio {
 
 #[derive(Default)]
 struct Waiting {
-    open: HashMap<u64, oneshot::Sender<Message>>,
+    open: HashMap<u64, Asked>,
     ended: Option<String>,
+}
+
+struct Asked {
+    tell: oneshot::Sender<Message>,
+    /// The server has already heard that nobody wants the answer.
+    cancelled: bool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -181,7 +188,7 @@ impl Stdio {
                     if let Some(Kind::Answer(id)) = message.kind() {
                         let whose = id.as_ref().and_then(Id::number).and_then(|id| lock(&open).open.remove(&id));
                         match whose {
-                            Some(whose) => drop(whose.send(message)),
+                            Some(whose) => drop(whose.tell.send(message)),
                             None => count(&heard, "an answer that nobody waits for"),
                         }
                     } else if let Some(answer) = listen(&heard, era, &message)
@@ -202,12 +209,11 @@ impl Stdio {
             if let Some(why) = &waiting.ended {
                 return Err(Problem::NotReached(why.clone()));
             }
-            waiting.open.insert(id, tell);
+            waiting.open.insert(id, Asked { tell, cancelled: false });
         }
-        let mut open = Open { stdio: self, id, answered: false };
+        let _open = Open { stdio: self, id };
         let sent = self.input.send(message.line()).await;
         let answer = if sent.is_ok() { answer.await.ok() } else { None };
-        open.answered = true;
         answer.ok_or_else(|| {
             let why = lock(&self.waiting).ended.clone().unwrap_or_else(|| "it does not listen".to_owned());
             let words = self.process.last_words();
@@ -220,13 +226,13 @@ impl Stdio {
 struct Open<'a> {
     stdio: &'a Stdio,
     id: u64,
-    answered: bool,
 }
 
 impl Drop for Open<'_> {
     fn drop(&mut self) {
-        lock(&self.stdio.waiting).open.remove(&self.id);
-        if !self.answered {
+        // Whatever was answered is not there any more.
+        let left = lock(&self.stdio.waiting).open.remove(&self.id);
+        if left.is_some_and(|asked| !asked.cancelled) {
             let _ = self.stdio.input.try_send(cancelled(self.id).line());
         }
     }
@@ -524,27 +530,46 @@ impl Client {
         }
         let params = (!params.is_empty()).then(|| raw(&params));
         let message = Message::request(id, method, params);
-        let answer = match &self.link {
-            Link::Stdio(stdio) => tokio::time::timeout(limit, stdio.ask(&message, id)).await,
-            Link::Http(http) => {
-                let sending = Sending { message: &message, era, params: headers };
-                let heard = |message: &Message| listen(&self.heard, era, message);
-                let sent = http.send(&sending, &heard);
-                let answer = tokio::time::timeout(limit, sent).await;
-                if answer.is_err() && era == Era::Legacy && method != "initialize" {
-                    // In the old age, to close the connection does not say anything.
-                    let cancelled = cancelled(id);
-                    let sending = Sending { message: &cancelled, era, params: &[] };
-                    let _ = tokio::time::timeout(Duration::from_secs(5), http.send(&sending, &|_| None)).await;
-                }
-                answer.map(|answer| answer?.ok_or_else(|| Problem::Invalid("no answer".to_owned())))
-            }
-        };
+        let answer = tokio::time::timeout(limit, self.exchange(&message, id, headers)).await;
+        if answer.is_err() && matches!(self.link, Link::Http(_)) && era == Era::Legacy && method != "initialize" {
+            // In the old age, to close the connection does not say anything.
+            self.cancel(id).await;
+        }
         let answer = answer.map_err(|_| Problem::TimedOut(limit))??;
         match (answer.error, answer.result) {
             (Some(failure), _) => Err(Problem::Refused(failure)),
             (None, Some(result)) => Ok(result),
             (None, None) => Err(Problem::Invalid("an answer with nothing in it".to_owned())),
+        }
+    }
+
+    /// Sends a request and waits for its answer, for as long as it takes.
+    async fn exchange(&self, message: &Message, id: u64, headers: &[(String, String)]) -> Result<Message, Problem> {
+        match &self.link {
+            Link::Stdio(stdio) => stdio.ask(message, id).await,
+            Link::Http(http) => {
+                let era = self.hello.era;
+                let heard = |message: &Message| listen(&self.heard, era, message);
+                let answer = http.send(&Sending { message, era, params: headers }, &heard).await?;
+                answer.ok_or_else(|| Problem::Invalid("no answer".to_owned()))
+            }
+        }
+    }
+
+    /// Says that nobody wants the answer to this request any more. If that does not get there, there is nothing to do.
+    async fn cancel(&self, id: u64) {
+        let message = cancelled(id);
+        match &self.link {
+            Link::Stdio(stdio) => {
+                if let Some(asked) = lock(&stdio.waiting).open.get_mut(&id) {
+                    asked.cancelled = true;
+                }
+                let _ = stdio.input.send(message.line()).await;
+            }
+            Link::Http(http) => {
+                let sending = Sending { message: &message, era: self.hello.era, params: &[] };
+                let _ = tokio::time::timeout(Duration::from_secs(5), http.send(&sending, &|_| None)).await;
+            }
         }
     }
 
@@ -608,6 +633,34 @@ impl Client {
 
     /// Uses a tool, once.
     pub async fn call(&self, tool: &Tool, arguments: &Value, limit: Duration) -> Result<Outcome, Problem> {
+        let headers = self.headers(tool, arguments)?;
+        let params = json!({"name": tool.name, "arguments": arguments});
+        let answer = self.request_with("tools/call", object(params), limit, &headers).await?;
+        let bytes = answer.get().len() as u64;
+        let mut all: Map<String, Value> = serde_json::from_str(answer.get())
+            .map_err(|_| Problem::Invalid("a tool that answers something that is no object".to_owned()))?;
+        let Some(Value::Array(content)) = all.remove("content") else {
+            return Err(Problem::Invalid("a tool that answers without `content`".to_owned()));
+        };
+        let is_error = all.get("isError").and_then(Value::as_bool).unwrap_or(false);
+        Ok(Outcome { content, structured: all.remove("structuredContent"), is_error, bytes })
+    }
+
+    /// Begins to use a tool, for whoever wants to cut it in the middle. Nothing is sent until somebody waits for it.
+    pub fn begin(&self, tool: &Tool, arguments: &Value) -> Result<Ongoing<'_>, Problem> {
+        let headers = self.headers(tool, arguments)?;
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let mut params = object(json!({"name": tool.name, "arguments": arguments}));
+        if self.hello.era == Era::Modern {
+            params.insert("_meta".to_owned(), meta().into());
+        }
+        let message = Message::request(id, "tools/call", Some(raw(&params)));
+        let answer = Box::pin(async move { self.exchange(&message, id, &headers).await });
+        Ok(Ongoing { client: self, id, answer: Some(answer) })
+    }
+
+    /// The parameters of a tool that go in headers too.
+    fn headers(&self, tool: &Tool, arguments: &Value) -> Result<Vec<(String, String)>, Problem> {
         let mut headers = Vec::new();
         if matches!(self.link, Link::Http(_)) && self.hello.era == Era::Modern {
             for (path, name) in tool.header_params().map_err(Problem::Invalid)? {
@@ -619,16 +672,15 @@ impl Client {
                 }
             }
         }
-        let params = json!({"name": tool.name, "arguments": arguments});
-        let answer = self.request_with("tools/call", object(params), limit, &headers).await?;
-        let bytes = answer.get().len() as u64;
-        let mut all: Map<String, Value> = serde_json::from_str(answer.get())
-            .map_err(|_| Problem::Invalid("a tool that answers something that is no object".to_owned()))?;
-        let Some(Value::Array(content)) = all.remove("content") else {
-            return Err(Problem::Invalid("a tool that answers without `content`".to_owned()));
-        };
-        let is_error = all.get("isError").and_then(Value::as_bool).unwrap_or(false);
-        Ok(Outcome { content, structured: all.remove("structuredContent"), is_error, bytes })
+        Ok(headers)
+    }
+
+    /// The number of its process, if it is a program that we have started and that has not ended.
+    pub fn process(&self) -> Option<u32> {
+        match &self.link {
+            Link::Stdio(stdio) => stdio.process.number(),
+            Link::Http(_) => None,
+        }
     }
 
     /// What came without being asked for, or was not as it should, and how many times.
@@ -653,6 +705,42 @@ impl Client {
                 http.close().await;
                 None
             }
+        }
+    }
+}
+
+/// An answer that somebody waits for.
+type Coming<'a> = Pin<Box<dyn Future<Output = Result<Message, Problem>> + 'a>>;
+
+/// A use of a tool that goes on. If this goes before the answer has come, the server hears that nobody wants it.
+pub struct Ongoing<'a> {
+    client: &'a Client,
+    id: u64,
+    /// Nothing once there is no more to hear.
+    answer: Option<Coming<'a>>,
+}
+
+impl Ongoing<'_> {
+    /// Waits for its end. Whoever stops waiting can wait again. When there is no more to hear, this never ends.
+    pub async fn ended(&mut self) -> Result<Message, Problem> {
+        let Some(answer) = &mut self.answer else { return std::future::pending().await };
+        let ended = answer.await;
+        self.answer = None;
+        ended
+    }
+
+    /// Whether its answer can still come.
+    pub fn can_answer(&self) -> bool {
+        self.answer.is_some()
+    }
+
+    /// Cancels it, as its transport and its age do. Where that is to close the connection, no answer can come after it.
+    /// Everywhere else we go on listening.
+    pub async fn cancel(&mut self) {
+        if matches!(self.client.link, Link::Http(_)) && self.client.hello.era == Era::Modern {
+            self.answer = None;
+        } else {
+            self.client.cancel(self.id).await;
         }
     }
 }

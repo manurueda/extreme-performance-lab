@@ -115,6 +115,22 @@ Of a session that gets one piece of work after another. Each number is of the wh
 | `backoff_ms` | All the waiting before trying again |
 | `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took. One that failed is not counted, and its time is |
 
+## What a server obeys
+
+`cc-mcp probe obeys` has these, for each use of a tool of an MCP server. What could not be seen is not there, and a note says why.
+
+| Name | What it is |
+|---|---|
+| `same_answers` | 1 if the same call twice gave the same answer, 0 if not |
+| `call_ms` | What each of those two calls took |
+| `cut_after_ms` | How long a call had been going on when it was cancelled, or when we stopped waiting for it |
+| `next_ms` | From then until the server had answered another question, its list of tools |
+| `next_call_ms` | What the same call took, asked again after we had stopped waiting for the first one |
+| `late_answers`, `late_ms` | 1 if an answer to the call that was cut came all the same, 0 if not, and how long after |
+| `listened_ms` | How long we listened for it, if none came |
+| `cpu_after_ms` | Time of a processor that the server, with what it had started, used after the cancellation while we listened. Only if it is a program that we started, and no answer came |
+| `alive` | 1 if it answers at the end of all that, 0 if it is not there |
+
 ## The way to a server
 
 `cc-net probe route` has these. No record has the address of a hop, only a fingerprint with the key of the lab.

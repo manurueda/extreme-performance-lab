@@ -2,15 +2,16 @@
 
 use anyhow::{Context, Result, bail};
 use cc_mcp::audit::{Level, Verdict, audit};
-use cc_mcp::cases::Cases;
+use cc_mcp::cases::{Case, Cases};
 use cc_mcp::catalog::Entry;
 use cc_mcp::client::{Client, Options};
 use cc_mcp::compare::{self, compare};
 use cc_mcp::config::{Found, Places, Server, read_here};
 use cc_mcp::load::{self, percentile};
 use cc_mcp::needs::Needs;
+use cc_mcp::obeys::{self, Probe as Obeys};
 use cc_mcp::probe::{self, Way};
-use cc_mcp::protocol::Era;
+use cc_mcp::protocol::{Era, Tool};
 use cc_mcp::proxy::{self, daemon, shim};
 use cc_mcp::server::Eras;
 use cc_mcp::testserver::{self, Behaviour};
@@ -186,6 +187,30 @@ enum Probe {
         /// Measures nothing if it does not answer the same as this one.
         #[arg(long, value_name = "SERVER")]
         same_as: Option<String>,
+    },
+    /// Whether a server stops when it is told to, goes on when nobody waits, and does the same when it is asked twice. It
+    /// ends with 1 if it does something that it says that it does not do.
+    Obeys {
+        /// The server. To name it allows starting it.
+        server: String,
+        #[command(flatten)]
+        which: Which,
+        /// Tools that can be used although they do not say that they only read, with their arguments. One that writes and
+        /// does not say that it can be repeated is used once, and that call is cut in the middle.
+        #[arg(long, value_name = "FILE")]
+        cases: Option<PathBuf>,
+        /// Only the tools of that file.
+        #[arg(long, requires = "cases")]
+        only_cases: bool,
+        /// After how long a call is cut. If a whole one is known to be short, in the middle of it.
+        #[arg(long, value_name = "MS", default_value_t = 200)]
+        after: u64,
+        /// How long we listen, once a whole call would have ended, for an answer that should not come.
+        #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
+        listen: f64,
+        /// The server is a program that prints an address, and we speak with it there.
+        #[arg(long, value_enum, default_value = "stdio")]
+        over: Over,
     },
 }
 
@@ -430,6 +455,18 @@ async fn run(cli: &Cli) -> Result<bool> {
             }
             measured
         }
+        What::Probe { what: Probe::Obeys { server, which, cases, only_cases, after, listen, over } } => {
+            let found = which.read();
+            let settings = obeys::Settings {
+                after: Duration::from_millis(*after),
+                listen: Duration::try_from_secs_f64(*listen).context("that is no time")?,
+                over_http: *over == Over::Http,
+                options: which.options()?,
+            };
+            let cases = read_cases(cases.as_ref())?;
+            let (probe, tools) = Obeys::new(found.named(server)?, settings).await?;
+            obeyed(&probe, &tools, &cases, *only_cases).await
+        }
         What::Probe { what: Probe::Start { servers, which, repeats, proxy, settings } } => {
             let found = which.read();
             let options = which.options()?;
@@ -607,15 +644,9 @@ fn shown<T>(value: &Observed<T>, say: impl Fn(&T) -> String) -> String {
     }
 }
 
-async fn loaded(
-    server: &Server,
-    options: &Options,
-    cases: &Cases,
-    only_cases: bool,
-    settings: &load::Settings,
-) -> Result<bool> {
-    let mut client = Client::connect(server, options).await.with_context(|| format!("the server {}", server.name))?;
-    let (mut chosen, left) = load::choose(&client.tools().await?.tools, cases);
+/// The tools that can be used, and it says why the others are not.
+fn choose(tools: &[Tool], cases: &Cases, only_cases: bool) -> Result<Vec<(Tool, Case)>> {
+    let (mut chosen, left) = load::choose(tools, cases);
     if only_cases {
         chosen.retain(|(tool, _)| cases.cases.iter().any(|case| case.tool == tool.name));
     }
@@ -626,6 +657,33 @@ async fn loaded(
     if chosen.is_empty() {
         bail!("there is no tool that can be used: write some with their arguments in a file for `--cases`");
     }
+    Ok(chosen)
+}
+
+async fn obeyed(probe: &Obeys, tools: &[Tool], cases: &Cases, only_cases: bool) -> Result<bool> {
+    let mut good = true;
+    for (number, (tool, case)) in choose(tools, cases, only_cases)?.iter().enumerate() {
+        for measure in probe.case(number + 1, tool, case).await {
+            good &= measure.failures.is_empty();
+            watch(&measure, &obeys::SHOWN);
+            for note in &measure.notes {
+                eprintln!("  {}", readable(note));
+            }
+            measure.print()?;
+        }
+    }
+    Ok(good)
+}
+
+async fn loaded(
+    server: &Server,
+    options: &Options,
+    cases: &Cases,
+    only_cases: bool,
+    settings: &load::Settings,
+) -> Result<bool> {
+    let mut client = Client::connect(server, options).await.with_context(|| format!("the server {}", server.name))?;
+    let chosen = choose(&client.tools().await?.tools, cases, only_cases)?;
     let mut good = true;
     for (tool, case) in &chosen {
         for at_once in &settings.at_once {
@@ -663,7 +721,7 @@ fn compared(done: &compare::Comparison) -> String {
 /// A line of a measure for whoever watches.
 fn watch(measure: &Measure, metrics: &[&str]) {
     let labels: Vec<&str> = measure.labels.values().map(String::as_str).collect();
-    let mut line = labels.join(" ");
+    let mut line = format!("{} {}", measure.probe, labels.join(" "));
     for metric in metrics {
         let Some(series) = measure.metrics.get(*metric) else { continue };
         let samples = &series.samples;
