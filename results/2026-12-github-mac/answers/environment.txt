@@ -1,0 +1,23 @@
+arch                         aarch64
+claude                       unknown
+cpu                          Apple M1 (Virtual)
+efficiency_cores             unknown
+host                         h-addff23d268393f2
+lab                          0.1.0
+load_1m                      22.5
+memory_bytes                 7 GiB
+memory_pressure              normal
+network                      ethernet
+os                           macOS 26.7.3 (25G342)
+performance_cores            3
+power                        ac
+power_mode                   unknown
+program                      unknown
+site                         unknown
+thermal                      nominal
+tools.cargo                  1.100.1
+tools.git                    2.56.1
+tools.node                   24.24.0
+tools.rustc                  1.100.1
+tools.tmux                   3.8a
+tools.zsh                    5.9

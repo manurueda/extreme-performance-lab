@@ -1,0 +1,90 @@
+term.render  recording=spinner  way=pass
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    state_bytes                       0 B   from 0 B to 0 B, 5 times
+    terminal_ms                    118 ms   from 97.1 ms to 197 ms, 5 times
+    total_ms                       118 ms   from 97.1 ms to 197 ms, 5 times
+term.render  frames_per_second=60  recording=spinner  way=render
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    1.22 MiB   from 1.22 MiB to 1.22 MiB, 5 times
+    frames                         20,872   from 20,872 to 20,872, 5 times
+    render_ms                     69.9 ms   from 63.5 ms to 73.8 ms, 5 times
+    state_bytes                   451 KiB   from 451 KiB to 451 KiB, 5 times
+    terminal_ms                   26.9 ms   from 18.6 ms to 30.7 ms, 5 times
+    total_ms                      92.4 ms   from 87.1 ms to 101 ms, 5 times
+    The terminal reads and draws nothing. The state is an estimate: cells, without links or accents.
+term.render  recording=redraw  way=pass
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    state_bytes                       0 B   from 0 B to 0 B, 5 times
+    terminal_ms                    111 ms   from 106 ms to 119 ms, 5 times
+    total_ms                       111 ms   from 106 ms to 119 ms, 5 times
+term.render  frames_per_second=60  recording=redraw  way=render
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                     264 KiB   from 264 KiB to 264 KiB, 5 times
+    frames                          2,456   from 2,456 to 2,456, 5 times
+    render_ms                     88.5 ms   from 85.4 ms to 102 ms, 5 times
+    state_bytes                   451 KiB   from 451 KiB to 451 KiB, 5 times
+    terminal_ms                   6.86 ms   from 5.4 ms to 7.82 ms, 5 times
+    total_ms                      96.3 ms   from 93.1 ms to 109 ms, 5 times
+    The terminal reads and draws nothing. The state is an estimate: cells, without links or accents.
+term.render  recording=diff  way=pass
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    state_bytes                       0 B   from 0 B to 0 B, 5 times
+    terminal_ms                    125 ms   from 119 ms to 127 ms, 5 times
+    total_ms                       125 ms   from 119 ms to 127 ms, 5 times
+term.render  frames_per_second=60  recording=diff  way=render
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.73 MiB   from 4.73 MiB to 4.73 MiB, 5 times
+    frames                          3,685   from 3,685 to 3,685, 5 times
+    render_ms                      219 ms   from 217 ms to 235 ms, 5 times
+    state_bytes                   451 KiB   from 451 KiB to 451 KiB, 5 times
+    terminal_ms                    122 ms   from 112 ms to 127 ms, 5 times
+    total_ms                       342 ms   from 329 ms to 362 ms, 5 times
+    The terminal reads and draws nothing. The state is an estimate: cells, without links or accents.
+term.render  recording=log  way=pass
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    state_bytes                       0 B   from 0 B to 0 B, 5 times
+    terminal_ms                    149 ms   from 137 ms to 152 ms, 5 times
+    total_ms                       149 ms   from 137 ms to 152 ms, 5 times
+term.render  frames_per_second=60  recording=log  way=render
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.84 MiB   from 4.84 MiB to 4.84 MiB, 5 times
+    frames                            515   from 515 to 515, 5 times
+    render_ms                      276 ms   from 259 ms to 291 ms, 5 times
+    state_bytes                   451 KiB   from 451 KiB to 451 KiB, 5 times
+    terminal_ms                    146 ms   from 131 ms to 155 ms, 5 times
+    total_ms                       422 ms   from 390 ms to 441 ms, 5 times
+    The terminal reads and draws nothing. The state is an estimate: cells, without links or accents.
+term.render  recording=wide  way=pass
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    state_bytes                       0 B   from 0 B to 0 B, 5 times
+    terminal_ms                    142 ms   from 135 ms to 149 ms, 5 times
+    total_ms                       142 ms   from 135 ms to 149 ms, 5 times
+term.render  frames_per_second=60  recording=wide  way=render
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                     5.1 MiB   from 5.1 MiB to 5.1 MiB, 5 times
+    frames                         57,448   from 57,448 to 57,448, 5 times
+    render_ms                      279 ms   from 262 ms to 307 ms, 5 times
+    state_bytes                   451 KiB   from 451 KiB to 451 KiB, 5 times
+    terminal_ms                    147 ms   from 146 ms to 165 ms, 5 times
+    total_ms                       426 ms   from 413 ms to 471 ms, 5 times
+    The terminal reads and draws nothing. The state is an estimate: cells, without links or accents.
+term.render  recording=session  way=pass
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    state_bytes                       0 B   from 0 B to 0 B, 5 times
+    terminal_ms                   92.5 ms   from 88.9 ms to 105 ms, 5 times
+    total_ms                      92.5 ms   from 88.9 ms to 105 ms, 5 times
+term.render  frames_per_second=60  recording=session  way=render
+    bytes_in                     4.77 MiB   from 4.77 MiB to 4.77 MiB, 5 times
+    bytes_out                    1.24 MiB   from 1.24 MiB to 1.24 MiB, 5 times
+    frames                          4,281   from 4,281 to 4,281, 5 times
+    render_ms                     77.3 ms   from 66.9 ms to 78.6 ms, 5 times
+    state_bytes                   451 KiB   from 451 KiB to 451 KiB, 5 times
+    terminal_ms                   32.7 ms   from 29.4 ms to 34.9 ms, 5 times
+    total_ms                       109 ms   from 99.3 ms to 112 ms, 5 times
+    The terminal reads and draws nothing. The state is an estimate: cells, without links or accents.

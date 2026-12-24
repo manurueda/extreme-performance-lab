@@ -1,0 +1,134 @@
+background.0.cpu_percent     46.2
+background.0.name            BackgroundShortcutRunner
+background.0.processes       3
+background.0.rss_bytes       206 MiB
+background.1.cpu_percent     22.2
+background.1.name            provjobd658870621
+background.1.processes       1
+background.1.rss_bytes       42.5 MiB
+background.2.cpu_percent     19.7
+background.2.name            axassetsd
+background.2.processes       1
+background.2.rss_bytes       26.7 MiB
+background.3.cpu_percent     6.8
+background.3.name            siriactionsd
+background.3.processes       1
+background.3.rss_bytes       89.9 MiB
+background.4.cpu_percent     2.6
+background.4.name            fseventsd
+background.4.processes       1
+background.4.rss_bytes       13.2 MiB
+background.5.cpu_percent     1.3
+background.5.name            amfid
+background.5.processes       1
+background.5.rss_bytes       12.2 MiB
+background.6.cpu_percent     1.1
+background.6.name            Runner.Worker
+background.6.processes       1
+background.6.rss_bytes       103 MiB
+background.7.cpu_percent     0.9
+background.7.name            notifyd
+background.7.processes       1
+background.7.rss_bytes       3.92 MiB
+background.8.cpu_percent     0.8
+background.8.name            mlhostd
+background.8.processes       1
+background.8.rss_bytes       23.3 MiB
+background.9.cpu_percent     0.7
+background.9.name            intents_helper
+background.9.processes       3
+background.9.rss_bytes       47.2 MiB
+background.10.cpu_percent    0.7
+background.10.name           launchd
+background.10.processes      1
+background.10.rss_bytes      21.5 MiB
+background.11.cpu_percent    0.6
+background.11.name           hosted-compute-agent
+background.11.processes      1
+background.11.rss_bytes      22.2 MiB
+background.12.cpu_percent    0.3
+background.12.name           trustd
+background.12.processes      4
+background.12.rss_bytes      68.3 MiB
+background.13.cpu_percent    0.3
+background.13.name           logd
+background.13.processes      1
+background.13.rss_bytes      35.7 MiB
+background.14.cpu_percent    0.2
+background.14.name           cfprefsd
+background.14.processes      3
+background.14.rss_bytes      23.4 MiB
+battery_percent              unknown
+drives.0.connection          unknown
+drives.0.model               unknown
+drives.0.place               Internal
+drives.0.solid               true
+environment.arch             aarch64
+environment.claude           unknown
+environment.cpu              Apple M1 (Virtual)
+environment.efficiency_cores unknown
+environment.host             h-addff23d268393f2
+environment.lab              0.1.0
+environment.load_1m          19.7
+environment.memory_bytes     7 GiB
+environment.memory_pressure  normal
+environment.network          ethernet
+environment.os               macOS 26.7.3 (25G342)
+environment.performance_cores 3
+environment.power            ac
+environment.power_mode       unknown
+environment.program          unknown
+environment.site             unknown
+environment.thermal          nominal
+environment.tools.cargo      1.100.1
+environment.tools.clang      21.0.0
+environment.tools.cmake      4.5.1
+environment.tools.gh         2.107.0
+environment.tools.git        2.56.1
+environment.tools.java       21.0.13.1
+environment.tools.jq         1.8.2
+environment.tools.make       3.81
+environment.tools.ninja      1.13.2
+environment.tools.node       24.24.0
+environment.tools.npm        11.21.3
+environment.tools.python3    3.15.3
+environment.tools.rustc      1.100.1
+environment.tools.rustup     1.29.3
+environment.tools.swift      6.3.3
+environment.tools.tmux       3.8a
+environment.tools.xcodebuild 26.6
+environment.tools.zellij     0.46.1
+free_bytes                   93.3 GiB
+limits.open_files            10,240
+limits.processes             1,333
+limits.stack_bytes           7.98 MiB
+memory_available_bytes       3.33 GiB
+network.default_routes.0     ethernet
+network.interfaces.en0.kind  ethernet
+network.interfaces.en0.v4    true
+network.interfaces.en0.v6    false
+network.name_servers.0       the local network
+network.through              ethernet
+shell.login                  /bin/bash
+shell.startup_files./etc/bashrc 265
+shell.startup_files./etc/profile 189
+shell.startup_files./etc/zprofile 304
+shell.startup_files./etc/zshrc 3,191
+shell.startup_files.~/.bash_profile 100
+shell.startup_files.~/.bashrc 3,038
+shell.version                3.2.57
+spotlight.cpu_percent        0
+spotlight.volumes_off        0
+spotlight.volumes_on         3
+swap_used_bytes              0 B
+terminal.LANG                en_US.UTF-8
+tool_places.git              /opt/homebrew/bin/git
+tool_places.node             /opt/homebrew/bin/node
+tool_places.python3          /opt/homebrew/bin/python3
+tool_places.rustc            /opt/homebrew/opt/rustup/bin/rustc
+volumes.0.at                 /
+volumes.0.free_bytes         93.3 GiB
+volumes.0.total_bytes        320 GiB
+volumes.1.at                 /System/Volumes/Data
+volumes.1.free_bytes         93.3 GiB
+volumes.1.total_bytes        320 GiB

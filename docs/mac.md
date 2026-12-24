@@ -3,7 +3,7 @@
 Every change is tested on Linux, and what is only for a Mac is compiled and linted there too. That it works, only a Mac can say. Two workflows ask one, when a person starts them:
 
 - [`mac`](../.github/workflows/mac.yml) runs all the tests, before a release.
-- [`mac-look`](../.github/workflows/mac-look.yml) asks each program what only a Mac can answer. It opens a window of each terminal, takes pictures of the screen meanwhile, and keeps every answer for somebody to read. [What they said](../results/2026-12-github-mac/README.md).
+- [`mac-look`](../.github/workflows/mac-look.yml) asks each program what only a Mac can answer. It opens windows of each terminal, takes pictures of the screen meanwhile, and keeps every answer for somebody to read. [What they said](../results/2026-12-github-mac/README.md).
 
 The last time that all the tests ran was on 24 December 2026, at `1224189`: [all 1,055 passed](https://github.com/manurueda/extreme-performance-lab/actions/runs/51658149321), on macOS 26 with an Apple processor.
 
@@ -11,7 +11,7 @@ Both were worth it, because they found what Linux cannot:
 
 - `cc-host` ended when the hardware did not have some property. Its probe of priorities could take more than an hour, because on a busy Mac the lowest ones hardly get a processor. And Instruments looks for no program in the PATH.
 - The shared jobserver of `cc-resources` thought that its pipe was always empty.
-- `cc-term` found no terminal at all, and took a shell for a failure if somebody's configuration ended with a condition that was not true.
+- `cc-term` found no terminal at all, and took a shell for a failure if somebody's configuration ended with a condition that was not true. Alacritty sometimes hung up on it, and copies of the Terminal of Apple ended with an error when several started at once.
 - `cc-disk` never knew whether Spotlight was on, because it asked about a folder and not about its volume.
 
 They are virtual machines. They have no battery, no Neural Engine, no efficiency cores, a graphics processor that is not a real one, one way to the network, and somebody else on the same hardware. So an answer there says that a program works, and nothing about how fast a real Mac is.
@@ -31,7 +31,7 @@ They are virtual machines. They have no battery, no Neural Engine, no efficiency
 
 - The Neural Engine, efficiency cores, power modes, energy and heat over time: `cc-host probe neural`, `probe qos`, `probe sustained`.
 - `cc-net how` on Wi-Fi, on cable and with a VPN.
-- The terminals with a real graphics processor, one window or many: `cc-term probe terminals --open-windows --windows 1,5`. It takes the keyboard for some seconds each time.
-- A key until the program has it: `cc-term probe keys --open-windows`. It needs the permission of Accessibility, that only a person can give.
+- The terminals with a real graphics processor, one window or a hundred: `cc-term probe terminals --open-windows --windows 1,5,10,25,50,100`. It takes the keyboard for some seconds each time.
+- A key until the program has it: `cc-term probe keys --open-windows`. It needs the permission of Accessibility, that only a person can give. The machines of GitHub have it, and there it works.
 - On a Mac nothing ends the children of a program that is killed with SIGKILL. If you do that to `cc-bench` or `cc-profiler`, look for a `claude` that is still running.
 - The temperature, and what the whole machine draws. `cc-host sample` asks its sensors, and the machines of GitHub have none, so nobody has seen it work.

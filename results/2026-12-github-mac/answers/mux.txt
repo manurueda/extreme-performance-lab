@@ -1,0 +1,131 @@
+term.mux  mux=none  session=seen
+    drain_ms                       123 ms   from 92.7 ms to 146 ms, 9 times
+    outside_bytes                19.2 MiB   from 19.2 MiB to 19.2 MiB, 3 times
+    throughput_bytes_per_s       39 MiB/s   from 32.8 MiB/s to 51.6 MiB/s, 9 times
+    Order drawn with the seed 195940.
+term.mux.latency  load=idle  mux=none  question=dsr  session=seen
+    round_trip_ms                0.111 ms   from 0.044 ms to 0.399 ms, 150 times
+term.mux.latency  load=busy  mux=none  question=dsr  session=seen
+    round_trip_ms                0.082 ms   from 0.035 ms to 0.839 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.mux.latency  load=idle  mux=none  question=cursor  session=seen
+    round_trip_ms                0.114 ms   from 0.049 ms to 1.07 ms, 150 times
+term.mux.latency  load=busy  mux=none  question=cursor  session=seen
+    round_trip_ms                0.085 ms   from 0.037 ms to 0.166 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.mux.latency  load=idle  mux=none  question=da1  session=seen
+    round_trip_ms                 0.11 ms   from 0.055 ms to 1.11 ms, 150 times
+term.mux.latency  load=busy  mux=none  question=da1  session=seen
+    round_trip_ms                0.079 ms   from 0.034 ms to 0.25 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.mux  mux=tmux  session=seen
+    drain_ms                       704 ms   from 632 ms to 891 ms, 9 times
+    mux_cpu_ms                      2.1 s   from 1.92 s to 2.45 s, 3 times
+    mux_memory_bytes             10.3 MiB   from 10.2 MiB to 10.3 MiB, 3 times
+    outside_bytes                6.39 MiB   from 6.26 MiB to 6.63 MiB, 3 times
+    throughput_bytes_per_s      6.8 MiB/s   from 5.37 MiB/s to 7.57 MiB/s, 9 times
+    Order drawn with the seed 195940.
+term.mux.latency  load=idle  mux=tmux  question=dsr  session=seen
+    round_trip_ms                0.208 ms   from 0.103 ms to 0.421 ms, 150 times
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=tmux  question=dsr  session=seen
+    round_trip_ms                0.272 ms   from 0.086 ms to 0.55 ms, 150 times
+    Each question is behind 32 KiB of output.
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=tmux  question=cursor  session=seen
+    round_trip_ms                0.206 ms   from 0.071 ms to 0.706 ms, 150 times
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=tmux  question=cursor  session=seen
+    round_trip_ms                0.271 ms   from 0.082 ms to 0.541 ms, 150 times
+    Each question is behind 32 KiB of output.
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=tmux  question=da1  session=seen
+    round_trip_ms                0.203 ms   from 0.09 ms to 0.899 ms, 150 times
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=tmux  question=da1  session=seen
+    round_trip_ms                0.271 ms   from 0.091 ms to 0.566 ms, 150 times
+    Each question is behind 32 KiB of output.
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux  mux=tmux  session=hidden
+    drain_ms                       731 ms   from 716 ms to 796 ms, 9 times
+    mux_cpu_ms                     2.15 s   from 2.08 s to 2.17 s, 3 times
+    mux_memory_bytes              7.3 MiB   from 7.22 MiB to 7.42 MiB, 3 times
+    throughput_bytes_per_s     6.54 MiB/s   from 6.01 MiB/s to 6.68 MiB/s, 9 times
+    Order drawn with the seed 195940.
+term.mux.latency  load=idle  mux=tmux  question=dsr  session=hidden
+    round_trip_ms                0.186 ms   from 0.081 ms to 3.17 ms, 150 times
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=tmux  question=dsr  session=hidden
+    round_trip_ms                0.105 ms   from 0.068 ms to 0.311 ms, 150 times
+    Each question is behind 32 KiB of output.
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=tmux  question=cursor  session=hidden
+    round_trip_ms                 0.18 ms   from 0.082 ms to 0.742 ms, 150 times
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=tmux  question=cursor  session=hidden
+    round_trip_ms                0.111 ms   from 0.068 ms to 0.573 ms, 150 times
+    Each question is behind 32 KiB of output.
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=tmux  question=da1  session=hidden
+    round_trip_ms                0.188 ms   from 0.075 ms to 1.44 ms, 150 times
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=tmux  question=da1  session=hidden
+    round_trip_ms                0.182 ms   from 0.072 ms to 0.557 ms, 150 times
+    Each question is behind 32 KiB of output.
+    TMUX is set: who answers is the multiplexer, and not the terminal.
+term.mux  mux=zellij  session=seen
+    drain_ms                       178 ms   from 133 ms to 228 ms, 9 times
+    mux_cpu_ms                     1.27 s   from 846 ms to 1.28 s, 3 times
+    mux_memory_bytes               49 MiB   from 49 MiB to 49.7 MiB, 3 times
+    outside_bytes                 648 KiB   from 603 KiB to 652 KiB, 3 times
+    throughput_bytes_per_s     26.9 MiB/s   from 21 MiB/s to 35.9 MiB/s, 9 times
+    Order drawn with the seed 195940.
+term.mux.latency  load=idle  mux=zellij  question=dsr  session=seen
+    round_trip_ms                0.254 ms   from 0.097 ms to 6.3 ms, 150 times
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=zellij  question=dsr  session=seen
+    round_trip_ms                 0.14 ms   from 0.063 ms to 1.69 ms, 150 times
+    Each question is behind 32 KiB of output.
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=zellij  question=cursor  session=seen
+    round_trip_ms                0.273 ms   from 0.048 ms to 9.69 ms, 150 times
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=zellij  question=cursor  session=seen
+    round_trip_ms                0.143 ms   from 0.061 ms to 2.81 ms, 150 times
+    Each question is behind 32 KiB of output.
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=zellij  question=da1  session=seen
+    round_trip_ms                0.265 ms   from 0.085 ms to 1.92 ms, 150 times
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=zellij  question=da1  session=seen
+    round_trip_ms                 0.14 ms   from 0.058 ms to 2.35 ms, 150 times
+    Each question is behind 32 KiB of output.
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux  mux=zellij  session=hidden
+    drain_ms                       210 ms   from 176 ms to 247 ms, 9 times
+    mux_cpu_ms                     1.39 s   from 1.26 s to 1.46 s, 3 times
+    mux_memory_bytes             36.9 MiB   from 36.5 MiB to 37.1 MiB, 3 times
+    throughput_bytes_per_s     22.8 MiB/s   from 19.4 MiB/s to 27.2 MiB/s, 9 times
+    Inside it had 50x50 and not 120x40, so it is not the same work as in the others.
+    Order drawn with the seed 195940.
+term.mux.latency  load=idle  mux=zellij  question=dsr  session=hidden
+    round_trip_ms                0.228 ms   from 0.068 ms to 0.838 ms, 150 times
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=zellij  question=dsr  session=hidden
+    round_trip_ms                0.139 ms   from 0.054 ms to 0.401 ms, 150 times
+    Each question is behind 32 KiB of output.
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=zellij  question=cursor  session=hidden
+    round_trip_ms                 0.24 ms   from 0.082 ms to 2.12 ms, 150 times
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=zellij  question=cursor  session=hidden
+    round_trip_ms                0.143 ms   from 0.062 ms to 1.37 ms, 150 times
+    Each question is behind 32 KiB of output.
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=idle  mux=zellij  question=da1  session=hidden
+    round_trip_ms                0.228 ms   from 0.089 ms to 0.705 ms, 150 times
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.
+term.mux.latency  load=busy  mux=zellij  question=da1  session=hidden
+    round_trip_ms                0.135 ms   from 0.046 ms to 0.762 ms, 150 times
+    Each question is behind 32 KiB of output.
+    ZELLIJ is set: who answers is the multiplexer, and not the terminal.

@@ -1,0 +1,25 @@
+term.keys  load=idle  terminal=ghostty  version=1.4.0
+    key_ms                        2.38 ms   from 1.31 ms to 82.5 ms, 30 times
+    Until our program had the key. It is not the time until somebody sees the letter: that needs a camera or a capture of the screen.
+    Order drawn with the seed 310867.
+term.keys  load=busy  terminal=ghostty  version=1.4.0
+    key_ms                          12 ms   from 2.66 ms to 20.1 ms, 29 times
+    failed 1 times: it did not come in 2 s
+    Until our program had the key. It is not the time until somebody sees the letter: that needs a camera or a capture of the screen.
+    Order drawn with the seed 310867.
+term.keys  load=idle  terminal=alacritty  version=0.17.0
+    key_ms                        1.32 ms   from 1.08 ms to 23.3 ms, 30 times
+    Until our program had the key. It is not the time until somebody sees the letter: that needs a camera or a capture of the screen.
+    Order drawn with the seed 310867.
+term.keys  load=busy  terminal=alacritty  version=0.17.0
+    key_ms                        6.34 ms   from 1.02 ms to 45.4 ms, 30 times
+    Until our program had the key. It is not the time until somebody sees the letter: that needs a camera or a capture of the screen.
+    Order drawn with the seed 310867.
+term.keys  load=idle  terminal=apple-terminal  version=2.15
+    key_ms                        1.52 ms   from 0.886 ms to 13.3 ms, 30 times
+    Until our program had the key. It is not the time until somebody sees the letter: that needs a camera or a capture of the screen.
+    Order drawn with the seed 310867.
+term.keys  load=busy  terminal=apple-terminal  version=2.15
+    key_ms                        20.8 ms   from 8.9 ms to 225 ms, 30 times
+    Until our program had the key. It is not the time until somebody sees the letter: that needs a camera or a capture of the screen.
+    Order drawn with the seed 310867.

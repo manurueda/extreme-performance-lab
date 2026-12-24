@@ -1,0 +1,213 @@
+term.windows  terminal=ghostty  version=1.4.0  way=pass  windows=1
+    all_ready_ms                   669 ms
+    all_throughput_bytes_per_s   47.5 MiB/s
+    cpu_ms                         488 ms
+    cpu_ratio                       53.9%
+    drain_ms                      59.6 ms   from 59 ms to 181 ms, 3 times
+    memory_after_bytes           67.3 MiB
+    memory_before_bytes          42.9 MiB
+    ready_ms                       669 ms
+    round_trip_ms                0.117 ms   from 0.069 ms to 0.59 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     80.2 MiB/s   from 26.4 MiB/s to 81 MiB/s, 3 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    Order drawn with the seed 96774.
+term.windows  terminal=rio  version=0.5.32  way=pass  windows=1
+    all_ready_ms                   1.01 s
+    all_throughput_bytes_per_s   87.9 MiB/s
+    cpu_ms                         145 ms
+    cpu_ratio                       29.7%
+    drain_ms                      52.4 ms   from 47.3 ms to 59.7 ms, 3 times
+    memory_after_bytes           44.3 MiB
+    memory_before_bytes          30.7 MiB
+    ready_ms                       1.01 s
+    round_trip_ms                0.134 ms   from 0.066 ms to 1.6 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     91.2 MiB/s   from 80.1 MiB/s to 101 MiB/s, 3 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    Order drawn with the seed 96774.
+term.windows  terminal=tern  version=0.0.1  way=pass  windows=1
+    all_ready_ms                   142 ms
+    all_throughput_bytes_per_s     83 MiB/s
+    cpu_ms                         202 ms
+    cpu_ratio                         39%
+    drain_ms                      52.8 ms   from 44.2 ms to 72.7 ms, 3 times
+    memory_after_bytes           46.3 MiB
+    memory_before_bytes            28 MiB
+    ready_ms                       142 ms
+    round_trip_ms                0.095 ms   from 0.05 ms to 3.59 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     90.5 MiB/s   from 65.8 MiB/s to 108 MiB/s, 3 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    Order drawn with the seed 96774.
+term.windows  terminal=alacritty  version=0.17.0  way=pass  windows=1
+    all_ready_ms                   1.59 s
+    all_throughput_bytes_per_s   25.6 MiB/s
+    cpu_ms                         648 ms
+    cpu_ratio                       38.5%
+    drain_ms                       117 ms   from 84.6 ms to 242 ms, 3 times
+    memory_after_bytes           72.3 MiB
+    memory_before_bytes          35.3 MiB
+    ready_ms                       1.59 s
+    round_trip_ms                 2.77 ms   from 0.097 ms to 11 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     40.8 MiB/s   from 19.7 MiB/s to 56.5 MiB/s, 3 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    All its windows are of one process, that opens them.
+    Order drawn with the seed 96774.
+term.windows  terminal=apple-terminal  version=2.15  way=pass  windows=1
+    all_ready_ms                   5.56 s
+    all_throughput_bytes_per_s   13.2 MiB/s
+    cpu_ms                         1.24 s
+    cpu_ratio                       38.1%
+    drain_ms                       347 ms   from 325 ms to 400 ms, 3 times
+    memory_after_bytes           91.8 MiB
+    memory_before_bytes          72.3 MiB
+    ready_ms                       5.56 s
+    round_trip_ms                0.349 ms   from 0.192 ms to 0.631 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     13.8 MiB/s   from 12 MiB/s to 14.7 MiB/s, 3 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    With the font that it has when nobody says one.
+    All its windows are of one process, that opens them.
+    Order drawn with the seed 96774.
+term.windows  terminal=ghostty  version=1.4.0  way=pass  windows=5
+    all_ready_ms                   2.09 s
+    all_throughput_bytes_per_s   24.5 MiB/s
+    cpu_ms                         6.67 s
+    cpu_ratio                       75.9%
+    drain_ms                       813 ms   from 172 ms to 1.6 s, 15 times
+    memory_after_bytes            299 MiB
+    memory_before_bytes           212 MiB
+    ready_ms                       1.21 s   from 420 ms to 2.09 s, 5 times
+    round_trip_ms                0.098 ms   from 0.06 ms to 1.01 ms, 50 times
+    terminal_processes                  5
+    throughput_bytes_per_s     5.88 MiB/s   from 3 MiB/s to 27.8 MiB/s, 15 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+term.windows  terminal=rio  version=0.5.32  way=pass  windows=5
+    all_ready_ms                   1.96 s
+    all_throughput_bytes_per_s    102 MiB/s
+    cpu_ms                          1.2 s
+    cpu_ratio                         57%
+    drain_ms                       148 ms   from 52.2 ms to 483 ms, 15 times
+    memory_after_bytes            221 MiB
+    memory_before_bytes           152 MiB
+    ready_ms                       1.28 s   from 587 ms to 1.96 s, 5 times
+    round_trip_ms                0.097 ms   from 0.064 ms to 15.2 ms, 50 times
+    terminal_processes                  5
+    throughput_bytes_per_s     32.4 MiB/s   from 9.9 MiB/s to 91.6 MiB/s, 15 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+term.windows  terminal=tern  version=0.0.1  way=pass  windows=5
+    all_ready_ms                    1.1 s
+    all_throughput_bytes_per_s   57.5 MiB/s
+    cpu_ms                         2.62 s
+    cpu_ratio                       69.9%
+    drain_ms                       247 ms   from 125 ms to 951 ms, 15 times
+    memory_after_bytes            179 MiB
+    memory_before_bytes           126 MiB
+    ready_ms                       530 ms   from 134 ms to 1.1 s, 5 times
+    round_trip_ms                0.056 ms   from 0.019 ms to 32.5 ms, 50 times
+    terminal_processes                  5
+    throughput_bytes_per_s     19.3 MiB/s   from 5.03 MiB/s to 38.2 MiB/s, 15 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+term.windows  terminal=alacritty  version=0.17.0  way=pass  windows=5
+    all_ready_ms                   848 ms
+    all_throughput_bytes_per_s   69.3 MiB/s
+    cpu_ms                         1.75 s
+    cpu_ratio                       56.3%
+    drain_ms                       259 ms   from 163 ms to 365 ms, 15 times
+    memory_after_bytes            286 MiB
+    memory_before_bytes           114 MiB
+    ready_ms                       614 ms   from 380 ms to 848 ms, 5 times
+    round_trip_ms                 64.6 ms   from 26.7 ms to 152 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     18.5 MiB/s   from 13.1 MiB/s to 29.4 MiB/s, 15 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    All its windows are of one process, that opens them.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+    Too much: an answer took 139 ms, and the limit is 100 ms.
+term.windows  terminal=apple-terminal  version=2.15  way=pass  windows=5
+    all_ready_ms                   4.28 s
+    all_throughput_bytes_per_s   25.6 MiB/s
+    cpu_ms                         3.58 s
+    cpu_ratio                       42.5%
+    drain_ms                       890 ms   from 709 ms to 1.04 s, 15 times
+    memory_after_bytes            111 MiB
+    memory_before_bytes            88 MiB
+    ready_ms                       4.01 s   from 3.5 s to 4.28 s, 5 times
+    round_trip_ms                 6.62 ms   from 0.358 ms to 64.5 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     5.37 MiB/s   from 4.61 MiB/s to 6.74 MiB/s, 15 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    With the font that it has when nobody says one.
+    All its windows are of one process, that opens them.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+term.windows  terminal=ghostty  version=1.4.0  way=pass  windows=10
+    failed 1 times: only 9 of 10 windows got to "ready" in 100 s
+    Each window has a process of its own, although a person can open several in one.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+    Too much: only 9 of 10 windows got to "ready" in 100 s.
+term.windows  terminal=rio  version=0.5.32  way=pass  windows=10
+    all_ready_ms                   3.88 s
+    all_throughput_bytes_per_s   85.5 MiB/s
+    cpu_ms                          3.1 s
+    cpu_ratio                       61.5%
+    drain_ms                       446 ms   from 67.1 ms to 1.01 s, 30 times
+    memory_after_bytes            476 MiB
+    memory_before_bytes           314 MiB
+    ready_ms                       1.98 s   from 406 ms to 3.88 s, 10 times
+    round_trip_ms                0.127 ms   from 0.081 ms to 1.04 ms, 50 times
+    terminal_processes                 10
+    throughput_bytes_per_s     10.8 MiB/s   from 4.73 MiB/s to 71.3 MiB/s, 30 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+term.windows  terminal=tern  version=0.0.1  way=pass  windows=10
+    all_ready_ms                   2.83 s
+    all_throughput_bytes_per_s   61.4 MiB/s
+    cpu_ms                         4.66 s
+    cpu_ratio                       66.6%
+    drain_ms                       539 ms   from 73.9 ms to 1.51 s, 30 times
+    memory_after_bytes            397 MiB
+    memory_before_bytes           232 MiB
+    ready_ms                       1.41 s   from 143 ms to 2.83 s, 10 times
+    round_trip_ms                0.071 ms   from 0.045 ms to 1.09 ms, 50 times
+    terminal_processes                 10
+    throughput_bytes_per_s     8.88 MiB/s   from 3.16 MiB/s to 64.6 MiB/s, 30 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Each window has a process of its own, although a person can open several in one.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.
+term.windows  terminal=apple-terminal  version=2.15  way=pass  windows=10
+    all_ready_ms                    4.2 s
+    all_throughput_bytes_per_s   32.5 MiB/s
+    cpu_ms                         5.64 s
+    cpu_ratio                       42.5%
+    drain_ms                       1.39 s   from 1.16 s to 1.65 s, 30 times
+    memory_after_bytes            141 MiB
+    memory_before_bytes           116 MiB
+    ready_ms                       4.18 s   from 2.42 s to 4.2 s, 10 times
+    round_trip_ms                 60.3 ms   from 0.778 ms to 97.8 ms, 50 times
+    terminal_processes                  1
+    throughput_bytes_per_s     3.43 MiB/s   from 2.89 MiB/s to 4.11 MiB/s, 30 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    With the font that it has when nobody says one.
+    All its windows are of one process, that opens them.
+    The windows lie on top of each other, and what is covered may be drawn less.
+    Order drawn with the seed 96774.

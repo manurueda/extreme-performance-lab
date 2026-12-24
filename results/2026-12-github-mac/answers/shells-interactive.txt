@@ -1,0 +1,81 @@
+term.shells  shell=no shell
+    max_rss_bytes                1.25 MiB   from 1.25 MiB to 1.25 MiB, 20 times
+    system_ms                    0.741 ms   from 0.567 ms to 1.31 ms, 20 times
+    user_ms                       0.86 ms   from 0.709 ms to 1.54 ms, 20 times
+    wall_ms                       2.08 ms   from 1.7 ms to 4 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=zsh -c true
+    max_rss_bytes                2.28 MiB   from 2.27 MiB to 2.28 MiB, 20 times
+    over_direct_ms                2.55 ms   from 0.49 ms to 4.68 ms, 20 times
+    system_ms                     1.67 ms   from 1.46 ms to 2.44 ms, 20 times
+    user_ms                       1.37 ms   from 1.24 ms to 1.91 ms, 20 times
+    wall_ms                       4.65 ms   from 4.17 ms to 6.38 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=zsh -f -c true
+    max_rss_bytes                2.28 MiB   from 2.28 MiB to 2.28 MiB, 20 times
+    over_direct_ms                2.58 ms   from 1.1 ms to 4.31 ms, 20 times
+    system_ms                     1.75 ms   from 1.45 ms to 2.68 ms, 20 times
+    user_ms                       1.36 ms   from 1.23 ms to 1.99 ms, 20 times
+    wall_ms                       4.79 ms   from 4.17 ms to 6.79 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=bash -c true
+    max_rss_bytes                1.84 MiB   from 1.84 MiB to 1.84 MiB, 20 times
+    over_direct_ms               0.607 ms   from -1.52 ms to 2 ms, 20 times
+    system_ms                     1.13 ms   from 0.856 ms to 1.7 ms, 20 times
+    user_ms                       1.01 ms   from 0.851 ms to 1.55 ms, 20 times
+    wall_ms                       2.72 ms   from 2.13 ms to 3.93 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=bash --noprofile --norc -c true
+    max_rss_bytes                1.84 MiB   from 1.84 MiB to 1.89 MiB, 20 times
+    over_direct_ms               0.708 ms   from -1.34 ms to 1.58 ms, 20 times
+    system_ms                     1.16 ms   from 0.953 ms to 1.67 ms, 20 times
+    user_ms                       1.02 ms   from 0.914 ms to 1.55 ms, 20 times
+    wall_ms                       2.74 ms   from 2.33 ms to 4.38 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=dash -c true
+    max_rss_bytes                1.31 MiB   from 1.31 MiB to 1.31 MiB, 20 times
+    over_direct_ms               0.442 ms   from -1.56 ms to 2.32 ms, 20 times
+    system_ms                     1.02 ms   from 0.912 ms to 2.36 ms, 20 times
+    user_ms                      0.905 ms   from 0.817 ms to 1.98 ms, 20 times
+    wall_ms                       2.46 ms   from 2.21 ms to 4.9 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=fish -c true
+    max_rss_bytes                5.42 MiB   from 5.38 MiB to 5.47 MiB, 20 times
+    over_direct_ms                5.54 ms   from 4.81 ms to 9.29 ms, 20 times
+    system_ms                      2.5 ms   from 2.16 ms to 4.53 ms, 20 times
+    user_ms                       3.46 ms   from 3.13 ms to 5.35 ms, 20 times
+    wall_ms                       7.64 ms   from 6.74 ms to 11.6 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=fish -N -c true
+    max_rss_bytes                4.33 MiB   from 4.3 MiB to 4.38 MiB, 20 times
+    over_direct_ms                4.47 ms   from 2.03 ms to 9.14 ms, 20 times
+    system_ms                     2.06 ms   from 1.71 ms to 4.34 ms, 20 times
+    user_ms                       2.69 ms   from 2.5 ms to 4.25 ms, 20 times
+    wall_ms                       6.36 ms   from 5.93 ms to 11.3 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=nu -c ignore
+    max_rss_bytes                22.4 MiB   from 22.4 MiB to 22.5 MiB, 20 times
+    over_direct_ms                11.3 ms   from 9.83 ms to 15.1 ms, 20 times
+    system_ms                     3.66 ms   from 2.99 ms to 6.06 ms, 20 times
+    user_ms                          9 ms   from 8.16 ms to 11.8 ms, 20 times
+    wall_ms                       13.7 ms   from 12.1 ms to 17.9 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=nu -n -c ignore
+    max_rss_bytes                22.2 MiB   from 22.2 MiB to 22.2 MiB, 20 times
+    over_direct_ms                11.1 ms   from 9.42 ms to 17.9 ms, 20 times
+    system_ms                     3.72 ms   from 2.8 ms to 6.48 ms, 20 times
+    user_ms                       8.75 ms   from 7.7 ms to 13.7 ms, 20 times
+    wall_ms                       13.3 ms   from 11.6 ms to 20.7 ms, 20 times
+    Order drawn with the seed 436270.
+term.shells  shell=zsh -i -c exit 0
+    wall_ms                       20.2 ms   from 15.9 ms to 43 ms, 20 times
+    In a terminal of ours, with your configuration. The first prompt is not drawn.
+    Order drawn with the seed 436270.
+term.shells  shell=bash -i -c exit 0
+    wall_ms                       25.4 ms   from 21.9 ms to 42.4 ms, 20 times
+    In a terminal of ours, with your configuration. The first prompt is not drawn.
+    Order drawn with the seed 436270.
+term.shells  shell=fish -i -c exit 0
+    wall_ms                       16.2 ms   from 14.4 ms to 25.2 ms, 20 times
+    In a terminal of ours, with your configuration. The first prompt is not drawn.
+    Order drawn with the seed 436270.

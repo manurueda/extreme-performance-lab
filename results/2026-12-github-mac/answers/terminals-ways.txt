@@ -1,0 +1,112 @@
+term.terminals  terminal=ghostty  version=1.4.0  way=pass
+    cpu_ms                         482 ms   from 451 ms to 513 ms, 2 times
+    drain_ms                      94.9 ms   from 72.3 ms to 97.6 ms, 6 times
+    memory_after_bytes             76 MiB   from 74 MiB to 78 MiB, 2 times
+    memory_before_bytes          42.9 MiB   from 41 MiB to 44.8 MiB, 2 times
+    start_ms                       580 ms   from 561 ms to 598 ms, 2 times
+    throughput_bytes_per_s     50.2 MiB/s   from 48.8 MiB/s to 65.9 MiB/s, 6 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 116333. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.193 ms   from 0.094 ms to 0.694 ms, 100 times
+term.terminals.latency  load=busy  question=dsr  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.231 ms   from 0.043 ms to 0.682 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.208 ms   from 0.098 ms to 2.74 ms, 100 times
+term.terminals.latency  load=busy  question=cursor  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.286 ms   from 0.038 ms to 2.58 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.194 ms   from 0.087 ms to 1.74 ms, 100 times
+term.terminals.latency  load=busy  question=da1  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.218 ms   from 0.046 ms to 2.55 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=ghostty  version=1.4.0  way=render
+    cpu_ms                         221 ms   from 204 ms to 237 ms, 2 times
+    drain_ms                       208 ms   from 181 ms to 222 ms, 6 times
+    memory_after_bytes           75.2 MiB   from 74.1 MiB to 76.2 MiB, 2 times
+    memory_before_bytes          41.8 MiB   from 40.7 MiB to 42.9 MiB, 2 times
+    renderer_cpu_ms                486 ms   from 462 ms to 510 ms, 2 times
+    renderer_memory_bytes        5.18 MiB   from 5.16 MiB to 5.2 MiB, 2 times
+    start_ms                       475 ms   from 466 ms to 485 ms, 2 times
+    throughput_bytes_per_s       23 MiB/s   from 21.5 MiB/s to 26.4 MiB/s, 6 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 116333. That it has read it is not that it drew it.
+    Through our renderer, that draws 60 times a second at most. Its processor and its memory are apart.
+term.terminals.latency  load=idle  question=dsr  terminal=ghostty  version=1.4.0  way=render
+    round_trip_ms                0.108 ms   from 0.035 ms to 1.54 ms, 100 times
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=busy  question=dsr  terminal=ghostty  version=1.4.0  way=render
+    round_trip_ms                0.072 ms   from 0.032 ms to 0.228 ms, 100 times
+    Each question is behind 32 KiB of output.
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=idle  question=cursor  terminal=ghostty  version=1.4.0  way=render
+    round_trip_ms                0.115 ms   from 0.055 ms to 0.742 ms, 100 times
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=busy  question=cursor  terminal=ghostty  version=1.4.0  way=render
+    round_trip_ms                0.076 ms   from 0.037 ms to 0.133 ms, 100 times
+    Each question is behind 32 KiB of output.
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=idle  question=da1  terminal=ghostty  version=1.4.0  way=render
+    round_trip_ms                0.285 ms   from 0.159 ms to 1.03 ms, 100 times
+term.terminals.latency  load=busy  question=da1  terminal=ghostty  version=1.4.0  way=render
+    round_trip_ms                 0.28 ms   from 0.134 ms to 1.8 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=apple-terminal  version=2.15  way=pass
+    cpu_ms                         1.22 s   from 1.14 s to 1.3 s, 2 times
+    drain_ms                       334 ms   from 248 ms to 428 ms, 6 times
+    memory_after_bytes           64.5 MiB   from 46 MiB to 83 MiB, 2 times
+    memory_before_bytes          52.7 MiB   from 34.4 MiB to 71 MiB, 2 times
+    start_ms                       3.63 s   from 2.97 s to 4.3 s, 2 times
+    throughput_bytes_per_s     14.3 MiB/s   from 11.2 MiB/s to 19.3 MiB/s, 6 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 116333. That it has read it is not that it drew it.
+    With the font that it has when nobody says one.
+term.terminals.latency  load=idle  question=dsr  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.412 ms   from 0.213 ms to 7.7 ms, 100 times
+term.terminals.latency  load=busy  question=dsr  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.374 ms   from 0.157 ms to 8.85 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.411 ms   from 0.195 ms to 6.66 ms, 100 times
+term.terminals.latency  load=busy  question=cursor  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                 0.41 ms   from 0.135 ms to 11.5 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.416 ms   from 0.205 ms to 5.21 ms, 100 times
+term.terminals.latency  load=busy  question=da1  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.395 ms   from 0.162 ms to 10.8 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=apple-terminal  version=2.15  way=render
+    cpu_ms                         247 ms   from 188 ms to 306 ms, 2 times
+    drain_ms                       163 ms   from 153 ms to 200 ms, 6 times
+    memory_after_bytes           58.4 MiB   from 40.6 MiB to 76.1 MiB, 2 times
+    memory_before_bytes          54.7 MiB   from 37.8 MiB to 71.7 MiB, 2 times
+    renderer_cpu_ms                345 ms   from 317 ms to 373 ms, 2 times
+    renderer_memory_bytes        5.95 MiB   from 5.75 MiB to 6.16 MiB, 2 times
+    start_ms                       3.19 s   from 2.64 s to 3.73 s, 2 times
+    throughput_bytes_per_s     29.3 MiB/s   from 23.9 MiB/s to 31.1 MiB/s, 6 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 116333. That it has read it is not that it drew it.
+    With the font that it has when nobody says one.
+    Through our renderer, that draws 60 times a second at most. Its processor and its memory are apart.
+term.terminals.latency  load=idle  question=dsr  terminal=apple-terminal  version=2.15  way=render
+    round_trip_ms                0.088 ms   from 0.026 ms to 0.286 ms, 100 times
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=busy  question=dsr  terminal=apple-terminal  version=2.15  way=render
+    round_trip_ms                0.067 ms   from 0.03 ms to 0.155 ms, 100 times
+    Each question is behind 32 KiB of output.
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=idle  question=cursor  terminal=apple-terminal  version=2.15  way=render
+    round_trip_ms                0.089 ms   from 0.041 ms to 0.26 ms, 100 times
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=busy  question=cursor  terminal=apple-terminal  version=2.15  way=render
+    round_trip_ms                 0.07 ms   from 0.03 ms to 0.147 ms, 100 times
+    Each question is behind 32 KiB of output.
+    Our renderer answers this question, and not the terminal.
+term.terminals.latency  load=idle  question=da1  terminal=apple-terminal  version=2.15  way=render
+    round_trip_ms                0.456 ms   from 0.164 ms to 8.51 ms, 100 times
+term.terminals.latency  load=busy  question=da1  terminal=apple-terminal  version=2.15  way=render
+    round_trip_ms                0.481 ms   from 0.238 ms to 5.31 ms, 100 times
+    Each question is behind 32 KiB of output.

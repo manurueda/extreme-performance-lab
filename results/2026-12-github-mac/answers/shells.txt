@@ -1,0 +1,69 @@
+term.shells  shell=no shell
+    max_rss_bytes                1.25 MiB   from 1.25 MiB to 1.25 MiB, 50 times
+    system_ms                    0.829 ms   from 0.56 ms to 1.68 ms, 50 times
+    user_ms                      0.915 ms   from 0.669 ms to 1.38 ms, 50 times
+    wall_ms                       2.29 ms   from 1.62 ms to 3.75 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=zsh -c true
+    max_rss_bytes                2.28 MiB   from 2.27 MiB to 2.28 MiB, 50 times
+    over_direct_ms                2.62 ms   from 1.4 ms to 6.78 ms, 50 times
+    system_ms                     1.85 ms   from 1.33 ms to 4.55 ms, 50 times
+    user_ms                       1.43 ms   from 1.13 ms to 2.65 ms, 50 times
+    wall_ms                       5.06 ms   from 3.77 ms to 9.44 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=zsh -f -c true
+    max_rss_bytes                2.28 MiB   from 2.27 MiB to 2.28 MiB, 50 times
+    over_direct_ms                2.59 ms   from 1.27 ms to 6.13 ms, 50 times
+    system_ms                     1.77 ms   from 1.44 ms to 3.5 ms, 50 times
+    user_ms                       1.41 ms   from 1.18 ms to 2.33 ms, 50 times
+    wall_ms                       4.89 ms   from 4.05 ms to 9.88 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=bash -c true
+    max_rss_bytes                1.84 MiB   from 1.84 MiB to 1.84 MiB, 50 times
+    over_direct_ms               0.489 ms   from -0.75 ms to 1.99 ms, 50 times
+    system_ms                     1.17 ms   from 0.828 ms to 2.45 ms, 50 times
+    user_ms                       1.07 ms   from 0.821 ms to 1.5 ms, 50 times
+    wall_ms                       2.77 ms   from 2.03 ms to 4.86 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=bash --noprofile --norc -c true
+    max_rss_bytes                1.84 MiB   from 1.84 MiB to 1.89 MiB, 50 times
+    over_direct_ms               0.557 ms   from -0.475 ms to 2.68 ms, 50 times
+    system_ms                     1.22 ms   from 0.86 ms to 2.39 ms, 50 times
+    user_ms                       1.09 ms   from 0.817 ms to 2.11 ms, 50 times
+    wall_ms                       2.94 ms   from 2.06 ms to 5.43 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=dash -c true
+    max_rss_bytes                1.31 MiB   from 1.31 MiB to 1.31 MiB, 50 times
+    over_direct_ms               0.444 ms   from -0.857 ms to 3.14 ms, 50 times
+    system_ms                     1.16 ms   from 0.852 ms to 1.98 ms, 50 times
+    user_ms                       1.01 ms   from 0.743 ms to 1.93 ms, 50 times
+    wall_ms                       2.79 ms   from 1.97 ms to 6.63 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=fish -c true
+    max_rss_bytes                5.44 MiB   from 5.39 MiB to 5.53 MiB, 50 times
+    over_direct_ms                5.87 ms   from 4.38 ms to 9.63 ms, 50 times
+    system_ms                      2.7 ms   from 1.95 ms to 4.67 ms, 50 times
+    user_ms                       3.77 ms   from 3.05 ms to 5.11 ms, 50 times
+    wall_ms                       8.18 ms   from 6.32 ms to 12.6 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=fish -N -c true
+    max_rss_bytes                4.33 MiB   from 4.3 MiB to 4.38 MiB, 50 times
+    over_direct_ms                4.51 ms   from 3.72 ms to 8.07 ms, 50 times
+    system_ms                     2.17 ms   from 1.67 ms to 3.8 ms, 50 times
+    user_ms                       2.95 ms   from 2.45 ms to 4.48 ms, 50 times
+    wall_ms                        6.9 ms   from 5.47 ms to 10.9 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=nu -c ignore
+    max_rss_bytes                22.4 MiB   from 22.4 MiB to 22.5 MiB, 50 times
+    over_direct_ms                12.2 ms   from 9.12 ms to 17.2 ms, 50 times
+    system_ms                     3.79 ms   from 2.79 ms to 6.04 ms, 50 times
+    user_ms                       9.75 ms   from 7.76 ms to 13.1 ms, 50 times
+    wall_ms                       14.6 ms   from 11.3 ms to 20 ms, 50 times
+    Order drawn with the seed 455572.
+term.shells  shell=nu -n -c ignore
+    max_rss_bytes                22.2 MiB   from 22.1 MiB to 22.3 MiB, 50 times
+    over_direct_ms                11.3 ms   from 9.27 ms to 17.8 ms, 50 times
+    system_ms                     3.64 ms   from 2.9 ms to 6 ms, 50 times
+    user_ms                       9.02 ms   from 7.54 ms to 13.3 ms, 50 times
+    wall_ms                       13.8 ms   from 11.3 ms to 20.7 ms, 50 times
+    Order drawn with the seed 455572.

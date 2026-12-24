@@ -1,0 +1,17 @@
+cpu                          34.1%
+cpu_efficiency               unknown
+cpu_performance              unknown
+disk_free_bytes              93.3 GiB
+disk_read_bytes              5.72 GiB
+disk_written_bytes           5.72 GiB
+gpu                          unknown
+load_1m                      22.5
+memory_available_bytes       3.33 GiB
+memory_compressed_bytes      378 MiB
+memory_pressure              normal
+memory_used_bytes            3.67 GiB
+on_battery                   false
+power_w                      unknown
+swap_used_bytes              0 B
+temperature_c                unknown
+thermal                      nominal

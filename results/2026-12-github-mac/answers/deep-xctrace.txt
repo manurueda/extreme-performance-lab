@@ -1,0 +1,5 @@
+{"v":1,"probe":"host.deep","labels":{"power":"ac","profile":"~/look/xctrace/time.trace","with":"xctrace"},"metrics":{"max_rss_bytes":{"unit":"bytes","samples":[532774912.0]},"system_ms":{"unit":"ms","samples":[4840.12]},"user_ms":{"unit":"ms","samples":[17683.586]},"wall_ms":{"unit":"ms","samples":[42868.685375]}},"notes":["Without root there is nothing of powermetrics","The times have those of the profiler inside"]}
+total 0
+drwxr-xr-x   3 runner  staff   96 Dec 24 22:45 .
+drwxr-xr-x   6 runner  staff  192 Dec 24 22:45 ..
+drwxr-xr-x  10 runner  staff  320 Dec 24 22:45 time.trace

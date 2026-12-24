@@ -1,0 +1,63 @@
+term.scale  terminals=1
+    cpu_ratio                        0.1%
+    late_ms_p95                   3.28 ms
+    programs_memory_bytes        2.19 MiB
+    ready_ms                      15.1 ms
+    round_trip_ms_p50            0.059 ms
+    start_ms                       6.4 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.
+term.scale  terminals=2
+    cpu_ratio                        0.2%
+    late_ms_p95                   9.13 ms   from 8.8 ms to 9.46 ms, 2 times
+    programs_memory_bytes        4.52 MiB
+    ready_ms                      21.5 ms   from 20.3 ms to 22.8 ms, 2 times
+    round_trip_ms_p50            0.061 ms   from 0.055 ms to 0.067 ms, 2 times
+    start_ms                        13 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.
+term.scale  terminals=5
+    cpu_ratio                        0.4%
+    late_ms_p95                   9.02 ms   from 6.67 ms to 9.2 ms, 5 times
+    programs_memory_bytes        11.6 MiB
+    ready_ms                      39.5 ms   from 39.5 ms to 47.4 ms, 5 times
+    round_trip_ms_p50            0.061 ms   from 0.057 ms to 0.063 ms, 5 times
+    start_ms                        39 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.
+term.scale  terminals=10
+    cpu_ratio                        0.7%
+    late_ms_p95                   7.86 ms   from 4.84 ms to 10.2 ms, 10 times
+    programs_memory_bytes        22.9 MiB
+    ready_ms                      66.2 ms   from 66.1 ms to 74.4 ms, 10 times
+    round_trip_ms_p50            0.057 ms   from 0.046 ms to 0.061 ms, 10 times
+    start_ms                      62.8 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.
+term.scale  terminals=25
+    cpu_ratio                        1.5%
+    late_ms_p95                   6.86 ms   from 5.56 ms to 8.53 ms, 25 times
+    programs_memory_bytes        57.5 MiB
+    ready_ms                       126 ms   from 126 ms to 131 ms, 25 times
+    round_trip_ms_p50            0.064 ms   from 0.052 ms to 0.085 ms, 25 times
+    start_ms                       124 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.
+term.scale  terminals=50
+    cpu_ratio                        2.7%
+    late_ms_p95                    5.3 ms   from 4.22 ms to 8.29 ms, 50 times
+    programs_memory_bytes         115 MiB
+    ready_ms                       249 ms   from 249 ms to 257 ms, 50 times
+    round_trip_ms_p50            0.099 ms   from 0.079 ms to 0.149 ms, 50 times
+    start_ms                       247 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.
+term.scale  terminals=100
+    cpu_ratio                        4.7%
+    late_ms_p95                   4.36 ms   from 3.37 ms to 9.03 ms, 100 times
+    programs_memory_bytes         230 MiB
+    ready_ms                       541 ms   from 541 ms to 544 ms, 100 times
+    round_trip_ms_p50            0.167 ms   from 0.091 ms to 0.24 ms, 100 times
+    start_ms                       535 ms
+    The processor is what these programs and we used of all its cores.
+    Synthetic sessions in hidden terminals. They are not agents.

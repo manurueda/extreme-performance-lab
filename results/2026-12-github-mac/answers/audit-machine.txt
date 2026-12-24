@@ -1,0 +1,94 @@
+Before measuring here
+  it is busy: 19.7 programs want a processor, and it has 3
+
+Machine
+  what                    is
+  battery percent         unknown
+  free bytes              93.3 GiB
+  memory available bytes  2.75 GiB
+  swap used bytes         0 B
+
+Machine: background
+  what  is
+  1     cpu_percent: 14.8, name: siriactionsd, processes: 1, rss_bytes: 79.4 MiB
+  2     cpu_percent: 9, name: com.apple.CoreSimulator.CoreSimulatorService, processes: 1, rss_bytes: 39 MiB
+  3     cpu_percent: 6.7, name: Runner.Worker, processes: 1, rss_bytes: 104 MiB
+  4     cpu_percent: 3.2, name: simdiskimaged, processes: 1, rss_bytes: 36.2 MiB
+  5     cpu_percent: 2.6, name: tccd, processes: 2, rss_bytes: 35.1 MiB
+  6     cpu_percent: 2.5, name: SimulatorTrampoline, processes: 1, rss_bytes: 34 MiB
+  7     cpu_percent: 2.3, name: WindowManager, processes: 1, rss_bytes: 27.3 MiB
+  8     cpu_percent: 2.1, name: corespotlightd, processes: 1, rss_bytes: 92 MiB
+  9     cpu_percent: 2, name: linkd, processes: 1, rss_bytes: 36.8 MiB
+  10    cpu_percent: 1.9, name: launchd, processes: 1, rss_bytes: 22 MiB
+  11    cpu_percent: 1.5, name: Finder, processes: 1, rss_bytes: 45.4 MiB
+  12    cpu_percent: 1.4, name: diskimagesiod, processes: 12, rss_bytes: 392 MiB
+  13    cpu_percent: 1.2, name: mds, processes: 1, rss_bytes: 59.5 MiB
+  14    cpu_percent: 1.1, name: cfprefsd, processes: 3, rss_bytes: 23.7 MiB
+  15    cpu_percent: 1, name: trustd, processes: 4, rss_bytes: 68.2 MiB
+
+Machine: drives
+  what  is
+  1     connection: unknown, model: unknown, place: Internal, solid: true
+
+Machine: environment
+  what               is
+  arch               aarch64
+  claude             unknown
+  cpu                Apple M1 (Virtual)
+  efficiency_cores   unknown
+  host               h-addff23d268393f2
+  lab                0.1.0
+  load_1m            19.7
+  memory_bytes       7 GiB
+  memory_pressure    normal
+  network            ethernet
+  os                 macOS 26.7.3 (25G342)
+  performance_cores  3
+  power              ac
+  power_mode         unknown
+  program            unknown
+  site               unknown
+  thermal            nominal
+  tools              cargo: 1.100.1, clang: 21.0.0, cmake: 4.5.1, gh: 2.107.0, git: 2.56.1, java: 21.0.13.1, jq: 1.8.2, make: 3.81, ninja: 1.13.2, node: 24.24.0, npm: 11.21.3, python3: 3.15.3, rustc: 1.100.1, rustup: 1.29.3, swift: 6.3.3, tmux: 3.8a, xcodebuild: 26.6, zellij: 0.46.1
+
+Machine: limits
+  what         is
+  open_files   10,240
+  processes    1,333
+  stack_bytes  7.98 MiB
+
+Machine: network
+  what            is
+  default_routes  ethernet
+  interfaces      en0: kind: ethernet, v4: true, v6: false
+  name_servers    the local network
+  proxies         none
+  through         ethernet
+
+Machine: shell
+  what           is
+  login          /bin/bash
+  startup_files  /etc/bashrc: 265, /etc/profile: 189, /etc/zprofile: 304, /etc/zshrc: 3,191, ~/.bash_profile: 100, ~/.bashrc: 3,038
+  version        3.2.57
+
+Machine: spotlight
+  what         is
+  cpu_percent  1.6
+  volumes_off  0
+  volumes_on   3
+
+Machine: terminal
+  what  is
+  LANG  en_US.UTF-8
+
+Machine: tool places
+  what     is
+  git      /opt/homebrew/bin/git
+  node     /opt/homebrew/bin/node
+  python3  /opt/homebrew/bin/python3
+  rustc    /opt/homebrew/opt/rustup/bin/rustc
+
+Machine: volumes
+  what  is
+  1     at: /, free_bytes: 93.3 GiB, total_bytes: 320 GiB
+  2     at: /System/Volumes/Data, free_bytes: 93.3 GiB, total_bytes: 320 GiB

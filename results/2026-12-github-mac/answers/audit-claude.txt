@@ -1,0 +1,56 @@
+Claude Code
+  project: ~/work/extreme-performance-lab/extreme-performance-lab
+  checked against the documentation of 2.1.358
+  it is not in the PATH
+
+Model
+  model: unknown: nobody says it, so it is the one of the account
+  effort: unknown: nobody says it, and it depends on the model
+  fast mode: off, nobody turns it on
+
+Files with settings, from the one that wins
+  from     keys  file                                                          state
+  managed  0     ~/.claude/remote-settings.json                                not there
+  managed  0     /Library/Managed Preferences/runner/com.anthropic.claudecode.plist  not there
+  managed  0     /Library/Managed Preferences/com.anthropic.claudecode.plist   not there
+  managed  0     /Library/Application Support/ClaudeCode/managed-settings.json  not there
+  local    0     ./.claude/settings.local.json                                 not there
+  project  0     ./.claude/settings.json                                       not there
+  user     0     ~/.claude/settings.json                                       not there
+
+Settings that count
+  none
+
+Permissions
+  mode: default
+  0 more folders to work in
+
+Instructions, in the order in which Claude gets them
+  none
+
+Skills and commands
+  none
+
+Agents
+  none
+
+Hooks
+  none
+
+Plugins
+  none
+
+MCP servers
+  none
+
+What skills and plugins need
+  none
+
+Tools of Claude Code itself
+  unknown: no record of this lab has them: a session with `cc-profiler run`, or an experiment of `cc-bench`, writes them down
+
+Output styles
+  none
+
+Problems
+  none

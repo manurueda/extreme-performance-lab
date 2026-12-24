@@ -1,0 +1,5 @@
+{"v":1,"probe":"host.deep","labels":{"power":"ac","profile":"~/look/samply/samply.json.gz","with":"samply"},"metrics":{"max_rss_bytes":{"unit":"bytes","samples":[17367040.0]},"system_ms":{"unit":"ms","samples":[339.03299999999996]},"user_ms":{"unit":"ms","samples":[6182.147]},"wall_ms":{"unit":"ms","samples":[7619.587583]}},"notes":["Without root there is nothing of powermetrics","The times have those of the profiler inside"]}
+total 40
+drwxr-xr-x  3 runner  staff     96 Dec 24 22:45 .
+drwxr-xr-x  5 runner  staff    160 Dec 24 22:45 ..
+-rw-r--r--  1 runner  staff  20227 Dec 24 22:45 samply.json.gz

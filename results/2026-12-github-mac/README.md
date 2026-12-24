@@ -1,12 +1,12 @@
 # December 2026, virtual Macs of GitHub
 
-On 24 December 2026 we asked each program of the lab what only a Mac can answer, three times, on three machines, and read what it said. **These are virtual machines, with three processors of an M1 that they share with others.** They show that a program works on a Mac, and say little about how fast a real one is. From one machine to the next the same thing took up to twice as long, so compare only what is of the same one, in the same column.
+On 24 December 2026 we asked each program of the lab what only a Mac can answer, three times, on three machines, and read what it said. A fourth one was asked only about many windows. **These are virtual machines, with three processors of an M1 that they share with others.** They show that a program works on a Mac, and say little about how fast a real one is. From one machine to the next the same thing took up to twice as long, so compare only what is of the same one, in the same column.
 
 No model took part in any of this, and **nothing here is an "adopt"**.
 
 ## What it says
 
-- **A clone of files on APFS takes no room.** A repository of 1,332 files was there again with 0 bytes more. A copy took 24.1 MiB, a worktree of Git 18.1 MiB, and one with a single folder 4.2 MiB.
+- **A clone of files on APFS takes no room.** A repository of 1,382 files was there again with 0 bytes more. A copy took 25.9 MiB, a worktree of Git 18.8 MiB, and one with a single folder 4.2 MiB.
 - **The lowest priorities wait even when nobody else works.** What took 176 ms with the default one took from 160 ms to 2.36 s with `background`, and up to 9.14 s with `taskpolicy -b`. With all the processors busy it was not done after 30 s on either machine where we asked, and we stopped there. So a build that is sent there so that it does not disturb may not end for a long time.
 - **Being sure that something is written costs more than `fsync` says.** On a Mac it hands the data to the disk, and only `F_FULLFSYNC` makes the disk write what it still has in its own memory. That took from 8 to 13 times as long as writing without either, and `fsync` twice.
 - **tmux takes the same output about six times slower** than no multiplexer, and Zellij 1.5 times. On Linux it was eight times, and Zellij nothing.
@@ -14,6 +14,7 @@ No model took part in any of this, and **nothing here is an "adopt"**.
 - **The graphics processor loses with a search of text**, against a single processor too, and moving the text there makes it three or four times slower. This one is virtual, so ask yours: `cc-host probe gpu`.
 - **Spotlight takes long to see new files.** After 20 seconds it had from 1,284 to 2,530 of 3,000, and was still working.
 - **GitHub does not take back its own TLS tickets**: none of 20 on each machine. `cc-net` says that, and does not call it a fast connection.
+- **Where all the windows are of one process, that one answers later.** With five windows that write, a question to Alacritty took 64.6 ms, and with ten the Terminal of Apple took 60.3 ms. Rio, Ghostty and Tern have a process for each window here and answered in about 0.1 ms, with more memory: 476 MiB for ten windows of Rio, and 141 MiB for ten of the Terminal of Apple. Somebody who opens several windows of Ghostty or Rio has one process too, so that is not what they would see.
 - **A key comes to the program in 1 to 3 ms** in the three terminals that we asked, and in 6 to 21 ms while the terminal has a lot to read.
 
 ## The terminals
@@ -39,18 +40,28 @@ Our light renderer draws 60 times a second at most, so the terminal has less to 
 | Terminal of Apple | 334 ms | 163 ms | 1.22 s | 247 ms | 345 ms |
 <!-- /ways -->
 
-Several windows at once, all writing the same at the same moment. They lie on top of each other:
+Several windows at once, all writing the same at the same moment. They lie on top of each other. Of ten windows of Ghostty one never came in 100 seconds, and we do not know why:
 
 <!-- windows -->
 | Terminal and windows | Until all are there | All together read, for each second | A question answered meanwhile | Memory of all | Processes |
 |---|---:|---:|---:|---:|---:|
-| Ghostty, 1 | 422 ms | 52.2 MiB/s | 0.186 ms | 69.3 MiB | 1 |
-| Ghostty, 5 | 3.23 s | 19.6 MiB/s | 0.185 ms | 277 MiB | 5 |
-| Alacritty, 1 | 587 ms | 43.8 MiB/s | 0.217 ms | 72.2 MiB | 1 |
-| Alacritty, 5 | it did not get there | it did not get there | it did not get there | it did not get there | it did not get there |
-| Terminal of Apple, 1 | 4.45 s | 16.8 MiB/s | 0.333 ms | 80.3 MiB | 1 |
-| Terminal of Apple, 5 | it did not get there | it did not get there | it did not get there | it did not get there | it did not get there |
+| Rio, 1 | 1.01 s | 87.9 MiB/s | 0.134 ms | 44.3 MiB | 1 |
+| Rio, 5 | 1.96 s | 102 MiB/s | 0.097 ms | 221 MiB | 5 |
+| Rio, 10 | 3.88 s | 85.5 MiB/s | 0.127 ms | 476 MiB | 10 |
+| Ghostty, 1 | 669 ms | 47.5 MiB/s | 0.117 ms | 67.3 MiB | 1 |
+| Ghostty, 5 | 2.09 s | 24.5 MiB/s | 0.098 ms | 299 MiB | 5 |
+| Ghostty, 10 | it was too much | – | – | – | – |
+| Alacritty, 1 | 1.59 s | 25.6 MiB/s | 2.77 ms | 72.3 MiB | 1 |
+| Alacritty, 5 | 848 ms | 69.3 MiB/s | 64.6 ms | 286 MiB | 1 |
+| Tern, 1 | 142 ms | 83 MiB/s | 0.095 ms | 46.3 MiB | 1 |
+| Tern, 5 | 1.1 s | 57.5 MiB/s | 0.056 ms | 179 MiB | 5 |
+| Tern, 10 | 2.83 s | 61.4 MiB/s | 0.071 ms | 397 MiB | 10 |
+| Terminal of Apple, 1 | 5.56 s | 13.2 MiB/s | 0.349 ms | 91.8 MiB | 1 |
+| Terminal of Apple, 5 | 4.28 s | 25.6 MiB/s | 6.62 ms | 111 MiB | 1 |
+| Terminal of Apple, 10 | 4.2 s | 32.5 MiB/s | 60.3 ms | 141 MiB | 1 |
 <!-- /windows -->
+
+![Many windows of the Terminal of Apple on top of each other, with the invented output of a session](windows.jpg)
 
 A key, from when the system has it until our program has it. That is not yet a letter that somebody sees:
 
@@ -111,12 +122,20 @@ A key, from when the system has it until our program has it. That is not yet a l
 
 ## What it found wrong
 
-Four faults of ours that no test on Linux could see. All of them are corrected:
+Faults of ours that no test on Linux could see. All of them are corrected:
 
 - `cc-disk probe search` never knew whether Spotlight was on, because it asked about a folder and not about its volume.
 - `cc-host probe qos` could take more than an hour, because on a busy Mac the lowest priorities hardly get a processor.
 - `cc-host probe deep --with xctrace` found no program that was only in the PATH.
+- `cc-term probe terminals --windows` failed with Alacritty, which sometimes hangs up on a Mac when somebody asks it for one more window. Now it asks again.
+- It started a copy of the Terminal of Apple for each window, and of five copies two ended with an error. Now there is one, with all the windows.
 - `cc-term probe shells --interactive` took a shell for a failure if somebody's configuration ended with a condition that was not true.
+
+## What is in here
+
+[`answers/`](answers) has what each program said on the third machine, and on the fourth about many windows, as it came. The tables come from [`mac-table.py`](../../.github/mac-table.py), which copies and works nothing out.
+
+To do it again, start [`mac-look.yml`](../../.github/workflows/mac-look.yml) by hand, or push to a branch `try/NAME+look`. It takes about half an hour. It is what a person reads, and no test: [`mac.yml`](../../.github/workflows/mac.yml) runs those.
 
 ## What a virtual Mac does not know
 

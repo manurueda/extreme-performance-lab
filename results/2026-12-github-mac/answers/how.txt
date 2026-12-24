@@ -1,0 +1,2 @@
+ipv4: ethernet (en0), to 192.168.64.1
+ipv6: unknown: there is no default route
