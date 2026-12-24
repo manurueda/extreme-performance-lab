@@ -1,0 +1,169 @@
+# December 2026, Linux machines of GitHub
+
+Everything in the lab that costs no money and asks no real provider, measured on 24 December 2026. **These are virtual machines with four processors that others share, and they have Linux.** They say in which order things are there. They say nothing about a Mac, and nothing about how long a task takes with a real model: no model took part in any of this.
+
+The words of the verdicts are those of `cc-report`. *Reject* means that something it needs is shown to be missing, which here is always that it is 5 % better than the first arm. In the experiments that only ask how something grows, that is what anybody expects. *Not enough to tell* means that something is still open. **Nothing here is an "adopt".**
+
+## What it says
+
+- **Nearly all the "not enough to tell" are about failures, and not about time.** An arm that is several times faster stays there because so few runs without a failure, and even 100, do not show that it fails less than 5 % more often. The file of each experiment says how many runs that takes.
+- **Fewer jobs for each build did not help.** With 1, 2, 4 and 8 builds at once, 4 jobs gave 1.00x [0.97x to 1.04x] and 2 jobs 0.97x [0.91x to 1.00x] as many builds a second. The machine has four processors, so "4 jobs" is what Cargo does there anyway, and EXP-B08 compares two equal things. Only a larger machine can answer those two.
+- **One jobserver for four builds** was 1.13x [1.10x to 1.15x] as fast as each on its own, with the same memory. It is open for its failures, and it has a weakness: in each run of that probe the builds without turns go first, so the order is not random.
+- **sccache** took longer with nothing in it, 0.87x [0.83x to 0.89x], and less when it had everything, 1.45x [1.40x to 1.49x]. The first build pays for the others.
+- **tmux takes the same output eight times slower** than no multiplexer, 0.13x. Zellij takes 0.97x [0.94x to 0.98x], with 110 MiB in place of 16.5 MiB. When hidden, its terminal was of 50x50 and not of 120x40, so that arm does not do quite the same.
+- **Our own light renderer loses here**: 0.65x [0.65x to 0.65x]. It writes 1.29 MiB in place of 4.77 MiB and the terminal has less to do (16.5 ms in place of 52.9 ms), but it takes 65 ms itself. That terminal is ours and draws nothing, so a real window or a slow connection may say something else. Nobody has measured that.
+- **2,000 terminals at once work.** The answer takes 0.554 ms and not 0.117 ms, and the machine has 3.1 GiB in use and not 1. Starting them takes 20.2 s, and starting 500 takes 1.55 s: each one takes longer than the one before. We have not looked for the reason. With 10 or 100 the answer comes sooner than with one, probably because the processor does not go to sleep in between.
+- **Being sure that something is written cost nothing in the median**, 0.99x [0.98x to 1.01x], and 0.145 ms in place of 0.082 ms in the slowest 5 %. This disk is virtual, and we do not know what it promises. Do not take that to another machine.
+- **A worktree of Git** was ready 3.49x [3.44x to 3.55x] as fast as a copy on ext4. On Btrfs, 1.05x [1.03x to 1.08x], and with only one folder of it 1.65x [1.59x to 1.67x]. A clone of files there took 8.1 MiB of new space, and a copy 30.7 MiB.
+- **Eight worktrees at once** are all ready after 3.17 s, and one alone after 431 ms: about the same for each. Making them at once gains little.
+- **A server of MCP that is there already** answers after 3.77 ms, and one that has to start after 175 ms. With Claude Code and eight sessions at once, a shared server costs less than one for each: 0.89x and 0.81x of having none.
+- **The new protocol of MCP** took 0.201 ms for a call and the old one 0.128 ms. Each is the reference server of its age, so this is of those servers as much as of the protocol.
+
+And with Claude Code itself, when our provider answers at once:
+
+- **It starts in 443 ms** [424 ms to 456 ms], and in 1.07 s [1 s to 1.22 s] if its file is not in memory.
+- **`cc-profiler` was not shown to be free**: 0.97x [0.92x to 1.00x], and 0.93x [0.90x to 0.94x] with hooks, of about a second. Those are tens of milliseconds in a session, and a real one is much longer, but that is an argument and not a measure.
+- **Twenty rounds** of Bash take 1.58 s, and all twenty in one answer 1.02 s: 1.55x [1.46x to 1.58x]. A real model takes much longer for each round than ours does, and that is not in here.
+- **Two agents take as long as one**, 1.01x [0.94x to 1.03x], and eight take 0.58x [0.55x to 0.60x], each doing the same as the one: more work and more tokens, on four processors.
+- **A hook of one second that Claude waits for** costs the ten seconds that it says. In the background, 0.73x [0.63x to 0.85x], and it was 0.86x in an earlier run. A hook that does nothing was not told apart from none.
+- **In a terminal, 0.59x [0.57x to 0.61x], and part of that is ours.** We wait up to 650 ms at the end for its last words. The first delivery comes after 2.08 s, and with `claude -p` after 1.43 s: that difference has nothing of this wait.
+
+## Real programs
+
+| Experiment | Arm | Accepted | Median, 95% interval | Times better than the first arm | Verdict |
+|---|---|---:|---|---|---|
+| [EXP-0018](EXP-0018.md) Several builds at once, with all the processors or with a part of them, `runs_per_s` | as many as processors | 40 of 40 | 0.106/s [0.102/s to 0.109/s] |  | the baseline |
+|  | 4 jobs | 40 of 40 | 0.105/s [0.102/s to 0.108/s] | 1.00x [0.97x to 1.04x], at 97.5% | reject |
+|  | 2 jobs | 40 of 40 | 0.106/s [0.1/s to 0.11/s] | 0.97x [0.91x to 1.00x], at 97.5% | reject |
+| [EXP-0023](EXP-0023.md) A copy of a repository: a clone of files, a copy, or a worktree, `wall_ms` | copy | 20 of 20 | 368 ms [363 ms to 372 ms] |  | the baseline |
+|  | clone of APFS | 0 of 0 | unknown |  | it did not run |
+|  | worktree | 20 of 20 | 105 ms [105 ms to 106 ms] | 3.49x [3.44x to 3.55x], at 98.3% | not enough to tell |
+|  | git clone, shared | 20 of 20 | 114 ms [113 ms to 116 ms] | 3.23x [2.99x to 3.29x], at 98.3% | not enough to tell |
+| [EXP-0026](EXP-0026.md) The compiler, with and without what others compiled, `wall_ms` | cargo | 10 of 10 | 10.7 s [10.3 s to 10.9 s] |  | the baseline |
+|  | not incremental | 10 of 10 | 10.5 s [10.5 s to 10.6 s] | 1.02x [0.97x to 1.04x], at 98.3% | reject |
+|  | sccache, empty | 10 of 10 | 12.3 s [12.1 s to 12.5 s] | 0.87x [0.83x to 0.89x], at 98.3% | reject |
+|  | sccache, full | 10 of 10 | 7.35 s [7.2 s to 7.38 s] | 1.45x [1.40x to 1.49x], at 98.3% | not enough to tell |
+| [EXP-0028](EXP-0028.md) What a shell takes to begin, `wall_ms` | zsh | 100 of 100 | 2.08 ms [2.07 ms to 2.09 ms] |  | the baseline |
+|  | zsh -f | 100 of 100 | 2.07 ms [2.06 ms to 2.08 ms] | 1.00x [1.00x to 1.02x], at 99.2% | reject |
+|  | bash | 100 of 100 | 1.79 ms [1.78 ms to 1.81 ms] | 1.16x [1.15x to 1.17x], at 99.2% | not enough to tell |
+|  | dash | 100 of 100 | 1.18 ms [1.17 ms to 1.19 ms] | 1.76x [1.75x to 1.79x], at 99.2% | not enough to tell |
+|  | fish | 100 of 100 | 4.25 ms [4.23 ms to 4.27 ms] | 0.49x [0.49x to 0.49x], at 99.2% | reject |
+|  | nushell | 100 of 100 | 8.27 ms [8.24 ms to 8.32 ms] | 0.25x [0.25x to 0.25x], at 99.2% | reject |
+|  | a program without a shell | 100 of 100 | 1.07 ms [1.06 ms to 1.08 ms] | 1.94x [1.92x to 1.97x], at 99.2% | not enough to tell |
+| [EXP-0029](EXP-0029.md) Looking for text in a repository, `wall_ms` | grep | 50 of 50 | 60.3 ms [59.1 ms to 61.1 ms] |  | the baseline |
+|  | git grep | 50 of 50 | 7.21 ms [7.17 ms to 7.31 ms] | 8.36x [8.13x to 8.51x], at 98.3% | not enough to tell |
+|  | ripgrep | 50 of 50 | 10.4 ms [9.76 ms to 10.7 ms] | 5.78x [5.58x to 6.24x], at 98.3% | not enough to tell |
+|  | ast-grep | 50 of 50 | 255 ms [254 ms to 255 ms] | 0.24x [0.23x to 0.24x], at 98.3% | reject |
+| [EXP-0033](EXP-0033.md) What it costs to read an answer as it comes, `parse_ms` | 16 bytes in each event | 10 of 10 | 0.006 ms [0.005 ms to 0.006 ms] |  | the baseline |
+|  | 4 bytes | 10 of 10 | 0.005 ms [0.005 ms to 0.006 ms] | 1.10x [1.01x to 1.18x], at 97.5% | not enough to tell |
+|  | 40 bytes | 10 of 10 | 0.007 ms [0.006 ms to 0.007 ms] | 0.90x [0.84x to 0.97x], at 97.5% | reject |
+| [EXP-B08](EXP-B08.md) Compiling Rust, `wall_ms` | as many as processors | 10 of 10 | 10.8 s [10.6 s to 10.9 s] |  | the baseline |
+|  | 4 jobs | 10 of 10 | 10.7 s [10.6 s to 10.8 s] | 1.01x [1.00x to 1.02x], at 95.0% | reject |
+| [EXP-P01](EXP-P01.md) The same output without a multiplexer, in tmux and in Zellij, `drain_ms` | without one | 8 of 8 | 55.4 ms [55.3 ms to 55.6 ms] |  | the baseline |
+|  | tmux | 8 of 8 | 427 ms [426 ms to 430 ms] | 0.13x [0.13x to 0.13x], at 98.8% | reject |
+|  | tmux, hidden | 8 of 8 | 346 ms [344 ms to 347 ms] | 0.16x [0.16x to 0.16x], at 98.8% | reject |
+|  | Zellij | 8 of 8 | 57.1 ms [56.7 ms to 57.7 ms] | 0.97x [0.94x to 0.98x], at 98.8% | reject |
+|  | Zellij, hidden | 8 of 8 | 62.4 ms [61.5 ms to 62.8 ms] | 0.89x [0.87x to 0.91x], at 98.8% | reject |
+| [EXP-P02](EXP-P02.md) The light renderer, or everything as it comes, `total_ms` | as it comes | 20 of 20 | 52.9 ms [52.8 ms to 53 ms] |  | the baseline |
+|  | the light renderer | 20 of 20 | 81.5 ms [81.2 ms to 81.7 ms] | 0.65x [0.65x to 0.65x], at 95.0% | reject |
+| [EXP-P03](EXP-P03.md) More and more terminals at once, `round_trip_ms_p50` | one | 8 of 8 | 0.117 ms [0.097 ms to 0.126 ms] |  | the baseline |
+|  | 10 at once | 8 of 8 | 0.075 ms [0.071 ms to 0.085 ms] | 1.56x [1.24x to 1.80x], at 99.0% | not enough to tell |
+|  | 100 at once | 8 of 8 | 0.061 ms [0.06 ms to 0.066 ms] | 1.90x [1.51x to 2.21x], at 99.0% | not enough to tell |
+|  | 500 at once | 8 of 8 | 0.112 ms [0.11 ms to 0.123 ms] | 1.05x [0.82x to 1.18x], at 99.0% | not enough to tell |
+|  | 1000 at once | 8 of 8 | 0.204 ms [0.196 ms to 0.217 ms] | 0.57x [0.45x to 0.62x], at 99.0% | reject |
+|  | 2000 at once | 8 of 8 | 0.554 ms [0.541 ms to 0.578 ms] | 0.21x [0.17x to 0.23x], at 99.0% | reject |
+| [EXP-P04](EXP-P04.md) Being sure that something is written, and doing several things at once on the disk, `latency_ms_p50` | write | 10 of 10 | 0.057 ms [0.057 ms to 0.058 ms] |  | the baseline |
+|  | write and be sure | 10 of 10 | 0.058 ms [0.057 ms to 0.058 ms] | 0.99x [0.98x to 1.01x], at 99.0% | reject |
+|  | write, eight at once | 10 of 10 | 0.065 ms [0.064 ms to 0.068 ms] | 0.88x [0.83x to 0.90x], at 99.0% | reject |
+|  | write and be sure, eight at once | 10 of 10 | 0.07 ms [0.067 ms to 0.073 ms] | 0.82x [0.78x to 0.87x], at 99.0% | reject |
+|  | read | 10 of 10 | 0.126 ms [0.124 ms to 0.127 ms] | 0.45x [0.45x to 0.46x], at 99.0% | reject |
+|  | read, eight at once | 10 of 10 | 0.126 ms [0.126 ms to 0.127 ms] | 0.45x [0.45x to 0.46x], at 99.0% | reject |
+| [EXP-P05](EXP-P05.md) A copy of a repository, on a volume that can share blocks, `wall_ms` | copy | 10 of 10 | 212 ms [208 ms to 213 ms] |  | the baseline |
+|  | clone of files | 10 of 10 | 173 ms [170 ms to 174 ms] | 1.22x [1.19x to 1.25x], at 98.3% | not enough to tell |
+|  | worktree | 10 of 10 | 201 ms [197 ms to 201 ms] | 1.05x [1.03x to 1.08x], at 98.3% | not enough to tell |
+|  | worktree with one folder | 10 of 10 | 129 ms [127 ms to 132 ms] | 1.65x [1.59x to 1.67x], at 98.3% | not enough to tell |
+| [EXP-P06](EXP-P06.md) Worktrees, one alone or several at once, `whole_ms` | one | 10 of 10 | 431 ms [423 ms to 438 ms] |  | the baseline |
+|  | two at once | 10 of 10 | 601 ms [566 ms to 612 ms] | 0.72x [0.70x to 0.77x], at 98.3% | reject |
+|  | four at once | 10 of 10 | 1.43 s [1.4 s to 1.45 s] | 0.30x [0.29x to 0.31x], at 98.3% | reject |
+|  | eight at once | 10 of 10 | 3.17 s [3.13 s to 3.19 s] | 0.14x [0.13x to 0.14x], at 98.3% | reject |
+| [EXP-P07](EXP-P07.md) A server of MCP that starts for each session, or one that is there, `start_ms` | it starts each time | 20 of 20 | 175 ms [174 ms to 176 ms] |  | the baseline |
+|  | through the proxy | 20 of 20 | 3.77 ms [3.72 ms to 4.01 ms] | 46.34x [43.57x to 47.12x], at 95.0% | not enough to tell |
+| [EXP-P08](EXP-P08.md) The two ages of the protocol of MCP, with one call and with eight at once, `call_ms` | the old one, one call | 20 of 20 | 0.128 ms [0.126 ms to 0.129 ms] |  | the baseline |
+|  | the new one, one call | 20 of 20 | 0.201 ms [0.2 ms to 0.203 ms] | 0.64x [0.62x to 0.64x], at 98.3% | reject |
+|  | the old one, eight at once | 20 of 20 | 0.424 ms [0.417 ms to 0.426 ms] | 0.30x [0.30x to 0.31x], at 98.3% | reject |
+|  | the new one, eight at once | 20 of 20 | 0.874 ms [0.869 ms to 0.89 ms] | 0.15x [0.14x to 0.15x], at 98.3% | reject |
+| [EXP-P09](EXP-P09.md) Four builds at once, each on its own or with turns, `wall_ms` | each on its own | 8 of 8 | 40.2 s [39.3 s to 40.7 s] |  | the baseline |
+|  | with turns and one jobserver | 8 of 8 | 35.6 s [35.3 s to 36.1 s] | 1.13x [1.10x to 1.15x], at 95.0% | not enough to tell |
+
+`clone of APFS` needs a Mac.
+
+## Simulated: the real Claude Code with our own provider
+
+These are never to be put in the table above. The provider answers at once with what a file says, so **they say what the program costs and nothing about the model**, the quality of the work or the money.
+
+| Experiment | Arm | Accepted | Median, 95% interval | Times better than the first arm | Verdict |
+|---|---|---:|---|---|---|
+| [EXP-P10](EXP-P10.md) The start of Claude Code, cold and warm, `wall_ms` | again | 20 of 20 | 443 ms [424 ms to 456 ms] |  | the baseline |
+|  | a new configuration | 20 of 20 | 464 ms [447 ms to 480 ms] | 0.96x [0.89x to 1.02x], at 98.3% | reject |
+|  | not in memory | 20 of 20 | 1.07 s [1 s to 1.22 s] | 0.42x [0.35x to 0.45x], at 98.3% | reject |
+|  | only its version | 20 of 20 | 11.8 ms [11.4 ms to 12 ms] | 37.63x [35.44x to 39.38x], at 98.3% | not enough to tell |
+| [EXP-P11](EXP-P11.md) What measuring costs, with a provider that answers at once, `wall_ms` | alone | 30 of 30 | 1.09 s [1.06 s to 1.1 s] |  | the baseline |
+|  | cc-profiler | 30 of 30 | 1.11 s [1.09 s to 1.17 s] | 0.97x [0.92x to 1.00x], at 97.5% | reject |
+|  | cc-profiler with hooks | 30 of 30 | 1.17 s [1.16 s to 1.18 s] | 0.93x [0.90x to 0.94x], at 97.5% | reject |
+| [EXP-P12](EXP-P12.md) Twenty rounds of a tool, one after another or at once, `tvc_ms` | Bash, one after another | 15 of 15 | 1.58 s [1.56 s to 1.59 s] |  | the baseline |
+|  | Read, one after another | 15 of 15 | 949 ms [932 ms to 993 ms] | 1.66x [1.54x to 1.70x], at 98.3% | not enough to tell |
+|  | Bash, all in one answer | 15 of 15 | 1.02 s [1.01 s to 1.07 s] | 1.55x [1.46x to 1.58x], at 98.3% | not enough to tell |
+|  | no tool | 15 of 15 | 711 ms [695 ms to 726 ms] | 2.22x [2.11x to 2.29x], at 98.3% | not enough to tell |
+| [EXP-P13](EXP-P13.md) More and more agents at once in one session, `tvc_ms` | one agent | 15 of 15 | 1.01 s [980 ms to 1.02 s] |  | the baseline |
+|  | 2 agents | 15 of 15 | 1.01 s [994 ms to 1.04 s] | 1.01x [0.94x to 1.03x], at 98.3% | reject |
+|  | 4 agents | 15 of 15 | 1.3 s [1.29 s to 1.31 s] | 0.78x [0.75x to 0.80x], at 98.3% | reject |
+|  | 8 agents | 15 of 15 | 1.74 s [1.72 s to 1.78 s] | 0.58x [0.55x to 0.60x], at 98.3% | reject |
+| [EXP-P14](EXP-P14.md) Several sessions at once, each with a server of MCP, or with one that they share, `tvc_ms` | no server | 104 of 104 | 5.45 s [5.42 s to 5.51 s] |  | the baseline |
+|  | a server for each | 104 of 104 | 7.19 s [7.1 s to 7.32 s] | 0.81x [0.80x to 0.83x], at 97.5% | reject |
+|  | a shared server | 104 of 104 | 6.14 s [6.06 s to 6.2 s] | 0.89x [0.88x to 0.90x], at 97.5% | reject |
+| [EXP-P15](EXP-P15.md) Ten files written, with a hook that Claude waits for, or not, `tvc_ms` | no hook | 10 of 10 | 859 ms [831 ms to 898 ms] |  | the baseline |
+|  | a hook that does nothing | 10 of 10 | 971 ms [881 ms to 1.05 s] | 0.88x [0.79x to 1.01x], at 98.3% | reject |
+|  | a second, and it waits | 10 of 10 | 10.9 s [10.9 s to 11 s] | 0.08x [0.08x to 0.08x], at 98.3% | reject |
+|  | a second, and it does not | 10 of 10 | 1.17 s [1.03 s to 1.33 s] | 0.73x [0.63x to 0.85x], at 98.3% | reject |
+| [EXP-P16](EXP-P16.md) Without a person, in a terminal, or through the Agent SDK, `tvc_ms` | claude -p | 15 of 15 | 1.63 s [1.59 s to 1.65 s] |  | the baseline |
+|  | in a terminal | 15 of 15 | 2.78 s [2.72 s to 2.82 s] | 0.59x [0.57x to 0.61x], at 97.5% | reject |
+|  | Agent SDK | 15 of 15 | 1.76 s [1.72 s to 1.78 s] | 0.93x [0.90x to 0.96x], at 97.5% | reject |
+
+## The machines
+
+| Group | Experiments | Processor | Commit | Run |
+|---|---|---|---|---|
+| pieces | EXP-0023, 0028, 0029, 0033, P01 to P08 | AMD EPYC 9V74 | `745d470` | [51655087031](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) |
+| claude | EXP-P10 to P16 | AMD EPYC 9V74 | `745d470` | the same |
+| builds | EXP-B08, 0026, P09 | AMD EPYC 9V74 | `745d470` | the same |
+| load | EXP-0018 | Intel Xeon 6973P-C | `681685a` | [51646580574](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) |
+
+Those commits are of a branch of work, and it may not be there any more. What they measured came to `main` with this folder.
+
+All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0.0-1024-azure, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, ast-grep 0.51.4. The rest is in `machine-*.txt`. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
+
+## What did not run, and why
+
+| What | Why |
+|---|---|
+| EXP-0024, EXP-0025, EXP-0027, and the clone of EXP-0023 | They are about macOS: priorities, Spotlight, terminals with a window and APFS |
+| EXP-0030, EXP-0031, EXP-0032 | They ask the real provider over the network, though without a credential |
+| Everything with tasks and a real model, and the hours of B11 | Money |
+
+[What remains, with the command for each](../../docs/coverage.md#what-remains-to-measure).
+
+## What went wrong, and what we changed
+
+There was a first round of everything at `681685a`, and only EXP-0018 is published from it. The other groups ran again because of what it found, or because it was cheap to have both. Where the arms are clearly apart, their order was the same in both, though the processors were not. It was not for EXP-P04, nor for 500 terminals against one.
+
+- **A lab that is said with a relative path** did not find patches, servers of MCP or its own folder from inside of a task. EXP-P14 did not run, and in EXP-P16 no run in a terminal was accepted. `lab-core` now makes the path whole.
+- **`git worktree add` failed in 1 of 10 runs with eight at once**, because Git reads what another one has half made. `cc-disk` now tries again, and leaves no branch behind when it fails.
+- **EXP-P02 had no number that decides**, because its probe gives several and the experiment did not say which. It says it now, and for `cc-bench` a run of a probe without that number is now a failure that says so.
+- **EXP-0028 had `env` as "the program itself"**, and that starts two programs. It took longer than a shell. Now it is `true`.
+- **EXP-P09 did not start**, for a name that two programs wanted for themselves.
+
+## What is in here
+
+For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line, and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
+
+To do it again, start [`measure.yml`](../../.github/workflows/measure.yml) by hand, or push to a branch `try/NAME+measure`. It takes about two hours.
