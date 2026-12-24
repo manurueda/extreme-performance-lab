@@ -1,0 +1,125 @@
+# cc-resources
+
+It regulates the machine: turns for builds and tests, one jobserver for all of them, and services that are shared. It
+knows nothing about agents. Whoever asks gets a turn when there is room, in the order in which they came, whatever
+launched them. It is a program and a library, for macOS and Linux.
+
+It listens on a Unix socket in a folder that only its owner can open, and asks the system who is at the other end.
+
+## Turns
+
+```sh
+cc-resources run -- cargo build
+cc-resources run --cpus 6 --memory 8G --label tests -- cargo nextest run -j 6
+cc-resources status          # who has a turn, who waits, and why. Also --json and --prometheus
+cc-resources serve           # `run` starts one by itself, that ends after ten minutes without anybody
+cc-resources stop
+```
+
+`run` waits for its turn, passes on signals, and ends exactly as the command ends. Without a server it starts one, and if
+that cannot be, it runs all the same and says so. `--require` refuses instead, and `--patience-s N` gives up after a while.
+
+- `--cpus` is what the command keeps busy **for sure**. For Cargo it is 1, because it asks the jobserver for the rest.
+  For something that does not know jobservers, such as tests that run, say how many run at once.
+- `--memory` is what it may need. What is promised and not used yet is not given to anybody else.
+
+What the turns leave of the processors is in the jobserver of GNU make, in its form with a named pipe. So several Cargos
+together start as many compilers as there are processors, and not that many each. What somebody had who died comes back
+when nobody has a turn.
+
+A turn is given when there are processors and memory, the system is not short of memory, the machine is not slowed down by
+heat, and there is room on the disk. If the first one does not fit, smaller ones may go before it, four times at most. If
+nobody has a turn and it is only the machine, the first one goes in after 30 seconds: waiting does not mend what others do.
+
+A turn is a connection. It ends when the connection closes, so nobody keeps one by dying. A `run` inside of another one
+does not wait, because the one above has the turn.
+
+`resources.jsonl` in `data/` has an [event](../lab-core/src/event.rs) when somebody asks, begins and ends. If the variable
+`CC_LAB_RUN_ID` is there, they are of that run.
+
+## Less to read
+
+```sh
+cc-resources digest -- cargo test -p lab-core
+cc-resources run -- cc-resources digest -- cargo check --workspace
+```
+
+All that the command says goes to a file in `data/logs`, only for its owner. What is printed is how it ended, the errors
+with their places, the tests that failed and why, and where the file is. It understands the messages of Cargo (and asks
+for them), rustc, the tests of Rust, nextest, C compilers, TypeScript, pytest and Go. If a command fails and it does not
+understand why, it prints the last lines as they are: a failure is never hidden. It ends as the command ends.
+
+The file is not cleaned of secrets. It is what the command said.
+
+## What to test
+
+```sh
+cc-resources affected                    # against where this work left origin/main, with what has no commit yet
+cc-resources affected --base v1.0
+cc-resources affected --all              # everything, as before putting it together
+```
+
+It prints the commands. The packages are those that the change touches and those that use them, by the graph of Cargo. A
+file that is of no package, such as `Cargo.lock`, means everything. A text, such as `README.md`, only means whoever says its
+name in their source.
+
+## Services
+
+`services.toml` in the lab:
+
+```toml
+[collector]
+command = ["otelcol", "--config", "collector.yaml"]
+health = { tcp = "127.0.0.1:4318" }   # or { socket = "/path" }, or { command = ["program", "argument"] }
+start_ms = 15000                      # how long until it is well
+every_ms = 5000                       # how often to look
+restarts = 3                          # in ten minutes
+linger_ms = 0                         # how long it stays without anybody
+```
+
+```sh
+cc-resources services with collector -- cc-bench run EXP-0001
+cc-resources services list
+```
+
+The first one that needs a service starts it, the others find it there, and it ends when the last one goes. What it says
+is in `data/services`.
+
+## What the queue is worth
+
+```sh
+cc-resources probe contention --copies 4 --prepare 'rm -rf target-{copy}' -- cargo build --target-dir target-{copy}
+```
+
+It runs the copies at once, on their own and with a queue, taking turns, and prints a measure for each way: `wall_ms` until
+all have ended, `cpu_all_ms`, `copy_wall_ms` and `queue_ms` of each copy, `memory_pressure_worst` (0 to 2) and
+`swap_used_bytes`.
+
+## As a library
+
+```rust,no_run
+use cc_resources::{Ask, client::Start, lease};
+use lab_core::lab::Lab;
+use std::process::Command;
+
+let lab = Lab::find(None)?;
+let ask = Ask { label: "cargo build".into(), ..Ask::default() };
+let mut turn = lease(&lab, &ask, &Start::find(), |ahead, why| eprintln!("{ahead} before: {why}"))?;
+let mut command = Command::new("cargo");
+turn.prepare(command.arg("build"));
+let mut child = command.spawn()?;
+turn.started(child.id());
+turn.finish(child.wait()?.code());
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+`client::hold` does the same for a service.
+
+## What it cannot do
+
+- **Regulate who does not ask.** A build that is started without `run` is only seen as less memory.
+- **Make a Cargo use fewer compilers at once than one.** Each turn has one processor that nobody can take.
+- **The make of a Mac** (3.81) does not know named pipes, and gets no jobserver. From 4.4 on it does.
+- **Nextest** takes part while it builds, not while it runs the tests: give it `-j`, and the same to `--cpus`.
+- **A `run` that is ended with `SIGKILL`** loses its turn, and cannot tell its command, which goes on.
+- **Services of a server that is ended with `SIGKILL`** go on, on a Mac.
