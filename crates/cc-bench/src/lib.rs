@@ -8,6 +8,7 @@
 //! - [`command`], [`load`]: programs that are not Claude Code, once or many at a time.
 //! - [`run`]: runs an experiment, one place of its order after another.
 //! - [`claude`]: Claude Code with a task, and how it is set up.
+//! - [`long`]: Claude Code for hours, with one piece of work after another, cuts and all.
 //! - [`permissions`]: arms where Claude Code may do anything, which somebody has to want.
 //! - [`spends`]: commands that start Claude Code by themselves, which somebody pays.
 //! - [`record`]: what is written down of a run.
@@ -25,6 +26,7 @@ pub mod experiments;
 pub mod files;
 pub mod git;
 pub mod load;
+pub mod long;
 pub mod permissions;
 pub mod plan;
 pub mod program;

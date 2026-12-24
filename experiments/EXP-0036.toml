@@ -1,0 +1,46 @@
+# Cost: 40 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001. It needs Node, and the SDK in `private/sdk` of the lab, that nothing here installs:
+# npm install --prefix private/sdk @anthropic-ai/claude-agent-sdk@0.3.358
+# Synthetic: nothing. These are whole tasks with the real service.
+id = "EXP-0036"
+title = "The Agent SDK, or the program itself"
+line = "runtime"
+hypothesis = "The Agent SDK starts the same Claude Code and talks with it through its input and its output. With the same instructions and the same tools, a task should take the same, and the start of Node is all that there is on top."
+impact = "low"
+owner = "manurueda"
+risks = ["The SDK sets some variables of its own, so a difference is not only of the way to talk"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01", "EP-05"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "first_delivery_ms",
+  "cpu_ratio",
+]
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "claude -p"
+role = "baseline"
+
+[[arm]]
+name = "Agent SDK"
+claude = { mode = "sdk", sdk = { folder = "../private/sdk", version = "0.3.358" } }

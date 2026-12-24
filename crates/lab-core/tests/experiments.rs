@@ -83,19 +83,22 @@ fn the_suites_are_twelve_and_name_experiments_that_are_there() {
 }
 
 #[test]
-fn the_backlog_goes_by_impact_and_its_table_says_the_same() {
+fn the_table_goes_by_impact_and_says_the_same_as_the_files() {
     let table = std::fs::read_to_string(root().join("experiments/README.md")).unwrap();
+    let rows: Vec<&str> = table.lines().filter(|line| line.starts_with("| [EXP-")).collect();
     let mut before = Level::High;
-    for (_, _, experiment) in backlog() {
-        assert!(experiment.impact <= before, "{} is after one that matters less", experiment.id);
-        before = experiment.impact;
-        let id = &experiment.id;
+    let mut named = BTreeSet::new();
+    for row in &rows {
+        let id = row["| [".len()..].split(']').next().unwrap();
+        let (_, _, experiment) = backlog().into_iter().find(|(path, ..)| name(path) == id).expect(id);
+        assert!(named.insert(id.to_owned()), "{id} is there twice");
+        assert!(row.starts_with(&format!("| [{id}]({id}.toml) | {} |", experiment.title)), "{row}");
         let impact = format!("{:?}", experiment.impact).to_lowercase();
-        let row = table.lines().find(|line| line.starts_with(&format!("| [{id}]({id}.toml) |")));
-        let row = row.unwrap_or_else(|| panic!("{id} is not in the table"));
-        assert!(row.contains(&format!("| {} |", experiment.title)), "{row}");
         assert!(row.contains(&format!("| {impact} | `{}` |", experiment.metrics.primary)), "{row}");
+        assert!(experiment.impact <= before, "{id} is after one that matters less");
+        before = experiment.impact;
     }
+    assert_eq!(rows.len(), backlog().len(), "some experiment is not in the table");
 }
 
 #[test]
@@ -104,7 +107,8 @@ fn the_first_lines_say_how_many_runs_it_is_and_what_is_synthetic() {
         let runs = match &experiment.workload {
             Workload::Claude { tasks, copies, .. } => tasks.len() * copies.iter().sum::<u32>() as usize,
             Workload::Load { copies, .. } => copies.iter().sum::<u32>() as usize,
-            Workload::Command { .. } | Workload::Probe { .. } => 1,
+            // A long session has one run, however many pieces there are in it.
+            Workload::Command { .. } | Workload::Probe { .. } | Workload::Long { .. } => 1,
         };
         let arms = if experiment.factors.is_empty() {
             experiment.arms.len()
@@ -123,7 +127,8 @@ fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
     let list = std::fs::read_to_string(root().join("docs/metrics.md")).unwrap();
     let tasks: BTreeSet<_> = (1..=10).map(|number| format!("EP-{number:02}")).collect();
     for (path, _, experiment) in everything() {
-        let Workload::Claude { tasks: wanted, claude, .. } = &experiment.workload else { continue };
+        let Some(claude) = experiment.workload.claude() else { continue };
+        let wanted = experiment.workload.tasks();
         let name = name(&path);
         assert_eq!(claude.model.as_deref(), Some("claude-opus-5-6"), "{name}");
         assert_eq!(claude.effort.as_deref(), Some("medium"), "{name}");

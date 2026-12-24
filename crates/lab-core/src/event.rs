@@ -137,6 +137,25 @@ pub enum Body {
         /// How many times, with this one.
         round: u32,
     },
+    /// In a long session, Claude Code gets the next piece of work.
+    PieceStarted {
+        /// Which one, from 1.
+        number: u32,
+        /// The task.
+        task: crate::TaskId,
+    },
+    /// That piece has been checked, or its time is over.
+    PieceFinished {
+        /// Which one, from 1.
+        number: u32,
+        /// How it ended.
+        outcome: Outcome,
+    },
+    /// In a long session, we stopped Claude Code because the experiment says so, or because the lab stopped too.
+    Cut {
+        /// Whether the experiment said it.
+        planned: bool,
+    },
     /// One of the checks that decide whether the task is done.
     CheckStarted {
         /// Its name in the task.

@@ -1,0 +1,33 @@
+# A session that gets one piece of work after another. Nothing here depends on how many have been, because the provider
+# begins again each time that the lab does.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "the piece is done"
+when = { agent = "main", after_tool = "Bash" }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }
+
+[[rule]]
+name = "it hears the facts"
+expected = true
+when = { agent = "main", text = "Fact 1:" }
+answer = [{ text = "I have read it." }]
+usage = { input = 100, cache_write = 5000 }
+
+[[rule]]
+name = "somebody asks for them"
+expected = true
+when = { agent = "main", text = "numbered facts" }
+answer = [{ text = "Fact 1: unknown" }]
+usage = { input = 40, cache_read = 5000 }
+
+[[rule]]
+name = "a piece"
+when = { agent = "main", text = "piece of work" }
+answer = [{ tool = "Bash", input = { command = 'cd "$(ls -d piece-* | tail -1)" && sleep 1 && echo hello > hello.txt', description = "Write the file" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }

@@ -138,15 +138,13 @@ impl Loaded {
 
     /// How an arm sets up Claude Code, with what all of them have in common, and with whole paths.
     pub fn claude(&self, arm: usize) -> Claude {
-        let common = match &self.experiment.workload {
-            Workload::Claude { claude, .. } => claude.clone(),
-            _ => Claude::default(),
-        };
+        let common = self.experiment.workload.claude().cloned().unwrap_or_default();
         let mut claude = common.with(&self.arms[arm].arm.claude);
         let whole = |path: &mut PathBuf| *path = self.folder.join(&*path);
         claude.files.values_mut().for_each(whole);
         claude.mcp_config.iter_mut().for_each(whole);
         claude.simulate.iter_mut().for_each(whole);
+        claude.sdk.iter_mut().map(|sdk| &mut sdk.folder).for_each(whole);
         claude.session.iter_mut().flat_map(|session| &mut session.before).for_each(whole);
         // A name without folders is looked for in the PATH.
         claude.program.iter_mut().filter(|program| program.components().count() > 1).for_each(whole);
@@ -155,6 +153,10 @@ impl Loaded {
 
     /// The time that a run has with this task.
     pub fn horizon_s(&self, task: Option<&Task>) -> f64 {
+        // Whoever says for how long a session goes on has said it all.
+        if let Workload::Long { for_s, .. } = self.experiment.workload {
+            return for_s;
+        }
         self.timeout_s.or(task.map(|task| task.timeout_s)).unwrap_or(self.experiment.schedule.timeout_s)
     }
 

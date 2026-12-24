@@ -6,7 +6,7 @@
 
 use crate::experiments::Loaded;
 use crate::spends;
-use lab_core::experiment::{Arm, Claude, Workload};
+use lab_core::experiment::{Arm, Claude};
 use lab_core::run::Dataset;
 use std::path::Path;
 
@@ -40,7 +40,7 @@ pub fn without(loaded: &Loaded) -> Vec<String> {
     if loaded.dataset().is_ok_and(|dataset| dataset != Dataset::Real) {
         return Vec::new();
     }
-    let is_claude = matches!(loaded.experiment.workload, Workload::Claude { .. });
+    let is_claude = loaded.experiment.workload.claude().is_some();
     let arms = loaded.arms.iter().enumerate().filter(|(at, one)| {
         if is_claude {
             asks(&loaded.claude(*at), &one.arm)

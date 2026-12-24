@@ -138,6 +138,13 @@ impl Going {
         Ok(going)
     }
 
+    /// Goes on with the run of this folder, that has no record yet.
+    pub fn again(folder: PathBuf, which: Which) -> Result<Self> {
+        let id = RunId::new(folder.file_name().unwrap_or_default().to_string_lossy());
+        let events = Mutex::new(jsonl::Writer::open(folder.join(EVENTS))?);
+        Ok(Self { id, folder, which, host: cc_host::host_id(), events })
+    }
+
     /// Writes down something that we did ourselves.
     pub fn event(&self, at: Stamp, body: Body) -> Result<()> {
         let source = match body {

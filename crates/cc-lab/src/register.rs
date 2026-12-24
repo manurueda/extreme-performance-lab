@@ -150,10 +150,7 @@ fn plain(value: &Value) -> String {
 
 /// Everything that says how Claude Code is set up.
 fn setups(experiment: &Experiment) -> impl Iterator<Item = &Claude> {
-    let common = match &experiment.workload {
-        Workload::Claude { claude, .. } => Some(claude),
-        _ => None,
-    };
+    let common = experiment.workload.claude();
     let levels = experiment.factors.iter().flat_map(|factor| &factor.levels);
     common.into_iter().chain(experiment.arms.iter().chain(levels).map(|arm| &arm.claude))
 }
@@ -232,6 +229,14 @@ pub fn check(one: &Registered, tasks: &BTreeMap<TaskId, Task>) -> Checked {
     }
     match &experiment.workload {
         Workload::Claude { tasks: wanted, .. } => of_claude(experiment, wanted, tasks, &mut found),
+        Workload::Long { tasks: wanted, .. } => {
+            of_claude(experiment, wanted, tasks, &mut found);
+            found.notes.push(
+                "it is about a session and not about a task, so by itself it cannot be adopted: what it finds has to be \
+                 confirmed by an experiment of kind `claude`"
+                    .to_owned(),
+            );
+        }
         _ => found.notes.push(
             "it runs no task, so by itself it cannot be adopted: what it finds has to be confirmed by an experiment \
              of kind `claude`"
