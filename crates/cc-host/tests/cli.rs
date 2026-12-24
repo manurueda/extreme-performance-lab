@@ -79,8 +79,11 @@ fn work_for_a_while_and_with_each_priority() {
     let lab = tempfile::tempdir().unwrap();
     let found = &measures(lab.path(), &["probe", "sustained", "--seconds", "1", "--every-ms", "100"])[0];
     let speeds = &found.metrics["work_per_s"].samples;
-    assert!(speeds.len() >= 5 && speeds.iter().all(|speed| *speed > 0.0), "{found:?}");
-    assert!(found.metrics.contains_key("speed_kept_ratio"));
+    assert!(speeds.len() >= 2 && speeds.iter().all(|speed| *speed > 0.0), "{found:?}");
+    // A machine that is busy with other tests takes fewer samples. Then it is not known, and that is said.
+    let unknown = found.notes.iter().any(|note| note.contains("speed_kept_ratio is unknown"));
+    assert_eq!(found.metrics.contains_key("speed_kept_ratio"), speeds.len() >= 8, "{found:?}");
+    assert_eq!(unknown, speeds.len() < 8, "{found:?}");
 
     let all = measures(lab.path(), &["probe", "qos", "--repeat", "2", "--units", "200", "--only-idle"]);
     assert!(all.len() >= 3);

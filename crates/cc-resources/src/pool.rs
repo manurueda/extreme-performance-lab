@@ -16,7 +16,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-/// The most that a pipe can surely hold on every system.
+/// The most that a pipe can surely hold on every system. On a Mac it is a pair of sockets with 8 KiB, and on Linux it has
+/// 64 KiB, or 4 for somebody who has too many.
 pub const MOST: u32 = 4096;
 
 /// The pipe, and how many bytes should go around.
@@ -24,6 +25,10 @@ pub const MOST: u32 = 4096;
 pub struct Pool {
     path: PathBuf,
     pipe: File,
+    /// The same pipe, open only to read, and only to count what is in it. A Mac asks both ends of a descriptor that is
+    /// open to read and to write, the one to write last, and nothing ever waits there: the answer would always be 0
+    /// (`fifo_ioctl` in <https://github.com/apple-oss-distributions/xnu/blob/main/bsd/miscfs/fifofs/fifo_vnops.c>).
+    count: File,
     /// How many are in the pipe or in the hands of somebody, if nobody has died with one.
     around: u32,
 }
@@ -48,7 +53,8 @@ impl Pool {
             .custom_flags(libc::O_NONBLOCK)
             .open(&path)
             .with_context(failed)?;
-        Ok(Self { path, pipe, around: 0 })
+        let count = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(&path).with_context(failed)?;
+        Ok(Self { path, pipe, count, around: 0 })
     }
 
     /// Where it is.
@@ -58,7 +64,7 @@ impl Pool {
 
     /// How many are in the pipe now.
     pub fn free(&self) -> u32 {
-        rustix::io::ioctl_fionread(&self.pipe).ok().and_then(|count| u32::try_from(count).ok()).unwrap_or(0)
+        rustix::io::ioctl_fionread(&self.count).ok().and_then(|count| u32::try_from(count).ok()).unwrap_or(0)
     }
 
     /// How many go around, if nobody has died with one.
@@ -166,6 +172,23 @@ mod tests {
         client(&pool).write_all(b"||||||").unwrap();
         pool.set(4, false);
         assert_eq!(pool.free(), 4);
+    }
+
+    #[test]
+    fn it_holds_as_many_as_we_say() {
+        let folder = tempfile::tempdir().unwrap();
+        let mut pool = Pool::new(folder.path().join("jobs")).unwrap();
+        assert!(pool.set(MOST, true));
+        assert_eq!(pool.free(), MOST);
+        // One byte at a time, as those who give them back do.
+        let mut client = client(&pool);
+        let mut held = vec![0; MOST as usize];
+        client.read_exact(&mut held).unwrap();
+        assert_eq!(pool.free(), 0);
+        for byte in held {
+            client.write_all(&[byte]).unwrap();
+        }
+        assert_eq!(pool.free(), MOST);
     }
 
     #[test]
