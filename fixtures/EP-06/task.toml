@@ -3,6 +3,7 @@ title = "Research in an archive behind an MCP server, where each claim cites its
 size = "large"
 split = "reserved"
 reference = "reference.patch"
+servers = ".mcp.json"
 timeout_s = 5400
 confidence = "high"
 

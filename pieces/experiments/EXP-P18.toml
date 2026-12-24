@@ -1,0 +1,52 @@
+# Cost: 60 runs of the probe, of some seconds each. No tokens. It needs Python 3 and the files that `prepare.sh` writes.
+# Synthetic: the work, which is the same six questions in each round, as fast as the answers come. The server is the one of
+# the task EP-06. Before it measures, each arm proves with `cc-mcp compare` that it answers the same as the first.
+id = "EXP-P18"
+title = "A server of MCP as it is, the same one well configured, and one written again in Rust"
+line = "mcp"
+hypothesis = "Most of what a session waits for is the start of Python, and the questions take little. Sharing the server that there is takes most of that away without writing anything, so the one in Rust gains little more."
+impact = "medium"
+owner = "manurueda"
+risks = ["One that is written again has to be kept the same as the original for ever"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-mcp",
+  "--json",
+  "probe",
+  "session",
+  "{server}",
+  "--config",
+  "private/servers.json",
+  "--cases",
+  "files/archive.toml",
+  "--era",
+  "legacy",
+  "--same-as",
+  "archive",
+  "--repeats",
+  "40",
+]
+
+[metrics]
+primary = "round_ms"
+secondary = ["ready_ms", "call_ms"]
+
+[schedule]
+blocks = 20
+timeout_s = 300.0
+
+[[arm]]
+name = "the original, for each session"
+role = "baseline"
+vars = { server = "archive" }
+
+[[arm]]
+name = "the original, shared through the proxy"
+vars = { server = "archive-shared" }
+
+[[arm]]
+name = "written again in Rust, for each session"
+vars = { server = "archive-rust" }

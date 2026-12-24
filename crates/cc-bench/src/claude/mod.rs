@@ -4,6 +4,7 @@
 //! It does not say how many agents there should be, and only writes down how many were seen.
 
 pub mod sdk;
+pub mod servers;
 pub mod setup;
 pub(crate) mod survivors;
 pub mod terminal;
@@ -28,6 +29,7 @@ use lab_core::run::{Cache, Outcome};
 use lab_core::task::Task;
 use lab_core::{Observed, Stamp, jsonl};
 use lab_trace::Trace;
+use servers::Servers;
 use setup::{Own, Setup};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -100,6 +102,8 @@ struct One<'a> {
 struct Ready {
     copy: Copy,
     setup: Setup,
+    /// The servers that the task brings.
+    servers: Option<Servers>,
     env: BTreeMap<String, String>,
     server: Option<cc_sim::Server>,
     runtime: tokio::runtime::Runtime,
@@ -190,6 +194,12 @@ impl One<'_> {
             env.extend(all.map(|(name, folder)| (name.to_owned(), folder.to_string_lossy().into_owned())));
         }
 
+        let servers = Servers::of(self.task, &copy.work, self.claude.mcp_config.as_deref(), &copy.next_to_it("."));
+        let servers = match servers {
+            Ok(servers) => servers,
+            Err(problem) => return failed(format!("the servers of the task: {}", scrub(&format!("{problem:#}")))),
+        };
+
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
         let server = match &self.claude.simulate {
             Some(scenario) => {
@@ -213,9 +223,10 @@ impl One<'_> {
             provider: url.as_deref(),
             budget_usd: self.budget_usd,
             goes_on: self.send_back > 0 || self.claude.session.is_some(),
+            servers: servers.as_ref(),
         };
         let setup = Setup::new(self.claude, self.arm, &own)?;
-        let mut ready = Ready { copy, setup, env, server, runtime, key: None, before: Spent::default() };
+        let mut ready = Ready { copy, setup, servers, env, server, runtime, key: None, before: Spent::default() };
         if let Err(outcome) = self.say_before(going, which, &mut ready)? {
             return Ok(Err(outcome));
         }
@@ -370,6 +381,7 @@ impl One<'_> {
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
         found.problems = problems(&all, turn.finished.stream.as_ref(), self.claude, self.environment);
+        found.problems.extend(ready.servers.iter().flat_map(|servers| servers::missing(&servers.names, &all)));
         if broken > 0 {
             found.problems.push(format!("{broken} events cannot be read"));
         }

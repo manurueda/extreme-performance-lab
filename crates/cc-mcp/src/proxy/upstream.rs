@@ -3,15 +3,21 @@
 //! A single task has all of its state and takes one thing after another, so there is nothing to lock and no order to get
 //! wrong. Requests get a number of ours on the way in and their own name back on the way out. Whatever a server says is
 //! given to whoever it is for, and if nobody can know who that is, to nobody.
+//!
+//! If somebody has said that it can, a server has several processes. Then a use of a tool, a resource or a prompt goes to
+//! one that is free, and everything else to the first one: lists, subscriptions, and what a client says about itself. The
+//! others start when they are needed, and nobody waits for them. Whoever has asked something back in the new age gets the
+//! answer in the same process.
 
 use super::{Identity, ServerStatus, Shared};
 use crate::process::{Incoming, LARGEST, Process, Start};
-use crate::protocol::{Era, META_CAPABILITIES, META_SUBSCRIPTION, MODERN, us};
+use crate::protocol::{Era, META_CAPABILITIES, META_CLIENT, META_SUBSCRIPTION, META_VERSION, MODERN, us};
 use crate::queue::{self, ROOM, Weight};
 use crate::rpc::{Failure, Id, Kind, Message, Raw, canonical_raw, code, field, fields, raw};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant as When;
@@ -23,6 +29,8 @@ const CACHE: usize = 32 * 1024 * 1024;
 /// If it ends so many times in this time, it rests for as long.
 const DEATHS: usize = 3;
 const REST: Duration = Duration::from_secs(30);
+/// What any process of a server can be asked. The place in a list, a subscription or a log is of one of them.
+const ANYWHERE: [&str; 4] = ["tools/call", "resources/read", "prompts/get", "completion/complete"];
 /// How long we believe that a server is of the old age. If somebody updates it, that is the longest that it takes to see.
 const OLD: Duration = Duration::from_secs(600);
 
@@ -89,32 +97,46 @@ pub fn spawn(
 /// A process, the way to its input, and what it says.
 type Running = (Process, queue::Sender<Vec<u8>>, queue::Receiver<Incoming>);
 
+/// One of the processes of a server.
+#[derive(Default)]
+struct Member {
+    process: Option<Running>,
+    ready: Ready,
+    starts: u64,
+    deaths: VecDeque<Instant>,
+}
+
+/// The one that everything goes to if there is no reason for another one.
+const FIRST: usize = 0;
+
 struct Upstream {
     identity: Identity,
     talk: Talk,
     config: Shared,
-    process: Option<Running>,
-    ready: Ready,
+    members: Vec<Member>,
+    /// Which process has asked something back, by what it wants to hear again. The oldest go first.
+    issued: VecDeque<(String, usize)>,
     sessions: HashMap<u64, Out>,
     waiting: HashMap<u64, Waiting>,
     next: u64,
-    /// What came before the server was ready.
+    /// What came before the first process was ready.
     early: VecDeque<(u64, Message)>,
     /// What the server has asked the only client that it has.
     asked: HashSet<Id>,
     /// Which sessions want to hear about each resource.
     subscribed: BTreeMap<String, HashSet<u64>>,
     cache: Cache,
-    deaths: VecDeque<Instant>,
     /// It said this to `server/discover`, or ended when it heard it, so it is of the old age. Until when we believe it.
     old: Option<(Failure, Instant)>,
     about: ServerStatus,
 }
 
-/// Whether the server can be asked. In the new age it can from the first moment.
+/// Whether a process can be asked. In the new age the first one can from the first moment.
+#[derive(Default)]
 enum Ready {
+    #[default]
     No,
-    /// `initialize` has gone with this number, and there is no answer until then.
+    /// `initialize` has gone with this number, or `server/discover` to one more process. Nobody asks it before it answers.
     Soon(u64, When),
     /// The server has said this to `initialize`. In the new age there is no such thing.
     Yes(Option<Raw>),
@@ -123,6 +145,8 @@ enum Ready {
 /// A request that has gone to the server.
 struct Waiting {
     session: u64,
+    /// Which process has it.
+    member: usize,
     /// As the client calls it.
     id: Id,
     method: String,
@@ -136,12 +160,13 @@ struct Waiting {
 
 impl Upstream {
     fn new(identity: Identity, talk: Talk, config: Shared) -> Self {
+        let members = (0..config.processes.max(1)).map(|_| Member::default()).collect();
         Self {
             identity,
             talk,
             config,
-            process: None,
-            ready: Ready::No,
+            members,
+            issued: VecDeque::new(),
             sessions: HashMap::new(),
             waiting: HashMap::new(),
             next: 1,
@@ -149,7 +174,6 @@ impl Upstream {
             asked: HashSet::new(),
             subscribed: BTreeMap::new(),
             cache: Cache::default(),
-            deaths: VecDeque::new(),
             old: None,
             about: ServerStatus::default(),
         }
@@ -158,13 +182,17 @@ impl Upstream {
     async fn run(mut self, mut happens: queue::Receiver<Happens>, gone: impl Fn(&queue::Receiver<Happens>) -> bool) {
         let idle = Duration::from_secs(self.config.idle_seconds);
         let mut empty_since = When::now();
+        let mut turn = 0usize;
         loop {
+            turn = turn.wrapping_add(1);
             let alone = self.sessions.is_empty();
-            let until = match self.ready {
-                Ready::Soon(_, limit) => limit,
-                _ => empty_since + idle,
-            };
-            let clock = alone || matches!(self.ready, Ready::Soon(..));
+            let limits = self.members.iter().enumerate().filter_map(|(which, one)| match one.ready {
+                Ready::Soon(_, limit) => Some((limit, which)),
+                _ => None,
+            });
+            let starting = limits.min();
+            let until = starting.map_or(empty_since + idle, |(limit, _)| limit);
+            let clock = alone || starting.is_some();
             tokio::select! {
                 next = happens.recv() => match next {
                     Some(Happens::Attach { session, out }) => {
@@ -190,14 +218,14 @@ impl Upstream {
                     }
                     None => return self.stop().await,
                 },
-                line = next_line(&mut self.process) => match line {
-                    Incoming::Line(line) => self.heard(&line),
-                    Incoming::End(why) => self.died(&why).await,
+                (which, line) = next_line(&mut self.members, turn) => match line {
+                    Incoming::Line(line) => self.heard(which, &line),
+                    Incoming::End(why) => self.died(which, &why),
                 },
                 () = tokio::time::sleep_until(until), if clock => {
-                    if matches!(self.ready, Ready::Soon(..)) {
+                    if let Some((_, which)) = starting {
                         let limit = self.config.start_seconds;
-                        self.died(&format!("it was not ready in {limit} s")).await;
+                        self.died(which, &format!("it was not ready in {limit} s"));
                     } else if gone(&happens) {
                         return self.stop().await;
                     } else {
@@ -209,13 +237,15 @@ impl Upstream {
     }
 
     fn status(&self) -> ServerStatus {
+        let processes: Vec<u32> = self.members.iter().filter_map(|one| one.process.as_ref()?.0.number()).collect();
         ServerStatus {
             server: self.identity.server.clone(),
             era: match self.talk {
                 Talk::Modern => Era::Modern.name().to_owned(),
                 Talk::Legacy { .. } => Era::Legacy.name().to_owned(),
             },
-            process: self.process.as_ref().and_then(|(process, ..)| process.number()),
+            process: processes.first().copied(),
+            processes,
             sessions: self.sessions.len() as u64,
             private: self.identity.only.is_some(),
             waiting: self.waiting.len() as u64,
@@ -224,10 +254,12 @@ impl Upstream {
     }
 
     async fn stop(&mut self) {
-        if let Some((process, input, _)) = self.process.take() {
+        let all = self.members.iter_mut().filter_map(|one| one.process.take());
+        futures_util::future::join_all(all.map(|(process, input, _)| {
             drop(input);
-            process.stop().await;
-        }
+            process.stop()
+        }))
+        .await;
     }
 
     // --- What clients say.
@@ -239,7 +271,7 @@ impl Upstream {
             Some(Kind::Answer(Some(id))) => {
                 // Only a server with one client asks, so this can only be the right one.
                 if self.asked.remove(&id) {
-                    self.send(&message);
+                    self.send(FIRST, &message);
                 }
             }
             Some(Kind::Answer(None)) | None => {}
@@ -258,11 +290,12 @@ impl Upstream {
             }
             self.old = None;
         }
-        if let Err(why) = self.start() {
+        let member = self.choose(&message);
+        if let Err(why) = self.start(member) {
             let why = format!("the server {} cannot be used: {why}", self.identity.server);
             return self.refuse(session, id, Failure::new(code::SERVER_DOWN, why));
         }
-        let hello = match &self.ready {
+        let hello = match &self.members[member].ready {
             Ready::Yes(hello) => hello.clone(),
             _ => {
                 let waits: usize = self.early.iter().map(|(_, early)| early.weight()).sum();
@@ -300,8 +333,8 @@ impl Upstream {
                     return self.give(session, &Message::answer(id, raw(&json!({}))));
                 }
             }
-            // With several, nobody hears the log, because nobody knows whose it is.
-            ("logging/setLevel", Talk::Legacy { .. }) if self.sessions.len() > 1 => {
+            // With several, nobody hears the log, because nobody knows whose it is. And one process of many is not all.
+            ("logging/setLevel", Talk::Legacy { .. }) if self.sessions.len() > 1 || self.members.len() > 1 => {
                 return self.give(session, &Message::answer(id, raw(&json!({}))));
             }
             _ => {}
@@ -318,11 +351,61 @@ impl Upstream {
                 method.as_str(),
                 "server/discover" | "tools/list" | "prompts/list" | "resources/list" | "resources/templates/list"
             );
-        self.pass(session, id, message, keep, safe);
+        self.pass(session, member, id, message, keep, safe);
+        self.one_more();
     }
 
-    /// Gives a request to the server with a number of ours.
-    fn pass(&mut self, session: u64, id: Id, message: Message, keep: Option<(String, Duration)>, safe: bool) {
+    /// Which process hears this. It is always one that can be asked now, or the first one.
+    fn choose(&self, message: &Message) -> usize {
+        let method = message.method.as_deref().unwrap_or_default();
+        if self.members.len() == 1 || !ANYWHERE.contains(&method) {
+            return FIRST;
+        }
+        let ready = |which: &usize| matches!(self.members[*which].ready, Ready::Yes(_));
+        // It goes on with something that one of them began.
+        if let Some(state) = field::<String>(message.params.as_ref(), "requestState")
+            && let Some((_, which)) = self.issued.iter().rev().find(|(issued, _)| *issued == state)
+            && ready(which)
+        {
+            return *which;
+        }
+        let load = self.load();
+        (0..self.members.len()).filter(ready).min_by_key(|which| load[*which]).unwrap_or(FIRST)
+    }
+
+    /// How many requests each process has. One that only listens gives no work.
+    fn load(&self) -> Vec<usize> {
+        let mut load = vec![0; self.members.len()];
+        for one in self.waiting.values().filter(|one| one.method != "subscriptions/listen") {
+            load[one.member] += 1;
+        }
+        load
+    }
+
+    /// Starts another process if there is more to do than processes. Whoever has asked does not wait for it, and if it
+    /// cannot be started the others go on.
+    fn one_more(&mut self) {
+        if self.members.len() == 1 {
+            return;
+        }
+        let there = self.members.iter().filter(|one| one.process.is_some()).count();
+        if there < self.load().iter().sum::<usize>()
+            && let Some(which) = self.members.iter().position(|one| one.process.is_none())
+        {
+            let _ = self.start(which);
+        }
+    }
+
+    /// Gives a request to a process with a number of ours.
+    fn pass(
+        &mut self,
+        session: u64,
+        member: usize,
+        id: Id,
+        message: Message,
+        keep: Option<(String, Duration)>,
+        safe: bool,
+    ) {
         let number = self.next;
         self.next += 1;
         let again = safe.then(|| message.clone());
@@ -330,9 +413,9 @@ impl Upstream {
         let token = message.params.as_mut().and_then(|params| replace_token(params, number));
         let method = message.method.clone().unwrap_or_default();
         message.id = Some(number.into());
-        self.waiting.insert(number, Waiting { session, id, method, token, keep, again });
+        self.waiting.insert(number, Waiting { session, member, id, method, token, keep, again });
         self.about.requests += 1;
-        if !self.send(&message)
+        if !self.send(member, &message)
             && let Some(waiting) = self.waiting.remove(&number)
         {
             self.refuse(session, waiting.id, Failure::new(code::BUSY, "the server does not read what it is asked"));
@@ -352,17 +435,17 @@ impl Upstream {
             // We have said that already, and it is only said once.
             Some("notifications/initialized") => {}
             // Whatever else a client tells is about itself, and a server with several would take it for all.
-            _ if self.identity.only.is_some() && self.process.is_some() => {
-                self.send(message);
+            _ if self.identity.only.is_some() => {
+                self.send(FIRST, message);
             }
             _ => {}
         }
     }
 
     fn cancel(&mut self, number: u64) {
-        self.waiting.remove(&number);
+        let Some(one) = self.waiting.remove(&number) else { return };
         let params = json!({"requestId": number});
-        self.send(&Message::notification("notifications/cancelled", Some(raw(&params))));
+        self.send(one.member, &Message::notification("notifications/cancelled", Some(raw(&params))));
     }
 
     fn detach(&mut self, session: u64) {
@@ -384,7 +467,8 @@ impl Upstream {
             // Nobody waits for the answer.
             let number = self.next;
             self.next += 1;
-            self.send(&Message::request(number, "resources/unsubscribe", Some(raw(&json!({"uri": uri})))));
+            let params = raw(&json!({"uri": uri}));
+            self.send(FIRST, &Message::request(number, "resources/unsubscribe", Some(params)));
         }
     }
 
@@ -413,15 +497,16 @@ impl Upstream {
 
     // --- The process.
 
-    /// Starts it if it is not there.
-    fn start(&mut self) -> Result<(), String> {
-        if self.process.is_some() {
+    /// Starts this process if it is not there.
+    fn start(&mut self, which: usize) -> Result<(), String> {
+        let member = &mut self.members[which];
+        if member.process.is_some() {
             return Ok(());
         }
-        while self.deaths.front().is_some_and(|death| death.elapsed() > REST) {
-            self.deaths.pop_front();
+        while member.deaths.front().is_some_and(|death| death.elapsed() > REST) {
+            member.deaths.pop_front();
         }
-        if self.deaths.len() >= DEATHS {
+        if member.deaths.len() >= DEATHS {
             return Err(format!("it has ended {DEATHS} times in {} s, so it rests", REST.as_secs()));
         }
         let start = Start {
@@ -433,14 +518,25 @@ impl Upstream {
             largest: LARGEST,
         };
         let (process, lines) = Process::start(&start).map_err(|problem| {
-            self.deaths.push_back(Instant::now());
+            member.deaths.push_back(Instant::now());
             problem.to_string()
         })?;
         let input = process.input();
-        self.process = Some((process, input, lines));
+        member.process = Some((process, input, lines));
+        member.starts += 1;
         self.about.starts += 1;
-        self.ready = match self.talk.clone() {
-            Talk::Modern => Ready::Yes(None),
+        let limit = When::now() + Duration::from_secs(self.config.start_seconds);
+        let ready = match self.talk.clone() {
+            Talk::Modern if which == FIRST => Ready::Yes(None),
+            // Nobody needs one more until it works, so it is asked something first.
+            Talk::Modern => {
+                let number = self.next;
+                self.next += 1;
+                let meta = json!({META_VERSION: MODERN, META_CAPABILITIES: {}, META_CLIENT: us()});
+                let params = raw(&json!({"_meta": meta}));
+                self.send(which, &Message::request(number, "server/discover", Some(params)));
+                Ready::Soon(number, limit)
+            }
             Talk::Legacy { version, params } => {
                 let number = self.next;
                 self.next += 1;
@@ -449,33 +545,35 @@ impl Upstream {
                 let params = params.unwrap_or_else(|| {
                     raw(&json!({"protocolVersion": version, "capabilities": {}, "clientInfo": us()}))
                 });
-                self.send(&Message::request(number, "initialize", Some(params)));
-                Ready::Soon(number, When::now() + Duration::from_secs(self.config.start_seconds))
+                self.send(which, &Message::request(number, "initialize", Some(params)));
+                Ready::Soon(number, limit)
             }
         };
+        self.members[which].ready = ready;
         Ok(())
     }
 
     /// Whether it could be sent. It cannot if the server has stopped reading.
-    fn send(&self, message: &Message) -> bool {
-        self.process.as_ref().is_some_and(|(_, input, _)| input.try_send(message.line()).is_ok())
+    fn send(&self, which: usize, message: &Message) -> bool {
+        self.members[which].process.as_ref().is_some_and(|(_, input, _)| input.try_send(message.line()).is_ok())
     }
 
-    /// The server has ended. What was safe is asked again to the next one, and of the rest nobody knows what was done.
-    async fn died(&mut self, why: &str) {
-        let Some((process, input, _)) = self.process.take() else { return };
+    /// A process has ended. What was safe is asked again to the next one, and of the rest nobody knows what was done.
+    fn died(&mut self, which: usize, why: &str) {
+        let member = &mut self.members[which];
+        let Some((process, input, _)) = member.process.take() else { return };
         drop(input);
         let words = process.last_words();
-        let was_ready = matches!(self.ready, Ready::Yes(_));
+        let was_ready = matches!(std::mem::take(&mut member.ready), Ready::Yes(_));
         // It can have closed only its output, and it can have children.
         drop(process);
-        self.ready = Ready::No;
+        member.deaths.push_back(Instant::now());
         self.asked.clear();
         self.cache = Cache::default();
-        self.deaths.push_back(Instant::now());
+        self.issued.retain(|(_, member)| *member != which);
         let words = if words.is_empty() { String::new() } else { format!(". Its last words: {words}") };
         let why = format!("the server {}: {why}{words}", self.identity.server);
-        let mut waiting: Vec<(u64, Waiting)> = self.waiting.drain().collect();
+        let mut waiting: Vec<(u64, Waiting)> = self.waiting.extract_if(|_, one| one.member == which).collect();
         waiting.sort_unstable_by_key(|(number, _)| *number);
         let mut again = VecDeque::new();
         for (_, one) in waiting {
@@ -496,13 +594,20 @@ impl Upstream {
                 }
             }
         }
-        if was_ready {
+        if which != FIRST {
+            // The others go on, and what was safe goes to one of them.
+            for (session, message) in again {
+                if let Some(id) = message.id.clone() {
+                    self.asks(session, id, message);
+                }
+            }
+        } else if was_ready {
             // Who wanted to hear about something still does, and the next server does not know.
             again.append(&mut self.early);
             self.early = again;
             if !self.early.is_empty() || !self.subscribed.is_empty() {
-                match self.start() {
-                    Ok(()) if matches!(self.ready, Ready::Yes(_)) => self.is_ready(),
+                match self.start(FIRST) {
+                    Ok(()) if matches!(self.members[FIRST].ready, Ready::Yes(_)) => self.is_ready(FIRST),
                     Ok(()) => {}
                     Err(problem) => self.nobody(&problem),
                 }
@@ -521,13 +626,18 @@ impl Upstream {
         }
     }
 
-    /// The server can be asked now.
-    fn is_ready(&mut self) {
-        if matches!(self.talk, Talk::Legacy { .. }) && self.about.starts > 1 {
+    /// This process can be asked now.
+    fn is_ready(&mut self, which: usize) {
+        if which != FIRST {
+            // What waits is already with another one, and the lists are always of the first one.
+            return;
+        }
+        if matches!(self.talk, Talk::Legacy { .. }) && self.members[FIRST].starts > 1 {
             for uri in self.subscribed.keys().cloned().collect::<Vec<_>>() {
                 let number = self.next;
                 self.next += 1;
-                self.send(&Message::request(number, "resources/subscribe", Some(raw(&json!({"uri": uri})))));
+                let params = raw(&json!({"uri": uri}));
+                self.send(FIRST, &Message::request(number, "resources/subscribe", Some(params)));
             }
             // It can be another version, with other tools.
             let changed = Message::notification("notifications/tools/list_changed", None);
@@ -544,39 +654,45 @@ impl Upstream {
 
     // --- What the server says.
 
-    fn heard(&mut self, line: &[u8]) {
+    fn heard(&mut self, which: usize, line: &[u8]) {
         let Ok(messages) = Message::read(line) else {
             self.about.for_nobody += 1;
             return;
         };
         for message in messages {
             match message.kind() {
-                Some(Kind::Answer(Some(id))) => self.answers(&id, message),
-                Some(Kind::Request(id)) => self.is_asked(id, &message),
-                Some(Kind::Notification) => self.is_told(message),
+                Some(Kind::Answer(Some(id))) => self.answers(which, &id, message),
+                Some(Kind::Request(id)) => self.is_asked(which, id, &message),
+                Some(Kind::Notification) => self.is_told(which, message),
                 Some(Kind::Answer(None)) | None => self.about.for_nobody += 1,
             }
         }
     }
 
-    fn answers(&mut self, id: &Id, mut message: Message) {
+    fn answers(&mut self, which: usize, id: &Id, mut message: Message) {
         let number = id.number();
-        if let (Ready::Soon(expected, _), Some(number)) = (&self.ready, number)
+        if let (Ready::Soon(expected, _), Some(number)) = (&self.members[which].ready, number)
             && *expected == number
         {
             match message.result {
                 Some(hello) => {
-                    self.ready = Ready::Yes(Some(hello));
-                    self.send(&Message::notification("notifications/initialized", None));
-                    self.is_ready();
+                    self.members[which].ready = Ready::Yes(Some(hello));
+                    if matches!(self.talk, Talk::Legacy { .. }) {
+                        self.send(which, &Message::notification("notifications/initialized", None));
+                    }
+                    self.is_ready(which);
                 }
                 None => {
                     // It speaks, and does not want to. Those who wait hear its reason, and it is started again if they
                     // insist.
                     let failure = message.error.unwrap_or_else(|| Failure::new(code::INTERNAL, "no answer"));
-                    self.process = None;
-                    self.ready = Ready::No;
-                    self.deaths.push_back(Instant::now());
+                    let member = &mut self.members[which];
+                    member.process = None;
+                    member.ready = Ready::No;
+                    member.deaths.push_back(Instant::now());
+                    if which != FIRST {
+                        return;
+                    }
                     for (session, early) in std::mem::take(&mut self.early) {
                         if let Some(id) = early.id {
                             self.refuse(session, id, failure.clone());
@@ -586,7 +702,9 @@ impl Upstream {
             }
             return;
         }
-        let Some(waiting) = number.and_then(|number| self.waiting.remove(&number)) else {
+        // A number that another process has is nothing that this one can answer.
+        let own = number.filter(|number| self.waiting.get(number).is_some_and(|one| one.member == which));
+        let Some(waiting) = own.and_then(|number| self.waiting.remove(&number)) else {
             // Somebody cancelled it, or it was a question of ours that nobody waits for, or the server makes it up.
             self.about.for_nobody += 1;
             return;
@@ -597,6 +715,14 @@ impl Upstream {
             if !error && kind.is_none_or(|kind| kind == "complete") {
                 self.cache.put(key, result.clone(), time);
             }
+        }
+        if self.members.len() > 1
+            && let Some(state) = field::<String>(message.result.as_ref(), "requestState")
+        {
+            if self.issued.len() >= MOST_WAITING {
+                self.issued.pop_front();
+            }
+            self.issued.push_back((state, which));
         }
         if waiting.method == "subscriptions/listen"
             && let Some(result) = &mut message.result
@@ -609,8 +735,8 @@ impl Upstream {
             self.old = Some((no.clone(), Instant::now() + OLD));
             if self.waiting.is_empty() {
                 // Nobody will ask this process anything else: the old age has another one.
-                self.process = None;
-                self.ready = Ready::No;
+                self.members[which].process = None;
+                self.members[which].ready = Ready::No;
             }
         }
         message.id = Some(waiting.id);
@@ -618,14 +744,14 @@ impl Upstream {
     }
 
     /// The server wants something from a client.
-    fn is_asked(&mut self, id: Id, message: &Message) {
+    fn is_asked(&mut self, which: usize, id: Id, message: &Message) {
         if matches!(self.talk, Talk::Modern) {
             // It may not, and nobody may answer.
             self.about.for_nobody += 1;
             return;
         }
         if message.method.as_deref() == Some("ping") {
-            self.send(&Message::answer(id, raw(&json!({}))));
+            self.send(which, &Message::answer(id, raw(&json!({}))));
             return;
         }
         match self.sessions.keys().next().copied().filter(|_| self.identity.only.is_some()) {
@@ -637,12 +763,12 @@ impl Upstream {
                 let failure =
                     Failure::new(code::METHOD_NOT_FOUND, "this server is shared, so it cannot ask its clients")
                         .with(json!({"reason": "set `private = true` for this server"}));
-                self.send(&Message::refusal(Some(id), failure));
+                self.send(which, &Message::refusal(Some(id), failure));
             }
         }
     }
 
-    fn is_told(&mut self, mut message: Message) {
+    fn is_told(&mut self, which: usize, mut message: Message) {
         let method = message.method.clone().unwrap_or_default();
         if method == "notifications/tools/list_changed" {
             self.cache = Cache::default();
@@ -695,7 +821,10 @@ impl Upstream {
             | "notifications/resources/list_changed"
                 if matches!(self.talk, Talk::Legacy { .. }) =>
             {
-                self.everybody(&message);
+                // Each process says it, and the lists that clients see are those of the first one.
+                if which == FIRST {
+                    self.everybody(&message);
+                }
             }
             // The log, or something that we do not know. It does not say whose it is, and it can have in it what somebody
             // else has asked.
@@ -728,12 +857,20 @@ impl Upstream {
     }
 }
 
-/// The next line of the process. While there is none, never.
-async fn next_line(process: &mut Option<Running>) -> Incoming {
-    match process {
-        Some((_, _, lines)) => lines.recv().await.unwrap_or_else(|| Incoming::End("it has ended".to_owned())),
-        None => std::future::pending().await,
-    }
+/// The next line of any of the processes, and of which one it is. While there is none, never.
+/// Each time another one is looked at first, so that one that never stops does not silence the others.
+async fn next_line(members: &mut [Member], turn: usize) -> (usize, Incoming) {
+    std::future::poll_fn(|cx| {
+        for step in 0..members.len() {
+            let which = (turn + step) % members.len();
+            let Some((_, _, lines)) = &mut members[which].process else { continue };
+            if let Poll::Ready(line) = lines.poll_recv(cx) {
+                return Poll::Ready((which, line.unwrap_or_else(|| Incoming::End("it has ended".to_owned()))));
+            }
+        }
+        Poll::Pending
+    })
+    .await
 }
 
 /// Puts a number of ours in place of what the client calls its progress, and gives what it was.
@@ -832,9 +969,9 @@ mod tests {
         assert_eq!(fresh.get(), r#"{"name":"progressToken","_meta":{"y":1}}"#);
     }
 
-    #[tokio::test]
-    async fn whoever_does_not_read_is_hung_up_and_the_others_go_on() {
-        let config: crate::proxy::Config = toml::from_str("[servers.a]\ncommand = '/no/such'\n").unwrap();
+    fn upstream(more: &str) -> Upstream {
+        let text = format!("[servers.a]\ncommand = '/no/such'\n{more}");
+        let config: crate::proxy::Config = toml::from_str(&text).unwrap();
         let identity = Identity {
             server: "a".into(),
             command: "/no/such".into(),
@@ -843,7 +980,44 @@ mod tests {
             folder: "/".into(),
             only: None,
         };
-        let mut upstream = Upstream::new(identity, Talk::Modern, config.server("a").unwrap().clone());
+        Upstream::new(identity, Talk::Modern, config.server("a").unwrap().clone())
+    }
+
+    #[test]
+    fn what_belongs_to_one_process_stays_with_it() {
+        let mut upstream = upstream("processes = 3");
+        let wait = |member| Waiting {
+            session: 1,
+            member,
+            id: 1u64.into(),
+            method: "tools/call".into(),
+            token: None,
+            keep: None,
+            again: None,
+        };
+        let ask = |method: &str, params: &str| Message::request(1u64, method, Some(some(params)));
+        // Nobody is there, and then all are.
+        assert_eq!(upstream.choose(&ask("tools/call", "{}")), FIRST);
+        upstream.members.iter_mut().for_each(|one| one.ready = Ready::Yes(None));
+        upstream.waiting.insert(7, wait(0));
+        upstream.waiting.insert(8, wait(2));
+        for method in ANYWHERE {
+            assert_eq!(upstream.choose(&ask(method, "{}")), 1, "{method}");
+        }
+        for method in ["tools/list", "resources/subscribe", "subscriptions/listen", "logging/setLevel", "else"] {
+            assert_eq!(upstream.choose(&ask(method, "{}")), FIRST, "{method}");
+        }
+        // Whoever asked something back hears the answer, although it has more to do.
+        upstream.issued.push_back(("mine".into(), 2));
+        assert_eq!(upstream.choose(&ask("tools/call", r#"{"requestState": "mine"}"#)), 2);
+        assert_eq!(upstream.choose(&ask("tools/call", r#"{"requestState": "of nobody"}"#)), 1);
+        upstream.members[2].ready = Ready::No;
+        assert_eq!(upstream.choose(&ask("tools/call", r#"{"requestState": "mine"}"#)), 1);
+    }
+
+    #[tokio::test]
+    async fn whoever_does_not_read_is_hung_up_and_the_others_go_on() {
+        let mut upstream = upstream("");
         // Room for many messages, and for two like these.
         let client = || {
             let (lines, heard) = queue::with_room(1000, 1000);

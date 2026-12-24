@@ -10,7 +10,8 @@
 //! ```
 //!
 //! Which sessions share a process is a question of [`Identity`]: the same server, command, arguments, variables and
-//! folder. If anything of that is different, so are the process, its state and its cache.
+//! folder. If anything of that is different, so are the process, its state and its cache. A server that says so can have
+//! several processes for the same identity.
 
 pub mod daemon;
 pub mod shim;
@@ -69,6 +70,10 @@ pub struct Shared {
     /// ends with it.
     #[serde(default)]
     pub private: bool,
+    /// How many processes it can have at once, so that a slow answer does not stop the others. Only for one where each
+    /// request stands on its own: two that follow each other can go to two processes.
+    #[serde(default = "one")]
+    pub processes: usize,
     /// Tools whose answers can be given again, and for how many seconds. Only you know which ones they are: that a tool
     /// only reads does not mean that it always says the same.
     #[serde(default)]
@@ -79,6 +84,13 @@ pub struct Shared {
     /// How long it has to be ready.
     #[serde(default = "half_a_minute")]
     pub start_seconds: u64,
+}
+
+/// Nobody needs more processes of one server on one computer.
+const MOST_PROCESSES: usize = 64;
+
+fn one() -> usize {
+    1
 }
 
 fn ten_minutes() -> u64 {
@@ -100,7 +112,20 @@ impl Config {
 
     /// The server with this name.
     pub fn server(&self, name: &str) -> Result<&Shared> {
-        self.servers.get(name).with_context(|| format!("nobody has said that the server {name:?} can be shared"))
+        let server = self.servers.get(name);
+        let server = server.with_context(|| format!("nobody has said that the server {name:?} can be shared"))?;
+        if !(1..=MOST_PROCESSES).contains(&server.processes) {
+            bail!(
+                "the server {name:?} wants {} processes, and it can have from 1 to {MOST_PROCESSES}",
+                server.processes
+            );
+        }
+        if server.private && server.processes > 1 {
+            bail!(
+                "the server {name:?} is private, so it has a state for each session and cannot have several processes"
+            );
+        }
+        Ok(server)
     }
 }
 
@@ -202,6 +227,9 @@ pub struct ServerStatus {
     pub era: String,
     /// The process that it has now, if it has one.
     pub process: Option<u32>,
+    /// All of them, if it can have several.
+    #[serde(default)]
+    pub processes: Vec<u32>,
     /// How many sessions share it.
     pub sessions: u64,
     /// Whether it is of only one.
@@ -302,5 +330,21 @@ mod tests {
             only: None,
         };
         assert!(!format!("{identity:?}").contains("hidden"));
+    }
+
+    #[test]
+    fn several_processes_have_to_be_said_and_are_not_for_a_private_server() {
+        let read = |more: &str| toml::from_str::<Config>(&format!("[servers.a]\ncommand = 'a'\n{more}")).unwrap();
+        assert_eq!(read("").server("a").unwrap().processes, 1);
+        assert_eq!(read("processes = 4").server("a").unwrap().processes, 4);
+        assert!(read("private = true").server("a").is_ok());
+        for (wrong, why) in [
+            ("processes = 0", "from 1 to 64"),
+            ("processes = 65", "from 1 to 64"),
+            ("processes = 2\nprivate = true", "state for each session"),
+        ] {
+            let said = read(wrong).server("a").unwrap_err().to_string();
+            assert!(said.contains(why), "{said}");
+        }
     }
 }

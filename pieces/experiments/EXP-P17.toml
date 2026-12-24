@@ -1,0 +1,84 @@
+# Cost: 200 runs of the probe, of some seconds each. No tokens. It needs the files that `prepare.sh` writes.
+# Synthetic: the server, which is ours and does nothing but use 2 ms of a processor for each call, one after another, as one
+# with a single thread. What it says is what the way to it and the number of processes change, and not how fast a server is.
+id = "EXP-P17"
+title = "One server of MCP by stdio, by HTTP, and with several processes behind the proxy"
+line = "mcp"
+hypothesis = "By stdio each session pays for a process, and by HTTP only for a connection, so HTTP wins where sessions are new. In a session that is kept both take what the server takes. With eight at once a server with one thread makes them wait in a row, and four processes take that wait away until the processors are full."
+impact = "medium"
+owner = "manurueda"
+risks = ["With several processes, two calls of one session can go to different ones, and a server that remembers things would answer wrong"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-mcp",
+  "--json",
+  "probe",
+  "session",
+  "{server}",
+  "--config",
+  "private/servers.json",
+  "--cases",
+  "files/echo-text.toml",
+  "--era",
+  "legacy",
+  "--over",
+  "{over}",
+  "--session",
+  "{session}",
+  "--at-once",
+  "{at_once}",
+  "--repeats",
+  "80",
+]
+
+[metrics]
+primary = "round_ms"
+secondary = ["rounds_per_s", "ready_ms", "call_ms"]
+
+[schedule]
+blocks = 20
+timeout_s = 300.0
+
+[[arm]]
+name = "by stdio, new, one"
+role = "baseline"
+vars = { server = "busy", over = "stdio", session = "new", at_once = "1" }
+
+[[arm]]
+name = "by stdio, new, eight at once"
+vars = { server = "busy", over = "stdio", session = "new", at_once = "8" }
+
+[[arm]]
+name = "by stdio, kept, one"
+vars = { server = "busy", over = "stdio", session = "kept", at_once = "1" }
+
+[[arm]]
+name = "by stdio, kept, eight at once"
+vars = { server = "busy", over = "stdio", session = "kept", at_once = "8" }
+
+[[arm]]
+name = "by HTTP, new, one"
+vars = { server = "busy-http", over = "http", session = "new", at_once = "1" }
+
+[[arm]]
+name = "by HTTP, new, eight at once"
+vars = { server = "busy-http", over = "http", session = "new", at_once = "8" }
+
+[[arm]]
+name = "by HTTP, kept, one"
+vars = { server = "busy-http", over = "http", session = "kept", at_once = "1" }
+
+[[arm]]
+name = "by HTTP, kept, eight at once"
+vars = { server = "busy-http", over = "http", session = "kept", at_once = "8" }
+
+[[arm]]
+name = "the proxy, one process, eight at once"
+vars = { server = "busy-shared", over = "stdio", session = "kept", at_once = "8" }
+
+[[arm]]
+name = "the proxy, four processes, eight at once"
+vars = { server = "busy-pool", over = "stdio", session = "kept", at_once = "8" }

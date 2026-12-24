@@ -757,6 +757,7 @@ impl Session<'_> {
             provider: url.as_deref(),
             budget_usd: self.left().map(|left| left.max(0.0001)),
             goes_on: true,
+            servers: None,
         };
         let mut setup = Setup::new(self.claude, self.arm, &own)?;
         if self.state.session.is_empty() {

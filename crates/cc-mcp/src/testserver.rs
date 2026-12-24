@@ -62,6 +62,12 @@ pub struct Behaviour {
     /// Has other schemas and other answers: the next version of it, that breaks its clients.
     #[arg(long)]
     pub different: bool,
+    /// Needs so much time of a processor for each use of a tool, and does one after another, as a server with one thread.
+    #[arg(long, value_name = "MS", default_value_t = 0.0)]
+    pub busy: f64,
+    /// Over HTTP, ends when its input does, so that it does not outlive whoever started it.
+    #[arg(long, requires = "http")]
+    pub until_input_ends: bool,
     /// Goes on when its input ends.
     #[arg(long)]
     pub stays: bool,
@@ -75,17 +81,48 @@ pub struct TestServer {
     behaviour: Behaviour,
     count: AtomicU64,
     changed: AtomicBool,
+    /// Whoever has it is the only one that works.
+    turn: tokio::sync::Mutex<()>,
 }
 
 impl TestServer {
     fn new(behaviour: &Behaviour) -> Self {
-        Self { behaviour: behaviour.clone(), count: AtomicU64::new(0), changed: AtomicBool::new(false) }
+        Self {
+            behaviour: behaviour.clone(),
+            count: AtomicU64::new(0),
+            changed: AtomicBool::new(false),
+            turn: tokio::sync::Mutex::default(),
+        }
+    }
+
+    /// Works for as long as somebody said, when it is its turn.
+    async fn work(&self) {
+        let busy = self.behaviour.busy;
+        if busy > 0.0 {
+            let _turn = self.turn.lock().await;
+            // It only fails if it panics, and there is nothing in it that can.
+            let _ = tokio::task::spawn_blocking(move || spin(busy)).await;
+        }
     }
 
     fn write(&self, what: &str) -> std::io::Result<()> {
         let Some(path) = &self.behaviour.writes_to else { return Ok(()) };
         let mut file = std::fs::File::options().create(true).append(true).open(path)?;
         file.write_all(format!("{what}\n").as_bytes())
+    }
+}
+
+/// Uses so many milliseconds of a processor. By the clock of this thread, because on a machine that is full time passes and
+/// nothing is done.
+fn spin(ms: f64) {
+    use rustix::time::{ClockId, clock_gettime};
+    let now = || {
+        let time = clock_gettime(ClockId::ThreadCPUTime);
+        time.tv_sec as f64 * 1e3 + time.tv_nsec as f64 / 1e6
+    };
+    let end = now() + ms;
+    while now() < end {
+        std::hint::spin_loop();
     }
 }
 
@@ -172,6 +209,7 @@ impl Service for TestServer {
     }
 
     async fn call(&self, call: Call) -> Result<Value, Failure> {
+        self.work().await;
         let number = |name: &str| call.arguments[name].as_u64().unwrap_or_default();
         let text = call.arguments["text"].as_str().unwrap_or_default();
         Ok(match call.name.as_str() {
@@ -346,11 +384,23 @@ async fn http(server: Arc<TestServer>, port: u16) -> Result<()> {
     let port = listener.local_addr()?.port();
     println!("http://127.0.0.1:{port}/mcp");
     std::io::stdout().flush()?;
+    let ends = server.behaviour.until_input_ends;
     let shared = Shared { server, sessions: Mutex::default(), next: AtomicU64::new(1), port };
     let router = axum::Router::new()
         .route("/mcp", axum::routing::post(post).get(get).delete(delete))
         .with_state(Arc::new(shared));
-    axum::serve(listener, router).await.context("the server ended")
+    let input_ends = async {
+        if ends {
+            // What it says does not matter, and one that cannot be read has ended too.
+            let _ = tokio::io::copy(&mut tokio::io::stdin(), &mut tokio::io::sink()).await;
+        } else {
+            std::future::pending().await
+        }
+    };
+    tokio::select! {
+        ended = axum::serve(listener, router) => ended.context("the server ended"),
+        () = input_ends => Ok(()),
+    }
 }
 
 type Answer = Response<Body>;

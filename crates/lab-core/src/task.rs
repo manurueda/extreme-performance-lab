@@ -37,6 +37,10 @@ pub struct Task {
     /// pass without the work. Nobody shows it to Claude Code.
     #[serde(default)]
     pub reference: Option<PathBuf>,
+    /// A file of the copy with the MCP servers that the work needs, such as `.mcp.json`. Claude Code gets them in every
+    /// arm, however its settings are, and a run where one was not connected is not valid.
+    #[serde(default)]
+    pub servers: Option<PathBuf>,
     /// How long it may take. An experiment can say something else, for all its arms.
     pub timeout_s: f64,
     /// How much its checks say about the quality of the work.
@@ -183,6 +187,9 @@ impl Task {
             self.start.iter().filter(|start| start.to().as_os_str().is_empty()).count() > 1,
             "two beginnings want to be the working directory".to_owned(),
         );
+        if let Some(servers) = &self.servers {
+            say(!inside(servers), format!("`{}` is outside of the copy", servers.display()));
+        }
         for start in &self.start {
             say(!inside(start.to()), format!("`{}` is outside of the copy", start.to().display()));
             match start {
@@ -254,6 +261,7 @@ mod tests {
             (r#"path = "repo""#, r#"path = "../repo""#),
             (r#"path = "repo""#, "path = \"repo\"\nto = \"/tmp\""),
             (r#"hidden = "hidden""#, r#"hidden = "a/../../b""#),
+            ("timeout_s = 900", "timeout_s = 900\nservers = \"../.mcp.json\""),
         ] {
             let text = TASK.replace(from, to);
             let task: Task = toml::from_str(&text).unwrap();

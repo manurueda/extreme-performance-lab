@@ -3,6 +3,7 @@
 
 use crate::client::{Client, Hello, Options, Problem, ms};
 use crate::config::{Scope, Server, Transport};
+use crate::needs::Needs;
 use crate::process::Ending;
 use crate::protocol::{Effects, Tool};
 use cc_index::estimated_tokens;
@@ -38,6 +39,8 @@ pub struct Entry {
     pub names: Vec<String>,
     /// Names of variables that are not there and that it needs.
     pub missing: Vec<String>,
+    /// What it depends on.
+    pub needs: Needs,
     /// The most that a call can take, if somebody has said it.
     pub timeout_ms: Option<u64>,
     /// Whether its tools are always in front of the model.
@@ -137,6 +140,7 @@ impl Entry {
             how: server.transport.shown(),
             names,
             missing: server.missing.clone(),
+            needs: Needs::of(server),
             timeout_ms: server.timeout.map(|time| u64::try_from(time.as_millis()).unwrap_or(u64::MAX)),
             always_load: server.always_load,
             looked: None,

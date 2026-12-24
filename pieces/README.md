@@ -20,6 +20,8 @@ A lab inside of the lab, for what costs no money: what a piece takes, such as a 
 | [EXP-P14](experiments/EXP-P14.toml) | Several sessions at once, each with a server of MCP, or with one that they share | mcp | `tvc_ms` |
 | [EXP-P15](experiments/EXP-P15.toml) | Ten files written, with a hook that Claude waits for, or not | runtime | `tvc_ms` |
 | [EXP-P16](experiments/EXP-P16.toml) | Without a person, in a terminal, or through the Agent SDK | runtime | `tvc_ms` |
+| [EXP-P17](experiments/EXP-P17.toml) | One server of MCP by stdio, by HTTP, and with several processes behind the proxy | mcp | `round_ms` |
+| [EXP-P18](experiments/EXP-P18.toml) | A server of MCP as it is, the same one well configured, and one written again in Rust | mcp | `round_ms` |
 
 EXP-P10 to EXP-P16 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
 
@@ -31,7 +33,7 @@ $ pieces/prepare.sh                                    # the servers of MCP, the
 $ cc-bench --lab pieces plan EXP-P12
 $ cc-bench --lab pieces run EXP-P12
 $ cc-report --lab pieces experiment EXP-P12
-$ cc-mcp --lab pieces proxy stop                       # after EXP-P07 and EXP-P14
+$ cc-mcp --lab pieces proxy stop                       # after EXP-P07, EXP-P14, EXP-P17 and EXP-P18
 ```
 
 The first lines of each file say what it needs. Leave out an arm with `--only`, saying the ones that stay. [`measure.yml`](../.github/workflows/measure.yml) runs all of them on Linux, and [results/](../results) has what came out.

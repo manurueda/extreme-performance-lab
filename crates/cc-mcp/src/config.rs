@@ -148,7 +148,9 @@ pub struct Server {
     pub timeout: Option<Duration>,
     /// Whether its tools are always in front of the model, or never until it looks for them. Nothing: nobody said it.
     pub always_load: Option<bool>,
-    /// Names of variables that it wants and that are not there.
+    /// Names of variables that it wants, besides those that Claude Code sets.
+    pub wants: Vec<String>,
+    /// Those that are not there, and that have nothing in their place.
     pub missing: Vec<String>,
 }
 
@@ -310,20 +312,27 @@ impl Found {
 }
 
 fn server(name: &str, entry: &Value, places: &Places, variable: &dyn Fn(&str) -> Option<String>) -> Result<Server> {
+    let wants = RefCell::new(Vec::new());
     let missing = RefCell::new(Vec::new());
+    let note = |names: &RefCell<Vec<String>>, name: &str| {
+        let mut names = names.borrow_mut();
+        if name != "CLAUDE_PROJECT_DIR" && !name.starts_with("CLAUDE_PLUGIN_") && !names.iter().any(|one| one == name) {
+            names.push(name.to_owned());
+        }
+    };
     let remote = entry["command"].is_null();
     let text = |value: &str| {
-        expand(value, &|name| {
+        expand(value, &|name, instead| {
+            note(&wants, name);
             if remote && not_for_others(name) {
                 return Some(String::new());
             }
             // Claude Code only sets it for the server, and not for itself.
             variable(name).or_else(|| {
-                let mut missing = missing.borrow_mut();
-                if name != "CLAUDE_PROJECT_DIR" && !missing.iter().any(|one| one == name) {
-                    missing.push(name.to_owned());
+                if instead.is_none() {
+                    note(&missing, name);
                 }
-                None
+                instead.map(str::to_owned)
             })
         })
     };
@@ -365,13 +374,14 @@ fn server(name: &str, entry: &Value, places: &Places, variable: &dyn Fn(&str) ->
         hidden_by: None,
         timeout: entry["timeout"].as_u64().filter(|ms| *ms >= 1000).map(Duration::from_millis),
         always_load: entry["alwaysLoad"].as_bool(),
+        wants: wants.into_inner(),
         missing: missing.into_inner(),
     })
 }
 
 /// Puts variables in their place: `${NAME}` and `${NAME:-what if it is not there}`. One that is not there stays as it
-/// is written, as in Claude Code.
-fn expand(text: &str, variable: &dyn Fn(&str) -> Option<String>) -> String {
+/// is written, as in Claude Code. `variable` hears the name and what to put if it is not there.
+fn expand(text: &str, variable: &dyn Fn(&str, Option<&str>) -> Option<String>) -> String {
     let mut out = String::new();
     let mut rest = text;
     while let Some(at) = rest.find("${") {
@@ -383,13 +393,9 @@ fn expand(text: &str, variable: &dyn Fn(&str) -> Option<String>) -> String {
             None => (&inside[..end], None),
         };
         let good = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'));
-        match (good, instead) {
-            (true, Some(instead)) => out.push_str(&variable(name).unwrap_or_else(|| instead.to_owned())),
-            (true, None) => match variable(name) {
-                Some(value) => out.push_str(&value),
-                None => out.push_str(&rest[at..at + end + 3]),
-            },
-            (false, _) => out.push_str(&rest[at..at + end + 3]),
+        match good.then(|| variable(name, instead)).flatten() {
+            Some(value) => out.push_str(&value),
+            None => out.push_str(&rest[at..at + end + 3]),
         }
         rest = &inside[end + 1..];
     }
@@ -420,7 +426,8 @@ mod tests {
             ("${a b}${TOKEN}", "${a b}s3cret-value"),
             ("ñ${TOKEN}ñ", "ñs3cret-valueñ"),
         ] {
-            assert_eq!(expand(text, &variables), expected, "{text}");
+            let put = |name: &str, instead: Option<&str>| variables(name).or(instead.map(str::to_owned));
+            assert_eq!(expand(text, &put), expected, "{text}");
         }
     }
 
@@ -438,7 +445,7 @@ mod tests {
                 "old": {"type": "sse", "url": "https://example.com/sse"},
                 "wrong": {"url": "https://example.com"},
             },
-            "projects": {(project.to_str().unwrap()): {"mcpServers": {"both": {"command": "local", "args": ["${NOBODY}"], "alwaysLoad": true, "timeout": 5000}}}},
+            "projects": {(project.to_str().unwrap()): {"mcpServers": {"both": {"command": "local", "args": ["${NOBODY}", "${CLAUDE_PROJECT_DIR:-.}/${ELSE:-x}"], "alwaysLoad": true, "timeout": 5000}}}},
         });
         std::fs::write(&user, all.to_string()).unwrap();
         std::fs::write(project.join(".mcp.json"), r#"{"mcpServers": {"both": {"command": "project"}}}"#).unwrap();
@@ -452,6 +459,7 @@ mod tests {
         );
         let winner = found.named("both").unwrap();
         assert_eq!((winner.missing.clone(), winner.always_load), (vec!["NOBODY".to_owned()], Some(true)));
+        assert_eq!(winner.wants, ["NOBODY", "ELSE"]);
         assert_eq!(winner.timeout, Some(Duration::from_secs(5)));
         let Transport::Http { url, headers, .. } = &found.named("remote").unwrap().transport else { panic!() };
         assert_eq!(url, "https://example.com/mcp?key=s3cret-value");
