@@ -21,5 +21,9 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-report` judged an experiment by what its file says now. What was written before measuring decides, and the answer says what has changed since.
 - `cc-bench` did not notice that somebody had built the program that it measures again, halfway. The runs of the new one are left out, and they say why.
 - `cc-mcp proxy` kept in memory whatever a client did not read. Now that has a limit, and such a client is hung up on.
+- `cc-bench` waited until the time was over for a session in a terminal that had ended with an error. Now it is a failure at once, and every failure says what the provider answered.
+- `cc-bench` with `--only` said how many runs the whole experiment has. Now it says those that it is going to start, and `cc-bench plan` takes `--only` too.
+- **`agents`, `compactions` and `requests_failed` can be lower than before.** Whoever writes a summary for Claude Code is no agent, a summary that failed is none, and an answer that the model refused or that had no room for its end is not a request that failed.
+- `cc-term probe scale` took longer for each terminal than for the one before, because of the memory of our own screens.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main
