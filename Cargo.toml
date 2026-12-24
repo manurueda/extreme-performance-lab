@@ -51,6 +51,10 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bytes = "1.12.2"
 flate2 = "1.1.11"
+# What axum is made of, for a server that has to be able to cut a connection.
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "0.1.22", features = ["tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "rustls", "stream"] }
 
 # What is kept, and put away so that only its owners can open it.

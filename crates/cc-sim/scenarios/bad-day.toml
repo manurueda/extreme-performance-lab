@@ -1,0 +1,30 @@
+# A provider on a bad day: one overload, one limit, one answer cut in the middle, and then it works. Whoever measures has
+# to count three tries that failed and one answer.
+#
+#   cc-sim serve --scenario crates/cc-sim/scenarios/bad-day.toml
+seed = 2
+
+[[rule]]
+name = "overloaded"
+times = 1
+expected = true
+fail = { http = { status = 529, message = "Overloaded" } }
+
+[[rule]]
+name = "too many requests"
+times = 1
+expected = true
+fail = { http = { status = 429, retry_after_s = 1, message = "This request would exceed your rate limit." } }
+
+[[rule]]
+name = "cut in the middle"
+times = 1
+expected = true
+answer = [{ tokens = 40 }]
+fail = { cut = { after_tokens = 12 } }
+
+[[rule]]
+name = "at last"
+expected = true
+answer = [{ text = "Here it is." }]
+usage = { input = 10, cache_read = 90 }

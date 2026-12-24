@@ -1,0 +1,75 @@
+name: e2e
+
+# The real Claude Code against our simulated provider (crates/cc-sim). There is no account here and no key: it costs
+# nothing, and nothing leaves the machine. A branch that is not ready asks for it with +e2e in its name.
+on:
+  pull_request:
+  push:
+    branches: [main, 'try/**\+e2e**']
+  schedule:
+    # Mondays, with the newest version: whoever reads what Claude Code prints wants to know what has changed.
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Which Claude Code (a version, or latest)
+        default: latest
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version that the lab is written against, and the SHA-256 of its program for Linux on x86-64.
+  PINNED: 2.1.358
+  PINNED_SHA256: b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
+
+jobs:
+  claude-code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: nextest@0.9.154
+      - name: Claude Code, without a login
+        env:
+          WANTED: ${{ github.event_name == 'schedule' && 'latest' || inputs.version }}
+        run: |
+          releases=https://downloads.claude.ai/claude-code-releases
+          get() { curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$@"; }
+          version="${WANTED:-$PINNED}"
+          if [ "$version" = latest ]; then version="$(get "$releases/latest")"; fi
+          if [ "$version" = "$PINNED" ]; then
+            sha="$PINNED_SHA256"
+          else
+            sha="$(get "$releases/$version/manifest.json" | jq -er '.platforms["linux-x64"].checksum')"
+          fi
+          mkdir -p "$RUNNER_TEMP/claude"
+          get -o "$RUNNER_TEMP/claude/claude" "$releases/$version/linux-x64/claude"
+          echo "$sha  $RUNNER_TEMP/claude/claude" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/claude/claude"
+          "$RUNNER_TEMP/claude/claude" --version
+          echo "CC_E2E_CLAUDE=$RUNNER_TEMP/claude/claude" >> "$GITHUB_ENV"
+          echo "CC_E2E_OUT=$RUNNER_TEMP/e2e" >> "$GITHUB_ENV"
+      - name: What it does with our scenarios
+        run: cargo --config .github/cargo.toml nextest run -p cc-sim --test claude --locked --no-fail-fast --profile ci
+      # Everything in it was made up by a scenario.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: what-claude-code-said
+          path: ${{ runner.temp }}/e2e
+          retention-days: 14

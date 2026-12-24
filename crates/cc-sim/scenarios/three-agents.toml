@@ -1,0 +1,60 @@
+# Writes a file, runs a command, launches three subagents at once and puts together what they say. It is what the test
+# with the real Claude Code plays (tests/claude.rs).
+#
+#   cc-sim serve --scenario crates/cc-sim/scenarios/three-agents.toml --set dir="$PWD"
+seed = 1
+
+[defaults]
+first_event_ms = 40
+tokens_per_second = 400
+
+[[rule]]
+name = "write the file"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [
+  { thinking = 20 },
+  { text = "I write the file first." },
+  { tool = "Write", input = { file_path = "${dir}/hello.txt", content = "hello from cc-sim\n" } },
+]
+usage = { input = 100, cache_write = 5000 }
+
+[[rule]]
+name = "run a command"
+expected = true
+when = { agent = "main", turn = 2, after_tool = "Write", tool_failed = false }
+answer = [{ tool = "Bash", input = { command = "wc -c < hello.txt && echo done", description = "Count the bytes" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }
+
+[[rule]]
+name = "launch three agents"
+expected = true
+when = { agent = "main", turn = 3, after_tool = "Bash", tool_result = "done" }
+answer = [
+  { text = "Three agents look at it." },
+  { tool = "Agent", input = { description = "Look at one", prompt = "PART-ONE", subagent_type = "general-purpose" } },
+  { tool = "Agent", input = { description = "Look at two", prompt = "PART-TWO", subagent_type = "general-purpose" } },
+  { tool = "Agent", input = { description = "Look at three", prompt = "PART-THREE", subagent_type = "general-purpose" } },
+]
+usage = { input = 60, cache_read = 5200, cache_write = 300 }
+
+[[rule]]
+name = "an agent runs a command"
+expected = true
+when = { agent = "sub", turn = 1, prompt = "PART-" }
+answer = [{ tool = "Bash", input = { command = "cat hello.txt", description = "Read the file" } }]
+usage = { input = 30, cache_write = 2000 }
+
+[[rule]]
+name = "an agent answers"
+expected = true
+when = { agent = "sub", turn = 2 }
+answer = [{ tokens = 40 }]
+usage = { input = 20, cache_read = 2000 }
+
+[[rule]]
+name = "put it together"
+expected = true
+when = { agent = "main", turn_from = 4 }
+answer = [{ text = "Everything is done." }]
+usage = { input = 90, cache_read = 5500 }
