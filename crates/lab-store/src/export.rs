@@ -198,7 +198,13 @@ impl Table for Point {
         ];
         row.extend(observed(&self.value));
         let environment = &self.environment;
-        row.extend([text(&self.claude), text(&environment.os), text(&environment.cpu), text(&environment.network), text(&environment.isp)]);
+        row.extend([
+            text(&self.claude),
+            text(&environment.os),
+            text(&environment.cpu),
+            text(&environment.network),
+            text(&environment.isp),
+        ]);
         vec![row]
     }
 }

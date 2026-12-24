@@ -12,7 +12,10 @@ fn workspace(root: &Path) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"below\", \"above\"]\n[profile.dev]\ndebug = false\n");
+    write(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"3\"\nmembers = [\"below\", \"above\"]\n[profile.dev]\ndebug = false\n",
+    );
     write("below/Cargo.toml", "[package]\nname = \"below\"\nversion = \"0.1.0\"\nedition = \"2024\"\n");
     write("below/build.rs", "fn main() {\n    println!(\"cargo::rustc-env=SAID=seven\");\n}\n");
     write("below/src/lib.rs", "pub fn f() -> &'static str {\n    env!(\"SAID\")\n}\n");
@@ -83,7 +86,8 @@ fn builds_and_agents_alone_and_at_once_and_what_is_built_is_the_same() {
         let builds = what != "agents";
         assert_eq!((samples("rustc_ms"), samples("linker_ms")), if builds { (6, 4) } else { (0, 0) }, "{one:?}");
         assert_eq!(samples("queue_ms"), if builds { 2 } else { 0 }, "{one:?}");
-        for name in ["build_alone_ms", "build_lost_ratio", "agent_alone_ms", "agent_lost_ratio", "agents_compilers_ms"] {
+        for name in ["build_alone_ms", "build_lost_ratio", "agent_alone_ms", "agent_lost_ratio", "agents_compilers_ms"]
+        {
             assert_eq!(samples(name), usize::from(what == "both"), "{name}: {one:?}");
         }
         if builds {

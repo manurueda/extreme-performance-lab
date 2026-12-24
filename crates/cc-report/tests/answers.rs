@@ -719,7 +719,10 @@ fn a_level_says_what_all_of_them_wrote_together_and_its_slowest_requests() {
     // A thousand tokens each: one in 600 s, and two in 660.
     let together = |n: usize| levels[n]["tps_together"]["known"].as_f64().unwrap_or_else(|| panic!("{levels:#?}"));
     assert!((together(0) - 1000.0 / 600.0).abs() < 1e-9 && (together(1) - 2000.0 / 660.0).abs() < 1e-9);
-    assert_eq!((levels[0]["request_ms"]["samples"].as_u64(), levels[1]["ttft_ms"]["samples"].as_u64()), (Some(6), Some(30)));
+    assert_eq!(
+        (levels[0]["request_ms"]["samples"].as_u64(), levels[1]["ttft_ms"]["samples"].as_u64()),
+        (Some(6), Some(30))
+    );
     assert!(levels[0]["request_ms"]["p95"]["unknown"].as_str().unwrap().contains("20 samples"), "{levels:#?}");
     let slowest = |what: &str| levels[1][what]["p95"]["known"].as_f64().unwrap_or_else(|| panic!("{levels:#?}"));
     assert!((slowest("request_ms") - 1100.0).abs() < 1e-6 && (slowest("ttft_ms") - 200.0).abs() < 1e-6);
@@ -746,7 +749,10 @@ fn arms_that_did_not_launch_as_many_agents_say_so_beside_the_verdict() {
     assert_eq!(verdict["answer"], before["against"][0]["verdict"]["answer"], "it decides nothing");
     assert_eq!(verdict["plans"]["differ"], true, "{verdict:#}");
     let text = said(&lab, &["experiment", "EXP-0001"], 0);
-    assert!(text.contains("the plans were not the same: `agents` 2 ") && text.contains("There are not enough"), "{text}");
+    assert!(
+        text.contains("the plans were not the same: `agents` 2 ") && text.contains("There are not enough"),
+        "{text}"
+    );
 }
 
 #[test]

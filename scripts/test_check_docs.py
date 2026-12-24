@@ -71,6 +71,7 @@ class Documents(unittest.TestCase):
             'put("faults", x);\nput("model", json!(x));\nfor (name, value) in [("user_ms", 1)] {}\n'
             'found.insert("late_ms".to_owned(), 1);\nusage["input_tokens"]; read("other_ms");\n'
             'let word = match phase { Phase::Build => "build_ms", };\n'
+            'const ENDED: &str = "ended_at";\nfound.metric(ENDED, 1.0);\nfound.metric(&name, 1.0);\n'
             '#[cfg(test)]\nmod tests {\n    put("made_up_ms", 1);\n}\n',
             "`page_faults`, `user_ms`",
         )
@@ -84,6 +85,7 @@ class Documents(unittest.TestCase):
                 "crates/cc-bench/src/lib.rs:5: `user_ms",
                 "crates/cc-bench/src/lib.rs:6: `late_ms",
                 "crates/cc-bench/src/lib.rs:8: `build_ms",
+                "crates/cc-bench/src/lib.rs:10: `ended_at",
                 "crates/cc-disk/src/lib.rs:3: `two_ms",
             ],
         )

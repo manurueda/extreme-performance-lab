@@ -161,7 +161,8 @@ fn once(options: &Options, what: What, lab: Option<&Lab>, stopwatch: &Stopwatch)
     let over = AtomicBool::new(false);
     let build = |copy: u32| {
         let words: Vec<_> = options.build.iter().map(|word| numbered(word, copy)).collect();
-        let turn = lab.map(|lab| Turn { lab, cpus: options.cpus, memory: options.memory, label: format!("copy {copy}") });
+        let turn =
+            lab.map(|lab| Turn { lab, cpus: options.cpus, memory: options.memory, label: format!("copy {copy}") });
         timed(|| one(&words, turn, limit, |command| stopwatch.prepare(command)))
     };
     let agent = |copy: u32| {
@@ -234,9 +235,7 @@ fn compilers(notes: &[Note], to: &mut Measure) {
     let mut compiling = Vec::new();
     for rustc in notes.iter().filter(|note| note.who == Who::Rustc) {
         // A number of a process can be used again, so the linker is also of the time of its rustc.
-        let own = |note: &&&Note| {
-            note.of == rustc.of && note.begin_ns >= rustc.begin_ns && note.end_ns <= rustc.end_ns
-        };
+        let own = |note: &&&Note| note.of == rustc.of && note.begin_ns >= rustc.begin_ns && note.end_ns <= rustc.end_ns;
         let its: Vec<_> = linkers.iter().filter(own).map(|note| (note.begin_ns, note.end_ns)).collect();
         let without = outside((rustc.begin_ns, rustc.end_ns), &its);
         to.sample("rustc_ms", Unit::Ms, ms(without.iter().map(|span| length(*span)).sum()));
@@ -344,7 +343,8 @@ mod tests {
 
     #[test]
     fn the_linker_of_a_compilation_is_not_time_of_the_compiler() {
-        let note = |who, of, begin: u64, end: u64| Note { who, of, begin_ns: begin * 1_000_000, end_ns: end * 1_000_000 };
+        let note =
+            |who, of, begin: u64, end: u64| Note { who, of, begin_ns: begin * 1_000_000, end_ns: end * 1_000_000 };
         let notes = [
             note(Who::Linker, 1, 60, 90),
             note(Who::Rustc, 1, 0, 100),

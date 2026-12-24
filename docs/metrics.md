@@ -152,6 +152,7 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `io_read_bytes`, `io_write_bytes` | To and from the disk |
 | `queue_ms` | How long a build waited for its turn |
 | `runs_per_s` | Under load: programs that ended well in each second |
+| `climb_ended_at_copies` | Under load that grows: with how many at once it was given up, because several levels in a row had failed. The levels after it did not run |
 | `failed_ratio` | Of the programs under load, or of the tries of a probe, how many failed. Their times are in no other number |
 
 ## Builds beside agents

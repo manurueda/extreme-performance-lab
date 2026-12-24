@@ -213,14 +213,14 @@ fn whoever_fails_is_written_down_and_what_never_starts_ends_it() {
 #[test]
 fn a_probe_says_its_own_numbers() {
     let lab = Lab::new();
-    let line = r#"{"v":1,"probe":"net.tls","metrics":{"tls_ms":{"unit":"ms","samples":[NUMBER,9,1]}}}"#;
+    let line = r#"{"v":1,"probe":"net.tls","metrics":{"handshake_ms":{"unit":"ms","samples":[NUMBER,9,1]}}}"#;
     lab.write("probe.sh", &format!("echo '{}' | sed s/NUMBER/$1/\n", line));
     experiment(
         &lab,
         "EXP-0004",
         r#"
         workload = { kind = "probe", command = ["sh", "probe.sh", "{number}"] }
-        metrics = { primary = "tls_ms" }
+        metrics = { primary = "handshake_ms" }
         schedule = { blocks = 1 }
         [[arm]]
         name = "a"
@@ -233,7 +233,7 @@ fn a_probe_says_its_own_numbers() {
     );
     assert_eq!(lab.bench(&["run", "EXP-0004"]).0, Some(0));
     let mut said: Vec<_> =
-        lab.records().iter().map(|one| (one.arm.clone(), *one.metrics["tls_ms"].measured().unwrap())).collect();
+        lab.records().iter().map(|one| (one.arm.clone(), *one.metrics["handshake_ms"].measured().unwrap())).collect();
     said.sort_by(|one, other| one.0.cmp(&other.0));
     assert_eq!(said, [("a".to_owned(), 3.0), ("b".to_owned(), 5.0)]);
     let measures = fs::read_to_string(lab.folder_of(&lab.records()[0]).join("measures.jsonl")).unwrap();

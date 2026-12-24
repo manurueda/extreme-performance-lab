@@ -173,10 +173,8 @@ fn together(here: &[&RunRecord]) -> Observed<f64> {
     let (mut tokens, mut seconds, mut whole, mut guessed) = (0.0, 0.0, 0, false);
     for group in groups.values() {
         // If one of them does not say it, nobody knows what all of them did.
-        let ends: Option<Vec<u64>> = group
-            .iter()
-            .map(|run| Some(run.started.mono_ns.saturating_add((run.took_ms()? * 1e6) as u64)))
-            .collect();
+        let ends: Option<Vec<u64>> =
+            group.iter().map(|run| Some(run.started.mono_ns.saturating_add((run.took_ms()? * 1e6) as u64))).collect();
         let written: Option<Vec<u64>> = group.iter().map(|run| Some(run.usage.value()?.output)).collect();
         let (Some(ends), Some(written)) = (ends, written) else { continue };
         let begins = group.iter().map(|run| run.started.mono_ns).min().unwrap_or_default();
@@ -214,11 +212,7 @@ impl Latency {
         };
         let nobody = if told == 0 { "no run has its events here" } else { "no request says it" };
         let p95 = if samples.is_empty() { Observed::unknown(nobody) } else { percentile(&samples, 0.95) };
-        Self {
-            samples: samples.len(),
-            p50: whose(Observed::from_option(median(&samples), nobody)),
-            p95: whose(p95),
-        }
+        Self { samples: samples.len(), p50: whose(Observed::from_option(median(&samples), nobody)), p95: whose(p95) }
     }
 
     /// The p95, or how many requests there are of those that it needs.
@@ -235,11 +229,12 @@ impl Latency {
 /// The table for people. What only Claude Code has is not there if no level says it.
 pub fn table(levels: &[AtOnce], metric: &str) -> Table {
     let mut table = Table::new(&["arm", ">at once", ">accepted", ">accepted/hour", ">median"]);
-    let model = levels.iter().any(|one| {
-        one.tps_together.value().is_some() || one.request_ms.samples > 0 || one.ttft_ms.samples > 0
-    });
+    let model = levels
+        .iter()
+        .any(|one| one.tps_together.value().is_some() || one.request_ms.samples > 0 || one.ttft_ms.samples > 0);
     if model {
-        let names = ["tokens/s, all together", "request, median", "request, p95", "first event, median", "first event, p95"];
+        let names =
+            ["tokens/s, all together", "request, median", "request, p95", "first event, median", "first event, p95"];
         table.columns.extend(names.map(|name| (name.to_owned(), true)));
     }
     table.columns.extend(FULL.map(|name| (name.to_owned(), true)));

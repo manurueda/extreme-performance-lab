@@ -46,6 +46,9 @@ KEPT = re.compile(
     r"\b(?:put|metric|metrics\s*\.\s*(?:insert|entry))\(\s*\"([a-z][a-z0-9_]*)\"(?!\s*,\s*json!)"
 )
 SAMPLE = re.compile(r"\.\s*sample\(\s*\"([a-z][a-z0-9_]*)\"")
+# The same calls with a constant that has the name.
+CONSTANT = re.compile(r"\b(?:sample|put|metric|insert|entry)\(\s*([A-Z][A-Z0-9_]*)\b")
+CONSTANTS = re.compile(r"\bconst ([A-Z][A-Z0-9_]*): &(?:'static )?str = \"([a-z][a-z0-9_]*)\"")
 # The first word of several things that belong together, as in `[("user_ms", self.user), …]`, and what a `match` gives.
 PAIR = re.compile(r"(?:\(|=>)\s*\"([a-z][a-z0-9_]*)\"(?:\.\w+\(\))?\s*,")
 TESTS = re.compile(r"^#\[cfg\(test\)\]\n(?:#\[.*\]\n)*mod \w+ \{", re.MULTILINE)
@@ -119,6 +122,8 @@ def numbers(crate, text):
     writes = bool(found) or crate in RECORDS
     if crate in RECORDS:
         found.update((one.start(1), one[1]) for one in KEPT.finditer(text))
+        values = dict(CONSTANTS.findall(text))
+        found.update((one.start(1), values[one[1]]) for one in CONSTANT.finditer(text) if one[1] in values)
     if writes:
         found.update((one.start(1), one[1]) for one in PAIR.finditer(text) if METRIC.fullmatch(one[1]))
     return [(text.count("\n", 0, at) + 1, name) for at, name in sorted(found.items())]

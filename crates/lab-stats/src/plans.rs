@@ -239,7 +239,12 @@ impl Planned {
             }
             None => "unknown".to_owned(),
         };
-        format!("`{}` {} with the baseline and {} with the candidate", self.metric, of(&self.baseline), of(&self.candidate))
+        format!(
+            "`{}` {} with the baseline and {} with the candidate",
+            self.metric,
+            of(&self.baseline),
+            of(&self.candidate)
+        )
     }
 }
 
