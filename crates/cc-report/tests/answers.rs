@@ -206,8 +206,19 @@ fn a_table_for_another_program_has_one_kind_of_numbers() {
     assert_eq!(back, runs);
     assert!(said(&lab, &["table", "metrics"], 0).contains(",tvc_ms,known,"));
     assert_eq!(said(&lab, &["table", "experiments"], 0).lines().count(), 2);
-    assert_eq!(said(&lab, &["table", "events", "--run", "EXP-0001-a-0"], 0).lines().count(), 1);
+    // An empty table would say that nothing happened, and what happened is that nobody wrote it.
+    let nobody = ask(&lab, &["table", "events", "--run", "EXP-0001-a-0"]);
+    assert_eq!((nobody.status.code(), nobody.stdout.len()), (Some(2), 0));
+    assert!(String::from_utf8_lossy(&nobody.stderr).contains("nobody wrote any"));
     assert_eq!(ask(&lab, &["table", "events"]).status.code(), Some(2));
+    let clock = ManualClock::new();
+    let mut events = Writer::open(lab.run(&"EXP-0001-a-1".into()).join("events.jsonl")).unwrap();
+    for body in [Body::PromptSent, Body::PromptSent] {
+        clock.advance(Duration::from_millis(5));
+        events.write(&Event::new(clock.now(), Source::Cli, body)).unwrap();
+    }
+    drop(events);
+    assert_eq!(said(&lab, &["table", "events", "--run", "EXP-0001-a-1"], 0).lines().count(), 3);
 }
 
 #[test]
