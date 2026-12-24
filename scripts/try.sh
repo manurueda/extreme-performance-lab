@@ -10,11 +10,12 @@ name="${1:?which name? scripts/try.sh NAME}"
 sha="$(git rev-parse HEAD)"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || echo "warning: what is not committed is not tested" >&2
-git push --quiet --force origin "HEAD:refs/heads/try/$name"
+git push --quiet --force origin "HEAD:refs/heads/try/$name" 2> >(grep -v '^remote:' >&2)
 
 run=""
 for _ in $(seq 30); do
-  run="$(gh api "repos/$repo/actions/workflows/try.yml/runs?head_sha=$sha&branch=try/$name&per_page=1" --jq '.workflow_runs[0].id // empty')"
+  run="$(gh api -X GET "repos/$repo/actions/workflows/try.yml/runs" -f head_sha="$sha" -f branch="try/$name" -F per_page=1 \
+    --jq '.workflow_runs[0].id // empty')"
   [ -n "$run" ] && break
   sleep 4
 done
