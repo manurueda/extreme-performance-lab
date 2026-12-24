@@ -35,6 +35,7 @@ secondary = [
 
 # Checks do not see all that is wrong. `cc-bench run` ends by saying how to look at it without knowing whose it is.
 [decision]
+min_improvement = 0.05
 review = true
 
 [schedule]

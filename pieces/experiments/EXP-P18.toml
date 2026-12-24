@@ -34,6 +34,9 @@ command = [
 primary = "round_ms"
 secondary = ["ready_ms", "call_ms"]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 20
 timeout_s = 300.0
