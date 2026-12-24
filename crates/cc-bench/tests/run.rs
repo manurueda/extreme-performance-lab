@@ -42,6 +42,25 @@ vars = { script = "exit 0" }
 "#;
 
 #[test]
+fn a_long_order_does_not_hide_what_is_above_it() {
+    let lab = Lab::new();
+    let lines = |id: &str, blocks: &str| {
+        experiment(&lab, id, &TWO_ARMS.replace("blocks = 3", blocks));
+        let (code, plan, _) = lab.bench(&["plan", id]);
+        assert_eq!(code, Some(0));
+        (plan.lines().filter(|line| line.contains("warm")).count(), plan)
+    };
+    // The first block is to warm up.
+    let (shown, plan) = lines("EXP-0001", "blocks = 19");
+    assert!(shown == 40 && !plan.contains("--json"), "{plan}");
+    let (shown, plan) = lines("EXP-0002", "blocks = 100");
+    assert!(shown == 40 && plan.contains("and 162 more. With --json they are all there"), "{plan}");
+    let (_, plan, _) = lab.bench(&["--json", "plan", "EXP-0002"]);
+    let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+    assert_eq!(plan["order"].as_array().unwrap().len(), 202);
+}
+
+#[test]
 fn each_arm_runs_once_in_each_block_and_everything_is_written_down() {
     let lab = Lab::new();
     experiment(&lab, "EXP-0001", TWO_ARMS);

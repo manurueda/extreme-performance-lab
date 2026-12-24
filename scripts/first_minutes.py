@@ -24,6 +24,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HEADING = "## The first five minutes"
 # What whoever starts this has done already.
 DONE = ("git clone", "cargo build")
+# These answer with 1 that something is missing on this computer, and nobody has everything.
+MAY_SAY_NO = ("cc-lab doctor",)
 ADDRESS = re.compile(r"# (http://\S+?),? ")
 LIMIT = 300
 
@@ -87,7 +89,8 @@ def main():
                 problem = page(shlex.split(line), address[1])
             else:
                 code = subprocess.run(shlex.split(line), cwd=ROOT, stdin=subprocess.DEVNULL, timeout=LIMIT).returncode
-                problem = f"it ended with {code}" if code else None
+                good = (0, 1) if line in MAY_SAY_NO else (0,)
+                problem = None if code in good else f"it ended with {code}"
         except subprocess.TimeoutExpired:
             problem = f"it takes more than {LIMIT} s"
         except OSError as error:

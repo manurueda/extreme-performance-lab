@@ -66,9 +66,9 @@ $ cc-report demo --remove --yes        # and without them
 Then an experiment. `plan` says the order, how long it takes at most and whether somebody pays. Without `--spend` nothing that asks the real provider runs:
 
 ```console
-$ cc-bench plan EXP-0033
-$ cc-bench run EXP-0033                # what it costs to read an answer as it comes. Some minutes, on this computer alone
-$ cc-report experiment EXP-0033
+$ cc-bench plan EXP-0029
+$ cc-bench run EXP-0029 --only grep --only "git grep"   # who finds text sooner in this repository. Seconds, and nobody pays
+$ cc-report experiment EXP-0029
 $ cc-bench plan EXP-0001 --limit-usd 40
 ```
 
