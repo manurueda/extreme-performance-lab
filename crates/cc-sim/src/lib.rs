@@ -31,6 +31,7 @@ pub mod scenario;
 mod script;
 mod server;
 
+pub use random::is_ours;
 pub use scenario::Scenario;
 pub use script::Report;
 pub use server::{Options, Server};

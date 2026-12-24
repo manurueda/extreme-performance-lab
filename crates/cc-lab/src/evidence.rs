@@ -7,16 +7,17 @@ use crate::Refused;
 use crate::ledger::{Comparison, Evidence, Found, Life, RunMark, Step};
 use crate::register::{Registered, arms, hash};
 use anyhow::{Context, Result};
+use cc_report::experiment::verdicts;
 use jiff::Timestamp;
 use lab_core::environment::Environment;
-use lab_core::experiment::{Claude, Experiment, Workload};
+use lab_core::experiment::Experiment;
 use lab_core::folder::Folder;
 use lab_core::lab::Lab;
 use lab_core::run::{Dataset, RunRecord};
-use lab_core::task::Split;
 use lab_core::{HostId, RunId};
 use lab_stats::decide::FEWEST_BLOCKS;
-use lab_stats::{Bootstrap, Interval, decide};
+use lab_stats::interval::shared_confidence;
+use lab_stats::{Bootstrap, Interval};
 use lab_store::{Store, Which};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -124,7 +125,7 @@ pub fn measured(lab: &Lab, one: &Registered, life: &Life, choice: &Choice, arm: 
         let (then, now) = (&baseline.environment, &found.evidence.environment);
         let mut differences = Vec::new();
         if then.host == now.host {
-            different(then, now, &allowed(&one.experiment), &mut differences);
+            different(then, now, &one.experiment.may_differ(), &mut differences);
         }
         differences.iter_mut().for_each(|one| *one = format!("since the baseline, {one}"));
         Refused::unless_empty("the baseline cannot be compared with this, and has to be measured again", differences)?;
@@ -168,23 +169,20 @@ fn compare(
     }
     let evidence = evidence(lab, experiment, choice.dataset, &all, notes)?;
 
-    // Whoever tries many and keeps the best one finds something by chance, so each has to be surer.
-    let mut decision = experiment.decision.clone();
-    decision.confidence = lab_stats::interval::shared_confidence(decision.confidence, candidates.len());
-    let mut halves: BTreeMap<Option<Split>, Vec<&RunRecord>> = BTreeMap::new();
-    for run in &all {
-        halves.entry(run.split).or_default().push(run);
-    }
+    let of = |arm: &str| all.iter().filter(|run| run.arm == arm).collect::<Vec<_>>();
+    // `cc-report` says it, so that nobody gets one answer there and another one here.
+    let bootstrap = Bootstrap::default();
+    let decision = &experiment.decision;
+    let verdicts = verdicts(&of(&baseline), &of(&arm), &experiment.metrics, decision, candidates.len(), &bootstrap);
     let mut found = Vec::new();
-    for (split, runs) in halves {
-        let of = |arm: &str| runs.iter().copied().filter(|run| run.arm == arm).collect::<Vec<_>>();
-        let verdict = decide(of(&baseline), of(&arm), &experiment.metrics, &decision, &Bootstrap::default())?;
+    for (split, verdict) in verdicts {
+        let verdict = verdict?;
         let mut notes = verdict.notes;
         if candidates.len() > 1 {
             notes.push(format!(
                 "there are {} candidates, so each interval is at {:.2}%",
                 candidates.len(),
-                decision.confidence * 100.0
+                shared_confidence(decision.confidence, candidates.len()) * 100.0
             ));
         }
         let side = |side: &lab_stats::Side| (side.accepted, side.runs);
@@ -230,20 +228,27 @@ fn evidence(
     Refused::unless_empty("these runs are not what they were", wrong)?;
 
     let valid: Vec<_> = runs.iter().filter(|run| run.valid()).collect();
-    let allowed = allowed(experiment);
+    let allowed = experiment.may_differ();
     let mut differences = Vec::new();
     if let Some(first) = valid.first() {
         for run in &valid[1..] {
             different(&first.environment, &run.environment, &allowed, &mut differences);
         }
     }
-    // Two arms are two configurations, and one arm with one task is only one.
-    let mut configurations = BTreeMap::new();
+    // Two arms are two configurations, or two programs, and one arm with one task is only one.
+    let varies: Vec<&str> = experiment.varies.iter().map(String::as_str).collect();
+    let mut firsts = BTreeMap::new();
     for run in &valid {
-        let is = run.environment.claude.as_ref().and_then(|claude| claude.configuration.as_ref());
-        let first = *configurations.entry((&run.arm, &run.task)).or_insert(is);
-        if first != is && !experiment.varies.iter().any(|name| name == "claude.configuration") {
-            let text = format!("the configuration of `{}` was not always the same", run.arm);
+        let first: &Environment = firsts.entry((&run.arm, &run.task)).or_insert(&run.environment);
+        for found in first.differences(&run.environment, &varies) {
+            // What no two arms may have was said above.
+            if !allowed.contains(&found.what.as_str()) {
+                continue;
+            }
+            let text = match found.what.as_str() {
+                "claude.configuration" => format!("the configuration of `{}` was not always the same", run.arm),
+                what => format!("`{what}` of `{}` was {} and then {}", run.arm, found.one, found.other),
+            };
             if !differences.contains(&text) {
                 differences.push(text);
             }
@@ -273,35 +278,6 @@ fn different(one: &Environment, other: &Environment, allowed: &[&str], all: &mut
             all.push(text);
         }
     }
-}
-
-/// What may be different between two runs of this experiment, because that is what it is about.
-pub fn allowed(experiment: &Experiment) -> Vec<&str> {
-    let mut all: Vec<_> = experiment.varies.iter().map(String::as_str).collect();
-    // Each arm is a configuration.
-    all.push("claude.configuration");
-    let common = match &experiment.workload {
-        Workload::Claude { claude, .. } => Some(claude),
-        _ => None,
-    };
-    let levels = experiment.factors.iter().flat_map(|factor| &factor.levels);
-    let setups: Vec<_> = experiment
-        .arms
-        .iter()
-        .chain(levels)
-        .map(|arm| common.map_or_else(|| arm.claude.clone(), |common| common.with(&arm.claude)))
-        .collect();
-    let differ = |one: fn(&Claude, &Claude) -> bool| setups.iter().any(|setup| !one(setup, &setups[0]));
-    if differ(|a, b| a.mode == b.mode) {
-        all.push("claude.mode");
-    }
-    if differ(|a, b| a.permission_mode == b.permission_mode) {
-        all.push("claude.permission_mode");
-    }
-    if differ(|a, b| a.program == b.program) {
-        all.push("claude.version");
-    }
-    all
 }
 
 /// The SHA-256 of the record of a run. Says which of its raw results are not the ones that it says.

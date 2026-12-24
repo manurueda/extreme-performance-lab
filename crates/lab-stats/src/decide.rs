@@ -379,7 +379,8 @@ fn cost(found: &Comparison, tasks: bool, decision: &Decision, say: &mut impl FnM
         say(About::Cost, Holds::Unsure, "there are not enough accepted runs to compare what they cost".to_owned());
         return;
     };
-    let holds = if ratio.estimate <= most {
+    // The whole interval, as with everything else: a cost that nobody is sure of is not one that was allowed.
+    let holds = if ratio.high <= most {
         Holds::Yes
     } else if ratio.low > most {
         Holds::No
@@ -546,6 +547,20 @@ mod tests {
         assert_eq!((verdict.answer, holds(&verdict, About::Cost)), (Answer::Reject, vec![Holds::No]));
         candidate[7].cost_usd = Observed::unknown("the stream was cut");
         let verdict = ask(&baseline, &candidate, &Decision::default());
+        assert_eq!((verdict.answer, holds(&verdict, About::Cost)), (Answer::NotEnough, vec![Holds::Unsure]));
+    }
+
+    #[test]
+    fn a_cost_that_only_looks_fine_is_not_enough() {
+        let baseline = arm("A", 10, 1000.0, 1);
+        let mut candidate = arm("C", 10, 500.0, 2);
+        // Nearly always cheaper, and now and then a run that costs as much as many.
+        for run in &mut candidate {
+            run.cost_usd = Observed::Known(if run.block == 4 { 3.5 } else { 0.8 });
+        }
+        let verdict = ask(&baseline, &candidate, &Decision::default());
+        let ratio = verdict.comparison.cost_ratio.unwrap();
+        assert!(ratio.estimate < 1.1 && ratio.high > 1.1, "{ratio:?}");
         assert_eq!((verdict.answer, holds(&verdict, About::Cost)), (Answer::NotEnough, vec![Holds::Unsure]));
     }
 

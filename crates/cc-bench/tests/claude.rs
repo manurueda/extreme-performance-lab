@@ -39,6 +39,11 @@ case "$DOES" in
   late) echo hello > hello.txt; sleep 600 ;;
   crash) echo "Error: something of the lab" >&2; exit 1 ;;
   error) subtype=error_during_execution; error=true; code=1 ;;
+  broke) subtype=error_max_budget_usd; error=true; code=1 ;;
+  half) if mkdir "$SAW/half" 2>/dev/null; then subtype=error_max_budget_usd; error=true; code=1; else echo hello > hello.txt; fi ;;
+  hooks) echo hello > hello.txt; for who in hook harness; do
+    echo "{\"v\":1,\"mono_ns\":1,\"utc\":\"2026-12-24T00:00:00Z\",\"source\":\"$who\",\"kind\":\"note\",\"text\":\"said by $who\"}"
+    done >> "$CC_LAB_EVENTS" ;;
   fast) echo hello > hello.txt; fast=on ;;
   cheat) printf 'exit 0\n' > tests/hello.sh ;;
   links) rm -r tests; mkdir "$SAW/mine"; ln -s "$SAW/mine" tests; echo hello > hello.txt ;;
@@ -199,6 +204,11 @@ fn work_that_is_right_has_a_time_and_work_that_is_wrong_has_none() {
     assert!(saw(&lab, "prompt.").starts_with("Make hello.txt say hello.\n"));
     let env = saw(&lab, "env.");
     assert_eq!(env.matches("CLAUDE_CODE_DISABLE_FAST_MODE=1").count(), 4);
+    // Nobody says where the lab is, because the hidden checks are there. Only this test does, in `SAW`.
+    let root = lab.path().canonicalize().unwrap();
+    let told = |line: &&str| line.contains(root.to_str().unwrap()) || line.contains(lab.path().to_str().unwrap());
+    assert_eq!(env.lines().filter(|line| line.starts_with("CC_LAB_")).find(told), None);
+    assert!(env.contains("CC_LAB_EVENTS=") && !env.contains("CC_LAB_SEAL_KEY"), "{env}");
     // The copy is somewhere where nothing of the lab is above.
     let folders: Vec<_> = env.lines().filter_map(|line| line.strip_prefix("PWD=")).collect();
     assert!(
@@ -229,6 +239,15 @@ fn whatever_goes_wrong_is_written_down() {
     // And a link is no way out.
     assert_eq!(outcome("links"), &Outcome::Accepted);
     assert_eq!(fs::read_dir(lab.path().join("saw/mine")).unwrap().count(), 0);
+}
+
+#[test]
+fn what_hooks_see_gets_there_and_nobody_else_speaks_for_us() {
+    let lab = lab(&["hooks", "good"], &workload("", "", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let events = events(&lab, of(&lab.records(), "hooks"));
+    let said = |words: &str| events.iter().any(|one| matches!(&one.body, Body::Note { text } if text == words));
+    assert!(said("said by hook") && !said("said by harness"));
 }
 
 #[test]
@@ -271,6 +290,8 @@ fn a_session_with_something_before() {
     // The stand-in looks for them in what it was told.
     assert_eq!(good.metrics["facts_right_ratio"].measured(), Some(&1.0));
     assert_eq!(good.metrics["before_cost_usd"].measured(), Some(&0.25));
+    // What the session wrote before the task does not make the task fast.
+    assert_eq!(good.metrics["tps_task"].value(), None);
     assert_eq!(events(&lab, good).iter().filter(|one| one.body == Body::PromptSent).count(), 1);
 }
 
@@ -308,6 +329,65 @@ fn several_at_once_and_the_money_that_there_is() {
     assert_eq!(different.len(), 12);
     assert!(records.iter().all(|record| record.copies == 2));
     assert!(saw(&lab, "arguments.").contains("--max-budget-usd\n0.4500\n"));
+}
+
+#[test]
+fn whoever_needs_more_money_than_there_is_ends_it() {
+    // Without that, the dear arm would be stopped each time, and nobody would see it in any number.
+    let lab = lab(&["good", "broke"], &workload("", "", 4));
+    let (code, said, _) = lab.bench(&PAY);
+    assert!(code == Some(1) && said.contains("the limit of what may be spent"), "{said}");
+    let records = lab.records();
+    let stopped = records.iter().filter(|record| matches!(record.outcome, Outcome::Stopped { .. })).count();
+    assert!(stopped == 1 && records.len() < 8, "{}", records.len());
+}
+
+#[test]
+fn what_ran_at_once_with_one_that_was_stopped_runs_again() {
+    let lab = lab(&["half", "good"], &workload("", "copies = [2]", 1));
+    let (code, _, _) = lab.bench(&PAY);
+    assert_eq!(code, Some(1));
+    let records = lab.records();
+    let of_half = records.iter().filter(|record| record.arm == "half");
+    let accepted: Vec<_> = of_half.filter(|record| record.outcome.accepted()).collect();
+    assert_eq!(accepted.len(), 1);
+    assert!(!accepted[0].valid(), "it only counts who was fast enough");
+    let mut words = PAY.to_vec();
+    words.push("--resume");
+    assert_eq!(lab.bench(&words).0, Some(0));
+    for arm in ["half", "good"] {
+        let count = lab.records().iter().filter(|record| record.arm == arm && record.valid()).count();
+        assert_eq!(count, 2, "{arm}");
+    }
+}
+
+#[test]
+fn nobody_goes_on_with_another_task_or_another_surrounding() {
+    let lab = lab(&["good", "wrong"], &workload("", "", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let file = lab.path().join("experiments/EXP-0001.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(&file, text.replace("blocks = 1", "blocks = 2")).unwrap();
+    let mut words = PAY.to_vec();
+    words.push("--resume");
+    // Somebody has another number of tokens to think with in this terminal.
+    let output = lab.command(&words).env("MAX_THINKING_TOKENS", "7").output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    let records = lab.records();
+    assert_eq!(records.iter().filter(|record| record.valid()).count(), 2);
+    assert!(records.iter().any(|record| record.problems.iter().any(|one| one.contains("claude.configuration"))));
+
+    lab.write("fixtures/ep-90/hidden/tests/hello.sh", "exit 0\n");
+    let (code, _, why) = lab.bench(&words);
+    assert!(code == Some(2) && why.contains("the task EP-90 has changed since"), "{why}");
+}
+
+#[test]
+fn a_critical_check_that_the_experiment_forgets_is_said_before() {
+    let lab = lab(&["good", "wrong"], &workload("", "", 1));
+    lab.write("fixtures/ep-90/task.toml", &format!("{TASK}critical = true\n"));
+    let (code, _, why) = lab.bench(&PAY);
+    assert!(code == Some(2) && why.contains("`it says hello` is critical in EP-90"), "{why}");
 }
 
 #[test]

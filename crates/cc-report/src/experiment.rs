@@ -4,7 +4,7 @@ use crate::doc::{Doc, Table};
 use crate::say;
 use anyhow::Result;
 use jiff::Timestamp;
-use lab_core::experiment::{Claude, Decision, Experiment, Metrics, Role, Workload};
+use lab_core::experiment::{Decision, Experiment, Metrics, Role, Workload};
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId};
@@ -95,6 +95,8 @@ pub struct RunRow {
     pub arm: String,
     /// The task, and how it ran.
     pub task: String,
+    /// Whether that task is to develop with or kept apart, if there was one.
+    pub split: Option<Split>,
     /// The block.
     pub block: u32,
     /// Its place in the order in which all of them ran.
@@ -120,7 +122,7 @@ pub struct RunRow {
 }
 
 /// The metrics that are shown for every run, if it has them, apart from the one that decides.
-pub const SHOWN: [&str; 34] = [
+pub const SHOWN: [&str; 35] = [
     "tvc_ms",
     "first_delivery_ms",
     "validation_ms",
@@ -139,6 +141,7 @@ pub const SHOWN: [&str; 34] = [
     "cache_share",
     "requests",
     "requests_failed",
+    "failed_ratio",
     "retries",
     "throttled",
     "cpu_ratio",
@@ -176,6 +179,7 @@ impl RunRow {
             experiment: run.experiment.clone(),
             arm: run.arm.clone(),
             task: TaskKey::of(run).to_string(),
+            split: run.split,
             block: run.block,
             order: run.order,
             at: run.started.utc,
@@ -215,6 +219,7 @@ pub fn reports(
     bootstrap: &Bootstrap,
 ) -> Result<Vec<ExperimentReport>> {
     let mut definition = definition(store, id)?;
+    let decides = definition.as_ref().map(|one| one.metrics.primary.clone());
     if let (Some(metric), Some(definition)) = (metric, &mut definition)
         && definition.metrics.primary != metric
     {
@@ -230,6 +235,15 @@ pub fn reports(
     }
     if let (true, Some(&dataset), Some(_)) = (all.is_empty(), datasets.first(), &definition) {
         all.push(report(definition.as_ref(), id, dataset, Vec::new(), metric, bootstrap));
+    }
+    if let (Some(metric), Some(decides)) = (metric, decides)
+        && metric != decides
+    {
+        let words = format!(
+            "somebody asked for `{metric}` now, and before measuring it was written that `{decides}` decides: this is \
+             not the verdict of the experiment"
+        );
+        all.iter_mut().for_each(|one| one.notes.push(words.clone()));
     }
     Ok(all)
 }
@@ -321,40 +335,15 @@ pub fn report(
     }
 }
 
-/// What may be different between two runs of this experiment, because that is what it is about. The configuration may
-/// change from arm to arm, and inside of one arm with one task it may not. `cc-lab` has the same rule.
-pub fn allowed(experiment: &Experiment) -> Vec<&str> {
-    let mut all: Vec<&str> = experiment.varies.iter().map(String::as_str).collect();
-    all.push(CONFIGURATION);
-    let common = match &experiment.workload {
-        Workload::Claude { claude, .. } => claude.clone(),
-        _ => Claude::default(),
-    };
-    let levels = experiment.factors.iter().flat_map(|factor| &factor.levels);
-    let setups: Vec<Claude> = experiment.arms.iter().chain(levels).map(|arm| common.with(&arm.claude)).collect();
-    let differ = |same: fn(&Claude, &Claude) -> bool| setups.iter().any(|setup| !same(setup, &setups[0]));
-    if differ(|one, other| one.mode == other.mode) {
-        all.push("claude.mode");
-    }
-    if differ(|one, other| one.permission_mode == other.permission_mode) {
-        all.push("claude.permission_mode");
-    }
-    if differ(|one, other| one.program == other.program) {
-        all.push("claude.version");
-    }
-    all
-}
-
 /// The fingerprint of everything that sets Claude Code up.
 const CONFIGURATION: &str = "claude.configuration";
 
 /// Finds runs that were not made in the same place or with the same versions as the others, says so in their
 /// `problems`, and so leaves them out. What most of the runs have is what is right.
 pub(crate) fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], notes: &mut Vec<String>) {
-    let common = definition.map_or_else(|| vec![CONFIGURATION], allowed);
-    let varies =
-        |name: &&str| *name != CONFIGURATION || definition.is_some_and(|one| one.varies.iter().any(|v| v == name));
-    let own: Vec<&str> = common.iter().copied().filter(varies).collect();
+    let common = definition.map_or_else(|| vec![CONFIGURATION], Experiment::may_differ);
+    // Inside of one arm with one task nothing is another arm.
+    let own: Vec<&str> = definition.iter().flat_map(|one| &one.varies).map(String::as_str).collect();
     let everybody: Vec<usize> = (0..runs.len()).filter(|&at| runs[at].valid()).collect();
     let mut cells = BTreeMap::<(String, TaskKey), Vec<usize>>::new();
     for &at in &everybody {
@@ -502,7 +491,10 @@ fn goodput(valid: &[&RunRecord]) -> Observed<f64> {
     let took = |run: &&RunRecord| {
         let known = match run.outcome {
             Outcome::Accepted => run.tvc_ms.or_else(|| compare::value(run, "wall_ms").value().copied()),
-            Outcome::Rejected { .. } => run.first_delivery_ms.map(|first| first + run.validation_ms.unwrap_or(0.0)),
+            // If it went back, it went on after that, and nobody wrote for how long.
+            Outcome::Rejected { .. } if compare::value(run, "sent_back").value().is_none_or(|times| *times <= 0.0) => {
+                run.first_delivery_ms.map(|first| first + run.validation_ms.unwrap_or(0.0))
+            }
             _ => None,
         };
         known.unwrap_or(run.horizon_ms) / f64::from(run.copies.max(1))

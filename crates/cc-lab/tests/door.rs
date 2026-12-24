@@ -56,10 +56,14 @@ fn write(path: &Path, text: &str) {
 
 /// A lab with two tasks, one of them reserved, and an experiment.
 fn place() -> Place {
+    place_with(EXPERIMENT)
+}
+
+fn place_with(experiment: &str) -> Place {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().join("lab");
     write(&root.join("lab.toml"), "approvers = [\"Grace\"]\n");
-    write(&root.join("experiments/EXP-0001.toml"), EXPERIMENT);
+    write(&root.join("experiments/EXP-0001.toml"), experiment);
     for (id, split) in [("EP-01", "development"), ("EP-02", "reserved")] {
         let task = format!(
             "id = \"{id}\"\ntitle = \"t\"\nsize = \"small\"\nsplit = \"{split}\"\ntimeout_s = 60\n\
@@ -304,6 +308,43 @@ fn what_cannot_be_compared_is_not() {
     let (code, text) = place.run(&["measured", "EXP-0001"]);
     assert_eq!(code, 1);
     assert!(text.contains("`claude.version` was"), "{text}");
+}
+
+#[test]
+fn an_arm_with_a_program_of_its_own_has_one_version() {
+    let two = EXPERIMENT.replace("name = \"C\"", "name = \"C\"\nclaude = { program = \"claude-next\" }");
+    let place = place_with(&two);
+    place.good(&["propose", "EXP-0001"]);
+    let version = |run: &mut RunRecord, version: &str| {
+        run.environment.claude.as_mut().unwrap().version = Some(version.into());
+    };
+    place.measure("h-1", 0.5, |run| {
+        if run.arm == "C" {
+            version(run, "2.2.0");
+        }
+    });
+    place.good(&["baseline", "EXP-0001"]);
+    place.good(&["measured", "EXP-0001"]);
+    // And here it changed in the middle.
+    let place = place_with(&two);
+    place.good(&["propose", "EXP-0001"]);
+    place.measure("h-1", 0.5, |run| {
+        if run.arm == "C" {
+            version(run, if run.block < 5 { "2.2.0" } else { "2.2.1" });
+        }
+    });
+    place.good(&["baseline", "EXP-0001"]);
+    let (code, text) = place.run(&["measured", "EXP-0001"]);
+    assert_eq!(code, 1);
+    assert!(text.contains("`claude.version` of `C` was 2.2.0 and then 2.2.1"), "{text}");
+}
+
+#[test]
+fn a_critical_check_that_nobody_decides_with_stops_the_proposal() {
+    let place = place_with(&EXPERIMENT.replace("critical_checks = [\"tests\"]", ""));
+    let (code, text) = place.run(&["propose", "EXP-0001"]);
+    assert_eq!(code, 1);
+    assert!(text.contains("`tests` is critical in a task"), "{text}");
 }
 
 #[test]

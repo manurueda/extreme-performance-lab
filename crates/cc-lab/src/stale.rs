@@ -1,6 +1,5 @@
 //! Which baselines have to be measured again, because what they ran on is not the same any more.
 
-use crate::evidence::allowed;
 use crate::ledger::{Life, Stand, Step};
 use crate::register::{Register, Registered};
 use crate::siblings;
@@ -114,7 +113,7 @@ fn compare(one: Option<&Registered>, then: &Environment, today: &Environment) ->
         setup.effort = asks.effort.or(setup.effort);
         setup
     });
-    let mut allowed = allowed(&one.experiment);
+    let mut allowed = one.experiment.may_differ();
     allowed.extend(NOT_ASKED);
     let (mut changed, mut unknown) = (Vec::new(), Vec::new());
     for found in then.differences(&now, &allowed) {

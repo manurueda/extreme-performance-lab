@@ -134,6 +134,17 @@ impl Loaded {
             Workload::Claude { tasks, .. } => tasks.iter().map(|id| tasks::find(lab, id)).collect::<Result<_>>()?,
             _ => Vec::new(),
         };
+        // Whoever decides reads the experiment and not the tasks.
+        for task in &tasks {
+            for check in task.checks.iter().filter(|check| check.critical) {
+                if !experiment.decision.critical_checks.contains(&check.name) {
+                    problems.push(format!(
+                        "`{}` is critical in {}, and `decision.critical_checks` does not say it",
+                        check.name, task.id
+                    ));
+                }
+            }
+        }
         let loaded = Self { experiment, folder, arms, tasks, timeout_s };
         loaded.files_are_there(&mut problems);
         if !problems.is_empty() {

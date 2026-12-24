@@ -86,6 +86,8 @@ pub(crate) struct Gathered {
     pub(crate) agent_seen: BTreeMap<String, (u64, u64)>,
     pub(crate) sessions: BTreeMap<Channel, BTreeMap<String, SessionTotal>>,
     pub(crate) session_ends: Vec<u64>,
+    /// When a session last said what it had spent.
+    pub(crate) last_word: Option<u64>,
     counters: BTreeMap<(&'static str, String), Counter>,
     pub(crate) host: Vec<(u64, HostSample)>,
     pub(crate) processes: BTreeMap<(String, u32), Vec<(u64, ProcessSample)>>,
@@ -393,6 +395,9 @@ impl Reader<'_> {
             Body::SessionStarted(_) => self.all.session.hear(event.source, at),
             Body::SessionFinished(session) => {
                 self.all.session_ends.push(at);
+                if session.usage.and_then(used).is_some() || session.cost_usd.is_some_and(|cost| cost > 0.0) {
+                    self.all.last_word = self.all.last_word.max(Some(at));
+                }
                 let id = event.session_id.as_ref().map(|id| id.as_str().to_owned()).unwrap_or_default();
                 let total = self.all.sessions.entry(channel).or_default().entry(id).or_default();
                 total.usage = session.usage.and_then(used).or(total.usage);

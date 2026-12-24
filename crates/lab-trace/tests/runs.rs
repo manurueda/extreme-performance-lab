@@ -569,6 +569,31 @@ fn a_session_that_goes_on_says_its_total_each_time() {
 }
 
 #[test]
+fn what_is_spent_after_the_last_word_of_a_session_is_not_free() {
+    let request = |at, id: &str, output, cost| {
+        let done = RequestFinished {
+            usage: usage([10, output, 0, 0]),
+            duration_ms: Some(50.0),
+            cost_usd: Some(cost),
+            ..Default::default()
+        };
+        saw(at, Source::Otel, Body::RequestFinished(done)).request(id).session("s")
+    };
+    let said = SessionFinished { usage: Some(usage([10, 20, 0, 0])), cost_usd: Some(0.2), ..Default::default() };
+    let said = saw(200, Source::Cli, Body::SessionFinished(said)).session("s");
+    let mut events = vec![prompt(), request(100, "req_1", 20, 0.2), said];
+    let trace = Trace::of(&events);
+    measured(&trace, "cost_usd", 0.2);
+    measured(&trace, "output_tokens", 20.0);
+    // It goes on, and its time is over before it says anything again.
+    events.push(request(400, "req_2", 300, 1.5));
+    events.push(saw(500, Source::Harness, Body::RunFinished { outcome: Outcome::TimedOut }));
+    let trace = Trace::of(&events);
+    estimated(&trace, "cost_usd", 1.7);
+    estimated(&trace, "output_tokens", 320.0);
+}
+
+#[test]
 fn a_process_is_not_an_agent() {
     let process = |at, pid, cpu| {
         let body =

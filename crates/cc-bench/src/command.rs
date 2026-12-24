@@ -237,6 +237,15 @@ pub fn numbers(measures: &[Measure]) -> BTreeMap<String, f64> {
     numbers
 }
 
+/// How many of the tries of some probes failed, from 0 to 1. Nothing if none did.
+pub fn failed_ratio(measures: &[Measure]) -> Option<f64> {
+    let failed: u64 = measures.iter().flat_map(|one| one.failures.values()).sum();
+    // The metrics of one measure are of the same tries.
+    let good = |one: &Measure| one.metrics.values().map(|series| series.samples.len()).max().unwrap_or(0) as u64;
+    let good: u64 = measures.iter().map(good).sum();
+    (failed > 0).then(|| failed as f64 / (failed + good) as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,6 +270,15 @@ mod tests {
         assert_eq!(numbers(&[one]).keys().collect::<Vec<_>>(), ["start_ms", "wall_ms"]);
         let probes = numbers(&[with("a", "sh", &[1.0]), with("b", "sh", &[2.0])]);
         assert_eq!(probes.keys().collect::<Vec<_>>(), ["wall_ms{probe=a,shell=sh}", "wall_ms{probe=b,shell=sh}"]);
+    }
+
+    #[test]
+    fn tries_that_failed_are_said() {
+        let mut one = with("net.tls", "sh", &[1.0]);
+        assert_eq!(failed_ratio(std::slice::from_ref(&one)), None);
+        one.failed("timed out");
+        one.failed("timed out");
+        assert_eq!(failed_ratio(&[one, with("net.tls", "zsh", &[2.0])]), Some(0.5));
     }
 
     #[test]

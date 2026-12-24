@@ -373,6 +373,32 @@ impl Experiment {
         self.arms.iter().find(|arm| arm.role == Role::Baseline)
     }
 
+    /// What may be different between two arms, by its name in an [`Environment`](crate::environment::Environment),
+    /// because that is what an arm is, and what `varies` says. Two runs of one arm with one task may only differ in
+    /// what `varies` says. Whoever runs, reports or decides asks here, so that all of them leave out the same runs.
+    pub fn may_differ(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = self.varies.iter().map(String::as_str).collect();
+        // Each arm is a configuration.
+        all.push("claude.configuration");
+        let common = match &self.workload {
+            Workload::Claude { claude, .. } => claude.clone(),
+            _ => Claude::default(),
+        };
+        let levels = self.factors.iter().flat_map(|factor| &factor.levels);
+        let setups: Vec<Claude> = self.arms.iter().chain(levels).map(|arm| common.with(&arm.claude)).collect();
+        let differ = |same: fn(&Claude, &Claude) -> bool| setups.iter().any(|setup| !same(setup, &setups[0]));
+        if differ(|one, other| one.mode == other.mode) {
+            all.push("claude.mode");
+        }
+        if differ(|one, other| one.permission_mode == other.permission_mode) {
+            all.push("claude.permission_mode");
+        }
+        if differ(|one, other| one.program == other.program) {
+            all.push("claude.version");
+        }
+        all
+    }
+
     /// Why it cannot run as it is written. Nothing if it can.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
@@ -517,8 +543,17 @@ impl Claude {
         }
         for argument in &self.arguments {
             let name = argument.split('=').next().unwrap_or_default();
-            if ["--model", "--effort", "--output-format", "--session-id", "--settings", "--fallback-model"]
-                .contains(&name)
+            // With a limit of its own, the dear runs of an arm would be stopped and not count.
+            if [
+                "--model",
+                "--effort",
+                "--output-format",
+                "--session-id",
+                "--settings",
+                "--fallback-model",
+                "--max-budget-usd",
+            ]
+            .contains(&name)
             {
                 problems
                     .push(format!("`{whose}` passes {name} by hand, and the harness has to know it: use its field"));
@@ -630,6 +665,33 @@ mod tests {
         let problems = sneaky.problems();
         assert_eq!(problems.len(), 2, "{problems:?}");
         assert!(problems[0].contains("fast mode") && problems[1].contains("--model"));
+    }
+
+    #[test]
+    fn arms_with_two_programs_have_two_versions_and_nobody_brings_a_limit_of_money() {
+        let text = |second: &str| {
+            format!(
+                r#"
+                varies = ["network"]
+                [workload]
+                kind = "claude"
+                tasks = ["EP-01"]
+                claude = {{ model = "claude-opus-5-6", effort = "low" }}
+                [[arm]]
+                name = "A"
+                role = "baseline"
+                [[arm]]
+                name = "C"
+                claude = {{ {second} }}
+                "#
+            )
+        };
+        let same = experiment(&text("append_system_prompt = \"Be brief.\""));
+        assert_eq!(same.may_differ(), ["network", "claude.configuration"]);
+        let two = experiment(&text("program = \"claude-next\""));
+        assert_eq!(two.may_differ(), ["network", "claude.configuration", "claude.version"]);
+        let own = experiment(&text("arguments = [\"--max-budget-usd\", \"0.5\"]")).problems();
+        assert!(own.len() == 1 && own[0].contains("--max-budget-usd"), "{own:?}");
     }
 
     #[test]

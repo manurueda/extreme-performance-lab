@@ -26,6 +26,7 @@ cc-prompt = { path = "crates/cc-prompt" }
 cc-resources = { path = "crates/cc-resources" }
 cc-index = { path = "crates/cc-index" }
 cc-term = { path = "crates/cc-term" }
+cc-report = { path = "crates/cc-report" }
 cc-sim = { path = "crates/cc-sim" }
 
 anyhow = "1.0.105"

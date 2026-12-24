@@ -263,7 +263,7 @@ fn of_claude(experiment: &Experiment, wanted: &[TaskId], tasks: &BTreeMap<TaskId
         .filter(|name| !experiment.decision.critical_checks.contains(name))
         .collect();
     for name in forgotten {
-        found.notes.push(format!("`{name}` is critical in a task, and not in `decision.critical_checks`"));
+        found.problems.push(format!("`{name}` is critical in a task, and not in `decision.critical_checks`"));
     }
 }
 

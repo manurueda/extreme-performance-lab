@@ -1,5 +1,14 @@
 //! Numbers that look random and are the same each time.
 
+/// What is in the middle of every name that we make.
+const OURS: &str = "_sim_";
+
+/// Whether this name of a request, or of anything else in an answer, is one of ours. The real provider makes none like
+/// them, so with one of these nobody can call a run real.
+pub fn is_ours(name: &str) -> bool {
+    name.split_once(OURS).is_some_and(|(_, rest)| rest.len() == 16 && rest.bytes().all(|one| one.is_ascii_hexdigit()))
+}
+
 /// SplitMix64. It is small, and good enough to vary a delay and to choose a word.
 #[derive(Debug, Clone)]
 pub struct Random(u64);
@@ -36,7 +45,7 @@ impl Random {
 
     /// A name with this beginning, such as `toolu_sim_4f1c…`.
     pub fn name(&mut self, start: &str) -> String {
-        format!("{start}_sim_{:016x}", self.next())
+        format!("{start}{OURS}{:016x}", self.next())
     }
 }
 
@@ -56,5 +65,11 @@ mod tests {
         let mut random = Random::of(&[7]);
         let mean = (0..10_000).map(|_| random.share()).sum::<f64>() / 10_000.0;
         assert!((0.48..0.52).contains(&mean), "{mean}");
+    }
+
+    #[test]
+    fn our_names_are_known() {
+        assert!(is_ours(&Random::of(&[1]).name("req")));
+        assert!(!is_ours("req_011CSHoEeqs5C35K2UUqR7Fy") && !is_ours("req_sim_") && !is_ours(""));
     }
 }
