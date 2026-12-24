@@ -8,8 +8,9 @@ private="$here/private"
 mkdir -p "$private/servers" "$private/volume"
 
 cp "$here/../.github/real-tools/package.json" "$here/../.github/real-tools/package-lock.json" "$private/servers"
-npm ci --prefix "$private/servers" --ignore-scripts --no-audit --no-fund
-npm install --prefix "$private/sdk" --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-agent-sdk@0.3.358
+(cd "$private/servers" && npm ci --ignore-scripts --no-audit --no-fund)
+mkdir -p "$private/sdk"
+(cd "$private/sdk" && npm install --prefix . --ignore-scripts --no-audit --no-fund @anthropic-ai/claude-agent-sdk@0.3.358)
 
 # A repository of Rust with some thousands of files, always the same ones.
 if [ ! -d "$private/volume/repository" ]; then

@@ -33,7 +33,9 @@ run=""
 for _ in $(seq 30); do
   run="$(gh api -X GET "repos/$repo/actions/workflows/$workflow/runs" -f head_sha="$sha" -f branch="try/$name" -F per_page=1 \
     --jq '.workflow_runs[0].id // empty' 2> /dev/null || true)"
-  [ -n "$run" ] && break
+  # What `gh` prints when there is an error is not a number.
+  [[ "$run" =~ ^[0-9]+$ ]] && break
+  run=""
   sleep 4
 done
 [ -n "$run" ] || { echo "GitHub has not started anything for $sha" >&2; exit 2; }
