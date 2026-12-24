@@ -1,0 +1,8 @@
+for: Elif Moreau
+street: Mill Lane 5
+postcode: 06538
+copies: 12
+text:
+You are invited to our wedding.
+On the 12 of August, from 14 o'clock.
+Please tell Elif Moreau whether you come.

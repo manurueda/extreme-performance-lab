@@ -1,0 +1,8 @@
+for: Lena Haddad
+street: Tanner's Row 8
+postcode: 05822
+copies: 80
+text:
+You are invited to forty years of the rowing club.
+On the 28 of May, from 10 o'clock.
+Please tell Lena Haddad whether you come.

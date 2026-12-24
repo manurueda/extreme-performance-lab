@@ -1,0 +1,181 @@
+Rejected by: work
+
+diff --git a/src/busy.rs b/src/busy.rs
+index 0617002..d8820bc 100644
+--- a/src/busy.rs
++++ b/src/busy.rs
+@@ -3,30 +3,47 @@
+ use crate::{Booking, Busiest, Moment};
+ use std::collections::BTreeMap;
+ 
++/// Whoever begins is at the same time as all that have begun and not ended, so it is enough to go through the starts
++/// and the ends in order.
+ pub fn conflicts<M: Moment>(bookings: &[Booking<M>]) -> Vec<(u32, u64)> {
+-    let mut pairs = BTreeMap::new();
+-    for (at, one) in bookings.iter().enumerate() {
+-        let count = pairs.entry(one.resource).or_insert(0);
+-        for other in &bookings[..at] {
+-            if other.resource == one.resource && other.start < one.end && one.start < other.end {
+-                *count += 1;
++    let mut resources: BTreeMap<u32, (Vec<M>, Vec<M>)> = BTreeMap::new();
++    for one in bookings {
++        let (starts, ends) = resources.entry(one.resource).or_default();
++        starts.push(one.start);
++        ends.push(one.end);
++    }
++    let count = |(mut starts, mut ends): (Vec<M>, Vec<M>)| {
++        starts.sort_unstable();
++        ends.sort_unstable();
++        let (mut ended, mut pairs) = (0, 0);
++        for (begun, start) in starts.iter().enumerate() {
++            while ends[ended] <= *start {
++                ended += 1;
+             }
++            pairs += (begun - ended) as u64;
+         }
+-    }
+-    pairs.into_iter().collect()
++        pairs
++    };
++    resources.into_iter().map(|(resource, times)| (resource, count(times))).collect()
+ }
+ 
+ pub fn busiest<M: Moment>(bookings: &[Booking<M>]) -> Option<Busiest<M>> {
++    let mut starts: Vec<(M, u64)> = bookings.iter().map(|one| (one.start, one.load)).collect();
++    let mut ends: Vec<(M, u64)> = bookings.iter().map(|one| (one.end, one.load)).collect();
++    starts.sort_unstable_by_key(|(at, _)| *at);
++    ends.sort_unstable_by_key(|(at, _)| *at);
++    let (mut ended, mut load) = (0, 0);
+     let mut best: Option<Busiest<M>> = None;
+-    // The load only goes up when something begins.
+-    for one in bookings {
+-        let at = one.start;
+-        let load = bookings.iter().filter(|other| other.start <= at && at < other.end).map(|other| other.load).sum();
+-        let is_better = match best {
+-            None => true,
+-            Some(best) => load > best.load || (load == best.load && at < best.at),
+-        };
+-        if is_better {
++    let mut starts = starts.into_iter().peekable();
++    while let Some((at, more)) = starts.next() {
++        load += more;
++        while ends[ended].0 <= at {
++            load -= ends[ended].1;
++            ended += 1;
++        }
++        // The load of a moment is that of all that begin then.
++        let is_whole = starts.peek().is_none_or(|(next, _)| *next != at);
++        if is_whole && best.is_none_or(|best| load > best.load) {
+             best = Some(Busiest { at, load });
+         }
+     }
+diff --git a/src/gaps.rs b/src/gaps.rs
+index 0ad9d87..b43ca5a 100644
+--- a/src/gaps.rs
++++ b/src/gaps.rs
+@@ -1,47 +1,53 @@
+ //! What happens in between.
+ 
+ use crate::{Booking, Gap, Moment};
+-use std::collections::BTreeSet;
++use std::collections::BTreeMap;
+ 
+-pub fn longest<M: Moment>(bookings: &[Booking<M>]) -> Vec<(u32, Option<Gap<M>>)> {
+-    let resources: BTreeSet<u32> = bookings.iter().map(|one| one.resource).collect();
+-    resources.into_iter().map(|resource| (resource, longest_of(bookings, resource))).collect()
++/// Where the bookings of each resource are.
++fn by_resource<M>(bookings: &[Booking<M>]) -> BTreeMap<u32, Vec<usize>> {
++    let mut resources: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
++    for (at, one) in bookings.iter().enumerate() {
++        resources.entry(one.resource).or_default().push(at);
++    }
++    resources
+ }
+ 
+-fn longest_of<M: Moment>(bookings: &[Booking<M>], resource: u32) -> Option<Gap<M>> {
+-    let ours = || bookings.iter().filter(|one| one.resource == resource);
+-    let mut best: Option<Gap<M>> = None;
+-    for from in ours().map(|one| one.end) {
+-        if ours().any(|one| one.start <= from && from < one.end) {
+-            continue;
+-        }
+-        let Some(to) = ours().map(|one| one.start).filter(|start| *start > from).min() else { continue };
+-        let is_better = match best {
+-            None => true,
+-            Some(best) => {
+-                let (new, old) = (to.since(from), best.to.since(best.from));
+-                new > old || (new == old && from < best.from)
++pub fn longest<M: Moment>(bookings: &[Booking<M>]) -> Vec<(u32, Option<Gap<M>>)> {
++    let longest_of = |mut ours: Vec<usize>| {
++        ours.sort_unstable_by_key(|at| bookings[*at].start);
++        let mut best: Option<(M::Span, Gap<M>)> = None;
++        let mut from = bookings[ours[0]].end;
++        for one in ours.into_iter().map(|at| &bookings[at]) {
++            if one.start > from {
++                let length = one.start.since(from);
++                if best.is_none_or(|(longest, _)| length > longest) {
++                    best = Some((length, Gap { from, to: one.start }));
++                }
+             }
+-        };
+-        if is_better {
+-            best = Some(Gap { from, to });
++            from = from.max(one.end);
+         }
+-    }
+-    best
++        best.map(|(_, gap)| gap)
++    };
++    by_resource(bookings).into_iter().map(|(resource, ours)| (resource, longest_of(ours))).collect()
+ }
+ 
+ pub fn previous<M: Moment>(bookings: &[Booking<M>]) -> Vec<Option<usize>> {
+-    let before = |one: &Booking<M>| {
++    let mut previous = vec![None; bookings.len()];
++    for mut by_end in by_resource(bookings).into_values() {
++        let mut by_start = by_end.clone();
++        by_start.sort_unstable_by_key(|at| bookings[*at].start);
++        // It keeps those that end at once as they were given.
++        by_end.sort_by_key(|at| bookings[*at].end);
++        let mut ended = by_end.into_iter().peekable();
+         let mut last: Option<usize> = None;
+-        for (at, other) in bookings.iter().enumerate() {
+-            if other.resource == one.resource
+-                && other.end <= one.start
+-                && last.is_none_or(|last| other.end > bookings[last].end)
+-            {
+-                last = Some(at);
++        for at in by_start {
++            while let Some(other) = ended.next_if(|other| bookings[*other].end <= bookings[at].start) {
++                if last.is_none_or(|last| bookings[other].end > bookings[last].end) {
++                    last = Some(other);
++                }
+             }
++            previous[at] = last;
+         }
+-        last
+-    };
+-    bookings.iter().map(before).collect()
++    }
++    previous
+ }
+diff --git a/src/labels.rs b/src/labels.rs
+index 0829a26..9b649a6 100644
+--- a/src/labels.rs
++++ b/src/labels.rs
+@@ -1,11 +1,14 @@
+ //! What bookings are for.
+ 
+ use crate::Booking;
++use std::collections::HashMap;
+ 
+ pub fn twins<M>(bookings: &[Booking<M>]) -> Vec<Vec<usize>> {
+     let mut groups: Vec<Vec<usize>> = Vec::new();
++    let mut known: HashMap<String, usize> = HashMap::new();
+     for (at, one) in bookings.iter().enumerate() {
+-        match groups.iter_mut().find(|group| plain(&bookings[group[0]].label) == plain(&one.label)) {
++        let group = *known.entry(plain(&one.label)).or_insert(groups.len());
++        match groups.get_mut(group) {
+             Some(group) => group.push(at),
+             None => groups.push(vec![at]),
+         }

@@ -1,0 +1,127 @@
+diff --git a/brain/data/src/recordings.rs b/brain/data/src/recordings.rs
+index 699fb3d..c780739 100644
+--- a/brain/data/src/recordings.rs
++++ b/brain/data/src/recordings.rs
+@@ -23,7 +23,9 @@ const MOST: u64 = 1_000_000_000;
+ const A_SECOND: u64 = 48_000;
+ 
+ const LIST: &str = "voice.jsonl";
+-const SOUND: &str = ".wav";
++/// The name of a sound: when it began, with any digit for each 0. No colon:
++/// Finder shows it as a slash.
++const NAME: &str = "0000-00-00 00.00.00.000.wav";
+ /// Of a file that is not whole yet.
+ const PART: &str = ".tmp";
+ 
+@@ -97,10 +99,8 @@ impl Recordings {
+     pub fn delete(&self) -> io::Result<()> {
+         let _turn = self.turn();
+         self.list.delete()?;
+-        for name in self.files()?.into_keys() {
+-            if name.ends_with(SOUND) || name.ends_with(PART) {
+-                private::delete(&self.folder.join(name))?;
+-            }
++        for name in self.files()?.into_keys().filter(|name| is_ours(name)) {
++            private::delete(&self.folder.join(name))?;
+         }
+         // It may not be empty.
+         let _ = fs::remove_dir(&self.folder);
+@@ -138,11 +138,12 @@ impl Recordings {
+ 
+     fn throw_away(&self, now: SystemTime) -> io::Result<Duration> {
+         let mut sounds = self.files()?;
++        sounds.retain(|name, _| is_ours(name));
+         // Nobody writes one now: a program ended before it was whole.
+         for part in sounds.keys().filter(|name| name.ends_with(PART)) {
+             private::delete(&self.folder.join(part))?;
+         }
+-        sounds.retain(|name, _| name.ends_with(SOUND));
++        sounds.retain(|name, _| !name.ends_with(PART));
+         let mut bytes: u64 = sounds.values().sum();
+         let oldest = name(&now.checked_sub(DAYS * A_DAY).unwrap_or(UNIX_EPOCH).into());
+         while let Some(first) = sounds.first_entry()
+@@ -161,11 +162,21 @@ impl Recordings {
+     }
+ }
+ 
+-/// Of the file for a phrase that began then, as `2026-12-23 00.41.07.123.wav`.
+-/// No colon: Finder shows it as a slash.
++/// Of the file for a phrase that began then.
+ fn name(at: &Moment) -> String {
+     let at = at.to_string().replace('T', " ").replace(':', ".");
+-    format!("{}{SOUND}", &at[..23])
++    format!("{}.wav", &at[..23])
++}
++
++/// A sound, or a part of one. Somebody else may keep a file in the folder, and
++/// that one stays.
++fn is_ours(file: &str) -> bool {
++    let is_like = |(is, like): (u8, u8)| match like {
++        b'0' => is.is_ascii_digit(),
++        _ => is == like,
++    };
++    let is_named = file.len() >= NAME.len() && file.bytes().zip(NAME.bytes()).all(is_like);
++    is_named && (file.len() == NAME.len() || file.ends_with(PART))
+ }
+ 
+ #[cfg(test)]
+@@ -220,6 +231,11 @@ mod tests {
+         UNIX_EPOCH + Duration::from_secs(1_797_951_840 + 3600 * hours) + Duration::from_millis(412)
+     }
+ 
++    /// What is there of a recording while it is written.
++    fn half(began: SystemTime) -> String {
++        format!("{}.x7{PART}", name(&began.into()))
++    }
++
+     /// Two seconds, with one second before them.
+     fn phrase(words: &str, began: SystemTime) -> Phrase {
+         Phrase {
+@@ -326,19 +342,31 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn delete_leaves_only_what_is_not_ours() {
+-        let home = Home::new();
++    fn what_is_not_ours_stays_whatever_goes() {
++        let mut home = Home::new();
+         home.recordings.delete().unwrap();
+         home.keep(&phrase("one", after(0)));
+-        fs::write(home.at("half.wav.x7.tmp"), "RIFF").unwrap();
++        fs::write(home.at(&half(after(0))), "RIFF").unwrap();
+         home.recordings.delete().unwrap();
+         assert!(!home.at("").exists());
++
+         home.keep(&phrase("two", after(1)));
+-        fs::write(home.at("what I said.txt"), "cierra WhatsApp").unwrap();
+-        home.recordings.delete().unwrap();
+-        assert_eq!(home.names(), ["what I said.txt"]);
++        // By name some of them come before every recording, and some after.
++        let theirs = [
++            "01 my song.wav",
++            "2026-12-23.wav",
++            "notes.tmp",
++            "song.wav",
++            "what I said.txt",
++        ];
++        for name in theirs {
++            fs::write(home.at(name), "RIFF of somebody else").unwrap();
++        }
++        home.recordings.most = 0;
+         assert_eq!(home.recordings.tidy(after(99 * 24)).unwrap(), Duration::ZERO);
+-        assert_eq!(home.names(), ["what I said.txt"]);
++        assert_eq!(home.names(), theirs);
++        home.recordings.delete().unwrap();
++        assert_eq!(home.names(), theirs);
+     }
+ 
+     #[test]
+@@ -347,7 +375,7 @@ mod tests {
+         home.keep(&phrase("one", after(0)));
+         home.keep(&phrase("two", after(1)));
+         fs::remove_file(home.at(&home.names()[0])).unwrap();
+-        fs::write(home.at("half.wav.x7.tmp"), "RIFF").unwrap();
++        fs::write(home.at(&half(after(1))), "RIFF").unwrap();
+         assert_eq!(home.recordings.tidy(after(2)).unwrap().as_secs(), 3);
+         assert_eq!(home.names().len(), 2);
+         fs::remove_file(home.at(&home.names()[0])).unwrap();

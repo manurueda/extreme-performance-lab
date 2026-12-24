@@ -1,0 +1,15 @@
+[package]
+name = "stock-client"
+description = "Asks the stock server from a terminal"
+version = "1.3.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "stock"
+path = "../../old/client/src/main.rs"
+
+[dependencies]
+stock-protocol = { path = "../../../protocol" }

@@ -1,0 +1,8 @@
+for: Ulla Ferrari
+street: Harbour Street 29
+postcode: 75060
+copies: 40
+text:
+You are invited to the summer party of the choir.
+On the 24 of June, from 16 o'clock.
+Please tell Ulla Ferrari whether you come.

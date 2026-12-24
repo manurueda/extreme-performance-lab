@@ -1,0 +1,8 @@
+for: Petra Haddad
+street: Harbour Street 36
+postcode: 59034
+copies: 12
+text:
+You are invited to the summer party of the choir.
+On the 19 of September, from 15 o'clock.
+Please tell Petra Haddad whether you come.

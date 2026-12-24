@@ -1,0 +1,8 @@
+for: Ravi Moreau
+street: Harbour Street 39
+postcode: 59379
+copies: 150
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 3 of September, from 11 o'clock.
+Please tell Ravi Moreau whether you come.

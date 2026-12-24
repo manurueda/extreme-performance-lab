@@ -1,0 +1,8 @@
+for: Clara Moreau
+street: Mill Lane 83
+postcode: 00041
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 10 of July, from 16 o'clock.
+Please tell Clara Moreau whether you come.

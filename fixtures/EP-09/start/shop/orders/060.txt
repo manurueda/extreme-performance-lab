@@ -1,0 +1,8 @@
+for: Nora Novak
+street: Harbour Street 51
+postcode: 16973
+copies: 1
+text:
+You are invited to the opening of our bakery.
+On the 26 of May, from 15 o'clock.
+Please tell Nora Novak whether you come.

@@ -1,0 +1,8 @@
+for: Frida Moreau
+street: Harbour Street 71
+postcode: 65456
+copies: 80
+text:
+You are invited to the christening of Mira.
+On the 7 of September, from 11 o'clock.
+Please tell Frida Moreau whether you come.

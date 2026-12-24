@@ -1,0 +1,8 @@
+for: Nora Novak
+street: Mill Lane 88
+postcode: 57713
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 18 of July, from 17 o'clock.
+Please tell Nora Novak whether you come.

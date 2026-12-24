@@ -1,0 +1,8 @@
+for: Ada Berg
+street: Mill Lane 6
+postcode: 24204
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 7 of June, from 12 o'clock.
+Please tell Ada Berg whether you come.

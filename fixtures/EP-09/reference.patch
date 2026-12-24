@@ -1,0 +1,2721 @@
+diff --git a/runner/src/main.rs b/runner/src/main.rs
+index 77e08ca..93c0dc0 100644
+--- a/runner/src/main.rs
++++ b/runner/src/main.rs
+@@ -1,7 +1,14 @@
+-//! Takes all the orders of a shop through the press.
++//! Takes all the orders of a shop through the press, whatever the press does and whoever stops this in the middle.
++//!
++//! Nothing is remembered here. What has been done is what the ledger and the files say, and they are read again before
++//! each step, once the press is still.
+ 
++mod order;
++mod press;
++
++use press::Press;
+ use std::path::{Path, PathBuf};
+-use std::process::{Command, ExitCode};
++use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+     let Some(shop) = std::env::args().nth(1) else {
+@@ -9,8 +16,8 @@ fn main() -> ExitCode {
+         return ExitCode::from(2);
+     };
+     match run(Path::new(&shop)) {
+-        Ok(orders) => {
+-            println!("{orders} orders");
++        Ok((done, held)) => {
++            println!("{done} orders, and {held} held back");
+             ExitCode::SUCCESS
+         }
+         Err(why) => {
+@@ -20,30 +27,20 @@ fn main() -> ExitCode {
+     }
+ }
+ 
+-fn run(shop: &Path) -> Result<usize, String> {
+-    let orders = orders(shop)?;
+-    press(shop, &["load"])?;
+-    for order in &orders {
+-        press(shop, &["set", order])?;
+-        press(shop, &["print", order])?;
+-        press(shop, &["post", order])?;
++fn run(shop: &Path) -> Result<(usize, usize), String> {
++    let program = std::env::var_os("PRESS").map_or_else(|| "press/target/release/press".into(), PathBuf::from);
++    let press = Press::new(program, shop.to_owned());
++    let (good, held) = order::sort_out(shop)?;
++    order::write_held(shop, &held)?;
++    for order in &good {
++        if !press.settled()?.has("print", order) {
++            press.until(&["set", order], |_| press::is_whole(&shop.join("plates").join(format!("{order}.plate"))))?;
++            press.until(&["print", order], |now| now.has("print", order))?;
++        }
++        if !press.settled()?.has("post", order) {
++            press.until(&["scan", order], |_| press::is_whole(&shop.join("sheets").join(format!("{order}.sheet"))))?;
++            press.until(&["post", order], |now| now.has("post", order))?;
++        }
+     }
+-    Ok(orders.len())
+-}
+-
+-/// Their names, in order.
+-fn orders(shop: &Path) -> Result<Vec<String>, String> {
+-    let folder = shop.join("orders");
+-    let files = std::fs::read_dir(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+-    let mut orders: Vec<String> =
+-        files.flatten().filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".txt")?.to_owned())).collect();
+-    orders.sort();
+-    Ok(orders)
+-}
+-
+-fn press(shop: &Path, command: &[&str]) -> Result<(), String> {
+-    let press = std::env::var_os("PRESS").map_or_else(|| "press/target/release/press".into(), PathBuf::from);
+-    let status =
+-        Command::new(&press).arg(shop).args(command).status().map_err(|why| format!("{}: {why}", press.display()))?;
+-    if status.success() { Ok(()) } else { Err(format!("the press does not {}: {status}", command.join(" "))) }
++    Ok((good.len(), held.len()))
+ }
+diff --git a/runner/src/order.rs b/runner/src/order.rs
+new file mode 100644
+index 0000000..6c84606
+--- /dev/null
++++ b/runner/src/order.rs
+@@ -0,0 +1,79 @@
++//! Which orders can be done.
++
++use std::path::Path;
++
++/// Those that can be done, by name, and those that lack something, with what it is.
++type Sorted = (Vec<String>, Vec<(String, &'static str)>);
++
++pub fn sort_out(shop: &Path) -> Result<Sorted, String> {
++    let folder = shop.join("orders");
++    let failed = |why| format!("{}: {why}", folder.display());
++    let mut names = Vec::new();
++    for file in std::fs::read_dir(&folder).map_err(failed)? {
++        let name = file.map_err(failed)?.file_name();
++        names.extend(name.to_str().and_then(|name| name.strip_suffix(".txt")).map(str::to_owned));
++    }
++    names.sort();
++    let (mut good, mut held) = (Vec::new(), Vec::new());
++    for name in names {
++        let file = folder.join(format!("{name}.txt"));
++        let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
++        match problem(&text) {
++            Some(what) => held.push((name, what)),
++            None => good.push(name),
++        }
++    }
++    Ok((good, held))
++}
++
++/// What an order lacks.
++fn problem(text: &str) -> Option<&'static str> {
++    let head = || text.lines().take_while(|line| line.trim_end() != "text:");
++    let field = |name: &str| {
++        head()
++            .find_map(|line| line.split_once(':').filter(|(field, _)| *field == name))
++            .map_or("", |(_, value)| value.trim())
++    };
++    let postcode = field("postcode");
++    if field("for").is_empty() {
++        Some("it has no name")
++    } else if field("street").is_empty() {
++        Some("it has no street")
++    } else if postcode.len() != 5 || !postcode.bytes().all(|one| one.is_ascii_digit()) {
++        Some("its postcode does not have five digits")
++    } else if !field("copies").parse().is_ok_and(|copies| (1..=500).contains(&copies)) {
++        Some("its copies are not a number from 1 to 500")
++    } else {
++        None
++    }
++}
++
++/// Whole or not at all: somebody may stop this at any moment.
++pub fn write_held(shop: &Path, held: &[(String, &'static str)]) -> Result<(), String> {
++    let text: String = held.iter().map(|(name, what)| format!("{name} {what}\n")).collect();
++    let (new, file) = (shop.join("held.new"), shop.join("held.txt"));
++    std::fs::write(&new, text)
++        .and_then(|()| std::fs::rename(&new, &file))
++        .map_err(|why| format!("{}: {why}", file.display()))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn an_order_lacks_something_or_not() {
++        let order = |head: &str| format!("{head}\ntext:\npostcode: 00000\n");
++        assert_eq!(problem(&order("for: Ada\nstreet: Mill Lane 1\npostcode: 01234\ncopies: 500")), None);
++        for head in [
++            "street: Mill Lane 1\npostcode: 01234\ncopies: 5",
++            "for: Ada\nstreet:\npostcode: 01234\ncopies: 5",
++            "for: Ada\nstreet: Mill Lane 1\ncopies: 5",
++            "for: Ada\nstreet: Mill Lane 1\npostcode: 0123O\ncopies: 5",
++            "for: Ada\nstreet: Mill Lane 1\npostcode: 01234\ncopies: 501",
++            "for: Ada\nstreet: Mill Lane 1\npostcode: 01234\ncopies: 0",
++        ] {
++            assert!(problem(&order(head)).is_some(), "{head}");
++        }
++    }
++}
+diff --git a/runner/src/press.rs b/runner/src/press.rs
+new file mode 100644
+index 0000000..3cc3395
+--- /dev/null
++++ b/runner/src/press.rs
+@@ -0,0 +1,87 @@
++//! The press, which fails now and then.
++
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output};
++
++/// After so many tries it is not bad luck any more.
++const PATIENCE: usize = 40;
++
++pub struct Press {
++    program: PathBuf,
++    shop: PathBuf,
++}
++
++/// How things are when nobody is working.
++pub struct Now {
++    ledger: String,
++    tray: usize,
++}
++
++impl Now {
++    /// Whether this has really happened.
++    pub fn has(&self, what: &str, order: &str) -> bool {
++        self.ledger.lines().any(|line| {
++            let mut parts = line.split(' ').skip(1);
++            parts.next() == Some(what) && parts.next() == Some(order)
++        })
++    }
++}
++
++impl Press {
++    pub fn new(program: PathBuf, shop: PathBuf) -> Self {
++        Self { program, shop }
++    }
++
++    /// Waits until nobody works, such as a press that somebody started before us, cleans if it has to, and looks.
++    pub fn settled(&self) -> Result<Now, String> {
++        for _ in 0..PATIENCE {
++            let status = self.call(&["status"])?;
++            let text = String::from_utf8_lossy(&status.stdout);
++            let mut lines = text.lines();
++            let tray = lines.next().and_then(|line| line.strip_prefix("tray ")?.parse().ok());
++            let tray = tray.ok_or_else(|| self.failure(&["status"], &status))?;
++            if lines.next() == Some("ready") {
++                let file = self.shop.join("ledger.log");
++                let ledger = if file.exists() { std::fs::read_to_string(&file) } else { Ok(String::new()) };
++                let ledger = ledger.map_err(|why| format!("{}: {why}", file.display()))?;
++                return Ok(Now { ledger, tray });
++            }
++            self.call(&["clean"])?;
++        }
++        Err("the press cannot be cleaned".to_owned())
++    }
++
++    /// Does this until it is done. How the command ends does not say whether it is.
++    pub fn until(&self, command: &[&str], is_done: impl Fn(&Now) -> bool) -> Result<(), String> {
++        let mut last = None;
++        for _ in 0..PATIENCE {
++            let now = self.settled()?;
++            if is_done(&now) {
++                return Ok(());
++            }
++            let command = if command[0] == "print" && now.tray == 0 { &["load"] } else { command };
++            let output = self.call(command)?;
++            match output.status.code() {
++                Some(0 | 69 | 70 | 73 | 75) => last = Some(self.failure(command, &output)),
++                _ => return Err(self.failure(command, &output)),
++            }
++        }
++        Err(last.unwrap_or_default())
++    }
++
++    fn call(&self, command: &[&str]) -> Result<Output, String> {
++        let output = Command::new(&self.program).arg(&self.shop).args(command).output();
++        output.map_err(|why| format!("{}: {why}", self.program.display()))
++    }
++
++    fn failure(&self, command: &[&str], output: &Output) -> String {
++        let said = String::from_utf8_lossy(&output.stderr);
++        format!("the press does not {}: {}, {}", command.join(" "), output.status, said.trim())
++    }
++}
++
++/// Whether a file of the press has its last line.
++pub fn is_whole(file: &Path) -> bool {
++    std::fs::read_to_string(file)
++        .is_ok_and(|text| text.ends_with('\n') && text.lines().last().is_some_and(|line| line.starts_with("end ")))
++}
+diff --git a/shop/held.txt b/shop/held.txt
+new file mode 100644
+index 0000000..b039e61
+--- /dev/null
++++ b/shop/held.txt
+@@ -0,0 +1,8 @@
++009 its postcode does not have five digits
++023 it has no name
++037 its copies are not a number from 1 to 500
++058 it has no street
++071 its postcode does not have five digits
++084 its copies are not a number from 1 to 500
++102 its copies are not a number from 1 to 500
++119 its postcode does not have five digits
+diff --git a/shop/ledger.log b/shop/ledger.log
+new file mode 100644
+index 0000000..6a33820
+--- /dev/null
++++ b/shop/ledger.log
+@@ -0,0 +1,249 @@
++1 load - 8570e254d5cb36 f8db7367621e3a
++2 print 001 d6c785bd677334 c8f17e1e537374
++3 post 001 d6c785bd677334 d13f598d42f832
++4 print 002 356e85d446bd7d 9dc2a777df2d25
++5 post 002 356e85d446bd7d 05f1ddc05f6268
++6 print 003 bf6fcbdaa50876 1a4121afe99300
++7 post 003 bf6fcbdaa50876 5e97966357a5ff
++8 print 004 0966aba59b5f34 39a813b2a1fbb2
++9 post 004 0966aba59b5f34 6b1c7f4bdb7d16
++10 print 005 a14b12a19ab74b 3ae2e7e009cb5b
++11 post 005 a14b12a19ab74b 405362c1c6dc5b
++12 print 006 9f44890fab858c c9ee3dff29f6e0
++13 post 006 9f44890fab858c e51799a0560be2
++14 print 007 b34a2a2828b943 4f29a3b27143a2
++15 post 007 b34a2a2828b943 ece4a73bebc963
++16 print 008 ee186d2f724b9e 02ad4dae233b6f
++17 post 008 ee186d2f724b9e 5abefc3ceaa892
++18 print 010 c11d50db3e72cf 86b50749432969
++19 post 010 c11d50db3e72cf 1d62f120c6ac0d
++20 print 011 900b036d4dc293 4095afd17d7c60
++21 post 011 900b036d4dc293 22ed3751edb489
++22 print 012 e6d9af93d56b3a 6e8b9a3c3743af
++23 post 012 e6d9af93d56b3a d39b17dfde9e43
++24 print 013 5c776a79b6247e ff5d6b5945d081
++25 post 013 5c776a79b6247e 3da7f413ca27fa
++26 print 014 cfc8829bc9a582 c17048e71a6f2f
++27 post 014 cfc8829bc9a582 18b205928069c9
++28 print 015 1331cfe9e263a3 b062efaf081eb5
++29 post 015 1331cfe9e263a3 c648b212433859
++30 print 016 04d6f376924c48 23665feeb9e2f4
++31 post 016 04d6f376924c48 97c507bbd5862e
++32 print 017 9360646eef48f0 56418fdf5f126a
++33 post 017 9360646eef48f0 512537b586e084
++34 print 018 d8d31bf65aaa6a e422182c1dcf88
++35 post 018 d8d31bf65aaa6a 51b35175e21043
++36 print 019 883f1edba988ac cc1fe3e0746875
++37 post 019 883f1edba988ac 4f475211ec0250
++38 print 020 6e598cb9acd484 71cb2cfceac026
++39 post 020 6e598cb9acd484 44e06897604ba0
++40 print 021 03c5228f0e4116 9c167437a82ec3
++41 post 021 03c5228f0e4116 c2a42cc792a9e2
++42 print 022 8aa55cbd566743 de4c115943cc83
++43 post 022 8aa55cbd566743 53e42c27960ede
++44 print 024 d6bb0f901095fc 3815dc08a38e7a
++45 post 024 d6bb0f901095fc 2afce937673fbc
++46 print 025 e20de4fe219a3f bdca4c8acc70bf
++47 post 025 e20de4fe219a3f 2ada6f468c857b
++48 print 026 02ed647571f4c0 caa997c12fb3f5
++49 post 026 02ed647571f4c0 c6d07ca3d671ee
++50 print 027 09379b90b97977 bc7d1f0f69c994
++51 post 027 09379b90b97977 52cfcfd00328c7
++52 load - 8570e254d5cb36 ae67509a820d7b
++53 print 028 1d37bf18dbd923 7da907690fba86
++54 post 028 1d37bf18dbd923 9440986b2bcdc3
++55 print 029 17b1b71db03dac 30e79eaccf80e8
++56 post 029 17b1b71db03dac 642fb53acae3ce
++57 print 030 b55e6e1477eac5 760afe8094f0e1
++58 post 030 b55e6e1477eac5 d5e01573ad59c2
++59 print 031 7fbcca1571ef87 47bc3bde281084
++60 post 031 7fbcca1571ef87 c1139901f27a02
++61 print 032 8f47f56c8f800f 7683640dcd9aaa
++62 post 032 8f47f56c8f800f f07ba7f3c9b33b
++63 print 033 0ca8e4bdb5e250 0832f9cdaebebd
++64 post 033 0ca8e4bdb5e250 7237ae634883c7
++65 print 034 4f0c85701b767d a44cb922717961
++66 post 034 4f0c85701b767d ab6ac7ca8b5564
++67 print 035 53ee6db5c7820a e98dd887df5b9a
++68 post 035 53ee6db5c7820a ebbba330f06757
++69 print 036 8ca3fa99b97d77 8224211851fc73
++70 post 036 8ca3fa99b97d77 a533fbfcd46b21
++71 print 038 2f2ebfd22768a3 622f3d953890b7
++72 post 038 2f2ebfd22768a3 e19ce086255cce
++73 print 039 da3a73d0b07c36 f72bb05bd9b9b7
++74 post 039 da3a73d0b07c36 150aade129dcfb
++75 print 040 e9511bcd1b3a97 30b8666cec68cb
++76 post 040 e9511bcd1b3a97 e13f531b17d6a0
++77 print 041 319ace8fca1aac 9b969726a83ec3
++78 post 041 319ace8fca1aac a8013a0e5b1be0
++79 print 042 49c2a20dabd8ec d97b8722e0daef
++80 post 042 49c2a20dabd8ec bd7be771897d8e
++81 print 043 9c55712c8cef15 d53a5ccd7d45bb
++82 post 043 9c55712c8cef15 fb74c7026cce86
++83 print 044 94c0d7a7f0e991 bd16d6518cf208
++84 post 044 94c0d7a7f0e991 3ea8cd1a088026
++85 print 045 66399845265f55 7d2f2e8ad13ce6
++86 post 045 66399845265f55 1e6564d96f14ba
++87 print 046 f627d69f7fda92 290f32a7236d59
++88 post 046 f627d69f7fda92 d91ef291da2a85
++89 print 047 5fdd66c442481a 46743f9e003b24
++90 post 047 5fdd66c442481a ac20279d3c3a71
++91 print 048 bbf1c642c783b2 1cab7e22cd4774
++92 post 048 bbf1c642c783b2 74d453ffccfd2f
++93 print 049 ceba03f59b6def 64f928afad764b
++94 post 049 ceba03f59b6def a9a4eac4cf5f3a
++95 print 050 4f5759180486e2 4703e9fb78c682
++96 post 050 4f5759180486e2 3feb884752bc4c
++97 print 051 ef9bfb59455b36 b4bd484756f500
++98 post 051 ef9bfb59455b36 d77e18e38092ee
++99 print 052 e9dadf710a21eb 824539efee136e
++100 post 052 e9dadf710a21eb 6d6ebd57258273
++101 print 053 b765cae0366d04 10f8f237519d49
++102 post 053 b765cae0366d04 038950222d966b
++103 load - 8570e254d5cb36 22d510a392a59a
++104 print 054 a2e27df8cfad07 2131a06b857cf4
++105 post 054 a2e27df8cfad07 d12e3235cb48d4
++106 print 055 db01e476ecba26 0821e709fdb5fc
++107 post 055 db01e476ecba26 6c6bbe09c2e7a4
++108 print 056 39563eda79d54b 2ec42c8022fd01
++109 post 056 39563eda79d54b d803641a7b1fcf
++110 print 057 cbfaa9ea04f2d0 1cd45065219148
++111 post 057 cbfaa9ea04f2d0 f3947df9663819
++112 print 059 9f96223c35dacc 67b050785f6ec1
++113 post 059 9f96223c35dacc bf165d13e229fc
++114 print 060 48d76c8bb49633 6ed5ecbd8d3f52
++115 post 060 48d76c8bb49633 74b238da0e8c9d
++116 print 061 a2a2b4d872e776 de22a3b459f4cb
++117 post 061 a2a2b4d872e776 b1112ca80440a0
++118 print 062 078d89bd53f40b 0fd269e3cf5991
++119 post 062 078d89bd53f40b 696c1a020f7ab4
++120 print 063 29cd43918c58d1 cc13e88a1beedf
++121 post 063 29cd43918c58d1 a1cb903cc1028f
++122 print 064 50f13087e33192 decc96b64590cb
++123 post 064 50f13087e33192 c724fcfbbe8c84
++124 print 065 250c30759d0eaf 49a6cb37659054
++125 post 065 250c30759d0eaf 7c47a0885c6433
++126 print 066 c5f94d56250206 1cf4be3beec2ed
++127 post 066 c5f94d56250206 72ee0c9e628981
++128 print 067 2dc7c8e48b14ca e87728b23c661a
++129 post 067 2dc7c8e48b14ca 00133d45d8d0ea
++130 print 068 f82b93fefbec86 d928b42a5a86f3
++131 post 068 f82b93fefbec86 6a5ffc9ba3bf22
++132 print 069 c3e07527adb8d8 34f24ccd450d5c
++133 post 069 c3e07527adb8d8 21486656a88e08
++134 print 070 14fa55cc4054c7 f2594e6c04ae21
++135 post 070 14fa55cc4054c7 797e6783f715e3
++136 print 072 278743d3b35584 ec7af7ee111b11
++137 post 072 278743d3b35584 0852d904f6cb9a
++138 print 073 77826cf62cdde1 94d240777109b9
++139 post 073 77826cf62cdde1 5862d555b42873
++140 print 074 df29501025f88e bbdc6ae41ebf75
++141 post 074 df29501025f88e 00e0beaf70dbb0
++142 print 075 4469cf77c8387b d65660ae8b033f
++143 post 075 4469cf77c8387b 560a6774a53689
++144 print 076 311a0b27fb4d63 b1f887a7923332
++145 post 076 311a0b27fb4d63 cbbb6a6c3857d7
++146 print 077 6f177a033f2a5d 536436367bd730
++147 post 077 6f177a033f2a5d 6298f5fc198387
++148 print 078 6744b6756939c7 47a415bbbad024
++149 post 078 6744b6756939c7 670a0594eca71b
++150 print 079 8e104359fbc32a 139284a8d26316
++151 post 079 8e104359fbc32a 1e1f2bfb2abd8b
++152 print 080 fec6950ae846ae 77f0834066db53
++153 post 080 fec6950ae846ae 50707c8047cfbd
++154 load - 8570e254d5cb36 d89cc4a5c47db3
++155 print 081 e4ba250be7f251 bb7ff5998ec9d6
++156 post 081 e4ba250be7f251 996a28dfd6719b
++157 print 082 fadf7feda3461d c3c365f96fd874
++158 post 082 fadf7feda3461d c4ba1b925503eb
++159 print 083 a900e980d79f40 577e2e12e7e23f
++160 post 083 a900e980d79f40 8795b6ecd2c62b
++161 print 085 39c83b84649155 97ce4f824a5a91
++162 post 085 39c83b84649155 d531d23e199c85
++163 print 086 f5f53c2827d652 357c247711f807
++164 post 086 f5f53c2827d652 d2480b7418dd28
++165 print 087 6c661cf8d916be 42e601489323b1
++166 post 087 6c661cf8d916be 305c3c11b39b34
++167 print 088 479c440f4cf007 0f51d2869b4c8f
++168 post 088 479c440f4cf007 316f64ce682cb2
++169 print 089 09803e2f3bffda 43dfcebb0b54ca
++170 post 089 09803e2f3bffda aec78f7af1b9a2
++171 print 090 cdc3a439947c23 0b622ea28d3895
++172 post 090 cdc3a439947c23 181d10e297f294
++173 print 091 027e103cad9b61 c20579832ed506
++174 post 091 027e103cad9b61 f14c9225a8f1f7
++175 print 092 a7f7ceb1725077 9330b6b108cee0
++176 post 092 a7f7ceb1725077 6404b9cc804108
++177 print 093 3c9ba83c08edfd 802dc155819556
++178 post 093 3c9ba83c08edfd d9c6dc59502437
++179 print 094 d1f2f7f3eacae1 4ad367d30e8d22
++180 post 094 d1f2f7f3eacae1 8c1f2dda04d824
++181 print 095 f50e5e578c8cdc 19bdbf10576feb
++182 post 095 f50e5e578c8cdc 3b55bbcfdb5e29
++183 print 096 0d88ac00fe08d7 f032746cb16a28
++184 post 096 0d88ac00fe08d7 57389e94e22535
++185 print 097 7dbd5421f858e6 d090ffa5621179
++186 post 097 7dbd5421f858e6 9be2cec7661475
++187 print 098 f4a9c12384e9c2 cd15297f45b8bf
++188 post 098 f4a9c12384e9c2 dc1f7f44158d11
++189 print 099 a8fa24899c366c 9f3a26d9448bda
++190 post 099 a8fa24899c366c 5bcf43627eb114
++191 print 100 82f6d3e26f16bd 45cb59f12d22af
++192 post 100 82f6d3e26f16bd a6ac32dc6c9edd
++193 print 101 37459a474c1e61 adee29c78d560d
++194 post 101 37459a474c1e61 3067016dd9979e
++195 print 103 16c394d5ea8244 13386ea53e8d5b
++196 post 103 16c394d5ea8244 90a64a6e772f6c
++197 print 104 b370b6346989e8 921b2085a994ec
++198 post 104 b370b6346989e8 b6dedb62419418
++199 print 105 ca0767aec626b1 19b733c2a43dd2
++200 post 105 ca0767aec626b1 44f2781828a754
++201 print 106 e3c4269431b22d ba723063a2a288
++202 post 106 e3c4269431b22d cddecbca0fc063
++203 print 107 70ed18473f49e9 c6589a45881ee7
++204 post 107 70ed18473f49e9 8ddb2ded2ac62a
++205 load - 8570e254d5cb36 7e6e06c9959615
++206 print 108 3a2ddb3ebfef55 5cf807fd73525e
++207 post 108 3a2ddb3ebfef55 2b5df0ab6335c6
++208 print 109 ce7d930960345b 75b5ee3afb24f4
++209 post 109 ce7d930960345b 373cf26e32a272
++210 print 110 afa8f3c71c88b6 bbe0c09559bf2c
++211 post 110 afa8f3c71c88b6 ba74d8fd4a5cf0
++212 print 111 0800627cccb87a d3f2fab49eb690
++213 post 111 0800627cccb87a c9ece47b3242a9
++214 print 112 9c2f1cca33e6c2 ce11071c1bfa0f
++215 post 112 9c2f1cca33e6c2 6b81ce6440b35c
++216 print 113 552bd5f93d13f4 5691c04956afde
++217 post 113 552bd5f93d13f4 be0c9a890a1f70
++218 print 114 772ecee1fae64e a5b2d69f9ee04d
++219 post 114 772ecee1fae64e e7ebfa75791c11
++220 print 115 0c346478010d68 c764dcc651718f
++221 post 115 0c346478010d68 e97664a5794ddc
++222 print 116 bdffa003d827bd bd5f7f01dab521
++223 post 116 bdffa003d827bd c878f8ecb2d61e
++224 print 117 f696c04efbfc8a 1d92c4975a22b8
++225 post 117 f696c04efbfc8a 848806c7b53cde
++226 print 118 31748f77a3a1a1 e40523699d7dd0
++227 post 118 31748f77a3a1a1 3b872f42c29026
++228 print 120 efbddffcc245af bd4fd07392c6d8
++229 post 120 efbddffcc245af b196dec6522c2f
++230 print 121 10a214a675243e 4f0f78fa3d320e
++231 post 121 10a214a675243e 12d1d2fd585b7d
++232 print 122 4077b9730f701c 652592bcf8596f
++233 post 122 4077b9730f701c 885352b5c0cc6f
++234 print 123 c35380d1d37fbd c15276bdd24957
++235 post 123 c35380d1d37fbd 06300c7011f56c
++236 print 124 e969dfd7aff9a4 d059377d4d1511
++237 post 124 e969dfd7aff9a4 69cf3771ca8590
++238 print 125 234756338eed54 5f4ee1ad4f0ac0
++239 post 125 234756338eed54 6e19ccd0d28185
++240 print 126 950823a551ff90 dde3c3a85d6d92
++241 post 126 950823a551ff90 7d59d9bd58f8f1
++242 print 127 04e5d5da800529 fd86a3137c9b73
++243 post 127 04e5d5da800529 9928353b14e38c
++244 print 128 c4407f43fa9593 d095afdf818535
++245 post 128 c4407f43fa9593 009362e72b228a
++246 print 129 ecab55a2fed94c d50e73dd0177b9
++247 post 129 ecab55a2fed94c 0dcc347ed2e5ef
++248 print 130 d4c93a3a2fbbb8 42d0410f17bc5e
++249 post 130 d4c93a3a2fbbb8 bb18bbfe386b86
+diff --git a/shop/sheets/001.sheet b/shop/sheets/001.sheet
+new file mode 100644
+index 0000000..85e50e4
+--- /dev/null
++++ b/shop/sheets/001.sheet
+@@ -0,0 +1,12 @@
++sheet 001
++plate 001
++for: Ivo Haddad
++street: Harbour Street 31
++postcode: 25313
++copies: 500
++text:
++You are invited to our wedding.
++On the 10 of August, from 18 o'clock.
++Please tell Ivo Haddad whether you come.
++end c02e96fadf6023
++end 1a38db9a45765a
+diff --git a/shop/sheets/002.sheet b/shop/sheets/002.sheet
+new file mode 100644
+index 0000000..dcf3131
+--- /dev/null
++++ b/shop/sheets/002.sheet
+@@ -0,0 +1,12 @@
++sheet 002
++plate 002
++for: Ulla Santos
++street: Harbour Street 72
++postcode: 82660
++copies: 150
++text:
++You are invited to the farewell of our teacher.
++On the 1 of July, from 10 o'clock.
++Please tell Ulla Santos whether you come.
++end 48a1ae89983cf8
++end 48d0a29cc3779a
+diff --git a/shop/sheets/003.sheet b/shop/sheets/003.sheet
+new file mode 100644
+index 0000000..1521474
+--- /dev/null
++++ b/shop/sheets/003.sheet
+@@ -0,0 +1,12 @@
++sheet 003
++plate 003
++for: Petra Moreau
++street: Harbour Street 65
++postcode: 50928
++copies: 12
++text:
++You are invited to the opening of our bakery.
++On the 11 of May, from 11 o'clock.
++Please tell Petra Moreau whether you come.
++end eed2a8b40a6f13
++end d9d5d5f1d89f48
+diff --git a/shop/sheets/004.sheet b/shop/sheets/004.sheet
+new file mode 100644
+index 0000000..d4b1408
+--- /dev/null
++++ b/shop/sheets/004.sheet
+@@ -0,0 +1,12 @@
++sheet 004
++plate 004
++for: Sina Berg
++street: Upper Meadow 61
++postcode: 26866
++copies: 12
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 3 of May, from 13 o'clock.
++Please tell Sina Berg whether you come.
++end 4bc0af8da70de8
++end 299e119340e8d2
+diff --git a/shop/sheets/005.sheet b/shop/sheets/005.sheet
+new file mode 100644
+index 0000000..d75d3b3
+--- /dev/null
++++ b/shop/sheets/005.sheet
+@@ -0,0 +1,12 @@
++sheet 005
++plate 005
++for: Sina Lund
++street: Upper Meadow 69
++postcode: 10000
++copies: 1
++text:
++You are invited to forty years of the rowing club.
++On the 26 of June, from 15 o'clock.
++Please tell Sina Lund whether you come.
++end f0ec71a09f8b1a
++end b381a8ebc40e3c
+diff --git a/shop/sheets/006.sheet b/shop/sheets/006.sheet
+new file mode 100644
+index 0000000..fb4d19c
+--- /dev/null
++++ b/shop/sheets/006.sheet
+@@ -0,0 +1,12 @@
++sheet 006
++plate 006
++for: Clara Kowalski
++street: Upper Meadow 60
++postcode: 10398
++copies: 500
++text:
++You are invited to forty years of the rowing club.
++On the 18 of May, from 14 o'clock.
++Please tell Clara Kowalski whether you come.
++end 8db2bd58072cfc
++end 52e2399644a772
+diff --git a/shop/sheets/007.sheet b/shop/sheets/007.sheet
+new file mode 100644
+index 0000000..1b6fa0d
+--- /dev/null
++++ b/shop/sheets/007.sheet
+@@ -0,0 +1,12 @@
++sheet 007
++plate 007
++for: Oskar Ferrari
++street: Mill Lane 45
++postcode: 69431
++copies: 1
++text:
++You are invited to forty years of the rowing club.
++On the 27 of August, from 19 o'clock.
++Please tell Oskar Ferrari whether you come.
++end 9a8c2774096678
++end 94421a98633487
+diff --git a/shop/sheets/008.sheet b/shop/sheets/008.sheet
+new file mode 100644
+index 0000000..7414568
+--- /dev/null
++++ b/shop/sheets/008.sheet
+@@ -0,0 +1,12 @@
++sheet 008
++plate 008
++for: Ulla Ferrari
++street: Harbour Street 29
++postcode: 75060
++copies: 40
++text:
++You are invited to the summer party of the choir.
++On the 24 of June, from 16 o'clock.
++Please tell Ulla Ferrari whether you come.
++end 5419c5b237a7bd
++end 6e4f960ad87e10
+diff --git a/shop/sheets/010.sheet b/shop/sheets/010.sheet
+new file mode 100644
+index 0000000..f37fa8c
+--- /dev/null
++++ b/shop/sheets/010.sheet
+@@ -0,0 +1,12 @@
++sheet 010
++plate 010
++for: Ivo Ferrari
++street: Upper Meadow 89
++postcode: 64077
++copies: 1
++text:
++You are invited to the christening of Mira.
++On the 16 of May, from 12 o'clock.
++Please tell Ivo Ferrari whether you come.
++end 5de600f01ebecd
++end dd45ce8f1a31ec
+diff --git a/shop/sheets/011.sheet b/shop/sheets/011.sheet
+new file mode 100644
+index 0000000..31f52cd
+--- /dev/null
++++ b/shop/sheets/011.sheet
+@@ -0,0 +1,12 @@
++sheet 011
++plate 011
++for: Jana Ferrari
++street: Mill Lane 3
++postcode: 63638
++copies: 25
++text:
++You are invited to forty years of the rowing club.
++On the 25 of August, from 19 o'clock.
++Please tell Jana Ferrari whether you come.
++end f96234eb7842c9
++end 1678ecede6b975
+diff --git a/shop/sheets/012.sheet b/shop/sheets/012.sheet
+new file mode 100644
+index 0000000..740392b
+--- /dev/null
++++ b/shop/sheets/012.sheet
+@@ -0,0 +1,12 @@
++sheet 012
++plate 012
++for: Ada Winter
++street: Station Square 19
++postcode: 99697
++copies: 500
++text:
++You are invited to forty years of the rowing club.
++On the 1 of May, from 13 o'clock.
++Please tell Ada Winter whether you come.
++end ae14127eb6c809
++end e30647572f8f77
+diff --git a/shop/sheets/013.sheet b/shop/sheets/013.sheet
+new file mode 100644
+index 0000000..0c3662d
+--- /dev/null
++++ b/shop/sheets/013.sheet
+@@ -0,0 +1,12 @@
++sheet 013
++plate 013
++for: Clara Lund
++street: Mill Lane 50
++postcode: 62377
++copies: 1
++text:
++You are invited to forty years of the rowing club.
++On the 5 of June, from 14 o'clock.
++Please tell Clara Lund whether you come.
++end 13f3649472e327
++end ffc162249077e4
+diff --git a/shop/sheets/014.sheet b/shop/sheets/014.sheet
+new file mode 100644
+index 0000000..3cda203
+--- /dev/null
++++ b/shop/sheets/014.sheet
+@@ -0,0 +1,12 @@
++sheet 014
++plate 014
++for: Goran Kowalski
++street: Harbour Street 22
++postcode: 19550
++copies: 1
++text:
++You are invited to our wedding.
++On the 28 of June, from 20 o'clock.
++Please tell Goran Kowalski whether you come.
++end fb593b3bd92e63
++end a402bb3597a53b
+diff --git a/shop/sheets/015.sheet b/shop/sheets/015.sheet
+new file mode 100644
+index 0000000..ca31f85
+--- /dev/null
++++ b/shop/sheets/015.sheet
+@@ -0,0 +1,12 @@
++sheet 015
++plate 015
++for: Ravi Novak
++street: Upper Meadow 77
++postcode: 54698
++copies: 40
++text:
++You are invited to the farewell of our teacher.
++On the 9 of September, from 11 o'clock.
++Please tell Ravi Novak whether you come.
++end f9c1da70d7556f
++end 17f9ca8b3060dc
+diff --git a/shop/sheets/016.sheet b/shop/sheets/016.sheet
+new file mode 100644
+index 0000000..c3dc697
+--- /dev/null
++++ b/shop/sheets/016.sheet
+@@ -0,0 +1,12 @@
++sheet 016
++plate 016
++for: Petra Okoye
++street: Station Square 38
++postcode: 70903
++copies: 25
++text:
++You are invited to the opening of our bakery.
++On the 15 of June, from 10 o'clock.
++Please tell Petra Okoye whether you come.
++end 738598b8bca8a8
++end c0f0bf7ff71add
+diff --git a/shop/sheets/017.sheet b/shop/sheets/017.sheet
+new file mode 100644
+index 0000000..b844aa7
+--- /dev/null
++++ b/shop/sheets/017.sheet
+@@ -0,0 +1,12 @@
++sheet 017
++plate 017
++for: Tomas Lund
++street: Mill Lane 5
++postcode: 02465
++copies: 150
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 1 of May, from 20 o'clock.
++Please tell Tomas Lund whether you come.
++end e0cf7e50696b07
++end e2794221681286
+diff --git a/shop/sheets/018.sheet b/shop/sheets/018.sheet
+new file mode 100644
+index 0000000..5fb396e
+--- /dev/null
++++ b/shop/sheets/018.sheet
+@@ -0,0 +1,12 @@
++sheet 018
++plate 018
++for: Dario Ferrari
++street: Harbour Street 87
++postcode: 10890
++copies: 500
++text:
++You are invited to the summer party of the choir.
++On the 6 of May, from 20 o'clock.
++Please tell Dario Ferrari whether you come.
++end 001dca831e1b6c
++end 05e9567a5c24c6
+diff --git a/shop/sheets/019.sheet b/shop/sheets/019.sheet
+new file mode 100644
+index 0000000..eeb574e
+--- /dev/null
++++ b/shop/sheets/019.sheet
+@@ -0,0 +1,12 @@
++sheet 019
++plate 019
++for: Milo Berg
++street: Station Square 63
++postcode: 69799
++copies: 150
++text:
++You are invited to forty years of the rowing club.
++On the 25 of August, from 13 o'clock.
++Please tell Milo Berg whether you come.
++end c680654eda16a4
++end abb3387c693ab2
+diff --git a/shop/sheets/020.sheet b/shop/sheets/020.sheet
+new file mode 100644
+index 0000000..ef8e56e
+--- /dev/null
++++ b/shop/sheets/020.sheet
+@@ -0,0 +1,12 @@
++sheet 020
++plate 020
++for: Nora Berg
++street: Linden Road 12
++postcode: 68631
++copies: 25
++text:
++You are invited to the opening of our bakery.
++On the 7 of July, from 15 o'clock.
++Please tell Nora Berg whether you come.
++end 2c6af5d334b62d
++end dd2aa8d6f11930
+diff --git a/shop/sheets/021.sheet b/shop/sheets/021.sheet
+new file mode 100644
+index 0000000..fb36572
+--- /dev/null
++++ b/shop/sheets/021.sheet
+@@ -0,0 +1,12 @@
++sheet 021
++plate 021
++for: Petra Ferrari
++street: Station Square 65
++postcode: 70056
++copies: 40
++text:
++You are invited to forty years of the rowing club.
++On the 9 of August, from 18 o'clock.
++Please tell Petra Ferrari whether you come.
++end 78982347f2249b
++end ced5cca95e1860
+diff --git a/shop/sheets/022.sheet b/shop/sheets/022.sheet
+new file mode 100644
+index 0000000..fe570a4
+--- /dev/null
++++ b/shop/sheets/022.sheet
+@@ -0,0 +1,12 @@
++sheet 022
++plate 022
++for: Jana Kowalski
++street: Linden Road 87
++postcode: 13515
++copies: 12
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 12 of May, from 13 o'clock.
++Please tell Jana Kowalski whether you come.
++end 19bf5d9e4e26a5
++end 23bf3554cd8b8d
+diff --git a/shop/sheets/024.sheet b/shop/sheets/024.sheet
+new file mode 100644
+index 0000000..93d8143
+--- /dev/null
++++ b/shop/sheets/024.sheet
+@@ -0,0 +1,12 @@
++sheet 024
++plate 024
++for: Dario Moreau
++street: Linden Road 21
++postcode: 85549
++copies: 25
++text:
++You are invited to our wedding.
++On the 22 of September, from 19 o'clock.
++Please tell Dario Moreau whether you come.
++end 79604350e6c73e
++end 5a62724bc03179
+diff --git a/shop/sheets/025.sheet b/shop/sheets/025.sheet
+new file mode 100644
+index 0000000..bab0de2
+--- /dev/null
++++ b/shop/sheets/025.sheet
+@@ -0,0 +1,12 @@
++sheet 025
++plate 025
++for: Tomas Novak
++street: Mill Lane 90
++postcode: 39377
++copies: 1
++text:
++You are invited to the opening of our bakery.
++On the 15 of September, from 10 o'clock.
++Please tell Tomas Novak whether you come.
++end baf671e277f620
++end c92984a1a8d3ed
+diff --git a/shop/sheets/026.sheet b/shop/sheets/026.sheet
+new file mode 100644
+index 0000000..f5d51ff
+--- /dev/null
++++ b/shop/sheets/026.sheet
+@@ -0,0 +1,12 @@
++sheet 026
++plate 026
++for: Bruno Lund
++street: Tanner's Row 20
++postcode: 64949
++copies: 40
++text:
++You are invited to forty years of the rowing club.
++On the 18 of May, from 16 o'clock.
++Please tell Bruno Lund whether you come.
++end 9385a9babca5f2
++end 6bd3d886778269
+diff --git a/shop/sheets/027.sheet b/shop/sheets/027.sheet
+new file mode 100644
+index 0000000..569ccc5
+--- /dev/null
++++ b/shop/sheets/027.sheet
+@@ -0,0 +1,12 @@
++sheet 027
++plate 027
++for: Ada Kowalski
++street: Mill Lane 49
++postcode: 16596
++copies: 1
++text:
++You are invited to forty years of the rowing club.
++On the 21 of July, from 19 o'clock.
++Please tell Ada Kowalski whether you come.
++end 354015ede79407
++end 6a575ad4ee5bcf
+diff --git a/shop/sheets/028.sheet b/shop/sheets/028.sheet
+new file mode 100644
+index 0000000..b2fe024
+--- /dev/null
++++ b/shop/sheets/028.sheet
+@@ -0,0 +1,12 @@
++sheet 028
++plate 028
++for: Ivo Moreau
++street: Upper Meadow 86
++postcode: 11507
++copies: 1
++text:
++You are invited to our wedding.
++On the 18 of August, from 18 o'clock.
++Please tell Ivo Moreau whether you come.
++end 52bd24f9b7438b
++end be02adbec83b0e
+diff --git a/shop/sheets/029.sheet b/shop/sheets/029.sheet
+new file mode 100644
+index 0000000..491f23c
+--- /dev/null
++++ b/shop/sheets/029.sheet
+@@ -0,0 +1,12 @@
++sheet 029
++plate 029
++for: Clara Moreau
++street: Tanner's Row 62
++postcode: 26737
++copies: 80
++text:
++You are invited to the farewell of our teacher.
++On the 25 of July, from 15 o'clock.
++Please tell Clara Moreau whether you come.
++end b2596a90dde1a3
++end 37dd8e520a83da
+diff --git a/shop/sheets/030.sheet b/shop/sheets/030.sheet
+new file mode 100644
+index 0000000..fdb58f7
+--- /dev/null
++++ b/shop/sheets/030.sheet
+@@ -0,0 +1,12 @@
++sheet 030
++plate 030
++for: Petra Santos
++street: Harbour Street 63
++postcode: 75682
++copies: 40
++text:
++You are invited to the farewell of our teacher.
++On the 13 of September, from 13 o'clock.
++Please tell Petra Santos whether you come.
++end 83e010309378d8
++end 4d721aaf78bb6c
+diff --git a/shop/sheets/031.sheet b/shop/sheets/031.sheet
+new file mode 100644
+index 0000000..a8a442e
+--- /dev/null
++++ b/shop/sheets/031.sheet
+@@ -0,0 +1,12 @@
++sheet 031
++plate 031
++for: Milo Kowalski
++street: Harbour Street 79
++postcode: 85987
++copies: 150
++text:
++You are invited to the opening of our bakery.
++On the 21 of July, from 15 o'clock.
++Please tell Milo Kowalski whether you come.
++end 2cc44f62c18921
++end f3dd148185e5a4
+diff --git a/shop/sheets/032.sheet b/shop/sheets/032.sheet
+new file mode 100644
+index 0000000..9384e78
+--- /dev/null
++++ b/shop/sheets/032.sheet
+@@ -0,0 +1,12 @@
++sheet 032
++plate 032
++for: Nora Santos
++street: Upper Meadow 65
++postcode: 46310
++copies: 500
++text:
++You are invited to the christening of Mira.
++On the 7 of July, from 15 o'clock.
++Please tell Nora Santos whether you come.
++end 38963a70634e1f
++end c29234a2a8125e
+diff --git a/shop/sheets/033.sheet b/shop/sheets/033.sheet
+new file mode 100644
+index 0000000..6c71a5a
+--- /dev/null
++++ b/shop/sheets/033.sheet
+@@ -0,0 +1,12 @@
++sheet 033
++plate 033
++for: Hanna Moreau
++street: Linden Road 86
++postcode: 19074
++copies: 500
++text:
++You are invited to the opening of our bakery.
++On the 17 of August, from 14 o'clock.
++Please tell Hanna Moreau whether you come.
++end d6747ac651ad59
++end 0b0931bd2e2d2f
+diff --git a/shop/sheets/034.sheet b/shop/sheets/034.sheet
+new file mode 100644
+index 0000000..3950487
+--- /dev/null
++++ b/shop/sheets/034.sheet
+@@ -0,0 +1,12 @@
++sheet 034
++plate 034
++for: Jana Lund
++street: Harbour Street 90
++postcode: 12323
++copies: 40
++text:
++You are invited to the farewell of our teacher.
++On the 22 of May, from 14 o'clock.
++Please tell Jana Lund whether you come.
++end f0ffdf93995f67
++end 1c22b0c30029a0
+diff --git a/shop/sheets/035.sheet b/shop/sheets/035.sheet
+new file mode 100644
+index 0000000..38f36d5
+--- /dev/null
++++ b/shop/sheets/035.sheet
+@@ -0,0 +1,12 @@
++sheet 035
++plate 035
++for: Jana Moreau
++street: Mill Lane 38
++postcode: 76319
++copies: 40
++text:
++You are invited to the summer party of the choir.
++On the 17 of September, from 19 o'clock.
++Please tell Jana Moreau whether you come.
++end c5dec9703e0cb6
++end 6ca5d001a26533
+diff --git a/shop/sheets/036.sheet b/shop/sheets/036.sheet
+new file mode 100644
+index 0000000..b84ad4f
+--- /dev/null
++++ b/shop/sheets/036.sheet
+@@ -0,0 +1,12 @@
++sheet 036
++plate 036
++for: Nora Novak
++street: Mill Lane 88
++postcode: 57713
++copies: 500
++text:
++You are invited to forty years of the rowing club.
++On the 18 of July, from 17 o'clock.
++Please tell Nora Novak whether you come.
++end a4737d4dd4c035
++end 0e6336f4cdb304
+diff --git a/shop/sheets/038.sheet b/shop/sheets/038.sheet
+new file mode 100644
+index 0000000..5669e64
+--- /dev/null
++++ b/shop/sheets/038.sheet
+@@ -0,0 +1,12 @@
++sheet 038
++plate 038
++for: Ada Okoye
++street: Linden Road 37
++postcode: 57495
++copies: 80
++text:
++You are invited to forty years of the rowing club.
++On the 15 of September, from 10 o'clock.
++Please tell Ada Okoye whether you come.
++end 7b8dcd7119d106
++end 3aa4cf3f98fb1e
+diff --git a/shop/sheets/039.sheet b/shop/sheets/039.sheet
+new file mode 100644
+index 0000000..65325c5
+--- /dev/null
++++ b/shop/sheets/039.sheet
+@@ -0,0 +1,12 @@
++sheet 039
++plate 039
++for: Tomas Kowalski
++street: Station Square 43
++postcode: 48913
++copies: 150
++text:
++You are invited to the opening of our bakery.
++On the 20 of May, from 15 o'clock.
++Please tell Tomas Kowalski whether you come.
++end 9fa7c65cd05fef
++end 48b97af200874c
+diff --git a/shop/sheets/040.sheet b/shop/sheets/040.sheet
+new file mode 100644
+index 0000000..983f0b3
+--- /dev/null
++++ b/shop/sheets/040.sheet
+@@ -0,0 +1,12 @@
++sheet 040
++plate 040
++for: Lena Moreau
++street: Mill Lane 58
++postcode: 91576
++copies: 12
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 2 of August, from 19 o'clock.
++Please tell Lena Moreau whether you come.
++end e4281b026448a5
++end 2e477149966379
+diff --git a/shop/sheets/041.sheet b/shop/sheets/041.sheet
+new file mode 100644
+index 0000000..15b89de
+--- /dev/null
++++ b/shop/sheets/041.sheet
+@@ -0,0 +1,12 @@
++sheet 041
++plate 041
++for: Jana Haddad
++street: Linden Road 12
++postcode: 86920
++copies: 25
++text:
++You are invited to forty years of the rowing club.
++On the 26 of June, from 12 o'clock.
++Please tell Jana Haddad whether you come.
++end 8b0495027b4bc6
++end dd458559c82b6b
+diff --git a/shop/sheets/042.sheet b/shop/sheets/042.sheet
+new file mode 100644
+index 0000000..cac556c
+--- /dev/null
++++ b/shop/sheets/042.sheet
+@@ -0,0 +1,12 @@
++sheet 042
++plate 042
++for: Karim Novak
++street: Tanner's Row 4
++postcode: 62019
++copies: 80
++text:
++You are invited to our wedding.
++On the 17 of August, from 13 o'clock.
++Please tell Karim Novak whether you come.
++end 0be9c09cc90ea1
++end ee106ed2ef7502
+diff --git a/shop/sheets/043.sheet b/shop/sheets/043.sheet
+new file mode 100644
+index 0000000..bcb4a3e
+--- /dev/null
++++ b/shop/sheets/043.sheet
+@@ -0,0 +1,12 @@
++sheet 043
++plate 043
++for: Goran Okoye
++street: Mill Lane 62
++postcode: 14046
++copies: 80
++text:
++You are invited to the summer party of the choir.
++On the 1 of May, from 10 o'clock.
++Please tell Goran Okoye whether you come.
++end ee6b7bcb0ba16b
++end b6dc82c076f167
+diff --git a/shop/sheets/044.sheet b/shop/sheets/044.sheet
+new file mode 100644
+index 0000000..1caafc9
+--- /dev/null
++++ b/shop/sheets/044.sheet
+@@ -0,0 +1,12 @@
++sheet 044
++plate 044
++for: Bruno Haddad
++street: Station Square 60
++postcode: 36421
++copies: 40
++text:
++You are invited to the farewell of our teacher.
++On the 3 of June, from 18 o'clock.
++Please tell Bruno Haddad whether you come.
++end 30ad2d9afbf4fc
++end edc1c534a7f6a8
+diff --git a/shop/sheets/045.sheet b/shop/sheets/045.sheet
+new file mode 100644
+index 0000000..8978ef9
+--- /dev/null
++++ b/shop/sheets/045.sheet
+@@ -0,0 +1,12 @@
++sheet 045
++plate 045
++for: Lena Ferrari
++street: Harbour Street 75
++postcode: 92022
++copies: 1
++text:
++You are invited to the christening of Mira.
++On the 22 of September, from 12 o'clock.
++Please tell Lena Ferrari whether you come.
++end 9fa8b6e4f211bb
++end 01cf960f1d37c3
+diff --git a/shop/sheets/046.sheet b/shop/sheets/046.sheet
+new file mode 100644
+index 0000000..b569bac
+--- /dev/null
++++ b/shop/sheets/046.sheet
+@@ -0,0 +1,12 @@
++sheet 046
++plate 046
++for: Frida Ferrari
++street: Harbour Street 36
++postcode: 45964
++copies: 25
++text:
++You are invited to our wedding.
++On the 24 of September, from 18 o'clock.
++Please tell Frida Ferrari whether you come.
++end 3455486fb7dd53
++end d4171b0bf6379b
+diff --git a/shop/sheets/047.sheet b/shop/sheets/047.sheet
+new file mode 100644
+index 0000000..d592082
+--- /dev/null
++++ b/shop/sheets/047.sheet
+@@ -0,0 +1,12 @@
++sheet 047
++plate 047
++for: Clara Ferrari
++street: Harbour Street 47
++postcode: 83676
++copies: 40
++text:
++You are invited to the christening of Mira.
++On the 22 of August, from 13 o'clock.
++Please tell Clara Ferrari whether you come.
++end 113618f07e82fd
++end 5a1f63900950e8
+diff --git a/shop/sheets/048.sheet b/shop/sheets/048.sheet
+new file mode 100644
+index 0000000..7a95571
+--- /dev/null
++++ b/shop/sheets/048.sheet
+@@ -0,0 +1,12 @@
++sheet 048
++plate 048
++for: Dario Ferrari
++street: Station Square 58
++postcode: 95972
++copies: 40
++text:
++You are invited to the christening of Mira.
++On the 14 of September, from 17 o'clock.
++Please tell Dario Ferrari whether you come.
++end 97aefba3eab5f3
++end 3a568dd1e27332
+diff --git a/shop/sheets/049.sheet b/shop/sheets/049.sheet
+new file mode 100644
+index 0000000..09b67b6
+--- /dev/null
++++ b/shop/sheets/049.sheet
+@@ -0,0 +1,12 @@
++sheet 049
++plate 049
++for: Dario Haddad
++street: Harbour Street 16
++postcode: 83801
++copies: 40
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 10 of September, from 15 o'clock.
++Please tell Dario Haddad whether you come.
++end 5980c807377da5
++end b2583cff640cb3
+diff --git a/shop/sheets/050.sheet b/shop/sheets/050.sheet
+new file mode 100644
+index 0000000..9da0672
+--- /dev/null
++++ b/shop/sheets/050.sheet
+@@ -0,0 +1,12 @@
++sheet 050
++plate 050
++for: Ivo Haddad
++street: Station Square 47
++postcode: 96867
++copies: 25
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 26 of May, from 10 o'clock.
++Please tell Ivo Haddad whether you come.
++end d7a859737db0a9
++end 611fbfaa190228
+diff --git a/shop/sheets/051.sheet b/shop/sheets/051.sheet
+new file mode 100644
+index 0000000..d47404e
+--- /dev/null
++++ b/shop/sheets/051.sheet
+@@ -0,0 +1,12 @@
++sheet 051
++plate 051
++for: Ada Ferrari
++street: Harbour Street 77
++postcode: 03293
++copies: 40
++text:
++You are invited to forty years of the rowing club.
++On the 3 of June, from 20 o'clock.
++Please tell Ada Ferrari whether you come.
++end 7a3ad59c1688d0
++end 22f981a261c20a
+diff --git a/shop/sheets/052.sheet b/shop/sheets/052.sheet
+new file mode 100644
+index 0000000..5467480
+--- /dev/null
++++ b/shop/sheets/052.sheet
+@@ -0,0 +1,12 @@
++sheet 052
++plate 052
++for: Nora Santos
++street: Upper Meadow 63
++postcode: 93752
++copies: 500
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 10 of July, from 13 o'clock.
++Please tell Nora Santos whether you come.
++end 10f0cb90e990c3
++end 3d899011a93ce1
+diff --git a/shop/sheets/053.sheet b/shop/sheets/053.sheet
+new file mode 100644
+index 0000000..9e9c0e5
+--- /dev/null
++++ b/shop/sheets/053.sheet
+@@ -0,0 +1,12 @@
++sheet 053
++plate 053
++for: Dario Haddad
++street: Station Square 77
++postcode: 75630
++copies: 40
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 13 of August, from 16 o'clock.
++Please tell Dario Haddad whether you come.
++end e79e750dad8c82
++end 8499cfaf0f0aaf
+diff --git a/shop/sheets/054.sheet b/shop/sheets/054.sheet
+new file mode 100644
+index 0000000..106eecb
+--- /dev/null
++++ b/shop/sheets/054.sheet
+@@ -0,0 +1,12 @@
++sheet 054
++plate 054
++for: Elif Moreau
++street: Mill Lane 5
++postcode: 06538
++copies: 12
++text:
++You are invited to our wedding.
++On the 12 of August, from 14 o'clock.
++Please tell Elif Moreau whether you come.
++end a6ba0236eebacb
++end cdd52252355132
+diff --git a/shop/sheets/055.sheet b/shop/sheets/055.sheet
+new file mode 100644
+index 0000000..c5052a0
+--- /dev/null
++++ b/shop/sheets/055.sheet
+@@ -0,0 +1,12 @@
++sheet 055
++plate 055
++for: Sina Lund
++street: Upper Meadow 12
++postcode: 36673
++copies: 40
++text:
++You are invited to forty years of the rowing club.
++On the 18 of May, from 19 o'clock.
++Please tell Sina Lund whether you come.
++end 44a39152805d8d
++end 8ff2a937cd7816
+diff --git a/shop/sheets/056.sheet b/shop/sheets/056.sheet
+new file mode 100644
+index 0000000..c963949
+--- /dev/null
++++ b/shop/sheets/056.sheet
+@@ -0,0 +1,12 @@
++sheet 056
++plate 056
++for: Oskar Winter
++street: Harbour Street 48
++postcode: 60499
++copies: 500
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 4 of June, from 18 o'clock.
++Please tell Oskar Winter whether you come.
++end 67c014f8e8a14e
++end c50de9d30bf1f4
+diff --git a/shop/sheets/057.sheet b/shop/sheets/057.sheet
+new file mode 100644
+index 0000000..523fc32
+--- /dev/null
++++ b/shop/sheets/057.sheet
+@@ -0,0 +1,12 @@
++sheet 057
++plate 057
++for: Ivo Berg
++street: Mill Lane 89
++postcode: 48281
++copies: 500
++text:
++You are invited to the farewell of our teacher.
++On the 9 of May, from 12 o'clock.
++Please tell Ivo Berg whether you come.
++end 74dcf4ce46ab46
++end ea0260bde9e994
+diff --git a/shop/sheets/059.sheet b/shop/sheets/059.sheet
+new file mode 100644
+index 0000000..e260464
+--- /dev/null
++++ b/shop/sheets/059.sheet
+@@ -0,0 +1,12 @@
++sheet 059
++plate 059
++for: Ada Ferrari
++street: Tanner's Row 62
++postcode: 89239
++copies: 12
++text:
++You are invited to the christening of Mira.
++On the 26 of May, from 10 o'clock.
++Please tell Ada Ferrari whether you come.
++end 5e504b2c1794ef
++end eb95c0054af90c
+diff --git a/shop/sheets/060.sheet b/shop/sheets/060.sheet
+new file mode 100644
+index 0000000..af4dbc5
+--- /dev/null
++++ b/shop/sheets/060.sheet
+@@ -0,0 +1,12 @@
++sheet 060
++plate 060
++for: Nora Novak
++street: Harbour Street 51
++postcode: 16973
++copies: 1
++text:
++You are invited to the opening of our bakery.
++On the 26 of May, from 15 o'clock.
++Please tell Nora Novak whether you come.
++end fe87c13965d73f
++end baabec2b6e31f5
+diff --git a/shop/sheets/061.sheet b/shop/sheets/061.sheet
+new file mode 100644
+index 0000000..3c845ff
+--- /dev/null
++++ b/shop/sheets/061.sheet
+@@ -0,0 +1,12 @@
++sheet 061
++plate 061
++for: Jana Santos
++street: Tanner's Row 76
++postcode: 60971
++copies: 12
++text:
++You are invited to the farewell of our teacher.
++On the 9 of August, from 11 o'clock.
++Please tell Jana Santos whether you come.
++end 9eeeaa526e78de
++end 413a9c313f0a36
+diff --git a/shop/sheets/062.sheet b/shop/sheets/062.sheet
+new file mode 100644
+index 0000000..8086142
+--- /dev/null
++++ b/shop/sheets/062.sheet
+@@ -0,0 +1,12 @@
++sheet 062
++plate 062
++for: Elif Winter
++street: Mill Lane 66
++postcode: 76622
++copies: 1
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 10 of August, from 11 o'clock.
++Please tell Elif Winter whether you come.
++end 09821e90980ad2
++end 6ae34be7463aa3
+diff --git a/shop/sheets/063.sheet b/shop/sheets/063.sheet
+new file mode 100644
+index 0000000..4293f47
+--- /dev/null
++++ b/shop/sheets/063.sheet
+@@ -0,0 +1,12 @@
++sheet 063
++plate 063
++for: Oskar Berg
++street: Upper Meadow 17
++postcode: 31465
++copies: 150
++text:
++You are invited to forty years of the rowing club.
++On the 17 of June, from 17 o'clock.
++Please tell Oskar Berg whether you come.
++end 6374d169194c6c
++end ee2c2283ff9568
+diff --git a/shop/sheets/064.sheet b/shop/sheets/064.sheet
+new file mode 100644
+index 0000000..8b6219f
+--- /dev/null
++++ b/shop/sheets/064.sheet
+@@ -0,0 +1,12 @@
++sheet 064
++plate 064
++for: Clara Haddad
++street: Upper Meadow 67
++postcode: 29627
++copies: 500
++text:
++You are invited to the christening of Mira.
++On the 14 of August, from 16 o'clock.
++Please tell Clara Haddad whether you come.
++end 349a993f45054d
++end 456b8aeffb0587
+diff --git a/shop/sheets/065.sheet b/shop/sheets/065.sheet
+new file mode 100644
+index 0000000..25ec714
+--- /dev/null
++++ b/shop/sheets/065.sheet
+@@ -0,0 +1,12 @@
++sheet 065
++plate 065
++for: Milo Winter
++street: Harbour Street 27
++postcode: 04870
++copies: 80
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 13 of August, from 11 o'clock.
++Please tell Milo Winter whether you come.
++end 70abd3365c1595
++end 34f10975e6a0c7
+diff --git a/shop/sheets/066.sheet b/shop/sheets/066.sheet
+new file mode 100644
+index 0000000..5906bc1
+--- /dev/null
++++ b/shop/sheets/066.sheet
+@@ -0,0 +1,12 @@
++sheet 066
++plate 066
++for: Dario Ferrari
++street: Harbour Street 68
++postcode: 76903
++copies: 500
++text:
++You are invited to the opening of our bakery.
++On the 20 of September, from 19 o'clock.
++Please tell Dario Ferrari whether you come.
++end ac4bc2597a3c39
++end 3ed4a00062d9e6
+diff --git a/shop/sheets/067.sheet b/shop/sheets/067.sheet
+new file mode 100644
+index 0000000..53ede6b
+--- /dev/null
++++ b/shop/sheets/067.sheet
+@@ -0,0 +1,12 @@
++sheet 067
++plate 067
++for: Ravi Moreau
++street: Harbour Street 39
++postcode: 59379
++copies: 150
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 3 of September, from 11 o'clock.
++Please tell Ravi Moreau whether you come.
++end 45fa19dc58642d
++end 45139860e87405
+diff --git a/shop/sheets/068.sheet b/shop/sheets/068.sheet
+new file mode 100644
+index 0000000..7c99393
+--- /dev/null
++++ b/shop/sheets/068.sheet
+@@ -0,0 +1,12 @@
++sheet 068
++plate 068
++for: Clara Winter
++street: Station Square 35
++postcode: 51503
++copies: 25
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 17 of June, from 17 o'clock.
++Please tell Clara Winter whether you come.
++end 7425ea9e3339da
++end 355ece317657ff
+diff --git a/shop/sheets/069.sheet b/shop/sheets/069.sheet
+new file mode 100644
+index 0000000..0cc6872
+--- /dev/null
++++ b/shop/sheets/069.sheet
+@@ -0,0 +1,12 @@
++sheet 069
++plate 069
++for: Ada Novak
++street: Station Square 53
++postcode: 52973
++copies: 25
++text:
++You are invited to the opening of our bakery.
++On the 28 of May, from 11 o'clock.
++Please tell Ada Novak whether you come.
++end 5b43d633edc9fd
++end 74428fe61824c0
+diff --git a/shop/sheets/070.sheet b/shop/sheets/070.sheet
+new file mode 100644
+index 0000000..6962be0
+--- /dev/null
++++ b/shop/sheets/070.sheet
+@@ -0,0 +1,12 @@
++sheet 070
++plate 070
++for: Hanna Berg
++street: Mill Lane 68
++postcode: 80956
++copies: 500
++text:
++You are invited to our wedding.
++On the 10 of July, from 11 o'clock.
++Please tell Hanna Berg whether you come.
++end 81add5375f5a40
++end 552a8b1e4b7ac8
+diff --git a/shop/sheets/072.sheet b/shop/sheets/072.sheet
+new file mode 100644
+index 0000000..e5a09db
+--- /dev/null
++++ b/shop/sheets/072.sheet
+@@ -0,0 +1,12 @@
++sheet 072
++plate 072
++for: Jana Berg
++street: Mill Lane 40
++postcode: 90498
++copies: 150
++text:
++You are invited to the opening of our bakery.
++On the 12 of May, from 13 o'clock.
++Please tell Jana Berg whether you come.
++end ff5c86964f50be
++end de06743400a6c6
+diff --git a/shop/sheets/073.sheet b/shop/sheets/073.sheet
+new file mode 100644
+index 0000000..ea50660
+--- /dev/null
++++ b/shop/sheets/073.sheet
+@@ -0,0 +1,12 @@
++sheet 073
++plate 073
++for: Ada Lund
++street: Upper Meadow 61
++postcode: 15943
++copies: 150
++text:
++You are invited to forty years of the rowing club.
++On the 11 of August, from 20 o'clock.
++Please tell Ada Lund whether you come.
++end fa5b8a023efd44
++end 51bb7b36f3ea55
+diff --git a/shop/sheets/074.sheet b/shop/sheets/074.sheet
+new file mode 100644
+index 0000000..5749881
+--- /dev/null
++++ b/shop/sheets/074.sheet
+@@ -0,0 +1,12 @@
++sheet 074
++plate 074
++for: Bruno Okoye
++street: Station Square 40
++postcode: 31063
++copies: 150
++text:
++You are invited to the christening of Mira.
++On the 28 of September, from 12 o'clock.
++Please tell Bruno Okoye whether you come.
++end ec918f0b604624
++end e2dabc71d90df9
+diff --git a/shop/sheets/075.sheet b/shop/sheets/075.sheet
+new file mode 100644
+index 0000000..9c4bc09
+--- /dev/null
++++ b/shop/sheets/075.sheet
+@@ -0,0 +1,12 @@
++sheet 075
++plate 075
++for: Tomas Santos
++street: Mill Lane 51
++postcode: 63646
++copies: 1
++text:
++You are invited to the summer party of the choir.
++On the 22 of August, from 15 o'clock.
++Please tell Tomas Santos whether you come.
++end 15e115d0c7c9e3
++end e984a5c14cc313
+diff --git a/shop/sheets/076.sheet b/shop/sheets/076.sheet
+new file mode 100644
+index 0000000..f824deb
+--- /dev/null
++++ b/shop/sheets/076.sheet
+@@ -0,0 +1,12 @@
++sheet 076
++plate 076
++for: Ulla Berg
++street: Mill Lane 6
++postcode: 02642
++copies: 80
++text:
++You are invited to the christening of Mira.
++On the 28 of June, from 16 o'clock.
++Please tell Ulla Berg whether you come.
++end e109cdc18ad678
++end a246a498ddb205
+diff --git a/shop/sheets/077.sheet b/shop/sheets/077.sheet
+new file mode 100644
+index 0000000..93e39ba
+--- /dev/null
++++ b/shop/sheets/077.sheet
+@@ -0,0 +1,12 @@
++sheet 077
++plate 077
++for: Ravi Berg
++street: Mill Lane 32
++postcode: 51426
++copies: 25
++text:
++You are invited to the summer party of the choir.
++On the 22 of September, from 15 o'clock.
++Please tell Ravi Berg whether you come.
++end ef0f2a8dfa2169
++end f04aa01b0ad104
+diff --git a/shop/sheets/078.sheet b/shop/sheets/078.sheet
+new file mode 100644
+index 0000000..2fb93ab
+--- /dev/null
++++ b/shop/sheets/078.sheet
+@@ -0,0 +1,12 @@
++sheet 078
++plate 078
++for: Milo Ferrari
++street: Upper Meadow 3
++postcode: 55138
++copies: 150
++text:
++You are invited to the christening of Mira.
++On the 28 of September, from 16 o'clock.
++Please tell Milo Ferrari whether you come.
++end fbffc375f15521
++end 48d9f1c69188b5
+diff --git a/shop/sheets/079.sheet b/shop/sheets/079.sheet
+new file mode 100644
+index 0000000..4261211
+--- /dev/null
++++ b/shop/sheets/079.sheet
+@@ -0,0 +1,12 @@
++sheet 079
++plate 079
++for: Nora Santos
++street: Mill Lane 77
++postcode: 07147
++copies: 1
++text:
++You are invited to our wedding.
++On the 25 of August, from 14 o'clock.
++Please tell Nora Santos whether you come.
++end 34b26970f48d75
++end f3bd44c5c447f6
+diff --git a/shop/sheets/080.sheet b/shop/sheets/080.sheet
+new file mode 100644
+index 0000000..f853a12
+--- /dev/null
++++ b/shop/sheets/080.sheet
+@@ -0,0 +1,12 @@
++sheet 080
++plate 080
++for: Goran Haddad
++street: Linden Road 35
++postcode: 28751
++copies: 40
++text:
++You are invited to the farewell of our teacher.
++On the 26 of June, from 15 o'clock.
++Please tell Goran Haddad whether you come.
++end e241a36c446071
++end 3f504d86db846f
+diff --git a/shop/sheets/081.sheet b/shop/sheets/081.sheet
+new file mode 100644
+index 0000000..5fc4e77
+--- /dev/null
++++ b/shop/sheets/081.sheet
+@@ -0,0 +1,12 @@
++sheet 081
++plate 081
++for: Elif Ferrari
++street: Linden Road 46
++postcode: 79458
++copies: 1
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 14 of June, from 16 o'clock.
++Please tell Elif Ferrari whether you come.
++end e3b7e7ee9f80a6
++end e75c5c28f8449c
+diff --git a/shop/sheets/082.sheet b/shop/sheets/082.sheet
+new file mode 100644
+index 0000000..269aa87
+--- /dev/null
++++ b/shop/sheets/082.sheet
+@@ -0,0 +1,12 @@
++sheet 082
++plate 082
++for: Milo Novak
++street: Harbour Street 6
++postcode: 76662
++copies: 80
++text:
++You are invited to our wedding.
++On the 27 of September, from 19 o'clock.
++Please tell Milo Novak whether you come.
++end 4fa9ed8665d47e
++end 551b42c936e68d
+diff --git a/shop/sheets/083.sheet b/shop/sheets/083.sheet
+new file mode 100644
+index 0000000..7ed3485
+--- /dev/null
++++ b/shop/sheets/083.sheet
+@@ -0,0 +1,12 @@
++sheet 083
++plate 083
++for: Nora Moreau
++street: Tanner's Row 28
++postcode: 77465
++copies: 80
++text:
++You are invited to forty years of the rowing club.
++On the 6 of June, from 16 o'clock.
++Please tell Nora Moreau whether you come.
++end 0ab8ba8f52b51e
++end 7e9563033c3332
+diff --git a/shop/sheets/085.sheet b/shop/sheets/085.sheet
+new file mode 100644
+index 0000000..48697b5
+--- /dev/null
++++ b/shop/sheets/085.sheet
+@@ -0,0 +1,12 @@
++sheet 085
++plate 085
++for: Ada Winter
++street: Tanner's Row 80
++postcode: 99016
++copies: 150
++text:
++You are invited to the summer party of the choir.
++On the 28 of August, from 18 o'clock.
++Please tell Ada Winter whether you come.
++end 7d7aae998c2d22
++end b5b95f7db66c86
+diff --git a/shop/sheets/086.sheet b/shop/sheets/086.sheet
+new file mode 100644
+index 0000000..5b25499
+--- /dev/null
++++ b/shop/sheets/086.sheet
+@@ -0,0 +1,12 @@
++sheet 086
++plate 086
++for: Petra Lund
++street: Mill Lane 5
++postcode: 74503
++copies: 25
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 16 of July, from 10 o'clock.
++Please tell Petra Lund whether you come.
++end 174905b8079aaa
++end 3eb359f38f60a9
+diff --git a/shop/sheets/087.sheet b/shop/sheets/087.sheet
+new file mode 100644
+index 0000000..f093e44
+--- /dev/null
++++ b/shop/sheets/087.sheet
+@@ -0,0 +1,12 @@
++sheet 087
++plate 087
++for: Bruno Kowalski
++street: Tanner's Row 73
++postcode: 22720
++copies: 40
++text:
++You are invited to our wedding.
++On the 12 of July, from 11 o'clock.
++Please tell Bruno Kowalski whether you come.
++end 047912ead64794
++end 9801fac9342d5e
+diff --git a/shop/sheets/088.sheet b/shop/sheets/088.sheet
+new file mode 100644
+index 0000000..bc28edf
+--- /dev/null
++++ b/shop/sheets/088.sheet
+@@ -0,0 +1,12 @@
++sheet 088
++plate 088
++for: Milo Winter
++street: Upper Meadow 79
++postcode: 29855
++copies: 12
++text:
++You are invited to our wedding.
++On the 4 of August, from 15 o'clock.
++Please tell Milo Winter whether you come.
++end 85cd223f691c1a
++end f1661d1a0ff843
+diff --git a/shop/sheets/089.sheet b/shop/sheets/089.sheet
+new file mode 100644
+index 0000000..d1d3ec4
+--- /dev/null
++++ b/shop/sheets/089.sheet
+@@ -0,0 +1,12 @@
++sheet 089
++plate 089
++for: Tomas Kowalski
++street: Linden Road 33
++postcode: 55049
++copies: 40
++text:
++You are invited to the opening of our bakery.
++On the 10 of May, from 20 o'clock.
++Please tell Tomas Kowalski whether you come.
++end 49ec67cf0a0166
++end 486a32e37d74f3
+diff --git a/shop/sheets/090.sheet b/shop/sheets/090.sheet
+new file mode 100644
+index 0000000..a0dda28
+--- /dev/null
++++ b/shop/sheets/090.sheet
+@@ -0,0 +1,12 @@
++sheet 090
++plate 090
++for: Oskar Lund
++street: Tanner's Row 15
++postcode: 18903
++copies: 500
++text:
++You are invited to our wedding.
++On the 10 of May, from 10 o'clock.
++Please tell Oskar Lund whether you come.
++end 9446bf52f2c51d
++end fa4b1f74b98ad9
+diff --git a/shop/sheets/091.sheet b/shop/sheets/091.sheet
+new file mode 100644
+index 0000000..3351969
+--- /dev/null
++++ b/shop/sheets/091.sheet
+@@ -0,0 +1,12 @@
++sheet 091
++plate 091
++for: Ada Haddad
++street: Station Square 53
++postcode: 11951
++copies: 80
++text:
++You are invited to the summer party of the choir.
++On the 8 of September, from 13 o'clock.
++Please tell Ada Haddad whether you come.
++end ec2deeae6d2eea
++end 3fc08286d08d82
+diff --git a/shop/sheets/092.sheet b/shop/sheets/092.sheet
+new file mode 100644
+index 0000000..2d4a6c6
+--- /dev/null
++++ b/shop/sheets/092.sheet
+@@ -0,0 +1,12 @@
++sheet 092
++plate 092
++for: Jana Lund
++street: Upper Meadow 56
++postcode: 41553
++copies: 1
++text:
++You are invited to the farewell of our teacher.
++On the 2 of September, from 12 o'clock.
++Please tell Jana Lund whether you come.
++end 62adafc10062db
++end 5d41933c52fb17
+diff --git a/shop/sheets/093.sheet b/shop/sheets/093.sheet
+new file mode 100644
+index 0000000..a0a1cbc
+--- /dev/null
++++ b/shop/sheets/093.sheet
+@@ -0,0 +1,12 @@
++sheet 093
++plate 093
++for: Frida Moreau
++street: Harbour Street 71
++postcode: 65456
++copies: 80
++text:
++You are invited to the christening of Mira.
++On the 7 of September, from 11 o'clock.
++Please tell Frida Moreau whether you come.
++end dc27825472acde
++end 2331ab2049c1dd
+diff --git a/shop/sheets/094.sheet b/shop/sheets/094.sheet
+new file mode 100644
+index 0000000..0138230
+--- /dev/null
++++ b/shop/sheets/094.sheet
+@@ -0,0 +1,12 @@
++sheet 094
++plate 094
++for: Frida Haddad
++street: Harbour Street 23
++postcode: 42928
++copies: 80
++text:
++You are invited to the opening of our bakery.
++On the 2 of August, from 10 o'clock.
++Please tell Frida Haddad whether you come.
++end defd7935e6fa5a
++end 743531219978d0
+diff --git a/shop/sheets/095.sheet b/shop/sheets/095.sheet
+new file mode 100644
+index 0000000..0656ffd
+--- /dev/null
++++ b/shop/sheets/095.sheet
+@@ -0,0 +1,12 @@
++sheet 095
++plate 095
++for: Milo Haddad
++street: Linden Road 23
++postcode: 13435
++copies: 150
++text:
++You are invited to forty years of the rowing club.
++On the 19 of September, from 18 o'clock.
++Please tell Milo Haddad whether you come.
++end ae0d30995fa99e
++end 2a22c74f1bc866
+diff --git a/shop/sheets/096.sheet b/shop/sheets/096.sheet
+new file mode 100644
+index 0000000..8e90d0f
+--- /dev/null
++++ b/shop/sheets/096.sheet
+@@ -0,0 +1,12 @@
++sheet 096
++plate 096
++for: Hanna Winter
++street: Tanner's Row 48
++postcode: 57218
++copies: 500
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 26 of July, from 11 o'clock.
++Please tell Hanna Winter whether you come.
++end b117064c083160
++end c7335b9012510f
+diff --git a/shop/sheets/097.sheet b/shop/sheets/097.sheet
+new file mode 100644
+index 0000000..8cdd78c
+--- /dev/null
++++ b/shop/sheets/097.sheet
+@@ -0,0 +1,12 @@
++sheet 097
++plate 097
++for: Lena Haddad
++street: Tanner's Row 8
++postcode: 05822
++copies: 80
++text:
++You are invited to forty years of the rowing club.
++On the 28 of May, from 10 o'clock.
++Please tell Lena Haddad whether you come.
++end 8a2bf9a312ec52
++end bcc46270c08492
+diff --git a/shop/sheets/098.sheet b/shop/sheets/098.sheet
+new file mode 100644
+index 0000000..a5edf22
+--- /dev/null
++++ b/shop/sheets/098.sheet
+@@ -0,0 +1,12 @@
++sheet 098
++plate 098
++for: Frida Ferrari
++street: Linden Road 6
++postcode: 07144
++copies: 500
++text:
++You are invited to the summer party of the choir.
++On the 6 of August, from 20 o'clock.
++Please tell Frida Ferrari whether you come.
++end 712f1a0f0c09ce
++end c47f55f3e6a539
+diff --git a/shop/sheets/099.sheet b/shop/sheets/099.sheet
+new file mode 100644
+index 0000000..678e55d
+--- /dev/null
++++ b/shop/sheets/099.sheet
+@@ -0,0 +1,12 @@
++sheet 099
++plate 099
++for: Jana Moreau
++street: Mill Lane 34
++postcode: 94890
++copies: 40
++text:
++You are invited to our wedding.
++On the 9 of August, from 20 o'clock.
++Please tell Jana Moreau whether you come.
++end 216846949b26a8
++end 5b92ac5a190676
+diff --git a/shop/sheets/100.sheet b/shop/sheets/100.sheet
+new file mode 100644
+index 0000000..9c3e3ab
+--- /dev/null
++++ b/shop/sheets/100.sheet
+@@ -0,0 +1,12 @@
++sheet 100
++plate 100
++for: Sina Moreau
++street: Tanner's Row 5
++postcode: 61169
++copies: 40
++text:
++You are invited to the farewell of our teacher.
++On the 24 of May, from 13 o'clock.
++Please tell Sina Moreau whether you come.
++end b42a74c877cad2
++end ca12e2c7bf7a27
+diff --git a/shop/sheets/101.sheet b/shop/sheets/101.sheet
+new file mode 100644
+index 0000000..8f57d06
+--- /dev/null
++++ b/shop/sheets/101.sheet
+@@ -0,0 +1,12 @@
++sheet 101
++plate 101
++for: Petra Kowalski
++street: Station Square 23
++postcode: 61798
++copies: 25
++text:
++You are invited to the farewell of our teacher.
++On the 9 of July, from 12 o'clock.
++Please tell Petra Kowalski whether you come.
++end 202c4de79de88c
++end 4a761784481146
+diff --git a/shop/sheets/103.sheet b/shop/sheets/103.sheet
+new file mode 100644
+index 0000000..7fe920c
+--- /dev/null
++++ b/shop/sheets/103.sheet
+@@ -0,0 +1,12 @@
++sheet 103
++plate 103
++for: Sina Moreau
++street: Station Square 49
++postcode: 80449
++copies: 25
++text:
++You are invited to the christening of Mira.
++On the 21 of June, from 19 o'clock.
++Please tell Sina Moreau whether you come.
++end 7e92fad2fd14ac
++end 76db0814b6b795
+diff --git a/shop/sheets/104.sheet b/shop/sheets/104.sheet
+new file mode 100644
+index 0000000..0303080
+--- /dev/null
++++ b/shop/sheets/104.sheet
+@@ -0,0 +1,12 @@
++sheet 104
++plate 104
++for: Petra Haddad
++street: Harbour Street 36
++postcode: 59034
++copies: 12
++text:
++You are invited to the summer party of the choir.
++On the 19 of September, from 15 o'clock.
++Please tell Petra Haddad whether you come.
++end 0adcf51a40a373
++end 7a77fa156a19c5
+diff --git a/shop/sheets/105.sheet b/shop/sheets/105.sheet
+new file mode 100644
+index 0000000..5a1720d
+--- /dev/null
++++ b/shop/sheets/105.sheet
+@@ -0,0 +1,12 @@
++sheet 105
++plate 105
++for: Ulla Winter
++street: Mill Lane 81
++postcode: 37662
++copies: 80
++text:
++You are invited to the summer party of the choir.
++On the 8 of September, from 13 o'clock.
++Please tell Ulla Winter whether you come.
++end c19f53e002e57d
++end ab63e39b43358f
+diff --git a/shop/sheets/106.sheet b/shop/sheets/106.sheet
+new file mode 100644
+index 0000000..5a742e2
+--- /dev/null
++++ b/shop/sheets/106.sheet
+@@ -0,0 +1,12 @@
++sheet 106
++plate 106
++for: Nora Okoye
++street: Tanner's Row 68
++postcode: 81004
++copies: 1
++text:
++You are invited to the summer party of the choir.
++On the 6 of May, from 12 o'clock.
++Please tell Nora Okoye whether you come.
++end 90f857c2e02784
++end f0420a82da1078
+diff --git a/shop/sheets/107.sheet b/shop/sheets/107.sheet
+new file mode 100644
+index 0000000..6ee94fe
+--- /dev/null
++++ b/shop/sheets/107.sheet
+@@ -0,0 +1,12 @@
++sheet 107
++plate 107
++for: Elif Winter
++street: Linden Road 30
++postcode: 61186
++copies: 40
++text:
++You are invited to the summer party of the choir.
++On the 11 of June, from 19 o'clock.
++Please tell Elif Winter whether you come.
++end 8ad97664fb1c5c
++end 3a0faaace8ddbf
+diff --git a/shop/sheets/108.sheet b/shop/sheets/108.sheet
+new file mode 100644
+index 0000000..5850edb
+--- /dev/null
++++ b/shop/sheets/108.sheet
+@@ -0,0 +1,12 @@
++sheet 108
++plate 108
++for: Lena Okoye
++street: Harbour Street 58
++postcode: 84007
++copies: 40
++text:
++You are invited to forty years of the rowing club.
++On the 13 of May, from 20 o'clock.
++Please tell Lena Okoye whether you come.
++end c6a6f11677098d
++end 7700da1d74ea6d
+diff --git a/shop/sheets/109.sheet b/shop/sheets/109.sheet
+new file mode 100644
+index 0000000..ce257be
+--- /dev/null
++++ b/shop/sheets/109.sheet
+@@ -0,0 +1,12 @@
++sheet 109
++plate 109
++for: Tomas Haddad
++street: Mill Lane 75
++postcode: 82205
++copies: 500
++text:
++You are invited to the christening of Mira.
++On the 16 of September, from 14 o'clock.
++Please tell Tomas Haddad whether you come.
++end 45988277e7d1ac
++end db3839306e648f
+diff --git a/shop/sheets/110.sheet b/shop/sheets/110.sheet
+new file mode 100644
+index 0000000..6a65573
+--- /dev/null
++++ b/shop/sheets/110.sheet
+@@ -0,0 +1,12 @@
++sheet 110
++plate 110
++for: Ivo Ferrari
++street: Linden Road 31
++postcode: 65096
++copies: 150
++text:
++You are invited to the summer party of the choir.
++On the 27 of May, from 10 o'clock.
++Please tell Ivo Ferrari whether you come.
++end af2f3231fc9a29
++end 41cab5dda331f9
+diff --git a/shop/sheets/111.sheet b/shop/sheets/111.sheet
+new file mode 100644
+index 0000000..358f916
+--- /dev/null
++++ b/shop/sheets/111.sheet
+@@ -0,0 +1,12 @@
++sheet 111
++plate 111
++for: Goran Novak
++street: Harbour Street 89
++postcode: 13042
++copies: 500
++text:
++You are invited to forty years of the rowing club.
++On the 17 of August, from 10 o'clock.
++Please tell Goran Novak whether you come.
++end 25b5c21a9a72d7
++end 468d4f7e057c8a
+diff --git a/shop/sheets/112.sheet b/shop/sheets/112.sheet
+new file mode 100644
+index 0000000..c7d6d03
+--- /dev/null
++++ b/shop/sheets/112.sheet
+@@ -0,0 +1,12 @@
++sheet 112
++plate 112
++for: Hanna Moreau
++street: Mill Lane 36
++postcode: 59683
++copies: 12
++text:
++You are invited to our wedding.
++On the 14 of September, from 11 o'clock.
++Please tell Hanna Moreau whether you come.
++end 0cda9cb17b4d5a
++end 0c677b288cd02b
+diff --git a/shop/sheets/113.sheet b/shop/sheets/113.sheet
+new file mode 100644
+index 0000000..f3b2b52
+--- /dev/null
++++ b/shop/sheets/113.sheet
+@@ -0,0 +1,12 @@
++sheet 113
++plate 113
++for: Nora Winter
++street: Harbour Street 87
++postcode: 79536
++copies: 25
++text:
++You are invited to the christening of Mira.
++On the 12 of May, from 15 o'clock.
++Please tell Nora Winter whether you come.
++end 12c401a866ff4d
++end 1ce58d0889c273
+diff --git a/shop/sheets/114.sheet b/shop/sheets/114.sheet
+new file mode 100644
+index 0000000..ddc3038
+--- /dev/null
++++ b/shop/sheets/114.sheet
+@@ -0,0 +1,12 @@
++sheet 114
++plate 114
++for: Lena Novak
++street: Upper Meadow 19
++postcode: 79425
++copies: 25
++text:
++You are invited to the christening of Mira.
++On the 11 of May, from 16 o'clock.
++Please tell Lena Novak whether you come.
++end f3dfe6726f8ecf
++end 175e1a790448c9
+diff --git a/shop/sheets/115.sheet b/shop/sheets/115.sheet
+new file mode 100644
+index 0000000..8cb7c90
+--- /dev/null
++++ b/shop/sheets/115.sheet
+@@ -0,0 +1,12 @@
++sheet 115
++plate 115
++for: Tomas Lund
++street: Mill Lane 34
++postcode: 54895
++copies: 1
++text:
++You are invited to forty years of the rowing club.
++On the 23 of July, from 18 o'clock.
++Please tell Tomas Lund whether you come.
++end b1b40b8d665d35
++end 9837bce62f8481
+diff --git a/shop/sheets/116.sheet b/shop/sheets/116.sheet
+new file mode 100644
+index 0000000..0741b62
+--- /dev/null
++++ b/shop/sheets/116.sheet
+@@ -0,0 +1,12 @@
++sheet 116
++plate 116
++for: Jana Ferrari
++street: Upper Meadow 87
++postcode: 13916
++copies: 150
++text:
++You are invited to the opening of our bakery.
++On the 4 of June, from 10 o'clock.
++Please tell Jana Ferrari whether you come.
++end e6fce4b91cf598
++end 5a2abfde0f2f20
+diff --git a/shop/sheets/117.sheet b/shop/sheets/117.sheet
+new file mode 100644
+index 0000000..50ae1d5
+--- /dev/null
++++ b/shop/sheets/117.sheet
+@@ -0,0 +1,12 @@
++sheet 117
++plate 117
++for: Ravi Kowalski
++street: Harbour Street 8
++postcode: 88602
++copies: 150
++text:
++You are invited to the christening of Mira.
++On the 25 of August, from 16 o'clock.
++Please tell Ravi Kowalski whether you come.
++end fc5e7b2431e146
++end ab871934a8dcc0
+diff --git a/shop/sheets/118.sheet b/shop/sheets/118.sheet
+new file mode 100644
+index 0000000..40a1369
+--- /dev/null
++++ b/shop/sheets/118.sheet
+@@ -0,0 +1,12 @@
++sheet 118
++plate 118
++for: Sina Ferrari
++street: Linden Road 58
++postcode: 60185
++copies: 40
++text:
++You are invited to our wedding.
++On the 10 of August, from 15 o'clock.
++Please tell Sina Ferrari whether you come.
++end de296b8dc69586
++end 35aa8bb339e716
+diff --git a/shop/sheets/120.sheet b/shop/sheets/120.sheet
+new file mode 100644
+index 0000000..22e6f0f
+--- /dev/null
++++ b/shop/sheets/120.sheet
+@@ -0,0 +1,12 @@
++sheet 120
++plate 120
++for: Ulla Novak
++street: Mill Lane 45
++postcode: 51848
++copies: 150
++text:
++You are invited to the summer party of the choir.
++On the 8 of September, from 16 o'clock.
++Please tell Ulla Novak whether you come.
++end 33f51f35c740a1
++end cb83493e10ca5d
+diff --git a/shop/sheets/121.sheet b/shop/sheets/121.sheet
+new file mode 100644
+index 0000000..79432b8
+--- /dev/null
++++ b/shop/sheets/121.sheet
+@@ -0,0 +1,12 @@
++sheet 121
++plate 121
++for: Elif Ferrari
++street: Tanner's Row 38
++postcode: 78901
++copies: 25
++text:
++You are invited to our wedding.
++On the 20 of July, from 19 o'clock.
++Please tell Elif Ferrari whether you come.
++end 4c5c40ad72ae5d
++end b9260c278e9ed1
+diff --git a/shop/sheets/122.sheet b/shop/sheets/122.sheet
+new file mode 100644
+index 0000000..cbe5b63
+--- /dev/null
++++ b/shop/sheets/122.sheet
+@@ -0,0 +1,12 @@
++sheet 122
++plate 122
++for: Ada Berg
++street: Mill Lane 6
++postcode: 24204
++copies: 80
++text:
++You are invited to the summer party of the choir.
++On the 7 of June, from 12 o'clock.
++Please tell Ada Berg whether you come.
++end 6bfebfd7ef839a
++end 8253dbc9e76886
+diff --git a/shop/sheets/123.sheet b/shop/sheets/123.sheet
+new file mode 100644
+index 0000000..86505df
+--- /dev/null
++++ b/shop/sheets/123.sheet
+@@ -0,0 +1,12 @@
++sheet 123
++plate 123
++for: Clara Moreau
++street: Mill Lane 83
++postcode: 00041
++copies: 150
++text:
++You are invited to the christening of Mira.
++On the 10 of July, from 16 o'clock.
++Please tell Clara Moreau whether you come.
++end f366bc5cc6e137
++end 47e67a14d30d34
+diff --git a/shop/sheets/124.sheet b/shop/sheets/124.sheet
+new file mode 100644
+index 0000000..4122444
+--- /dev/null
++++ b/shop/sheets/124.sheet
+@@ -0,0 +1,12 @@
++sheet 124
++plate 124
++for: Karim Berg
++street: Harbour Street 78
++postcode: 03563
++copies: 12
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 27 of May, from 16 o'clock.
++Please tell Karim Berg whether you come.
++end 6854132c1ddcab
++end d53be790db41ab
+diff --git a/shop/sheets/125.sheet b/shop/sheets/125.sheet
+new file mode 100644
+index 0000000..07e6a54
+--- /dev/null
++++ b/shop/sheets/125.sheet
+@@ -0,0 +1,12 @@
++sheet 125
++plate 125
++for: Karim Santos
++street: Tanner's Row 67
++postcode: 85752
++copies: 12
++text:
++You are invited to the christening of Mira.
++On the 8 of May, from 19 o'clock.
++Please tell Karim Santos whether you come.
++end d077c140c264c3
++end cc23860c6cbd52
+diff --git a/shop/sheets/126.sheet b/shop/sheets/126.sheet
+new file mode 100644
+index 0000000..4d32c45
+--- /dev/null
++++ b/shop/sheets/126.sheet
+@@ -0,0 +1,12 @@
++sheet 126
++plate 126
++for: Frida Santos
++street: Harbour Street 72
++postcode: 07374
++copies: 25
++text:
++You are invited to the fiftieth birthday of Grandma.
++On the 22 of August, from 20 o'clock.
++Please tell Frida Santos whether you come.
++end 85b0376656dafd
++end 76dda27a379db1
+diff --git a/shop/sheets/127.sheet b/shop/sheets/127.sheet
+new file mode 100644
+index 0000000..e1e9f04
+--- /dev/null
++++ b/shop/sheets/127.sheet
+@@ -0,0 +1,12 @@
++sheet 127
++plate 127
++for: Goran Ferrari
++street: Linden Road 46
++postcode: 84921
++copies: 150
++text:
++You are invited to our wedding.
++On the 26 of August, from 14 o'clock.
++Please tell Goran Ferrari whether you come.
++end 732bf42a61a4e2
++end 9247bcd3043a8a
+diff --git a/shop/sheets/128.sheet b/shop/sheets/128.sheet
+new file mode 100644
+index 0000000..748c002
+--- /dev/null
++++ b/shop/sheets/128.sheet
+@@ -0,0 +1,12 @@
++sheet 128
++plate 128
++for: Tomas Kowalski
++street: Mill Lane 38
++postcode: 57742
++copies: 1
++text:
++You are invited to the opening of our bakery.
++On the 7 of July, from 16 o'clock.
++Please tell Tomas Kowalski whether you come.
++end e2591bf1d50f22
++end 17d2a11ad47c43
+diff --git a/shop/sheets/129.sheet b/shop/sheets/129.sheet
+new file mode 100644
+index 0000000..2ab83f9
+--- /dev/null
++++ b/shop/sheets/129.sheet
+@@ -0,0 +1,12 @@
++sheet 129
++plate 129
++for: Ivo Novak
++street: Tanner's Row 85
++postcode: 53302
++copies: 1
++text:
++You are invited to the christening of Mira.
++On the 17 of May, from 20 o'clock.
++Please tell Ivo Novak whether you come.
++end 781411a1724655
++end bdf915723ed776
+diff --git a/shop/sheets/130.sheet b/shop/sheets/130.sheet
+new file mode 100644
+index 0000000..e43828f
+--- /dev/null
++++ b/shop/sheets/130.sheet
+@@ -0,0 +1,12 @@
++sheet 130
++plate 130
++for: Sina Okoye
++street: Mill Lane 63
++postcode: 03108
++copies: 40
++text:
++You are invited to forty years of the rowing club.
++On the 1 of May, from 11 o'clock.
++Please tell Sina Okoye whether you come.
++end 1bf56335d886c1
++end f6996b4c42ab71

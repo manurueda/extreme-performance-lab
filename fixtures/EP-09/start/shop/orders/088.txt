@@ -1,0 +1,8 @@
+for: Milo Winter
+street: Upper Meadow 79
+postcode: 29855
+copies: 12
+text:
+You are invited to our wedding.
+On the 4 of August, from 15 o'clock.
+Please tell Milo Winter whether you come.

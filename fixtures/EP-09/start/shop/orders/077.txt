@@ -1,0 +1,8 @@
+for: Ravi Berg
+street: Mill Lane 32
+postcode: 51426
+copies: 25
+text:
+You are invited to the summer party of the choir.
+On the 22 of September, from 15 o'clock.
+Please tell Ravi Berg whether you come.

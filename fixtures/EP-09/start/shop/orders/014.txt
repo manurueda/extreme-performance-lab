@@ -1,0 +1,8 @@
+for: Goran Kowalski
+street: Harbour Street 22
+postcode: 19550
+copies: 1
+text:
+You are invited to our wedding.
+On the 28 of June, from 20 o'clock.
+Please tell Goran Kowalski whether you come.

@@ -1,0 +1,8 @@
+for: Lena Novak
+street: Upper Meadow 19
+postcode: 79425
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 11 of May, from 16 o'clock.
+Please tell Lena Novak whether you come.

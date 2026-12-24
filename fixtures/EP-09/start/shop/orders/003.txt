@@ -1,0 +1,8 @@
+for: Petra Moreau
+street: Harbour Street 65
+postcode: 50928
+copies: 12
+text:
+You are invited to the opening of our bakery.
+On the 11 of May, from 11 o'clock.
+Please tell Petra Moreau whether you come.

@@ -1,0 +1,8 @@
+for: Ulla Santos
+street: Harbour Street 72
+postcode: 82660
+copies: 150
+text:
+You are invited to the farewell of our teacher.
+On the 1 of July, from 10 o'clock.
+Please tell Ulla Santos whether you come.

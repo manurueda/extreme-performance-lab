@@ -1,0 +1,8 @@
+for: Frida Ferrari
+street: Harbour Street 36
+postcode: 45964
+copies: 25
+text:
+You are invited to our wedding.
+On the 24 of September, from 18 o'clock.
+Please tell Frida Ferrari whether you come.

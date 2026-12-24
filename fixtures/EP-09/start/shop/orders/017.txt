@@ -1,0 +1,8 @@
+for: Tomas Lund
+street: Mill Lane 5
+postcode: 02465
+copies: 150
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 1 of May, from 20 o'clock.
+Please tell Tomas Lund whether you come.

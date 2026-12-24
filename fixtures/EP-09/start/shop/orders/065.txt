@@ -1,0 +1,8 @@
+for: Milo Winter
+street: Harbour Street 27
+postcode: 04870
+copies: 80
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 13 of August, from 11 o'clock.
+Please tell Milo Winter whether you come.

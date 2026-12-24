@@ -1,0 +1,8 @@
+for: Clara Moreau
+street: Tanner's Row 62
+postcode: 26737
+copies: 80
+text:
+You are invited to the farewell of our teacher.
+On the 25 of July, from 15 o'clock.
+Please tell Clara Moreau whether you come.

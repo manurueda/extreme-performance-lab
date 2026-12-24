@@ -1,0 +1,8 @@
+[package]
+name = "runner"
+description = "Takes all the orders of a shop through the press"
+version = "2.1.0"
+edition = "2024"
+publish = false
+
+[workspace]

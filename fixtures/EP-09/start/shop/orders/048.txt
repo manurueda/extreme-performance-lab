@@ -1,0 +1,8 @@
+for: Dario Ferrari
+street: Station Square 58
+postcode: 95972
+copies: 40
+text:
+You are invited to the christening of Mira.
+On the 14 of September, from 17 o'clock.
+Please tell Dario Ferrari whether you come.

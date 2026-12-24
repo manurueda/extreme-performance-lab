@@ -1,0 +1,8 @@
+for: Oskar Lund
+street: Tanner's Row 15
+postcode: 18903
+copies: 500
+text:
+You are invited to our wedding.
+On the 10 of May, from 10 o'clock.
+Please tell Oskar Lund whether you come.

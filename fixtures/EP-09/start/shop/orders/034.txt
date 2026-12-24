@@ -1,0 +1,8 @@
+for: Jana Lund
+street: Harbour Street 90
+postcode: 12323
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 22 of May, from 14 o'clock.
+Please tell Jana Lund whether you come.

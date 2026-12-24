@@ -1,0 +1,8 @@
+for: Ada Ferrari
+street: Harbour Street 77
+postcode: 03293
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 3 of June, from 20 o'clock.
+Please tell Ada Ferrari whether you come.

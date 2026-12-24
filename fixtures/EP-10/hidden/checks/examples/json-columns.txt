@@ -1,0 +1,5 @@
+{
+  "name": ["pear", "fig"],
+  "qty": ["3", ""],
+  "note": ["ripe, soft", "say \"hi\""]
+}

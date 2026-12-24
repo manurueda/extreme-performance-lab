@@ -1,0 +1,8 @@
+for: Petra Kowalski
+street: Station Square 23
+postcode: 61798
+copies: 25
+text:
+You are invited to the farewell of our teacher.
+On the 9 of July, from 12 o'clock.
+Please tell Petra Kowalski whether you come.

@@ -1,0 +1,8 @@
+for: Clara Haddad
+street: Upper Meadow 67
+postcode: 29627
+copies: 500
+text:
+You are invited to the christening of Mira.
+On the 14 of August, from 16 o'clock.
+Please tell Clara Haddad whether you come.

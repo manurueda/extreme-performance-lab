@@ -1,0 +1,8 @@
+for: Karim Santos
+street: Tanner's Row 67
+postcode: 85752
+copies: 12
+text:
+You are invited to the christening of Mira.
+On the 8 of May, from 19 o'clock.
+Please tell Karim Santos whether you come.

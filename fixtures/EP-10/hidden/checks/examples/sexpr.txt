@@ -1,0 +1,4 @@
+(table
+  (columns "name" "qty" "note")
+  (row "pear" "3" "ripe, soft")
+  (row "fig" "" "say \"hi\""))

@@ -1,0 +1,4 @@
+4 3 10
+name qty note
+pear 3   ripe, soft
+fig      say "hi"

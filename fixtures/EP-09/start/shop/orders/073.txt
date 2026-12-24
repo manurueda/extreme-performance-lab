@@ -1,0 +1,8 @@
+for: Ada Lund
+street: Upper Meadow 61
+postcode: 15943
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 11 of August, from 20 o'clock.
+Please tell Ada Lund whether you come.

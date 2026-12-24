@@ -1,0 +1,8 @@
+for:
+street: Upper Meadow 78
+postcode: 88748
+copies: 80
+text:
+You are invited to our wedding.
+On the 17 of May, from 19 o'clock.
+Please tell Tomas Okoye whether you come.

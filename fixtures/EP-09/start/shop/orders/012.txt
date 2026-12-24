@@ -1,0 +1,8 @@
+for: Ada Winter
+street: Station Square 19
+postcode: 99697
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 1 of May, from 13 o'clock.
+Please tell Ada Winter whether you come.

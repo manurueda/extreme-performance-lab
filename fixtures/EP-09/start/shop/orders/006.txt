@@ -1,0 +1,8 @@
+for: Clara Kowalski
+street: Upper Meadow 60
+postcode: 10398
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 18 of May, from 14 o'clock.
+Please tell Clara Kowalski whether you come.

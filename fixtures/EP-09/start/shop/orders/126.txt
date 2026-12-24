@@ -1,0 +1,8 @@
+for: Frida Santos
+street: Harbour Street 72
+postcode: 07374
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 22 of August, from 20 o'clock.
+Please tell Frida Santos whether you come.

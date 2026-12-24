@@ -1,0 +1,8 @@
+for: Elif Winter
+street: Mill Lane 66
+postcode: 76622
+copies: 1
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 10 of August, from 11 o'clock.
+Please tell Elif Winter whether you come.

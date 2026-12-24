@@ -1,0 +1,8 @@
+for: Jana Lund
+street: Upper Meadow 56
+postcode: 41553
+copies: 1
+text:
+You are invited to the farewell of our teacher.
+On the 2 of September, from 12 o'clock.
+Please tell Jana Lund whether you come.

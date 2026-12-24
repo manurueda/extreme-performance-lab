@@ -1,0 +1,8 @@
+for: Frida Ferrari
+street: Linden Road 6
+postcode: 07144
+copies: 500
+text:
+You are invited to the summer party of the choir.
+On the 6 of August, from 20 o'clock.
+Please tell Frida Ferrari whether you come.

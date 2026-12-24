@@ -1,0 +1,8 @@
+for: Tomas Santos
+street: Linden Road 19
+postcode: 4O217
+copies: 12
+text:
+You are invited to the christening of Mira.
+On the 4 of June, from 12 o'clock.
+Please tell Tomas Santos whether you come.

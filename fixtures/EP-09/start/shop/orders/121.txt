@@ -1,0 +1,8 @@
+for: Elif Ferrari
+street: Tanner's Row 38
+postcode: 78901
+copies: 25
+text:
+You are invited to our wedding.
+On the 20 of July, from 19 o'clock.
+Please tell Elif Ferrari whether you come.

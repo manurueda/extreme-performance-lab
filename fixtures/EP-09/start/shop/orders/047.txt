@@ -1,0 +1,8 @@
+for: Clara Ferrari
+street: Harbour Street 47
+postcode: 83676
+copies: 40
+text:
+You are invited to the christening of Mira.
+On the 22 of August, from 13 o'clock.
+Please tell Clara Ferrari whether you come.

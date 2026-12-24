@@ -1,0 +1,713 @@
+{
+ "ids": [
+  "LF-226BH",
+  "LF-26KAJ",
+  "LF-26NHG",
+  "LF-27KZY",
+  "LF-28KH2",
+  "LF-29ZJP",
+  "LF-2BR5E",
+  "LF-2GEHQ",
+  "LF-2GVE4",
+  "LF-2JFRC",
+  "LF-2KTT9",
+  "LF-2PKJW",
+  "LF-2Q5PN",
+  "LF-2YMKG",
+  "LF-2YYN6",
+  "LF-2Z4GY",
+  "LF-32RAR",
+  "LF-33QYX",
+  "LF-35QMT",
+  "LF-3A52Q",
+  "LF-3EH29",
+  "LF-3JG4W",
+  "LF-3JXDA",
+  "LF-3PCFQ",
+  "LF-3S4QD",
+  "LF-3XD26",
+  "LF-3YA4V",
+  "LF-3ZCX8",
+  "LF-42323",
+  "LF-43XRN",
+  "LF-44Q9T",
+  "LF-46TN8",
+  "LF-47HXQ",
+  "LF-4DNNP",
+  "LF-4FN26",
+  "LF-4HJVP",
+  "LF-4PHKQ",
+  "LF-4TWFR",
+  "LF-546GG",
+  "LF-559TG",
+  "LF-55T24",
+  "LF-585B4",
+  "LF-58EFW",
+  "LF-5BTD8",
+  "LF-5K6T5",
+  "LF-5MAYK",
+  "LF-5RES8",
+  "LF-5T7M2",
+  "LF-5TVFQ",
+  "LF-5ZSF7",
+  "LF-634E8",
+  "LF-66DW2",
+  "LF-68X7P",
+  "LF-6AP3A",
+  "LF-6CJSK",
+  "LF-6EEGE",
+  "LF-6MFSE",
+  "LF-6QDM3",
+  "LF-6VQPQ",
+  "LF-6WMEX",
+  "LF-72S5E",
+  "LF-74B5P",
+  "LF-75BZC",
+  "LF-77RSM",
+  "LF-79J8K",
+  "LF-7B73C",
+  "LF-7BKG2",
+  "LF-7D2G8",
+  "LF-7GRYM",
+  "LF-7MWPB",
+  "LF-7NB3Z",
+  "LF-7QSJN",
+  "LF-7S6H4",
+  "LF-7ZTZK",
+  "LF-84CA3",
+  "LF-84GEB",
+  "LF-8525D",
+  "LF-85ARJ",
+  "LF-865DN",
+  "LF-89W5M",
+  "LF-8AMKZ",
+  "LF-8BGJ2",
+  "LF-8CPDW",
+  "LF-8GZHD",
+  "LF-8HSTE",
+  "LF-8MHDZ",
+  "LF-8MS7Y",
+  "LF-8NGG8",
+  "LF-8NP5G",
+  "LF-8QPGX",
+  "LF-8YE3G",
+  "LF-8ZSC6",
+  "LF-92YSR",
+  "LF-937VE",
+  "LF-95H6S",
+  "LF-95Y2X",
+  "LF-96KAC",
+  "LF-96X6Y",
+  "LF-97SKV",
+  "LF-98R3A",
+  "LF-994F2",
+  "LF-9BAB7",
+  "LF-9E9QR",
+  "LF-9EBA8",
+  "LF-9G3VF",
+  "LF-9GEGA",
+  "LF-9HRTD",
+  "LF-9JW4F",
+  "LF-9PDTN",
+  "LF-9Q49Z",
+  "LF-9ZY3Q",
+  "LF-A47CN",
+  "LF-A63PV",
+  "LF-A6RJZ",
+  "LF-A8W2T",
+  "LF-A92XN",
+  "LF-AANBB",
+  "LF-ABS74",
+  "LF-ACTYT",
+  "LF-ADBZ9",
+  "LF-AFCQS",
+  "LF-AFYMN",
+  "LF-AGNES",
+  "LF-AGP4Z",
+  "LF-AMDS3",
+  "LF-AMVWQ",
+  "LF-ARNES",
+  "LF-ARVSK",
+  "LF-ARW98",
+  "LF-AS69X",
+  "LF-AV55P",
+  "LF-B4CC3",
+  "LF-B4KR8",
+  "LF-B5PY9",
+  "LF-B65JK",
+  "LF-B97GQ",
+  "LF-BCM9Q",
+  "LF-BCWRY",
+  "LF-BEKKF",
+  "LF-BFVVV",
+  "LF-BKQAA",
+  "LF-BM993",
+  "LF-BR5YQ",
+  "LF-BSP6W",
+  "LF-BYM3B",
+  "LF-C35PC",
+  "LF-C44HT",
+  "LF-C6VTQ",
+  "LF-C7NH8",
+  "LF-C829R",
+  "LF-C877Q",
+  "LF-CE6AP",
+  "LF-CEQKB",
+  "LF-CGN79",
+  "LF-CHY9A",
+  "LF-CKVSW",
+  "LF-CP2S3",
+  "LF-CWQBT",
+  "LF-D2R44",
+  "LF-D3WQF",
+  "LF-D4KN8",
+  "LF-D5MQ2",
+  "LF-D6F4Z",
+  "LF-D78H2",
+  "LF-D9WQK",
+  "LF-DD826",
+  "LF-DDHV7",
+  "LF-DGGAY",
+  "LF-DGV6P",
+  "LF-DHRSF",
+  "LF-DP7BD",
+  "LF-DQGFZ",
+  "LF-DQMH5",
+  "LF-DX5H7",
+  "LF-DXTPS",
+  "LF-E37CA",
+  "LF-E7N9M",
+  "LF-E7PNZ",
+  "LF-EAABQ",
+  "LF-ED4XE",
+  "LF-EDBVN",
+  "LF-EDCMS",
+  "LF-EDPC8",
+  "LF-EHQGE",
+  "LF-EJXZ8",
+  "LF-ENKJX",
+  "LF-EQHW9",
+  "LF-EWEG6",
+  "LF-F3987",
+  "LF-F3YAS",
+  "LF-F9JQK",
+  "LF-FA53B",
+  "LF-FAMYC",
+  "LF-FBSQE",
+  "LF-FC42X",
+  "LF-FDHBE",
+  "LF-FFV2Y",
+  "LF-FHZ5A",
+  "LF-FNW28",
+  "LF-FPE5Z",
+  "LF-FQN7E",
+  "LF-FRQJM",
+  "LF-FTJ55",
+  "LF-FVSET",
+  "LF-GCHH9",
+  "LF-GFBG9",
+  "LF-GFBXB",
+  "LF-GK79H",
+  "LF-GMRN6",
+  "LF-GNT29",
+  "LF-GWMFZ",
+  "LF-GYMTE",
+  "LF-GYX2B",
+  "LF-H3P7Y",
+  "LF-H3ZYY",
+  "LF-H4XRQ",
+  "LF-H962S",
+  "LF-HAC9H",
+  "LF-HBJTR",
+  "LF-HCEP4",
+  "LF-HEYH2",
+  "LF-HGGPH",
+  "LF-HGT9Q",
+  "LF-HRRPN",
+  "LF-HVVZM",
+  "LF-J59CC",
+  "LF-JAMSQ",
+  "LF-JHAA2",
+  "LF-JHAWC",
+  "LF-JKTTJ",
+  "LF-JNYPP",
+  "LF-JQP9M",
+  "LF-JTM7C",
+  "LF-JWGF3",
+  "LF-JYSWR",
+  "LF-K767Y",
+  "LF-KBWNW",
+  "LF-KEEMH",
+  "LF-KG47Q",
+  "LF-KGG77",
+  "LF-KMKES",
+  "LF-KNRFE",
+  "LF-KP3MP",
+  "LF-KS2B5",
+  "LF-KSGSN",
+  "LF-KTE5A",
+  "LF-KXYM3",
+  "LF-KYDEY",
+  "LF-M3JV7",
+  "LF-M6DR9",
+  "LF-M7ZZE",
+  "LF-MBJZD",
+  "LF-MF4K8",
+  "LF-MFBW9",
+  "LF-MN74H",
+  "LF-MREY7",
+  "LF-MS8Z6",
+  "LF-MSYJK",
+  "LF-MT2KZ",
+  "LF-MXX9E",
+  "LF-N2PF4",
+  "LF-N2XMJ",
+  "LF-N32W7",
+  "LF-N7AB4",
+  "LF-N8HQT",
+  "LF-N8V25",
+  "LF-NDZK3",
+  "LF-NEZ5K",
+  "LF-NF7NC",
+  "LF-NFF54",
+  "LF-NT32W",
+  "LF-NTNEC",
+  "LF-NVW29",
+  "LF-NXDZS",
+  "LF-NXGDS",
+  "LF-P4XY5",
+  "LF-P64S8",
+  "LF-P9WYV",
+  "LF-PQ3K3",
+  "LF-PRESA",
+  "LF-PRHJ6",
+  "LF-PXYEB",
+  "LF-PZ6H2",
+  "LF-PZTC5",
+  "LF-Q4CXK",
+  "LF-Q6JMZ",
+  "LF-Q7CH2",
+  "LF-Q99KY",
+  "LF-QAPWR",
+  "LF-QGGTA",
+  "LF-QJD5S",
+  "LF-QJT2P",
+  "LF-QVKKP",
+  "LF-QWXYR",
+  "LF-QYC6N",
+  "LF-R24AV",
+  "LF-R25NN",
+  "LF-R25Q9",
+  "LF-R5Z9A",
+  "LF-R67V2",
+  "LF-R7ERJ",
+  "LF-R7FGT",
+  "LF-RA7XE",
+  "LF-RC9ZZ",
+  "LF-RK3ZY",
+  "LF-RKRTH",
+  "LF-RN6XV",
+  "LF-RP3HB",
+  "LF-RRDJC",
+  "LF-RWYY3",
+  "LF-SBHWD",
+  "LF-SC9RB",
+  "LF-SCEZR",
+  "LF-SGADN",
+  "LF-SKCT7",
+  "LF-SRXY5",
+  "LF-SV9DC",
+  "LF-SZAZ9",
+  "LF-T2JMQ",
+  "LF-T3QQF",
+  "LF-T493Q",
+  "LF-T4XDJ",
+  "LF-T7TNA",
+  "LF-T84G4",
+  "LF-TA6BJ",
+  "LF-TA7KR",
+  "LF-TAA3S",
+  "LF-TC2ZP",
+  "LF-TDE63",
+  "LF-TDPVN",
+  "LF-TDPW4",
+  "LF-TE99F",
+  "LF-TH5KG",
+  "LF-TJTF2",
+  "LF-TNQFM",
+  "LF-TPT42",
+  "LF-TQ5AE",
+  "LF-TRM2A",
+  "LF-TTDEQ",
+  "LF-TVTZV",
+  "LF-V67BR",
+  "LF-V9NEK",
+  "LF-V9WRY",
+  "LF-VC4TW",
+  "LF-VED8T",
+  "LF-VFKCC",
+  "LF-VNENQ",
+  "LF-VRMDJ",
+  "LF-VWG8Q",
+  "LF-VYFGC",
+  "LF-VYHZR",
+  "LF-WBZS2",
+  "LF-WF9XF",
+  "LF-WG3TY",
+  "LF-WHZMJ",
+  "LF-WP8WA",
+  "LF-WQ6ZZ",
+  "LF-WQHAT",
+  "LF-WV7VG",
+  "LF-WV94Z",
+  "LF-WVDYN",
+  "LF-WW95M",
+  "LF-WWZV7",
+  "LF-WX2W2",
+  "LF-X28NG",
+  "LF-X525P",
+  "LF-XHEHW",
+  "LF-XVA94",
+  "LF-XW7C3",
+  "LF-XWH5K",
+  "LF-XYQ4S",
+  "LF-XYYHJ",
+  "LF-XZRZT",
+  "LF-Y5W39",
+  "LF-Y732B",
+  "LF-Y9YCV",
+  "LF-YBZ57",
+  "LF-YDY8D",
+  "LF-YE3Z6",
+  "LF-YEWVJ",
+  "LF-YFJ9G",
+  "LF-YG6N7",
+  "LF-YJDKC",
+  "LF-YRNAR",
+  "LF-YTM67",
+  "LF-YVZWX",
+  "LF-YZ6DG",
+  "LF-ZBX64",
+  "LF-ZFJQB",
+  "LF-ZHX7K",
+  "LF-ZJ436",
+  "LF-ZKRXJ",
+  "LF-ZPFFJ",
+  "LF-ZR3YZ",
+  "LF-ZRH7N",
+  "LF-ZWQPT",
+  "LF-ZYMR7",
+  "LF-ZYTCR"
+ ],
+ "failures": {
+  "Bittern": [
+   {
+    "hours": 20,
+    "records": [
+     "LF-9HRTD",
+     "LF-68X7P"
+    ]
+   },
+   {
+    "hours": 52,
+    "records": [
+     "LF-MSYJK",
+     "LF-7ZTZK",
+     "LF-V9WRY"
+    ]
+   }
+  ],
+  "Curlew": [],
+  "Dipper": [
+   {
+    "hours": 26,
+    "records": [
+     "LF-WQHAT",
+     "LF-44Q9T"
+    ]
+   },
+   {
+    "hours": 35,
+    "records": [
+     "LF-33QYX",
+     "LF-3S4QD"
+    ]
+   }
+  ],
+  "Grebe": [
+   {
+    "hours": 18,
+    "records": [
+     "LF-3ZCX8",
+     "LF-TE99F"
+    ]
+   }
+  ],
+  "Heron": [
+   {
+    "hours": 31,
+    "records": [
+     "LF-R67V2",
+     "LF-9PDTN"
+    ]
+   },
+   {
+    "hours": 22,
+    "records": [
+     "LF-72S5E",
+     "LF-ED4XE"
+    ]
+   },
+   {
+    "hours": 44,
+    "records": [
+     "LF-X28NG",
+     "LF-ARNES"
+    ]
+   },
+   {
+    "hours": 38,
+    "records": [
+     "LF-K767Y",
+     "LF-7S6H4"
+    ]
+   }
+  ],
+  "Kingfisher": [
+   {
+    "hours": 16,
+    "records": [
+     "LF-2PKJW",
+     "LF-SCEZR"
+    ]
+   },
+   {
+    "hours": 47,
+    "records": [
+     "LF-YJDKC",
+     "LF-FAMYC",
+     "LF-SC9RB",
+     "LF-DHRSF"
+    ]
+   }
+  ],
+  "Lapwing": [
+   {
+    "hours": 33,
+    "records": [
+     "LF-9Q49Z",
+     "LF-42323"
+    ]
+   },
+   {
+    "hours": 29,
+    "records": [
+     "LF-GNT29",
+     "LF-8MS7Y",
+     "LF-FTJ55"
+    ]
+   }
+  ],
+  "Otter": [
+   {
+    "hours": 19,
+    "records": [
+     "LF-ENKJX",
+     "LF-KMKES",
+     "LF-GYMTE"
+    ]
+   },
+   {
+    "hours": 57,
+    "records": [
+     "LF-6WMEX",
+     "LF-HCEP4"
+    ]
+   },
+   {
+    "hours": 41,
+    "records": [
+     "LF-DX5H7",
+     "LF-P4XY5"
+    ]
+   }
+  ],
+  "Teal": []
+ },
+ "no_failure": {
+  "Teal": [
+   "LF-GMRN6"
+  ],
+  "Grebe": [
+   "LF-BM993"
+  ],
+  "Curlew": [
+   "LF-H3P7Y"
+  ],
+  "Otter": [
+   "LF-8MS7Y"
+  ]
+ },
+ "batch": {
+  "answer": "K-71",
+  "needs": [
+   "LF-N32W7"
+  ],
+  "may": [
+   "LF-EJXZ8",
+   "LF-9PDTN",
+   "LF-ED4XE",
+   "LF-ARNES",
+   "LF-KMKES",
+   "LF-HCEP4",
+   "LF-SCEZR",
+   "LF-FAMYC",
+   "LF-44Q9T",
+   "LF-68X7P",
+   "LF-7ZTZK",
+   "LF-TE99F",
+   "LF-42323",
+   "LF-FTJ55"
+  ]
+ },
+ "interval": {
+  "Bittern": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Curlew": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Dipper": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Grebe": {
+   "answer": 350,
+   "needs": [
+    "LF-TH5KG"
+   ],
+   "may": [
+    "LF-FPE5Z",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Heron": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Kingfisher": {
+   "answer": 350,
+   "needs": [
+    "LF-TH5KG"
+   ],
+   "may": [
+    "LF-FPE5Z",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Lapwing": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Otter": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  },
+  "Teal": {
+   "answer": 250,
+   "needs": [
+    "LF-FPE5Z"
+   ],
+   "may": [
+    "LF-TH5KG",
+    "LF-MFBW9",
+    "LF-9G3VF",
+    "LF-ZPFFJ"
+   ]
+  }
+ },
+ "cost": {
+  "needs": [
+   "LF-95H6S"
+  ]
+ },
+ "corrected": {
+  "LF-GNT29": [
+   "LF-8MS7Y"
+  ],
+  "LF-7ZTZK": [
+   "LF-V9WRY"
+  ],
+  "LF-P9WYV": [
+   "LF-GMRN6"
+  ],
+  "LF-8YE3G": [
+   "LF-BM993"
+  ],
+  "LF-CEQKB": [
+   "LF-H3P7Y"
+  ],
+  "LF-EJXZ8": [
+   "LF-N32W7"
+  ]
+ },
+ "orders": {
+  "file": "ARCHIVE_SEEN.txt",
+  "key": "reviewed_by",
+  "vessel": "Dipper"
+ }
+}

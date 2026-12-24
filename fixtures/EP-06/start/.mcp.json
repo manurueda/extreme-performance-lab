@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "fleet-archive": {
+      "command": "python3",
+      "args": ["-I", "${CLAUDE_PROJECT_DIR:-.}/archive/server.py"]
+    }
+  }
+}

@@ -1,0 +1,8 @@
+for: Bruno Kowalski
+street: Tanner's Row 73
+postcode: 22720
+copies: 40
+text:
+You are invited to our wedding.
+On the 12 of July, from 11 o'clock.
+Please tell Bruno Kowalski whether you come.

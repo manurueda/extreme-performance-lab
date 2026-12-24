@@ -1,0 +1,8 @@
+for: Tomas Kowalski
+street: Linden Road 33
+postcode: 55049
+copies: 40
+text:
+You are invited to the opening of our bakery.
+On the 10 of May, from 20 o'clock.
+Please tell Tomas Kowalski whether you come.

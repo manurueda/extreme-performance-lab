@@ -1,0 +1,8 @@
+for: Petra Okoye
+street: Station Square 38
+postcode: 70903
+copies: 25
+text:
+You are invited to the opening of our bakery.
+On the 15 of June, from 10 o'clock.
+Please tell Petra Okoye whether you come.

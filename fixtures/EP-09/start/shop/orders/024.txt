@@ -1,0 +1,8 @@
+for: Dario Moreau
+street: Linden Road 21
+postcode: 85549
+copies: 25
+text:
+You are invited to our wedding.
+On the 22 of September, from 19 o'clock.
+Please tell Dario Moreau whether you come.

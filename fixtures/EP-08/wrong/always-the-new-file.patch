@@ -1,0 +1,707 @@
+Rejected by: the file
+
+diff --git a/client/Cargo.lock b/client/Cargo.lock
+index c5679e9..0cef82f 100644
+--- a/client/Cargo.lock
++++ b/client/Cargo.lock
+@@ -4,11 +4,11 @@ version = 4
+ 
+ [[package]]
+ name = "stock-client"
+-version = "1.3.0"
++version = "1.4.0"
+ dependencies = [
+  "stock-protocol",
+ ]
+ 
+ [[package]]
+ name = "stock-protocol"
+-version = "1.3.0"
++version = "1.4.0"
+diff --git a/client/Cargo.toml b/client/Cargo.toml
+index bafdc40..f2842eb 100644
+--- a/client/Cargo.toml
++++ b/client/Cargo.toml
+@@ -1,7 +1,7 @@
+ [package]
+ name = "stock-client"
+ description = "Asks the stock server from a terminal"
+-version = "1.3.0"
++version = "1.4.0"
+ edition = "2024"
+ publish = false
+ 
+diff --git a/client/README.md b/client/README.md
+index 1fe5798..2d477e5 100644
+--- a/client/README.md
++++ b/client/README.md
+@@ -3,10 +3,10 @@
+ Asks the stock server from a terminal.
+ 
+ ```
+-stock --server 127.0.0.1:7070 put flour 12
++stock --server 127.0.0.1:7070 put flour 1.25
+ stock --server 127.0.0.1:7070 take flour 2
+ stock --server 127.0.0.1:7070 get flour
+ stock --server 127.0.0.1:7070 list
+ ```
+ 
+-It prints a line `sku quantity` with what there is now, or one for each thing. It ends with 0, with 1 if the server says no, and with 2 if the command is wrong or the server does not answer. Whatever is wrong is said on standard error, and then standard output is empty.
++It prints a line `sku quantity` with what there is now, or one for each thing. Quantities have up to three decimals. It ends with 0, with 1 if the server says no, with 2 if the command is wrong or the server does not answer, and with 3 if the server is older than 1.4 and somebody puts or takes a fraction: then nothing has changed. Whatever is wrong is said on standard error, and then standard output is empty.
+diff --git a/client/src/command.rs b/client/src/command.rs
+index d254da9..f062742 100644
+--- a/client/src/command.rs
++++ b/client/src/command.rs
+@@ -1,6 +1,7 @@
+ //! What the user asks for.
+ 
+-use stock_protocol::{Request, is_name};
++use stock_protocol::exact::Request;
++use stock_protocol::{Quantity, is_name};
+ 
+ const USAGE: &str = "usage: stock --server ADDRESS put SKU N | take SKU N | get SKU | list";
+ 
+@@ -22,6 +23,6 @@ fn name(sku: &str) -> Result<String, String> {
+     if is_name(sku) { Ok(sku.to_owned()) } else { Err(format!("nothing can be called `{sku}`")) }
+ }
+ 
+-fn number(text: &str) -> Result<u32, String> {
+-    text.parse().map_err(|_| format!("`{text}` is not a whole number that fits"))
++fn number(text: &str) -> Result<Quantity, String> {
++    text.parse().map_err(|why| format!("`{text}`: {why}"))
+ }
+diff --git a/client/src/link.rs b/client/src/link.rs
+index 5bcebc1..b6de651 100644
+--- a/client/src/link.rs
++++ b/client/src/link.rs
+@@ -1,15 +1,44 @@
+ //! The connection.
+ 
+-use std::io::{self, BufReader, Write};
++use std::io::{self, BufRead, BufReader, Write};
+ use std::net::TcpStream;
+ use std::time::Duration;
+-use stock_protocol::{Answer, Request};
++use stock_protocol::exact::{Answer, HELLO, Request};
+ 
+ const PATIENCE: Duration = Duration::from_secs(10);
+ 
+-pub fn ask(server: &str, request: &Request) -> io::Result<Answer> {
++/// Why there is no answer.
++pub enum Failure {
++    /// The server knows nothing about fractions, and there is one in the request. It has not been sent.
++    TooOld,
++    /// The connection does not work.
++    Broken(io::Error),
++}
++
++impl From<io::Error> for Failure {
++    fn from(why: io::Error) -> Self {
++        Self::Broken(why)
++    }
++}
++
++pub fn ask(server: &str, request: &Request) -> Result<Answer, Failure> {
+     let stream = TcpStream::connect(server)?;
+     stream.set_read_timeout(Some(PATIENCE))?;
+-    (&stream).write_all(format!("{request}\n").as_bytes())?;
+-    Answer::read(&mut BufReader::new(&stream), request)
++    let mut lines = BufReader::new(&stream);
++    let say = |line: String| (&stream).write_all(format!("{line}\n").as_bytes());
++
++    say(HELLO.to_owned())?;
++    let mut greeting = String::new();
++    lines.read_line(&mut greeting)?;
++    if greeting.trim_end() == HELLO {
++        say(request.to_string())?;
++        return Ok(Answer::read(&mut lines, request)?);
++    }
++    if !greeting.starts_with("ERR unknown") {
++        let what = format!("it answers `{}` to a greeting", greeting.trim_end());
++        return Err(io::Error::new(io::ErrorKind::InvalidData, what).into());
++    }
++    let whole = request.to_whole().ok_or(Failure::TooOld)?;
++    say(whole.to_string())?;
++    Ok(stock_protocol::Answer::read(&mut lines, &whole)?.into())
+ }
+diff --git a/client/src/main.rs b/client/src/main.rs
+index 31767f4..435e57f 100644
+--- a/client/src/main.rs
++++ b/client/src/main.rs
+@@ -4,7 +4,7 @@ mod command;
+ mod link;
+ 
+ use std::process::ExitCode;
+-use stock_protocol::{Answer, Request};
++use stock_protocol::exact::{Answer, Request};
+ 
+ fn main() -> ExitCode {
+     let arguments: Vec<String> = std::env::args().skip(1).collect();
+@@ -30,7 +30,11 @@ fn main() -> ExitCode {
+             eprintln!("stock: {}", refusal.explanation);
+             ExitCode::from(1)
+         }
+-        Err(why) => failed(&format!("{server}: {why}")),
++        Err(link::Failure::TooOld) => {
++            eprintln!("stock: the server is too old for quantities with decimals, and nothing has changed");
++            ExitCode::from(3)
++        }
++        Err(link::Failure::Broken(why)) => failed(&format!("{server}: {why}")),
+     }
+ }
+ 
+diff --git a/protocol/Cargo.lock b/protocol/Cargo.lock
+index 56a218e..ee2fb91 100644
+--- a/protocol/Cargo.lock
++++ b/protocol/Cargo.lock
+@@ -4,4 +4,4 @@ version = 4
+ 
+ [[package]]
+ name = "stock-protocol"
+-version = "1.3.0"
++version = "1.4.0"
+diff --git a/protocol/Cargo.toml b/protocol/Cargo.toml
+index 1e86f87..aeaf221 100644
+--- a/protocol/Cargo.toml
++++ b/protocol/Cargo.toml
+@@ -1,7 +1,7 @@
+ [package]
+ name = "stock-protocol"
+ description = "What the stock server and those who use it say to each other"
+-version = "1.3.0"
++version = "1.4.0"
+ edition = "2024"
+ publish = false
+ 
+diff --git a/protocol/README.md b/protocol/README.md
+index cb06ebd..9fb6b1b 100644
+--- a/protocol/README.md
++++ b/protocol/README.md
+@@ -20,4 +20,16 @@ What does not work gets `ERR code explanation`, and the connection goes on:
+ | `missing` | Nobody has ever put any of it |
+ | `short` | There is not enough, and nothing has changed |
+ 
++## Exact quantities
++
++Since 1.4 a connection can speak of quantities with up to three decimals, such as `1.25`, up to `4294967295.999`.
++
++1. The client sends `HELLO 2` first.
++2. A server that knows about them answers `HELLO 2`. From then on, and only on this connection, each `n` above is exact, in requests and in answers.
++3. A server of version 1.3 answers `ERR unknown`, as to whatever it does not know, and the connection goes on in whole quantities. The client has to refuse fractions by itself.
++
++Who does not send `HELLO 2` speaks as always. Then the server rounds down whatever it says, and works out everything with the exact quantity.
++
++In Rust, all of this is in `exact`, next to what was there, and `Request` and `Answer` are as they were.
++
+ Three programs of other teams use this crate, and we cannot see their code. Two match over every `Request` and `Answer`, as our server does.
+diff --git a/protocol/src/exact.rs b/protocol/src/exact.rs
+new file mode 100644
+index 0000000..e99b324
+--- /dev/null
++++ b/protocol/src/exact.rs
+@@ -0,0 +1,187 @@
++//! The same requests and answers with quantities that have decimals. A client sends [`HELLO`], and if the server says it
++//! too, this is what both speak on that connection.
++
++use crate::{Quantity, Refusal, Why, is_name};
++use std::fmt;
++use std::io::{self, BufRead, Write};
++
++/// What a client says first, and what a server that understands it answers.
++pub const HELLO: &str = "HELLO 2";
++
++/// What a client asks for.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum Request {
++    /// Add so much.
++    Put { sku: String, quantity: Quantity },
++    /// Take so much away.
++    Take { sku: String, quantity: Quantity },
++    /// How much is there?
++    Get { sku: String },
++    /// How much is there of everything?
++    List,
++}
++
++impl Request {
++    /// Reads a line, without its end.
++    pub fn parse(line: &str) -> Result<Self, Refusal> {
++        let parts: Vec<&str> = line.split(' ').collect();
++        let named = |sku: &str| match is_name(sku) {
++            true => Ok(sku.to_owned()),
++            false => Err(Refusal::new(Why::Bad, "that is not a name")),
++        };
++        let number = |text: &str| text.parse().map_err(|why| Refusal::new(Why::Bad, format!("`{text}`: {why}")));
++        match parts[..] {
++            ["PUT", sku, quantity] => Ok(Self::Put { sku: named(sku)?, quantity: number(quantity)? }),
++            ["TAKE", sku, quantity] => Ok(Self::Take { sku: named(sku)?, quantity: number(quantity)? }),
++            _ => match crate::Request::parse(line)? {
++                crate::Request::Get { sku } => Ok(Self::Get { sku }),
++                crate::Request::List => Ok(Self::List),
++                other => Ok(other.into()),
++            },
++        }
++    }
++
++    /// The same for a server that only knows whole quantities. Nothing if there is a fraction in it.
++    pub fn to_whole(&self) -> Option<crate::Request> {
++        let whole = |quantity: &Quantity| quantity.is_whole().then(|| quantity.whole());
++        Some(match self {
++            Self::Put { sku, quantity } => crate::Request::Put { sku: sku.clone(), quantity: whole(quantity)? },
++            Self::Take { sku, quantity } => crate::Request::Take { sku: sku.clone(), quantity: whole(quantity)? },
++            Self::Get { sku } => crate::Request::Get { sku: sku.clone() },
++            Self::List => crate::Request::List,
++        })
++    }
++}
++
++impl From<crate::Request> for Request {
++    fn from(request: crate::Request) -> Self {
++        match request {
++            crate::Request::Put { sku, quantity } => Self::Put { sku, quantity: quantity.into() },
++            crate::Request::Take { sku, quantity } => Self::Take { sku, quantity: quantity.into() },
++            crate::Request::Get { sku } => Self::Get { sku },
++            crate::Request::List => Self::List,
++        }
++    }
++}
++
++impl fmt::Display for Request {
++    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
++        match self {
++            Self::Put { sku, quantity } => write!(to, "PUT {sku} {quantity}"),
++            Self::Take { sku, quantity } => write!(to, "TAKE {sku} {quantity}"),
++            Self::Get { sku } => write!(to, "GET {sku}"),
++            Self::List => write!(to, "LIST"),
++        }
++    }
++}
++
++/// What the server says.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum Answer {
++    /// To all but `LIST`: how much there is now.
++    Quantity(Quantity),
++    /// To `LIST`, by name.
++    Items(Vec<(String, Quantity)>),
++    /// It could not be done.
++    Refused(Refusal),
++}
++
++impl Answer {
++    /// Rounded down, for a client that only knows whole quantities.
++    pub fn into_whole(self) -> crate::Answer {
++        match self {
++            Self::Quantity(quantity) => crate::Answer::Quantity(quantity.whole()),
++            Self::Items(items) => {
++                crate::Answer::Items(items.into_iter().map(|(sku, quantity)| (sku, quantity.whole())).collect())
++            }
++            Self::Refused(refusal) => crate::Answer::Refused(refusal),
++        }
++    }
++
++    /// Writes it whole, with the end of its last line.
++    pub fn write(&self, to: &mut impl Write) -> io::Result<()> {
++        match self {
++            Self::Quantity(quantity) => writeln!(to, "OK {quantity}"),
++            Self::Items(items) => {
++                for (sku, quantity) in items {
++                    writeln!(to, "ITEM {sku} {quantity}")?;
++                }
++                writeln!(to, "END")
++            }
++            Self::Refused(refusal) => writeln!(to, "ERR {refusal}"),
++        }
++    }
++
++    /// Reads the answer to this request.
++    pub fn read(from: &mut impl BufRead, to: &Request) -> io::Result<Self> {
++        let mut items = Vec::new();
++        loop {
++            let mut line = String::new();
++            if from.read_line(&mut line)? == 0 {
++                return Err(io::ErrorKind::UnexpectedEof.into());
++            }
++            let line = line.trim_end_matches(['\r', '\n']);
++            let strange = || io::Error::new(io::ErrorKind::InvalidData, format!("the server says `{line}`"));
++            if let Some(refusal) = line.strip_prefix("ERR ") {
++                return Refusal::parse(refusal).map(Self::Refused).ok_or_else(strange);
++            }
++            let parts: Vec<&str> = line.split(' ').collect();
++            match (to, parts.as_slice()) {
++                (Request::List, ["END"]) => return Ok(Self::Items(items)),
++                (Request::List, ["ITEM", sku, quantity]) if is_name(sku) => {
++                    items.push((sku.to_string(), quantity.parse().map_err(|_| strange())?));
++                }
++                (Request::Put { .. } | Request::Take { .. } | Request::Get { .. }, ["OK", quantity]) => {
++                    return quantity.parse().map(Self::Quantity).map_err(|_| strange());
++                }
++                _ => return Err(strange()),
++            }
++        }
++    }
++}
++
++impl From<crate::Answer> for Answer {
++    fn from(answer: crate::Answer) -> Self {
++        match answer {
++            crate::Answer::Quantity(quantity) => Self::Quantity(quantity.into()),
++            crate::Answer::Items(items) => {
++                Self::Items(items.into_iter().map(|(sku, quantity)| (sku, quantity.into())).collect())
++            }
++            crate::Answer::Refused(refusal) => Self::Refused(refusal),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_request_is_read_as_it_is_written() {
++        for line in ["PUT flour 1.25", "TAKE flour 3", "GET flour", "LIST"] {
++            assert_eq!(Request::parse(line).unwrap().to_string(), line);
++        }
++        assert_eq!(Request::parse("PUT flour 1.2345").unwrap_err().why, Why::Bad);
++        assert_eq!(Request::parse("BUY flour").unwrap_err().why, Why::Unknown);
++    }
++
++    #[test]
++    fn an_old_server_does_not_know_the_greeting() {
++        assert_eq!(crate::Request::parse(HELLO).unwrap_err().why, Why::Unknown);
++    }
++
++    #[test]
++    fn a_fraction_is_never_rounded_in_a_request() {
++        assert_eq!(Request::parse("TAKE flour 1.5").unwrap().to_whole(), None);
++        assert_eq!(Request::parse("TAKE flour 1.0").unwrap().to_whole().unwrap().to_string(), "TAKE flour 1");
++    }
++
++    #[test]
++    fn an_answer_is_read_as_it_is_written() {
++        let answer = Answer::Items(vec![("flour".into(), "1.5".parse().unwrap())]);
++        let mut text = Vec::new();
++        answer.write(&mut text).unwrap();
++        assert_eq!(Answer::read(&mut text.as_slice(), &Request::List).unwrap(), answer);
++        assert_eq!(answer.into_whole(), crate::Answer::Items(vec![("flour".into(), 1)]));
++    }
++}
+diff --git a/protocol/src/lib.rs b/protocol/src/lib.rs
+index f06f5ab..6a3b313 100644
+--- a/protocol/src/lib.rs
++++ b/protocol/src/lib.rs
+@@ -1,10 +1,13 @@
+ //! What the stock server and those who use it say to each other. The README has the whole protocol.
+ 
+ mod answer;
++pub mod exact;
++mod quantity;
+ mod refusal;
+ mod request;
+ 
+ pub use answer::Answer;
++pub use quantity::Quantity;
+ pub use refusal::{Refusal, Why};
+ pub use request::Request;
+ 
+diff --git a/protocol/src/quantity.rs b/protocol/src/quantity.rs
+new file mode 100644
+index 0000000..c550b75
+--- /dev/null
++++ b/protocol/src/quantity.rs
+@@ -0,0 +1,111 @@
++use std::fmt;
++use std::str::FromStr;
++
++/// How much there is of something, to the thousandth.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
++pub struct Quantity {
++    thousandths: u64,
++}
++
++impl Quantity {
++    /// The most that there can be.
++    pub const MAX: Self = Self { thousandths: u32::MAX as u64 * 1000 + 999 };
++
++    /// Rounded down, for those who do not know about fractions.
++    pub fn whole(self) -> u32 {
++        // It fits, because nothing is larger than `MAX`.
++        u32::try_from(self.thousandths / 1000).unwrap_or(u32::MAX)
++    }
++
++    /// Whether it has no fraction.
++    pub fn is_whole(self) -> bool {
++        self.thousandths.is_multiple_of(1000)
++    }
++
++    /// Both together. Nothing if that is too much.
++    pub fn checked_add(self, more: Self) -> Option<Self> {
++        let sum = Self { thousandths: self.thousandths + more.thousandths };
++        (sum <= Self::MAX).then_some(sum)
++    }
++
++    /// What is left. Nothing if there is not enough.
++    pub fn checked_sub(self, less: Self) -> Option<Self> {
++        self.thousandths.checked_sub(less.thousandths).map(|thousandths| Self { thousandths })
++    }
++}
++
++impl From<u32> for Quantity {
++    fn from(whole: u32) -> Self {
++        Self { thousandths: u64::from(whole) * 1000 }
++    }
++}
++
++/// It is not a number with up to three decimals, or it is too large.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub struct NotAQuantity;
++
++impl fmt::Display for NotAQuantity {
++    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
++        write!(to, "that is not a number up to {} with three decimals at most", Quantity::MAX)
++    }
++}
++
++impl std::error::Error for NotAQuantity {}
++
++impl FromStr for Quantity {
++    type Err = NotAQuantity;
++
++    fn from_str(text: &str) -> Result<Self, NotAQuantity> {
++        let (whole, fraction) = text.split_once('.').unwrap_or((text, "0"));
++        let is_fraction = (1..=3).contains(&fraction.len()) && fraction.bytes().all(|one| one.is_ascii_digit());
++        let whole: u32 = whole.parse().map_err(|_| NotAQuantity)?;
++        let fraction: u64 = format!("{fraction:0<3}").parse().map_err(|_| NotAQuantity)?;
++        if !is_fraction {
++            return Err(NotAQuantity);
++        }
++        Ok(Self { thousandths: u64::from(whole) * 1000 + fraction })
++    }
++}
++
++impl fmt::Display for Quantity {
++    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
++        let (whole, fraction) = (self.thousandths / 1000, self.thousandths % 1000);
++        match fraction {
++            0 => write!(to, "{whole}"),
++            _ => write!(to, "{whole}.{}", format!("{fraction:03}").trim_end_matches('0')),
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn it_has_as_few_decimals_as_it_can() {
++        for (text, short) in [
++            ("1.250", "1.25"),
++            ("0.5", "0.5"),
++            ("12.000", "12"),
++            ("0.001", "0.001"),
++            ("4294967295.999", "4294967295.999"),
++        ] {
++            assert_eq!(text.parse::<Quantity>().unwrap().to_string(), short);
++        }
++    }
++
++    #[test]
++    fn what_is_not_a_quantity() {
++        for text in ["", ".", "1.", ".5", "1.2345", "1.+2", "-1", "1,5", "1e3", "4294967296", "1.2.3"] {
++            assert_eq!(text.parse::<Quantity>(), Err(NotAQuantity), "{text}");
++        }
++    }
++
++    #[test]
++    fn ten_tenths_are_one() {
++        let tenth: Quantity = "0.1".parse().unwrap();
++        let sum = (0..10).try_fold(Quantity::default(), |sum, _| sum.checked_add(tenth));
++        assert_eq!(sum, Some(Quantity::from(1)));
++        assert_eq!(Quantity::MAX.checked_add("0.001".parse().unwrap()), None);
++    }
++}
+diff --git a/server/Cargo.lock b/server/Cargo.lock
+index 1d382c1..a83519a 100644
+--- a/server/Cargo.lock
++++ b/server/Cargo.lock
+@@ -4,11 +4,11 @@ version = 4
+ 
+ [[package]]
+ name = "stock-protocol"
+-version = "1.3.0"
++version = "1.4.0"
+ 
+ [[package]]
+ name = "stock-server"
+-version = "1.3.0"
++version = "1.4.0"
+ dependencies = [
+  "stock-protocol",
+ ]
+diff --git a/server/Cargo.toml b/server/Cargo.toml
+index 3e3635e..a8ba414 100644
+--- a/server/Cargo.toml
++++ b/server/Cargo.toml
+@@ -1,7 +1,7 @@
+ [package]
+ name = "stock-server"
+ description = "Keeps how much there is of everything"
+-version = "1.3.0"
++version = "1.4.0"
+ edition = "2024"
+ publish = false
+ 
+diff --git a/server/README.md b/server/README.md
+index c9ae149..ae10f5e 100644
+--- a/server/README.md
++++ b/server/README.md
+@@ -10,4 +10,8 @@ flour 12
+ salt 3
+ ```
+ 
++While there is something with a fraction, the first line is `stock 2` and quantities have decimals, as in `flour 1.25`. A server of version 1.3 refuses such a file. When all are whole again it is `stock 1`, so one can go back.
++
++Old clients see quantities rounded down.
++
+ If it cannot read the file, it says so and ends with 2, without touching it.
+diff --git a/server/src/serve.rs b/server/src/serve.rs
+index 5b27dcd..9921987 100644
+--- a/server/src/serve.rs
++++ b/server/src/serve.rs
+@@ -4,7 +4,7 @@ use crate::stock::Stock;
+ use std::io::{self, BufRead, BufReader, Read, Write};
+ use std::net::{TcpListener, TcpStream};
+ use std::sync::{Arc, Mutex, PoisonError};
+-use stock_protocol::{Answer, Request};
++use stock_protocol::exact::{Answer, HELLO, Request};
+ 
+ /// No request is this long.
+ const LONGEST_LINE: u64 = 1000;
+@@ -22,17 +22,27 @@ pub fn forever(listener: &TcpListener, stock: Stock) {
+ 
+ fn connection(stream: &TcpStream, stock: &Mutex<Stock>) -> io::Result<()> {
+     let mut lines = BufReader::new(stream);
++    // Whoever does not greet knows only whole quantities.
++    let mut is_exact = false;
+     loop {
+         let mut line = String::new();
+         if lines.by_ref().take(LONGEST_LINE).read_line(&mut line)? == 0 || !line.ends_with('\n') {
+             return Ok(());
+         }
+-        let answer = match Request::parse(line.trim_end_matches(['\r', '\n'])) {
+-            Ok(request) => answer(&request, &mut stock.lock().unwrap_or_else(PoisonError::into_inner)),
+-            Err(refusal) => Answer::Refused(refusal),
+-        };
++        let line = line.trim_end_matches(['\r', '\n']);
+         let mut text = Vec::new();
+-        answer.write(&mut text)?;
++        if line == HELLO {
++            is_exact = true;
++            writeln!(text, "{HELLO}")?;
++        } else {
++            let request =
++                if is_exact { Request::parse(line) } else { stock_protocol::Request::parse(line).map(Request::from) };
++            let answer = match request {
++                Ok(request) => answer(&request, &mut stock.lock().unwrap_or_else(PoisonError::into_inner)),
++                Err(refusal) => Answer::Refused(refusal),
++            };
++            if is_exact { answer.write(&mut text)? } else { answer.into_whole().write(&mut text)? }
++        }
+         (&*stream).write_all(&text)?;
+     }
+ }
+diff --git a/server/src/stock.rs b/server/src/stock.rs
+index 2426dcd..e579672 100644
+--- a/server/src/stock.rs
++++ b/server/src/stock.rs
+@@ -5,13 +5,15 @@ use std::fmt::Write;
+ use std::fs;
+ use std::io;
+ use std::path::{Path, PathBuf};
+-use stock_protocol::{Refusal, Why, is_name};
++use stock_protocol::{Quantity, Refusal, Why, is_name};
+ 
+-const HEADER: &str = "stock 1";
++/// All quantities are whole. Version 1.3 knows only this one.
++const WHOLE: &str = "stock 1";
++const EXACT: &str = "stock 2";
+ 
+ pub struct Stock {
+     file: PathBuf,
+-    items: BTreeMap<String, u32>,
++    items: BTreeMap<String, Quantity>,
+ }
+ 
+ impl Stock {
+@@ -24,13 +26,13 @@ impl Stock {
+         Ok(Self { file: file.to_owned(), items })
+     }
+ 
+-    pub fn put(&mut self, sku: &str, quantity: u32) -> Result<u32, Refusal> {
+-        let now = self.items.get(sku).copied().unwrap_or(0);
++    pub fn put(&mut self, sku: &str, quantity: Quantity) -> Result<Quantity, Refusal> {
++        let now = self.items.get(sku).copied().unwrap_or_default();
+         let more = now.checked_add(quantity).ok_or_else(|| Refusal::new(Why::Bad, "that would be too much"))?;
+         self.set(sku, more)
+     }
+ 
+-    pub fn take(&mut self, sku: &str, quantity: u32) -> Result<u32, Refusal> {
++    pub fn take(&mut self, sku: &str, quantity: Quantity) -> Result<Quantity, Refusal> {
+         let now = self.get(sku)?;
+         let left = now
+             .checked_sub(quantity)
+@@ -38,16 +40,16 @@ impl Stock {
+         self.set(sku, left)
+     }
+ 
+-    pub fn get(&self, sku: &str) -> Result<u32, Refusal> {
++    pub fn get(&self, sku: &str) -> Result<Quantity, Refusal> {
+         self.items.get(sku).copied().ok_or_else(|| Refusal::new(Why::Missing, format!("there is no {sku}")))
+     }
+ 
+-    pub fn list(&self) -> Vec<(String, u32)> {
++    pub fn list(&self) -> Vec<(String, Quantity)> {
+         self.items.iter().map(|(sku, quantity)| (sku.clone(), *quantity)).collect()
+     }
+ 
+     /// If it cannot be written down, it has not happened.
+-    fn set(&mut self, sku: &str, quantity: u32) -> Result<u32, Refusal> {
++    fn set(&mut self, sku: &str, quantity: Quantity) -> Result<Quantity, Refusal> {
+         let before = self.items.insert(sku.to_owned(), quantity);
+         if let Err(why) = self.save() {
+             match before {
+@@ -60,7 +62,7 @@ impl Stock {
+     }
+ 
+     fn save(&self) -> io::Result<()> {
+-        let mut text = format!("{HEADER}\n");
++        let mut text = format!("{EXACT}\n");
+         for (sku, quantity) in &self.items {
+             // Writing to a String does not fail.
+             let _ = writeln!(text, "{sku} {quantity}");
+@@ -71,16 +73,18 @@ impl Stock {
+     }
+ }
+ 
+-fn parse(text: &str) -> Result<BTreeMap<String, u32>, String> {
++fn parse(text: &str) -> Result<BTreeMap<String, Quantity>, String> {
+     let mut lines = text.lines();
+-    match lines.next() {
+-        Some(HEADER) => {}
+-        other => return Err(format!("it begins with `{}` and not with `{HEADER}`", other.unwrap_or_default())),
+-    }
++    let is_exact = match lines.next() {
++        Some(WHOLE) => false,
++        Some(EXACT) => true,
++        other => return Err(format!("it begins with `{}`, which nobody knows", other.unwrap_or_default())),
++    };
+     let mut items = BTreeMap::new();
+     for line in lines {
+         let item = line.split_once(' ').filter(|(sku, _)| is_name(sku));
+         let item = item.and_then(|(sku, quantity)| Some((sku.to_owned(), quantity.parse().ok()?)));
++        let item = item.filter(|(_, quantity): &(_, Quantity)| is_exact || quantity.is_whole());
+         let (sku, quantity) = item.ok_or_else(|| format!("`{line}` is not a name and a quantity"))?;
+         items.insert(sku, quantity);
+     }

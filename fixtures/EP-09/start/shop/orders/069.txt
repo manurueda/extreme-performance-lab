@@ -1,0 +1,8 @@
+for: Ada Novak
+street: Station Square 53
+postcode: 52973
+copies: 25
+text:
+You are invited to the opening of our bakery.
+On the 28 of May, from 11 o'clock.
+Please tell Ada Novak whether you come.

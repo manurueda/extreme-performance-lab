@@ -1,0 +1,33 @@
+id = "EP-07"
+title = "Make a report fast without changing what it says, with its work counted"
+size = "medium"
+split = "development"
+reference = "reference.patch"
+timeout_s = 5400
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "says the same"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "same"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "work"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "work", "--", "--nocapture"]
+hidden = "hidden"
+timeout_s = 900
+
+[[check]]
+name = "its own tests"
+command = ["cargo", "test", "--offline"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"

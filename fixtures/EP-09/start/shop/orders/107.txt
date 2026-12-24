@@ -1,0 +1,8 @@
+for: Elif Winter
+street: Linden Road 30
+postcode: 61186
+copies: 40
+text:
+You are invited to the summer party of the choir.
+On the 11 of June, from 19 o'clock.
+Please tell Elif Winter whether you come.

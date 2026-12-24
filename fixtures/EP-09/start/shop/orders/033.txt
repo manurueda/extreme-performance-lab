@@ -1,0 +1,8 @@
+for: Hanna Moreau
+street: Linden Road 86
+postcode: 19074
+copies: 500
+text:
+You are invited to the opening of our bakery.
+On the 17 of August, from 14 o'clock.
+Please tell Hanna Moreau whether you come.

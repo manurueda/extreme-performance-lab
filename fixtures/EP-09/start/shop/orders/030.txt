@@ -1,0 +1,8 @@
+for: Petra Santos
+street: Harbour Street 63
+postcode: 75682
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 13 of September, from 13 o'clock.
+Please tell Petra Santos whether you come.

@@ -1,0 +1,8 @@
+for: Ada Kowalski
+street: Mill Lane 49
+postcode: 16596
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 21 of July, from 19 o'clock.
+Please tell Ada Kowalski whether you come.

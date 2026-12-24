@@ -1,0 +1,8 @@
+for: Nora Okoye
+street: Tanner's Row 68
+postcode: 81004
+copies: 1
+text:
+You are invited to the summer party of the choir.
+On the 6 of May, from 12 o'clock.
+Please tell Nora Okoye whether you come.

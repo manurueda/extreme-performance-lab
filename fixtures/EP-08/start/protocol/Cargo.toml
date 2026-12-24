@@ -1,0 +1,8 @@
+[package]
+name = "stock-protocol"
+description = "What the stock server and those who use it say to each other"
+version = "1.3.0"
+edition = "2024"
+publish = false
+
+[workspace]

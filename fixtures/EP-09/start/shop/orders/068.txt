@@ -1,0 +1,8 @@
+for: Clara Winter
+street: Station Square 35
+postcode: 51503
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 17 of June, from 17 o'clock.
+Please tell Clara Winter whether you come.

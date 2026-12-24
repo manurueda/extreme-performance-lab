@@ -1,0 +1,8 @@
+for: Sina Okoye
+street: Mill Lane 63
+postcode: 03108
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 1 of May, from 11 o'clock.
+Please tell Sina Okoye whether you come.

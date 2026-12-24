@@ -1,0 +1,8 @@
+[package]
+name = "press"
+description = "Works the old printing press, which stops now and then"
+version = "2.1.0"
+edition = "2024"
+publish = false
+
+[workspace]

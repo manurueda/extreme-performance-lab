@@ -1,0 +1,8 @@
+for: Clara Lund
+street: Mill Lane 50
+postcode: 62377
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 5 of June, from 14 o'clock.
+Please tell Clara Lund whether you come.

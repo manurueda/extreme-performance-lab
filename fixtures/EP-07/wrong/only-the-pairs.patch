@@ -1,0 +1,71 @@
+Rejected by: work
+
+diff --git a/src/busy.rs b/src/busy.rs
+index 0617002..d8820bc 100644
+--- a/src/busy.rs
++++ b/src/busy.rs
+@@ -3,30 +3,47 @@
+ use crate::{Booking, Busiest, Moment};
+ use std::collections::BTreeMap;
+ 
++/// Whoever begins is at the same time as all that have begun and not ended, so it is enough to go through the starts
++/// and the ends in order.
+ pub fn conflicts<M: Moment>(bookings: &[Booking<M>]) -> Vec<(u32, u64)> {
+-    let mut pairs = BTreeMap::new();
+-    for (at, one) in bookings.iter().enumerate() {
+-        let count = pairs.entry(one.resource).or_insert(0);
+-        for other in &bookings[..at] {
+-            if other.resource == one.resource && other.start < one.end && one.start < other.end {
+-                *count += 1;
++    let mut resources: BTreeMap<u32, (Vec<M>, Vec<M>)> = BTreeMap::new();
++    for one in bookings {
++        let (starts, ends) = resources.entry(one.resource).or_default();
++        starts.push(one.start);
++        ends.push(one.end);
++    }
++    let count = |(mut starts, mut ends): (Vec<M>, Vec<M>)| {
++        starts.sort_unstable();
++        ends.sort_unstable();
++        let (mut ended, mut pairs) = (0, 0);
++        for (begun, start) in starts.iter().enumerate() {
++            while ends[ended] <= *start {
++                ended += 1;
+             }
++            pairs += (begun - ended) as u64;
+         }
+-    }
+-    pairs.into_iter().collect()
++        pairs
++    };
++    resources.into_iter().map(|(resource, times)| (resource, count(times))).collect()
+ }
+ 
+ pub fn busiest<M: Moment>(bookings: &[Booking<M>]) -> Option<Busiest<M>> {
++    let mut starts: Vec<(M, u64)> = bookings.iter().map(|one| (one.start, one.load)).collect();
++    let mut ends: Vec<(M, u64)> = bookings.iter().map(|one| (one.end, one.load)).collect();
++    starts.sort_unstable_by_key(|(at, _)| *at);
++    ends.sort_unstable_by_key(|(at, _)| *at);
++    let (mut ended, mut load) = (0, 0);
+     let mut best: Option<Busiest<M>> = None;
+-    // The load only goes up when something begins.
+-    for one in bookings {
+-        let at = one.start;
+-        let load = bookings.iter().filter(|other| other.start <= at && at < other.end).map(|other| other.load).sum();
+-        let is_better = match best {
+-            None => true,
+-            Some(best) => load > best.load || (load == best.load && at < best.at),
+-        };
+-        if is_better {
++    let mut starts = starts.into_iter().peekable();
++    while let Some((at, more)) = starts.next() {
++        load += more;
++        while ends[ended].0 <= at {
++            load -= ends[ended].1;
++            ended += 1;
++        }
++        // The load of a moment is that of all that begin then.
++        let is_whole = starts.peek().is_none_or(|(next, _)| *next != at);
++        if is_whole && best.is_none_or(|best| load > best.load) {
+             best = Some(Busiest { at, load });
+         }
+     }

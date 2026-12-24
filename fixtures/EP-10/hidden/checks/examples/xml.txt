@@ -1,0 +1,12 @@
+<table>
+  <row>
+    <cell name="name">pear</cell>
+    <cell name="qty">3</cell>
+    <cell name="note">ripe, soft</cell>
+  </row>
+  <row>
+    <cell name="name">fig</cell>
+    <cell name="qty"/>
+    <cell name="note">say "hi"</cell>
+  </row>
+</table>
