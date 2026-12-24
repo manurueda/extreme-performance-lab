@@ -1,7 +1,7 @@
 //! The experiments and the suites that are in this repository can run as they are written, and say what they cost.
 
 use lab_core::experiment::{Arm, Experiment, Level, Workload};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 fn root() -> PathBuf {
@@ -41,12 +41,14 @@ fn arms(experiment: &Experiment) -> impl Iterator<Item = &Arm> {
     experiment.arms.iter().chain(experiment.factors.iter().flat_map(|factor| &factor.levels))
 }
 
-/// The tasks that anybody has with this repository: ours, and the example of a real one.
-fn tasks() -> BTreeSet<String> {
+/// The tasks that anybody has with this repository, ours and the examples of a real one, and in which half each one is.
+fn tasks() -> BTreeMap<String, String> {
     let folders = ["fixtures", "fixtures/examples"].map(|folder| std::fs::read_dir(root().join(folder)).unwrap());
     let texts = folders.into_iter().flatten().filter_map(|entry| {
         let task = std::fs::read_to_string(entry.unwrap().path().join("task.toml")).ok()?;
-        Some(task.parse::<toml::Table>().unwrap()["id"].as_str().unwrap().to_owned())
+        let task: toml::Table = task.parse().unwrap();
+        let said = |name: &str| task[name].as_str().unwrap().to_owned();
+        Some((said("id"), said("split")))
     });
     texts.collect()
 }
@@ -123,6 +125,7 @@ fn the_table_goes_by_impact_and_says_the_same_as_the_files() {
 
 #[test]
 fn the_first_lines_say_how_many_runs_it_is_and_what_is_synthetic() {
+    let halves = tasks();
     for (path, text, experiment) in everything() {
         let runs = match &experiment.workload {
             Workload::Claude { tasks, copies, .. } => tasks.len() * copies.iter().sum::<u32>() as usize,
@@ -140,6 +143,14 @@ fn the_first_lines_say_how_many_runs_it_is_and_what_is_synthetic() {
         let runs = runs * arms * schedule.blocks as usize * schedule.cache.len();
         assert!(text.starts_with(&format!("# Cost: {runs} ")), "{} has {runs} runs", path.display());
         assert!(text.lines().any(|line| line.starts_with("# Synthetic: ")), "{}", path.display());
+
+        // Whoever begins knows how many of them wait for the end, and there is something to begin with.
+        let named = experiment.workload.tasks();
+        let reserved = named.iter().filter(|task| halves[task.as_str()] == "reserved").count();
+        assert!(reserved == 0 || reserved < named.len(), "{} has only reserved tasks", path.display());
+        let first: String = text.lines().take(3).collect::<Vec<_>>().join(" ");
+        let waiting = format!(" {} of them are of reserved tasks", runs * reserved / named.len().max(1));
+        assert_eq!(first.contains(&waiting), reserved > 0, "{}: {waiting}", path.display());
     }
 }
 
@@ -155,7 +166,7 @@ fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
         assert_eq!(claude.effort.as_deref(), Some("medium"), "{name}");
         assert!(arms(&experiment).all(|arm| arm.claude.model.is_none() && arm.claude.effort.is_none()), "{name}");
         for task in wanted {
-            assert!(tasks.contains(task.as_str()), "{name}: {task}");
+            assert!(tasks.contains_key(task.as_str()), "{name}: {task}");
         }
         for metric in experiment.metrics.secondary.iter().chain([&experiment.metrics.primary]) {
             assert!(list.contains(&format!("`{metric}`")), "{name}: {metric} is not in docs/metrics.md");

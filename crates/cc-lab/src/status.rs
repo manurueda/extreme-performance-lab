@@ -372,7 +372,7 @@ fn put_together(lab: &Lab, known: &Known, tasks: &BTreeMap<TaskId, Task>) -> Vec
             "a run over the reserved tasks",
             !reserved.is_empty(),
             list(reserved.iter().copied()),
-            "nothing has run over them, or they said no",
+            "nothing has run over them, or they said no: `cc-bench run EXP --reserved`",
         ),
         need(
             "checks of security and integrity",

@@ -8,7 +8,7 @@ use crate::files::Scratch;
 use crate::load::{self, Climb};
 use crate::long;
 use crate::network::around;
-use crate::plan::{Plan, ladder, slots, wanted};
+use crate::plan::{Choice, Plan, ladder, slots, wanted};
 use crate::program;
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
 use crate::simulate::Played;
@@ -23,7 +23,7 @@ use lab_core::experiment::{Arm, Experiment, Schedule, Workload, fill};
 use lab_core::lab::Lab;
 use lab_core::private::{scrub, sha256};
 use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
-use lab_core::task::Task;
+use lab_core::task::{Split, Task};
 use lab_core::{ExperimentId, Observed, TaskId};
 use lab_stats::design::Slot;
 use lab_store::conversation;
@@ -79,10 +79,8 @@ const NEEDS: Duration = Duration::from_secs(60);
 pub struct Options {
     /// Go on with what is missing.
     pub resume: bool,
-    /// Only these arms or tasks. All of them if it is empty.
-    pub only: Vec<String>,
-    /// These too, that only run if somebody asks for them.
-    pub with: Vec<String>,
+    /// Which arms and tasks.
+    pub choice: Choice,
     /// Somebody said that they want to pay.
     pub spend: bool,
     /// Somebody said that Claude Code may do anything on this computer, if an arm lets it.
@@ -304,7 +302,7 @@ fn run_alone(
     stop: &Stop,
     mut tell: impl FnMut(&RunRecord),
 ) -> Result<Summary> {
-    let plan = Plan::of(loaded, &options.only, &options.with)?;
+    let plan = Plan::of(loaded, &options.choice)?;
     let experiment = &loaded.experiment;
     consent(loaded, &plan, options)?;
     if experiment.workload.claude().is_some() {
@@ -324,8 +322,11 @@ fn run_alone(
     }
 
     let records = record::of(lab, &experiment.id)?;
-    if !records.is_empty() && !options.resume {
-        bail!("{} has {} runs already. --resume goes on with what is missing", experiment.id, records.len());
+    // The reserved tasks and the others are measured one after the other, and neither goes on with the other.
+    let of_these = |record: &RunRecord| (record.split == Some(Split::Reserved)) == options.choice.reserved;
+    let before = records.iter().filter(|(_, record)| of_these(record)).count();
+    if before > 0 && !options.resume {
+        bail!("{} has {before} runs already. --resume goes on with what is missing", experiment.id);
     }
     let mut prints = BTreeMap::new();
     for task in &loaded.tasks {
@@ -339,7 +340,8 @@ fn run_alone(
             seen.remember(&record.arm, &record.environment);
         }
     }
-    let done: Vec<&RunRecord> = records.iter().map(|(_, record)| record).filter(|one| is_done(one)).collect();
+    let done: Vec<&RunRecord> =
+        records.iter().map(|(_, record)| record).filter(|one| of_these(one) && is_done(one)).collect();
 
     let cut_when = options.cut_when.as_deref();
     let here = Here {
@@ -370,7 +372,7 @@ fn run_alone(
         reviews: Vec::new(),
     };
     let mut order: Vec<Slot> = slots(loaded)?;
-    order.retain(|slot| wanted(loaded, &options.only, &options.with, slot));
+    order.retain(|slot| wanted(loaded, &options.choice, slot));
     summary.left_out = missing_here(&here, &order)?;
     for (arm, why) in &summary.left_out {
         eprintln!("  `{arm}` is left out: {why}");

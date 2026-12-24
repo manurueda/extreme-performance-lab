@@ -1,0 +1,57 @@
+# Cost: 150 runs of Claude Code, each as long as its task allows, four of them at once in the second level. The money is
+# these runs times `cost_usd` of the same tasks in EXP-0001 and EXP-0041. A cold run has no login of its own, so it
+# needs one in a variable, such as CLAUDE_CODE_OAUTH_TOKEN.
+# Synthetic: how many copies begin at once, which we choose. The tasks and the service are real.
+id = "EXP-0056"
+title = "Small, medium and large tasks, cold and warm, alone and four at once"
+line = "observability"
+hypothesis = "Beginning with empty caches costs about the same whatever the size of the task, so it is a large part of a small one and little of a large one. Four at once should only be slower while they compile, because that is where this machine is the limit and not the service. Until this is known, what is measured with one medium task in a warm machine says nothing of the others."
+impact = "medium"
+owner = "manurueda"
+risks = ["Four copies ask the service at once, so a limit of the account looks like a slow machine: look at `retries`"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "claude"
+# One of each size.
+tasks = ["dardo-recordings", "EP-01", "EP-10"]
+copies = [1, 4]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "goodput_per_h",
+  "cost_per_accepted_usd",
+  "cache_share",
+  "tokens_per_accepted",
+  "agents_peak",
+  "phase_build_ms",
+  "phase_waiting_ms",
+  "retries",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 5
+cache = ["cold", "warm"]
+
+[[arm]]
+name = "standard"
+role = "baseline"
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

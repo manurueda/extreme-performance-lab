@@ -8,6 +8,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- **`cc-bench run` leaves the reserved tasks out**, and says which. `--reserved` runs those and no others, once, when what is going to be adopted does not change any more.
+- Experiments that compare a change with a standard installation can have a third arm in the same blocks, with what you have today: `--with "as it is today"`. [EXP-0056](experiments/EXP-0056.toml) has small, medium and large tasks, cold and warm, alone and four at once.
 - **Each run has an empty lab of its own**, with its cache and its services. Those that run at once share only the turns for builds, and `queue_ms` is known when a build asks for one.
 - `cc-report run` has a table with what each agent took, asked and wrote, and another with the commands that failed and their return codes. It says for how long the machine was hot or short of memory.
 - `cc-report experiment` says the tokens per second of all that run at once, and the slowest requests, at each level. It warns when two arms did not have the same plan.

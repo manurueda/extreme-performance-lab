@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail};
 use lab_core::experiment::{Claude, Experiment, Workload};
 use lab_core::lab::Lab;
 use lab_core::run::Dataset;
-use lab_core::task::Task;
+use lab_core::task::{Split, Task};
 use lab_stats::design::Combination;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -133,9 +133,14 @@ impl Loaded {
         let loaded = Self { experiment, folder, arms, tasks, timeout_s, plugins: lab.plugins() };
         loaded.files_are_there(&mut problems);
         if let Workload::Long { tasks, .. } = &loaded.experiment.workload {
-            // Its Claude Code is there before any piece, and gets its servers when it starts.
-            for task in tasks.iter().filter_map(|id| tasks::find(lab, id).ok()).filter(|task| task.servers.is_some()) {
-                problems.push(format!("{} brings MCP servers, and a long session cannot have them", task.id));
+            for task in tasks.iter().filter_map(|id| tasks::find(lab, id).ok()) {
+                // Its Claude Code is there before any piece, and gets its servers when it starts.
+                if task.servers.is_some() {
+                    problems.push(format!("{} brings MCP servers, and a long session cannot have them", task.id));
+                }
+                if task.split == Split::Reserved {
+                    problems.push(format!("{} is reserved, and nobody can leave it out of a long session", task.id));
+                }
             }
         }
         if !problems.is_empty() {

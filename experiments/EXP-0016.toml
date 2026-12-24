@@ -46,3 +46,10 @@ role = "baseline"
 [[arm]]
 name = "moved"
 claude = { arguments = ["--exclude-dynamic-system-prompt-sections"] }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

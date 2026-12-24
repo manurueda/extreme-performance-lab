@@ -25,7 +25,7 @@ This one moves a part to a rule of its own, `.claude/rules/u7.md`, that Claude C
 
 What looks critical (security, never, must not, secrets, approval…) stays in all of them. To try without it, name it: `--only u7`.
 
-With many variants at once, one of them looks good by chance. Measure the winner again, by itself, with the reserved tasks.
+With many variants at once, one of them looks good by chance. Measure the winner again, by itself, with the reserved tasks: `cc-bench run EXP --reserved`.
 
 ## `prefix`: what the cache can take
 

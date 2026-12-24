@@ -4,14 +4,14 @@
 id = "EXP-B07"
 title = "Editing in several modules"
 line = "tools"
-hypothesis = "A refactoring that keeps the interface is mostly editing, with some builds in between."
+hypothesis = "A feature that goes through several modules is mostly editing, with some builds in between."
 impact = "high"
 owner = "manurueda"
 rollback = "Nothing to undo: it only measures."
 
 [workload]
 kind = "claude"
-tasks = ["EP-02"]
+tasks = ["EP-01"]
 
 [workload.claude]
 model = "claude-opus-5-6"

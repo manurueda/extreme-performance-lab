@@ -1,5 +1,6 @@
-# Cost: 40 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001, and a team is said to use more. Teams are an experiment of Claude Code itself.
+# Cost: 40 runs of Claude Code, each as long as its task allows. 20 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001, and a team is said to use more.
+# Teams are an experiment of Claude Code itself.
 # Synthetic: the terminal, which is ours. Teams only exist in one. The tasks and the service are real.
 id = "EXP-0035"
 title = "A team of agents that talk to each other, or agents that only answer"
@@ -51,3 +52,10 @@ env = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "0" }
 [[arm]]
 name = "a team, if Claude wants one"
 env = { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = "1" }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

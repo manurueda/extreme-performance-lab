@@ -209,6 +209,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | What is asked | Where | How it is |
 |---|---|---|
 | Blocks, an order that is drawn, cold and warm apart | [`design`](../crates/lab-stats/src/design.rs) | **works**: `every_arm_runs_once_with_every_task_in_every_block` |
+| A standard installation, a change, and what somebody has today, in the same blocks | [EXP-0002](../experiments/EXP-0002.toml), and `--with "as it is today"` in the others | **works** as an experiment that can run: `every_one_can_run_as_it_is_written`. **To measure** |
 | Medians, p95 and p99 only with enough, intervals, geometric mean of the tasks | `lab-stats`, `cc-report experiment` | **works**: `a_percentile_with_too_few_samples_is_unknown`, `the_mean_of_the_tasks_is_the_geometric_one` |
 | How many blocks are needed, from how much they differ | In each verdict that is not sure | **works**: `a_result_that_is_not_sure_says_how_many_blocks_would_be` |
 | Factors, and what they do together | `cc-report factorial`, [EXP-0017](../experiments/EXP-0017.toml) | **works**: `a_factorial_finds_what_each_factor_does`. Terminal, shell, MCP, cache and builds together are [EXP-0048](../experiments/EXP-0048.toml), **to measure** |
@@ -225,6 +226,8 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | What is asked | Where | How it is |
 |---|---|---|
 | Fresh copies, hidden checks, a beginning that fails and a reference that passes | `cc-bench check` | **works**: `a_good_task_fails_before_and_passes_after`, `what_is_hidden_is_not_shown` |
+| Tasks to develop with, and reserved ones that nobody looks at until the end | [`fixtures/`](../fixtures), `cc-bench run --reserved` | **works**: `the_reserved_tasks_wait_until_somebody_says_it`, and `cc-lab` approves nothing without them |
+| Small, medium and large tasks, cold and warm, alone and several at once | [EXP-0056](../experiments/EXP-0056.toml) | **to measure** |
 | B01 to B12 | [`suites/`](../suites) | **to measure**, apart from B08, that asks no model. That each one can run is a test: `every_one_can_run_as_it_is_written` |
 | EP-01 to EP-05: a feature, a refactoring, several bugs, an application, and a decision with its sources | [`fixtures/`](../fixtures) | **works** as a task: on GitHub, a [workflow](../.github/workflows/fixtures.yml) sees that where each one begins fails, that its reference passes twice, and that wrong solutions are rejected. No model has done them |
 | EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | [`fixtures/`](../fixtures) | **works** as a task, as the first ones. No model has done them |

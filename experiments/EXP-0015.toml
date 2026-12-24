@@ -1,5 +1,5 @@
-# Cost: 60 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001.
+# Cost: 60 runs of Claude Code, each as long as its task allows. 30 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001.
 # Synthetic: the hook, which only sleeps. The tasks and the service are real.
 id = "EXP-0015"
 title = "A hook that Claude waits for, or not"
@@ -49,3 +49,10 @@ claude = { settings = { hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks
 [[arm]]
 name = "it does not"
 claude = { settings = { hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks = [{ type = "command", command = "sleep 1", async = true }] }] }, fastMode = false } }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

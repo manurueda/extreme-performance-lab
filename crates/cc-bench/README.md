@@ -47,11 +47,14 @@ $ cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions   # and Cla
 $ cc-bench run EXP-0033 --resume                     # goes on with what is missing, in the same order
 $ cc-bench run EXP-0028 --only zsh --only "zsh -f"   # only two arms; it takes tasks too
 $ cc-bench run EXP-0046 --with "50 windows"           # and what only runs if somebody asks
+$ cc-bench plan EXP-0004 --reserved                  # the tasks that are for the end, and no others
 $ cc-bench run B08                                   # a suite
 $ cc-bench run EXP-0033 --keep-conversation          # leaves what was said in the folders of the runs: see below
 ```
 
 An experiment is a TOML file in `experiments/` ([its fields](../lab-core/src/experiment.rs)), and a suite is a file in `suites/` with `id`, `title` and `experiments`, a list of ids. In each block every arm runs once with every task, in an order that is drawn from the seed.
+
+**The reserved tasks wait for the end.** An experiment names tasks of [both halves](../../docs/tasks.md#development-and-reserved), and `run` leaves the reserved ones out and says which. With `--reserved` it runs those and no others: once, when what is going to be adopted does not change any more. They are a measurement of their own, so `--resume` never mixes the two halves.
 
 Each run has a folder, `data/runs/<run>/`. `run.json` is written last, so a folder without one is of a run that nobody finished. Runs that fail, that do not end in time and that somebody stops are written down too.
 

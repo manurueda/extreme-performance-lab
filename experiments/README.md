@@ -34,6 +34,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
 | [EXP-0041](EXP-0041.toml) | A small task in a large repository that is not ours to rearrange | observability | medium | `tvc_ms` |
 | [EXP-0048](EXP-0048.toml) | Terminal, shell, MCP, cache and builds together | observability | medium | `tvc_ms` |
+| [EXP-0056](EXP-0056.toml) | Small, medium and large tasks, cold and warm, alone and four at once | observability | medium | `tvc_ms` |
 | [EXP-0034](EXP-0034.toml) | Agents that go on by themselves, or that whoever launched them waits for | runtime | medium | `tvc_ms` |
 | [EXP-0035](EXP-0035.toml) | A team of agents that talk to each other, or agents that only answer | runtime | medium | `tvc_ms` |
 | [EXP-0043](EXP-0043.toml) | A job of hours that is interrupted twice, or never | runtime | medium | `tvc_ms` |
@@ -71,6 +72,8 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 - **Our own programs begin with nothing in each run.** What `cc-cache` and `cc-index` keep is empty when a run begins and is shared by the agents in it. The copies that run at once share only the turns of `cc-resources`, so an arm says `cc-resources run -- COMMAND` and nothing more. [How it works](../crates/cc-bench/README.md#the-lab-of-a-run).
 - What is faster alone, such as a shell that begins sooner, is a reason to try it in a whole task. It is not a reason to adopt it.
 - **`min_improvement` is not a goal.** It says from how much on a change is worth keeping, and each file has its own, written before measuring. With 0 anything that is surely better is enough, but then what changes nothing never gets a no: it stays at "not enough to tell".
+- **The reserved tasks do not run** until somebody says `--reserved`. `plan` says which ones they are. [Why](../docs/tasks.md#development-and-reserved).
+- **Three things can be compared at once:** the standard installation, the change, and what you have today. Where the first two are what an experiment is about, the third one waits: `--with "as it is today"` puts it in the same blocks, in an order that is drawn. It has your settings, your servers and your hooks, so nobody else gets the same.
 - **What an arm only `offers`** may never be used: a paragraph in `CLAUDE.md`, a server or a hook puts it within reach, and Claude decides. `cc-bench` looks first whether it is installed, each run says how often it was used (`offered_uses`), and `cc-report` says it if nobody did.
 - `files/` has what the arms put into the copy of the task, and the scripts that a command starts.
 

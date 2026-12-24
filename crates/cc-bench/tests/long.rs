@@ -357,7 +357,7 @@ fn cut(moments: &str, facts: u32) {
     let loaded = cc_bench::experiments::Loaded::read(&the_lab, &experiment).unwrap();
     let places = cc_bench::copy::Places::new(None, the_lab.data().join("git")).unwrap();
     let options = cc_bench::run::Options {
-        only: vec!["one".into()],
+        choice: cc_bench::plan::Choice { only: vec!["one".into()], ..Default::default() },
         spend: true,
         limit_usd: Some(100.0),
         cut_when: Some(lab.path().join("saw/now")),

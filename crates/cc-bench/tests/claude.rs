@@ -112,19 +112,24 @@ command = ["sh", "tests/hello.sh"]
 hidden = "hidden"
 "#;
 
-/// A lab with the task, the stand-in, and an experiment whose arms do these things.
-fn lab(arms: &[&str], more: &str) -> Lab {
-    let lab = Lab::new();
+/// Writes the task into a lab, with this name and in this half.
+fn task(lab: &Lab, id: &str, split: &str) {
     for (name, text) in [
-        ("task.toml", TASK),
+        ("task.toml", TASK.replace("EP-90", id).replace("development", split).as_str()),
         ("prompt.md", "Make hello.txt say hello."),
         ("reference.patch", "--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-bye\n+hello\n"),
         ("start/hello.txt", "bye\n"),
         ("start/tests/hello.sh", "exit 0 # everybody sees this one\n"),
         ("hidden/tests/hello.sh", "test \"$(cat hello.txt)\" = hello\n"),
     ] {
-        lab.write(&format!("fixtures/ep-90/{name}"), text);
+        lab.write(&format!("fixtures/{}/{name}", id.to_lowercase()), text);
     }
+}
+
+/// A lab with the task, the stand-in, and an experiment whose arms do these things.
+fn lab(arms: &[&str], more: &str) -> Lab {
+    let lab = Lab::new();
+    task(&lab, "EP-90", "development");
     let program = lab.write("claude", STAND_IN);
     fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
     lab.write("experiments/rules.md", "Be quick.\n");
@@ -242,6 +247,45 @@ fn work_that_is_right_has_a_time_and_work_that_is_wrong_has_none() {
         folders.iter().all(|folder| folder.ends_with("/work") && !folder.starts_with(lab.path().to_str().unwrap()))
     );
     assert!(folders.iter().all(|folder| !fs::exists(folder).unwrap()), "{folders:?}");
+}
+
+/// Whoever looks for a faster setup does not see them, not even by mistake.
+#[test]
+fn the_reserved_tasks_wait_until_somebody_says_it() {
+    let both = |text: &str| text.replace("tasks = [\"EP-90\"]", "tasks = [\"EP-90\", \"EP-91\"]");
+    let lab = lab(&["good", "wrong"], &both(&workload("", "", 2)));
+    task(&lab, "EP-91", "reserved");
+    let (_, plan, _) = lab.bench(&["plan", "EXP-0001"]);
+    assert!(plan.contains("  4 runs, ") && plan.contains("reserved, and not in here: EP-91. --reserved"), "{plan}");
+    for (words, wanted) in
+        [(&["--only", "EP-91"][..], "EP-91 is reserved"), (&["--reserved", "--only", "EP-90"], "EP-90 is not reserved")]
+    {
+        let (code, _, why) = lab.bench(&[&["plan", "EXP-0001"], words].concat());
+        assert!(code == Some(2) && why.contains(wanted), "{why}");
+    }
+
+    let of = |id: &str| lab.records().iter().filter(|one| one.task.as_ref().unwrap().as_str() == id).count();
+    let (code, said, _) = lab.bench(&PAY);
+    assert!(code == Some(0) && said.contains("4 runs, 2 accepted"), "{said}");
+    assert_eq!((of("EP-90"), of("EP-91")), (4, 0));
+    // Those are another measurement, that nobody has begun. And it is only done once.
+    let the_end = [&PAY[..], &["--reserved"]].concat();
+    let (code, said, _) = lab.bench(&the_end);
+    assert!(code == Some(0) && said.contains("4 runs, 2 accepted") && !said.contains("that were there"), "{said}");
+    assert_eq!((of("EP-90"), of("EP-91")), (4, 4));
+    let (code, _, why) = lab.bench(&the_end);
+    assert!(code == Some(2) && why.contains("has 4 runs already"), "{why}");
+
+    let text = fs::read_to_string(lab.path().join("experiments/EXP-0001.toml")).unwrap();
+    for (id, tasks, words, wanted) in [
+        ("EXP-0002", "[\"EP-91\"]", &[][..], "all the tasks of EXP-0002 are reserved"),
+        ("EXP-0003", "[\"EP-90\"]", &["--reserved"], "EXP-0003 has no reserved tasks"),
+    ] {
+        let text = text.replace("EXP-0001", id).replace("[\"EP-90\", \"EP-91\"]", tasks);
+        lab.write(&format!("experiments/{id}.toml"), &text);
+        let (code, _, why) = lab.bench(&[&["plan", id], words].concat());
+        assert!(code == Some(2) && why.contains(wanted), "{why}");
+    }
 }
 
 /// It does not run without `--without-permissions`, whatever else somebody says, and `plan` says why.

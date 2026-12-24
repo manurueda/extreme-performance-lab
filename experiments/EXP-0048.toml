@@ -1,6 +1,7 @@
-# Cost: 192 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001. It needs sccache installed. Run it after the ones that change one thing, with the levels that won
-# there, and take out the factors that did nothing: each one less is half of the runs.
+# Cost: 320 runs of Claude Code, each as long as its task allows. 160 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001. It needs sccache installed. Run
+# it after the ones that change one thing, with the levels that won there, and take out the factors that did nothing:
+# each one less is half of the runs.
 # Synthetic: the terminal, which is ours and draws nothing on a screen. The tasks and the service are real.
 
 id = "EXP-0048"
@@ -39,7 +40,7 @@ secondary = [
 min_improvement = 0.05
 
 [schedule]
-blocks = 3
+blocks = 5
 
 [[factor]]
 name = "terminal"

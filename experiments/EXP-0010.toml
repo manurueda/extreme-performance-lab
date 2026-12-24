@@ -1,5 +1,5 @@
-# Cost: 120 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001.
+# Cost: 120 runs of Claude Code, each as long as its task allows. 80 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001.
 # Synthetic: the profiles, which we wrote for this. The tasks and the service are real.
 id = "EXP-0010"
 title = "A profile for exploring, against the ones that Claude Code brings"
@@ -57,3 +57,10 @@ claude = { files = { ".claude/agents/explorer.md" = "files/explorer-when.md" } }
 [[arm]]
 name = "one more, that knows the place"
 claude = { files = { ".claude/agents/explorer.md" = "files/explorer-context.md" } }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

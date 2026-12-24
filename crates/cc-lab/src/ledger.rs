@@ -605,7 +605,7 @@ fn not_shown(
         }
     }
     if ![Some(first), again].into_iter().flatten().any(|found| found.reserved().is_some()) {
-        all.push("it has not run over the reserved tasks".to_owned());
+        all.push(format!("it has not run over the reserved tasks: `cc-bench run {id} --reserved`"));
     }
     all
 }

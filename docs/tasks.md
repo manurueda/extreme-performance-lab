@@ -101,6 +101,8 @@ So the tasks are in two halves:
 - **Development.** Use them as much as you like. Look at the runs, at the diffs, at why something fails.
 - **Reserved.** Only the last confirmation of an experiment runs them, once, when what is going to be adopted does not change any more. If it is as good there, it is good for something that nobody had in mind.
 
+`cc-bench` leaves the reserved ones out, and says which. `cc-bench run EXP --reserved` runs those and no others. It does not run them a second time, and nothing is approved without them.
+
 **Nobody looks at the reserved ones while optimising.** Not at their times and their diffs, and not at which check failed either. The first time that somebody changes a setup because of what they saw there, that task has become one of development, and it has to be marked like that and replaced. A result that is good in development and bad in the reserved ones is not bad luck to be tried again: it is the answer.
 
 The prompts and checks of the reserved ones are public here, as everything is. What is kept apart is their results. For a half that nobody can have seen, not even a model in its training, write private ones.

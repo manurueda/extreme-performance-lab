@@ -50,7 +50,7 @@ Only where phase 1 shows that a part is on the critical path, and that nothing t
 | Finished when | It is shown by |
 |---|---|
 | What wins alone also wins with the others | [A design with every combination](../experiments/EXP-0017.toml) |
-| It wins too in tasks that nobody looked at | The reserved tasks |
+| It wins too in tasks that nobody looked at | `cc-bench run EXP --reserved`, once |
 | Nothing got worse, and nothing critical fails | [B12](../suites/B12.toml) |
 | Somebody else gets the same | `cc-lab reproduced EXP`, with runs from another computer or by another person |
 | It can go back, and somebody has tried it | `cc-lab rollback EXP` |

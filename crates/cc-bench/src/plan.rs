@@ -5,15 +5,33 @@ use crate::{permissions, spends};
 use anyhow::{Result, bail};
 use lab_core::experiment::{Mode, Schedule, Workload};
 use lab_core::run::{Cache, Dataset};
+use lab_core::task::Split;
 use lab_core::{ExperimentId, TaskId};
 use lab_stats::design::{self, Slot};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 /// With fewer blocks than this nobody can answer.
 const FEWEST_BLOCKS: u32 = 5;
 
 /// How much of a long order fits on a screen with what is said above it. The rest is in the JSON.
 const SHOWN: usize = 40;
+
+/// What somebody wants of an experiment. If they say nothing, everything that runs by itself, with the tasks to develop
+/// with.
+#[derive(Debug, Clone, Default, clap::Args)]
+pub struct Choice {
+    /// Only this arm or this task. It can be said several times.
+    #[arg(long, value_name = "ARM|TASK")]
+    pub only: Vec<String>,
+    /// This arm or this level too, that only runs if somebody asks for it. It can be said several times.
+    #[arg(long, value_name = "ARM|LEVEL")]
+    pub with: Vec<String>,
+    /// The reserved tasks and no others. They are for the end, once, when what is going to be adopted does not change any
+    /// more.
+    #[arg(long)]
+    pub reserved: bool,
+}
 
 /// One place in the order, with its names.
 #[derive(Debug, Clone, Serialize)]
@@ -58,6 +76,9 @@ pub struct Plan {
     /// What only runs if somebody asks for it, and nobody has: the names that `--with` takes.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub if_asked: Vec<String>,
+    /// The reserved tasks that are not in here, because nobody has said `--reserved`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reserved: Vec<TaskId>,
     /// The order.
     pub order: Vec<Line>,
 }
@@ -83,18 +104,45 @@ fn waits_for(loaded: &Loaded, arm: usize) -> Vec<&str> {
     if levels.is_empty() { vec![&one.arm.name] } else { levels }
 }
 
-/// Whether this place is for whoever only wants these arms and tasks, and what only runs if it is asked with these names.
-/// Without any arm in `only` all of them are, and so it is with the tasks.
-pub fn wanted(loaded: &Loaded, only: &[String], with: &[String], slot: &Slot) -> bool {
+/// Whether this place is for whoever wants this. Without any arm in `only` all of them are, and so it is with the tasks.
+pub fn wanted(loaded: &Loaded, choice: &Choice, slot: &Slot) -> bool {
     let is_arm = |one: &&String| loaded.arms.iter().any(|arm| arm.arm.name == **one);
-    let (arms, tasks): (Vec<_>, Vec<_>) = only.iter().partition(is_arm);
+    let (arms, tasks): (Vec<_>, Vec<_>) = choice.only.iter().partition(is_arm);
     let arm = &loaded.arms[slot.arm].arm.name;
-    let task = loaded.tasks.get(slot.task).map(|task| task.id.as_str());
-    let is_said = |name: &str| with.iter().any(|one| one == name);
+    let task = loaded.tasks.get(slot.task);
+    let is_said = |name: &str| choice.with.iter().any(|one| one == name);
     let asked = arms.contains(&arm) || is_said(arm) || waits_for(loaded, slot.arm).into_iter().all(is_said);
     asked
         && (arms.is_empty() || arms.contains(&arm))
-        && (tasks.is_empty() || tasks.iter().any(|one| Some(one.as_str()) == task))
+        && (tasks.is_empty() || tasks.iter().any(|one| task.is_some_and(|task| task.id.as_str() == *one)))
+        && task.is_none_or(|task| (task.split == Split::Reserved) == choice.reserved)
+}
+
+/// The reserved tasks of an experiment, if somebody can have what they want of it. A result that somebody has looked at
+/// says nothing any more, so nobody runs one of these without having said it.
+fn reserved(loaded: &Loaded, choice: &Choice) -> Result<Vec<TaskId>> {
+    let id = &loaded.experiment.id;
+    let of = |split: Split| loaded.tasks.iter().filter(move |task| task.split == split).map(|task| task.id.clone());
+    let (reserved, others): (Vec<_>, Vec<_>) = (of(Split::Reserved).collect(), of(Split::Development).collect());
+    let named =
+        |tasks: &[TaskId]| tasks.iter().find(|task| choice.only.iter().any(|one| one == task.as_str())).cloned();
+    let when = "--reserved, once, when what is going to be adopted does not change any more";
+    if choice.reserved {
+        if reserved.is_empty() {
+            bail!("{id} has no reserved tasks");
+        }
+        if let Some(task) = named(&others) {
+            bail!("{task} is not reserved, and --reserved is only for those that are");
+        }
+        return Ok(Vec::new());
+    }
+    if let Some(task) = named(&reserved) {
+        bail!("{task} is reserved. It runs with {when}");
+    }
+    if others.is_empty() && !reserved.is_empty() {
+        bail!("all the tasks of {id} are reserved. They run with {when}");
+    }
+    Ok(reserved)
 }
 
 /// How many at once, growing and each one once.
@@ -106,10 +154,10 @@ pub fn ladder(copies: &[u32]) -> Vec<u32> {
 }
 
 impl Plan {
-    /// The plan of an experiment, or of only these arms and tasks of it. `with` is what somebody asks for that does not run
-    /// by itself.
-    pub fn of(loaded: &Loaded, only: &[String], with: &[String]) -> Result<Self> {
+    /// The plan of an experiment, or of what somebody wants of it.
+    pub fn of(loaded: &Loaded, choice: &Choice) -> Result<Self> {
         let experiment = &loaded.experiment;
+        let Choice { only, with, .. } = choice;
         let there = |one: &String| {
             loaded.arms.iter().any(|arm| arm.arm.name == *one)
                 || loaded.tasks.iter().any(|task| task.id.as_str() == one)
@@ -125,9 +173,10 @@ impl Plan {
         if let Some(nobody) = with.iter().find(|one| !waiting.contains(&one.as_str())) {
             bail!("nothing of {} waits for somebody to ask for `{nobody}`", experiment.id);
         }
+        let reserved = reserved(loaded, choice)?;
         let order: Vec<Line> = slots(loaded)?
             .into_iter()
-            .filter(|slot| wanted(loaded, only, with, slot))
+            .filter(|slot| wanted(loaded, choice, slot))
             .map(|slot| {
                 let task = loaded.tasks.get(slot.task);
                 let copies = match &experiment.workload {
@@ -157,7 +206,8 @@ impl Plan {
         if blocks < FEWEST_BLOCKS {
             warnings.push(format!("with {blocks} blocks the answer will always be that there is not enough"));
         }
-        if let Workload::Claude { tasks, .. } = &experiment.workload {
+        if let Workload::Claude { .. } = &experiment.workload {
+            let tasks: BTreeSet<_> = order.iter().filter_map(|line| line.task.as_ref()).collect();
             let each = u64::from(blocks) * tasks.len() as u64;
             let margin = experiment.decision.quality_margin;
             if let Some(wanted) = design::runs_to_show_quality(1.0, margin, experiment.decision.confidence)
@@ -223,6 +273,7 @@ impl Plan {
             longest_s: order.iter().map(|line| line.longest_s + rest_s).sum(),
             warnings,
             if_asked,
+            reserved,
             order,
         })
     }
@@ -257,6 +308,14 @@ impl Plan {
         if !self.if_asked.is_empty() {
             let names: Vec<_> = self.if_asked.iter().map(|name| format!("--with \"{name}\"")).collect();
             let _ = writeln!(text, "  only if somebody asks, and not in here: {}", names.join(", "));
+        }
+        if !self.reserved.is_empty() {
+            let names: Vec<_> = self.reserved.iter().map(ToString::to_string).collect();
+            let _ = writeln!(
+                text,
+                "  reserved, and not in here: {}. --reserved runs them, once, when nothing changes any more",
+                names.join(", ")
+            );
         }
         if whole {
             let _ = writeln!(text, "\n  order  block  cache  at once  arm");

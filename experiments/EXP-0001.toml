@@ -1,5 +1,6 @@
-# Cost: 180 runs of Claude Code, each as long as its task allows. This is the baseline that every other experiment
-# needs, so its `cost_usd` is what the rest will be estimated with. Begin with one block and look at it.
+# Cost: 180 runs of Claude Code, each as long as its task allows. 80 of them are of reserved tasks, and only run with
+# `--reserved`. This is the baseline that every other experiment needs, so its `cost_usd` is what the rest will be
+# estimated with. Begin with one block and look at it.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0001"
 title = "What the configuration of today costs, against a standard installation"
