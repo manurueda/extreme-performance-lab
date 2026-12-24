@@ -1,0 +1,8 @@
+for: Jana Berg
+street: Mill Lane 40
+postcode: 90498
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 12 of May, from 13 o'clock.
+Please tell Jana Berg whether you come.

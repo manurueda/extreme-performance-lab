@@ -1,0 +1,8 @@
+for: Ravi Kowalski
+street: Harbour Street 8
+postcode: 88602
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 25 of August, from 16 o'clock.
+Please tell Ravi Kowalski whether you come.

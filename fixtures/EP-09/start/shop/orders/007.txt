@@ -1,0 +1,8 @@
+for: Oskar Ferrari
+street: Mill Lane 45
+postcode: 69431
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 27 of August, from 19 o'clock.
+Please tell Oskar Ferrari whether you come.

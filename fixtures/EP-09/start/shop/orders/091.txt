@@ -1,0 +1,8 @@
+for: Ada Haddad
+street: Station Square 53
+postcode: 11951
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 8 of September, from 13 o'clock.
+Please tell Ada Haddad whether you come.

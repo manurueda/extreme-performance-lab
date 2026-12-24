@@ -1,0 +1,8 @@
+for: Milo Haddad
+street: Linden Road 23
+postcode: 13435
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 19 of September, from 18 o'clock.
+Please tell Milo Haddad whether you come.

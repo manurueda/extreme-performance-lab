@@ -1,0 +1,2659 @@
+Rejected by: bencode, netstring
+
+diff --git a/src/formats/ascii.rs b/src/formats/ascii.rs
+index 1fc4cf6..b422b83 100644
+--- a/src/formats/ascii.rs
++++ b/src/formats/ascii.rs
+@@ -1,13 +1,18 @@
+ //! `formats/ascii.md`
+ 
++use crate::text::{all_rows, no, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "ascii", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const UNIT: &str = "\u{1f}";
++const RECORD: &str = "\u{1e}";
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let Some(text) = text.strip_suffix(RECORD) else { return no("the last record has no end") };
++    with_names(text.split(RECORD).map(|row| row.split(UNIT).map(str::to_owned).collect()).collect())
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    Ok(all_rows(table).map(|row| row.join(UNIT) + RECORD).collect())
+ }
+diff --git a/src/formats/asciidoc.rs b/src/formats/asciidoc.rs
+index 3da84b8..5876400 100644
+--- a/src/formats/asciidoc.rs
++++ b/src/formats/asciidoc.rs
+@@ -1,13 +1,48 @@
+ //! `formats/asciidoc.md`
+ 
++use crate::text::{is_simple, lines, no, only};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "asciidoc", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines: Vec<&str> = lines(text)?.into_iter().map(|line| line.trim_matches(' ')).collect();
++    let ["|===", names, lines @ .., "|==="] = lines.as_slice() else { return no("there is no `|===` at both ends") };
++    let columns = values(names)?;
++    if lines.first().is_some_and(|line| !line.is_empty()) {
++        return no("there is no empty line after the names");
++    }
++    let mut all = Vec::new();
++    for line in lines.iter().filter(|line| !line.is_empty()) {
++        all.extend(values(line)?);
++    }
++    if all.len() % columns.len() != 0 {
++        return no("the last row is not whole");
++    }
++    let rows = all.chunks(columns.len()).map(<[String]>::to_vec).collect();
++    Table::new(columns, rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn values(line: &str) -> Result<Vec<String>, Problem> {
++    let Some(rest) = line.strip_prefix('|') else { return no(format!("`{line}` does not begin with a bar")) };
++    let mut values = vec![String::new()];
++    let mut chars = rest.chars().peekable();
++    while let Some(one) = chars.next() {
++        match one {
++            '|' => values.push(String::new()),
++            '\\' if chars.next_if_eq(&'|').is_some() => values.last_mut().expect("there is always one").push('|'),
++            one => values.last_mut().expect("there is always one").push(one),
++        }
++    }
++    Ok(values.iter().map(|value| value.trim_matches(' ').to_owned()).collect())
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, |text| is_simple(text) && !text.contains("\\|") && !text.ends_with('\\'))?;
++    let line = |row: &[String]| {
++        row.iter().map(|value| format!("|{}", value.replace('|', "\\|"))).collect::<Vec<_>>().join(" ") + "\n"
++    };
++    let empty = if table.rows().is_empty() { "" } else { "\n" };
++    let rows: String = table.rows().iter().map(|row| line(row)).collect();
++    Ok(format!("|===\n{}{empty}{rows}|===\n", line(table.columns())))
+ }
+diff --git a/src/formats/base64.rs b/src/formats/base64.rs
+index a59fc94..4f2ea36 100644
+--- a/src/formats/base64.rs
++++ b/src/formats/base64.rs
+@@ -1,13 +1,53 @@
+ //! `formats/base64.md`
+ 
++use crate::text::{all_rows, lines, no, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "base64", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let row = |line: &str| line.split('.').map(decode).collect();
++    with_names(lines(text)?.into_iter().map(row).collect::<Result<_, _>>()?)
++}
++
++fn decode(text: &str) -> Result<String, Problem> {
++    let letters = text.trim_end_matches('=');
++    let signs = text.len() - letters.len();
++    if letters.len() % 4 == 1 || (signs > 0 && (letters.len().next_multiple_of(4) - letters.len()) != signs) {
++        return no(format!("`{text}` cannot be so long"));
++    }
++    let (mut bytes, mut bits, mut many) = (Vec::new(), 0u32, 0);
++    for letter in letters.bytes() {
++        let Some(value) = LETTERS.iter().position(|one| *one == letter) else { return no("that is not base64") };
++        bits = (bits << 6) | value as u32;
++        many += 6;
++        if many >= 8 {
++            many -= 8;
++            bytes.push((bits >> many) as u8);
++            bits &= (1 << many) - 1;
++        }
++    }
++    if bits != 0 {
++        return no("there are bits left over");
++    }
++    String::from_utf8(bytes).map_err(|_| Problem::new("these bytes are no text"))
++}
++
++fn encode(text: &str) -> String {
++    let group = |some: &[u8]| {
++        let bits = (0..3).fold(0, |bits, at| (bits << 8) | u32::from(some.get(at).copied().unwrap_or(0)));
++        let letter = |at: usize| match at <= some.len() {
++            true => char::from(LETTERS[(bits >> (18 - 6 * at)) as usize % 64]),
++            false => '=',
++        };
++        (0..4).map(letter).collect::<String>()
++    };
++    text.as_bytes().chunks(3).map(group).collect()
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: &[String]| row.iter().map(|value| encode(value)).collect::<Vec<_>>().join(".") + "\n";
++    Ok(all_rows(table).map(row).collect())
+ }
+diff --git a/src/formats/bencode.rs b/src/formats/bencode.rs
+index f419ed8..60b20cd 100644
+--- a/src/formats/bencode.rs
++++ b/src/formats/bencode.rs
+@@ -1,13 +1,44 @@
+ //! `formats/bencode.md`
+ 
++use super::netstring::counted;
++use crate::text::{all_rows, no, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "bencode", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let missing = || Problem::new("a list has no beginning or no end");
++    let mut rows = Vec::new();
++    let mut rest = text.strip_suffix('\n').unwrap_or(text).strip_prefix('l').ok_or_else(missing)?;
++    while let Some(mut row) = rest.strip_prefix('l') {
++        let mut values = Vec::new();
++        while !row.starts_with('e') {
++            let (value, after) = match row.strip_prefix('i') {
++                Some(number) if !rows.is_empty() => whole(number)?,
++                _ => counted(row)?,
++            };
++            values.push(value.to_owned());
++            row = after;
++        }
++        rows.push(values);
++        rest = &row[1..];
++    }
++    if rest == "e" { with_names(rows) } else { Err(missing()) }
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// A number up to its `e`.
++fn whole(text: &str) -> Result<(&str, &str), Problem> {
++    let Some((value, rest)) = text.split_once('e') else { return no("a number has no end") };
++    let digits = value.strip_prefix('-').unwrap_or(value);
++    let is_whole = digits.bytes().all(|one| one.is_ascii_digit()) && !digits.is_empty();
++    if !is_whole || value == "-0" || (digits.starts_with('0') && digits != "0") {
++        return no(format!("`{value}` is not a whole number"));
++    }
++    Ok((value, rest))
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let text = |text: &String| format!("{}:{text}", text.len());
++    let row = |row: &[String]| format!("l{}e", row.iter().map(text).collect::<String>());
++    Ok(format!("l{}e\n", all_rows(table).map(row).collect::<String>()))
+ }
+diff --git a/src/formats/blocks.rs b/src/formats/blocks.rs
+index d7427b5..bc72d5a 100644
+--- a/src/formats/blocks.rs
++++ b/src/formats/blocks.rs
+@@ -1,13 +1,43 @@
+ //! `formats/blocks.md`
+ 
++use crate::text::{Named, by_name, is_simple, lines, named, no};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "blocks", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: Vec<Named> = vec![Vec::new()];
++    for line in lines(text)? {
++        if line.is_empty() {
++            rows.push(Vec::new());
++            continue;
++        }
++        let row = rows.last_mut().expect("there is always one");
++        if let Some(more) = line.strip_prefix(' ') {
++            let Some((_, value)) = row.last_mut() else { return no("a line goes on, and nothing has begun") };
++            *value += "\n";
++            *value += more;
++            continue;
++        }
++        let Some((name, value)) = line.split_once(':') else { return no(format!("there is no `:` in `{line}`")) };
++        row.push((name.to_owned(), value.strip_prefix(' ').unwrap_or(value).to_owned()));
++    }
++    rows.retain(|row| !row.is_empty());
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut blocks = Vec::new();
++    for row in named(table)? {
++        let mut block = String::new();
++        for (name, value) in row {
++            if !is_simple(name) || name.contains(':') {
++                return no(format!("there is no place for a name like `{name}`"));
++            }
++            let space = if value.is_empty() { "" } else { " " };
++            block += &format!("{name}:{space}{}\n", value.replace('\n', "\n "));
++        }
++        blocks.push(block);
++    }
++    Ok(blocks.join("\n"))
+ }
+diff --git a/src/formats/box_drawing.rs b/src/formats/box_drawing.rs
+index 4a84c65..063b25c 100644
+--- a/src/formats/box_drawing.rs
++++ b/src/formats/box_drawing.rs
+@@ -1,13 +1,46 @@
+ //! `formats/box-drawing.md`
+ 
++use crate::text::{is_simple, lines, no, only, pad, widths, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "box-drawing", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++/// Where a rule begins, where it crosses a column and where it ends: above, in the middle and below.
++const RULES: [[char; 3]; 3] = [['┌', '┬', '┐'], ['├', '┼', '┤'], ['└', '┴', '┘']];
++
++fn rule(widths: &[usize], [begin, cross, end]: [char; 3]) -> String {
++    let parts: Vec<String> = widths.iter().map(|width| "─".repeat(*width)).collect();
++    format!("{begin}{}{end}", parts.join(&cross.to_string()))
++}
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines = lines(text)?;
++    let [first, names, middle, rows @ .., last] = lines.as_slice() else { return no("there are not enough lines") };
++    let inside = first.strip_prefix('┌').and_then(|line| line.strip_suffix('┐')).unwrap_or_default();
++    let widths: Vec<usize> = inside.split('┬').map(|part| part.chars().count()).collect();
++    if widths.contains(&0) || [*first, *middle, *last] != RULES.map(|kind| rule(&widths, kind)) {
++        return no("the rules do not go with each other");
++    }
++    let values = |line: &&str| {
++        let inside = line.strip_prefix('│').and_then(|line| line.strip_suffix('│'));
++        let cells: Vec<&str> = inside.unwrap_or_default().split('│').collect();
++        if !cells.iter().map(|cell| cell.chars().count()).eq(widths.iter().copied()) {
++            return no(format!("`{line}` does not have its lines where the others have them"));
++        }
++        Ok(cells.iter().map(|cell| cell.trim_matches(' ').to_owned()).collect())
++    };
++    with_names(std::iter::once(names).chain(rows).map(values).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, |text| is_simple(text) && !text.contains('│'))?;
++    let widths = widths(table);
++    let wide: Vec<usize> = widths.iter().map(|width| width + 2).collect();
++    let line = |row: &[String]| {
++        let cells = row.iter().zip(&widths).map(|(value, width)| format!(" {} │", pad(value, *width)));
++        format!("│{}\n", cells.collect::<String>())
++    };
++    let [above, middle, below] = RULES.map(|kind| rule(&wide, kind) + "\n");
++    let rows: String = table.rows().iter().map(|row| line(row)).collect();
++    Ok(above + &line(table.columns()) + &middle + &rows + &below)
+ }
+diff --git a/src/formats/csv.rs b/src/formats/csv.rs
+index a91c644..22c46bb 100644
+--- a/src/formats/csv.rs
++++ b/src/formats/csv.rs
+@@ -1,13 +1,65 @@
+ //! `formats/csv.md`
+ 
++use crate::text::{all_rows, no, with_names};
+ use crate::{Format, Problem, Table};
+ 
+-pub const FORMAT: Format = Format { name: "csv", read, write };
++pub const FORMAT: Format = Format { name: "csv", read: |text| read(text, ','), write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++pub fn read(text: &str, comma: char) -> Result<Table, Problem> {
++    if text.is_empty() {
++        return no("there is nothing");
++    }
++    let mut rows = vec![vec![]];
++    let mut rest = text;
++    loop {
++        let (value, after) = value(rest, comma)?;
++        rows.last_mut().expect("there is always one").push(value);
++        rest = after;
++        if let Some(after) = rest.strip_prefix(comma) {
++            rest = after;
++            continue;
++        }
++        rest = rest.strip_prefix("\r\n").or_else(|| rest.strip_prefix('\n')).unwrap_or(rest);
++        if rest.is_empty() {
++            return with_names(rows);
++        }
++        rows.push(vec![]);
++    }
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// The first value, and what comes after it: a comma, the end of the line or nothing.
++fn value(text: &str, comma: char) -> Result<(String, &str), Problem> {
++    let Some(mut rest) = text.strip_prefix('"') else {
++        let end = text.find([comma, '\n']).unwrap_or(text.len());
++        let end = if text[..end].ends_with('\r') && text[end..].starts_with('\n') { end - 1 } else { end };
++        let value = &text[..end];
++        return if value.contains('"') {
++            no("there is a quote inside of a value")
++        } else {
++            Ok((value.into(), &text[end..]))
++        };
++    };
++    let mut value = String::new();
++    loop {
++        let Some((some, after)) = rest.split_once('"') else { return no("a quote has no end") };
++        value += some;
++        match after.strip_prefix('"') {
++            Some(after) => {
++                value.push('"');
++                rest = after;
++            }
++            None if after.is_empty() || after.starts_with([comma, '\n']) || after.starts_with("\r\n") => {
++                return Ok((value, after));
++            }
++            None => return no("there is something after a closing quote"),
++        }
++    }
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let value = |text: &String| match text.contains([',', '"', '\n']) || text.starts_with(' ') || text.ends_with(' ') {
++        true => format!("\"{}\"", text.replace('"', "\"\"")),
++        false => text.clone(),
++    };
++    Ok(all_rows(table).map(|row| row.iter().map(value).collect::<Vec<_>>().join(",") + "\n").collect())
+ }
+diff --git a/src/formats/dictionary.rs b/src/formats/dictionary.rs
+index 95e5b4c..77ae7ba 100644
+--- a/src/formats/dictionary.rs
++++ b/src/formats/dictionary.rs
+@@ -1,13 +1,38 @@
+ //! `formats/dictionary.md`
+ 
++use crate::text::{all_rows, escape, lines, no, number, plain_tabs, with_names};
+ use crate::{Format, Problem, Table};
++use std::collections::HashMap;
+ 
+ pub const FORMAT: Format = Format { name: "dictionary", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines = lines(text)?;
++    let many = number(lines[0])?;
++    if many >= lines.len() {
++        return no("there are fewer words than it says");
++    }
++    let (words, rows) = lines[1..].split_at(many);
++    let words = words.iter().map(|word| plain_tabs(word)).collect::<Result<Vec<_>, _>>()?;
++    let word =
++        |text: &str| words.get(number(text)?).cloned().ok_or_else(|| Problem::new(format!("there is no word {text}")));
++    with_names(rows.iter().map(|row| row.split(' ').map(word).collect()).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut numbers: HashMap<&str, usize> = HashMap::new();
++    let (mut words, mut rows) = (String::new(), String::new());
++    for row in all_rows(table) {
++        let mut line = Vec::new();
++        for value in row {
++            let next = numbers.len();
++            let number = *numbers.entry(value).or_insert_with(|| {
++                words += &(escape(value) + "\n");
++                next
++            });
++            line.push(number.to_string());
++        }
++        rows += &(line.join(" ") + "\n");
++    }
++    Ok(format!("{}\n{words}{rows}", numbers.len()))
+ }
+diff --git a/src/formats/ditto.rs b/src/formats/ditto.rs
+index ef74dea..ffc6446 100644
+--- a/src/formats/ditto.rs
++++ b/src/formats/ditto.rs
+@@ -1,13 +1,45 @@
+ //! `formats/ditto.md`
+ 
++use crate::text::{escape, lines, no, unescape, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "ditto", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const DITTO: &str = "\"";
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: Vec<Vec<String>> = Vec::new();
++    for line in lines(text)? {
++        let mut row = Vec::new();
++        for value in line.split('\t') {
++            row.push(match value {
++                // The names are not a row.
++                DITTO if rows.len() < 2 => return no("there is nothing above a ditto mark"),
++                DITTO => match rows.last().and_then(|above| above.get(row.len())) {
++                    Some(above) => above.clone(),
++                    None => return no("there is nothing above a ditto mark"),
++                },
++                value => unescape(value, |one| (one == '"').then_some('"'))?,
++            });
++        }
++        rows.push(row);
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut text = String::new();
++    let plain = |value: &String| if value == DITTO { "\\\"".to_owned() } else { escape(value) };
++    let mut line = |values: Vec<String>| text += &(values.join("\t") + "\n");
++    line(table.columns().iter().map(plain).collect());
++    let mut above: Option<&Vec<String>> = None;
++    for row in table.rows() {
++        let value = |(at, value): (usize, &String)| match above {
++            Some(above) if above[at] == *value && !value.is_empty() => DITTO.to_owned(),
++            _ => plain(value),
++        };
++        line(row.iter().enumerate().map(value).collect());
++        above = Some(row);
++    }
++    Ok(text)
+ }
+diff --git a/src/formats/dokuwiki.rs b/src/formats/dokuwiki.rs
+index 73fd9ba..0297117 100644
+--- a/src/formats/dokuwiki.rs
++++ b/src/formats/dokuwiki.rs
+@@ -1,13 +1,52 @@
+ //! `formats/dokuwiki.md`
+ 
++use crate::text::{Scanner, is_simple, lines, no, only, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "dokuwiki", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let row = |(at, line): (usize, &str)| values(line.trim_matches(' '), if at == 0 { "^" } else { "|" });
++    with_names(lines(text)?.into_iter().enumerate().map(row).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn values(line: &str, mark: &str) -> Result<Vec<String>, Problem> {
++    let mut line = Scanner(line);
++    let mut values = Vec::new();
++    line.expect(mark)?;
++    loop {
++        line.while_is(|one| one == ' ');
++        if line.eat("%%") {
++            let Some(end) = line.0.find("%%") else { return no("`%%` has no end") };
++            // The value can end with a `%` too.
++            let end = end + line.0[end + 2..].len() - line.0[end + 2..].trim_start_matches('%').len();
++            let value = &line.0[..end];
++            if !is_simple(value) {
++                return no(format!("`{value}` is not a simple value"));
++            }
++            values.push(value.to_owned());
++            line.0 = &line.0[end + 2..];
++            line.while_is(|one| one == ' ');
++        } else {
++            let value = line.while_is(|one| one != '|' && one != '^').trim_matches(' ');
++            if value.contains("%%") {
++                return no(format!("there is `%%` in the middle of `{value}`"));
++            }
++            values.push(value.to_owned());
++        }
++        line.expect(mark)?;
++        if line.0.is_empty() {
++            return Ok(values);
++        }
++    }
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, |text| is_simple(text) && !text.contains("%%"))?;
++    let value = |text: &String| if text.contains(['|', '^']) { format!("%%{text}%%") } else { text.clone() };
++    let row = |row: &[String], mark: &str| {
++        let values = row.iter().map(|text| format!("{mark} {} ", value(text)));
++        format!("{}{mark}\n", values.collect::<String>())
++    };
++    Ok(row(table.columns(), "^") + &table.rows().iter().map(|values| row(values, "|")).collect::<String>())
+ }
+diff --git a/src/formats/edn.rs b/src/formats/edn.rs
+index 690d72e..0a917e8 100644
+--- a/src/formats/edn.rs
++++ b/src/formats/edn.rs
+@@ -1,13 +1,46 @@
+ //! `formats/edn.md`
+ 
++use crate::text::{Named, Scanner, by_name, named, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "edn", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    let mut rows: Vec<Named> = Vec::new();
++    text.lisp_space(",");
++    text.expect("[")?;
++    loop {
++        text.lisp_space(",");
++        if text.eat("]") {
++            break;
++        }
++        text.expect("{")?;
++        let mut row = Vec::new();
++        loop {
++            text.lisp_space(",");
++            if text.eat("}") {
++                break;
++            }
++            let name = if text.eat(":") { text.bare()?.to_owned() } else { text.quoted()? };
++            text.lisp_space(",");
++            let value = match text.peek() {
++                Some('"') => text.quoted()?,
++                _ => text.bare().map(|word| if word == "nil" { "" } else { word })?.to_owned(),
++            };
++            row.push((name, value));
++        }
++        rows.push(row);
++    }
++    text.lisp_space(",");
++    text.end()?;
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: Vec<(&str, &str)>| {
++        let fields = row.iter().map(|(name, value)| format!("{} {}", quote(name), quote(value)));
++        format!("{{{}}}", fields.collect::<Vec<_>>().join(", "))
++    };
++    Ok(format!("[{}]\n", named(table)?.into_iter().map(row).collect::<Vec<_>>().join("\n ")))
+ }
+diff --git a/src/formats/fixed.rs b/src/formats/fixed.rs
+index 6ca19a5..4aab30e 100644
+--- a/src/formats/fixed.rs
++++ b/src/formats/fixed.rs
+@@ -1,13 +1,43 @@
+ //! `formats/fixed.md`
+ 
++use crate::text::{all_rows, is_simple, lines, no, number, only, pad, widths, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "fixed", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines = lines(text)?;
++    let widths = lines[0].split(' ').map(number).collect::<Result<Vec<_>, _>>()?;
++    if widths.iter().any(|width| !(1..=10_000).contains(width)) {
++        return no("a column is too narrow or too wide");
++    }
++    let row = |line: &&str| {
++        let mut rest: Vec<char> = line.chars().collect();
++        let mut row = Vec::new();
++        for width in &widths {
++            let after = rest.split_off(rest.len().min(*width));
++            row.push(rest.iter().collect::<String>().trim_matches(' ').to_owned());
++            if after.first().is_some_and(|one| *one != ' ') {
++                return no(format!("a value is wider than its column in `{line}`"));
++            }
++            rest = after.into_iter().skip(1).collect();
++        }
++        if rest.iter().any(|one| *one != ' ') {
++            no(format!("there is something at the end of `{line}`"))
++        } else {
++            Ok(row)
++        }
++    };
++    with_names(lines[1..].iter().map(row).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, is_simple)?;
++    let widths = widths(table);
++    let line = |row: &[String]| {
++        let cells: Vec<String> = row.iter().zip(&widths).map(|(value, width)| pad(value, *width)).collect();
++        cells.join(" ").trim_end_matches(' ').to_owned() + "\n"
++    };
++    let first: Vec<String> = widths.iter().map(usize::to_string).collect();
++    Ok(first.join(" ") + "\n" + &all_rows(table).map(line).collect::<String>())
+ }
+diff --git a/src/formats/html.rs b/src/formats/html.rs
+index 1769f62..480992d 100644
+--- a/src/formats/html.rs
++++ b/src/formats/html.rs
+@@ -1,13 +1,82 @@
+ //! `formats/html.md`
+ 
++use crate::text::{Scanner, all_rows, no, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "html", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const KNOWN: [(&str, char); 4] = [("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"')];
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    let mut rows = Vec::new();
++    text.space();
++    if !tag(&mut text, "<table>") {
++        return no("there is no table");
++    }
++    loop {
++        text.space();
++        if tag(&mut text, "</table>") {
++            break;
++        }
++        if !tag(&mut text, "<tr>") {
++            return no(format!("there is no row at `{}`", text.near()));
++        }
++        let (open, close) = if rows.is_empty() { ("<th>", "</th>") } else { ("<td>", "</td>") };
++        let mut row = Vec::new();
++        loop {
++            text.space();
++            if tag(&mut text, "</tr>") {
++                break;
++            }
++            if !tag(&mut text, open) {
++                return no(format!("there is no {open} at `{}`", text.near()));
++            }
++            row.push(cell(&mut text, close)?);
++        }
++        rows.push(row);
++    }
++    text.space();
++    text.end()?;
++    with_names(rows)
++}
++
++fn tag(text: &mut Scanner, tag: &str) -> bool {
++    let is_there = text.0.get(..tag.len()).is_some_and(|there| there.eq_ignore_ascii_case(tag));
++    if is_there {
++        text.0 = &text.0[tag.len()..];
++    }
++    is_there
++}
++
++fn cell(text: &mut Scanner, close: &str) -> Result<String, Problem> {
++    let mut value = String::new();
++    loop {
++        if tag(text, close) {
++            return Ok(value);
++        }
++        if tag(text, "<br>") {
++            value.push('\n');
++            continue;
++        }
++        value.push(match text.take() {
++            Some('&') => text.entity(&KNOWN)?,
++            None | Some('<' | '\n') => return no("a cell has no end, or something that cannot be in it"),
++            Some(one) => one,
++        });
++    }
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut text = "<table>\n".to_owned();
++    for (at, row) in all_rows(table).enumerate() {
++        let kind = if at == 0 { "th" } else { "td" };
++        text += "  <tr>";
++        for value in row {
++            let value = value.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('\n', "<br>");
++            text += &format!("<{kind}>{value}</{kind}>");
++        }
++        text += "</tr>\n";
++    }
++    Ok(text + "</table>\n")
+ }
+diff --git a/src/formats/ini.rs b/src/formats/ini.rs
+index 6489209..12245bd 100644
+--- a/src/formats/ini.rs
++++ b/src/formats/ini.rs
+@@ -1,13 +1,49 @@
+ //! `formats/ini.md`
+ 
++use crate::text::{Named, by_name, escape, is_simple, lines, named, no, number, unescape};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "ini", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: Vec<Named> = Vec::new();
++    for line in lines(text)? {
++        let line = line.trim_matches(' ');
++        if line.is_empty() || line.starts_with([';', '#']) {
++            continue;
++        }
++        if let Some(section) = line.strip_prefix('[') {
++            if number(section.strip_suffix(']').unwrap_or_default())? != rows.len() + 1 {
++                return no(format!("the section `{line}` is not the next one"));
++            }
++            rows.push(Vec::new());
++            continue;
++        }
++        let Some(row) = rows.last_mut() else { return no("there is something before the first section") };
++        let Some((name, value)) = line.split_once('=') else { return no(format!("there is no `=` in `{line}`")) };
++        let value = unescape(value.trim_matches(' '), |one| (one == 's').then_some(' '))?;
++        row.push((name.trim_matches(' ').to_owned(), value));
++    }
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut sections = Vec::new();
++    for (at, row) in named(table)?.into_iter().enumerate() {
++        let mut section = format!("[{}]\n", at + 1);
++        for (name, value) in row {
++            if !is_simple(name) || name.contains('=') || name.starts_with(['[', ';', '#']) {
++                return no(format!("there is no place for a name like `{name}`"));
++            }
++            section += &format!("{name} = {}\n", with_edges(value));
++        }
++        sections.push(section);
++    }
++    Ok(sections.join("\n"))
++}
++
++fn with_edges(value: &str) -> String {
++    let (begin, rest) = value.strip_prefix(' ').map_or(("", value), |rest| ("\\s", rest));
++    let (rest, end) = rest.strip_suffix(' ').map_or((rest, ""), |rest| (rest, "\\s"));
++    format!("{begin}{}{end}", escape(rest))
+ }
+diff --git a/src/formats/jira.rs b/src/formats/jira.rs
+index 1bb3f31..1c796c7 100644
+--- a/src/formats/jira.rs
++++ b/src/formats/jira.rs
+@@ -1,13 +1,69 @@
+ //! `formats/jira.md`
+ 
++use crate::text::{is_simple, lines, no, only, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "jira", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines = lines(text)?;
++    let mut rows = vec![names(lines[0])?];
++    for line in &lines[1..] {
++        let mut pieces = pieces(line)?;
++        if pieces.len() < 3 || !pieces.remove(0).is_empty() || !pieces.pop().is_none_or(|last| last.is_empty()) {
++            return no(format!("`{line}` is not between bars"));
++        }
++        rows.push(pieces.iter().map(plain).collect());
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// Between two bars there is nothing, and between two pairs of them there is a name.
++fn names(line: &str) -> Result<Vec<String>, Problem> {
++    let pieces = pieces(line)?;
++    let (is_name, last) = (|at: usize| at.is_multiple_of(2) && at > 0, pieces.len() - 1);
++    let is_right = |(at, piece): (usize, &Piece)| (is_name(at) && at < last) || piece.is_empty();
++    if last < 4 || !last.is_multiple_of(2) || !pieces.iter().enumerate().all(is_right) {
++        return no("the names are not between double bars");
++    }
++    Ok((2..last).step_by(2).map(|at| plain(&pieces[at])).collect())
++}
++
++/// Characters, and whether each one had a backslash.
++type Piece = Vec<(char, bool)>;
++
++/// What is between bars, also before the first one and after the last one.
++fn pieces(line: &str) -> Result<Vec<Piece>, Problem> {
++    let mut pieces = vec![Vec::new()];
++    let mut chars = line.trim_matches(' ').chars();
++    while let Some(one) = chars.next() {
++        let one = match one {
++            '|' => {
++                pieces.push(Vec::new());
++                continue;
++            }
++            '\\' => (chars.next().ok_or_else(|| Problem::new("there is a backslash at the end"))?, true),
++            one => (one, false),
++        };
++        pieces.last_mut().expect("there is always one").push(one);
++    }
++    Ok(pieces)
++}
++
++fn plain(piece: &Piece) -> String {
++    let is_space = |one: &&(char, bool)| **one == (' ', false);
++    let before = piece.iter().take_while(is_space).count();
++    let after = piece[before..].iter().rev().take_while(is_space).count();
++    piece[before..piece.len() - after].iter().map(|(one, _)| *one).collect()
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, is_simple)?;
++    let value = |text: &String| {
++        let one = |one: char| if "|\\{[".contains(one) { format!("\\{one}") } else { one.to_string() };
++        if text.is_empty() { " ".to_owned() } else { text.chars().map(one).collect() }
++    };
++    let row =
++        |row: &[String], bar: &str| format!("{bar}{}{bar}\n", row.iter().map(value).collect::<Vec<_>>().join(bar));
++    Ok(row(table.columns(), "||") + &table.rows().iter().map(|values| row(values, "|")).collect::<String>())
+ }
+diff --git a/src/formats/json_columns.rs b/src/formats/json_columns.rs
+index 0a78ab9..9b94503 100644
+--- a/src/formats/json_columns.rs
++++ b/src/formats/json_columns.rs
+@@ -1,13 +1,22 @@
+ //! `formats/json-columns.md`
+ 
++use super::json_rows::list;
++use super::transposed::from_columns;
++use crate::json;
++use crate::text::quote;
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "json-columns", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let columns = json::whole(text, |text| json::object(text, |text| json::list(text, json::value)))?;
++    from_columns(columns.into_iter().map(|(name, values)| [vec![name], values].concat()).collect())
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let column = |(at, name): (usize, &String)| {
++        let values: Vec<String> = table.rows().iter().map(|row| row[at].clone()).collect();
++        format!("  {}: {}", quote(name), list(&values))
++    };
++    Ok(format!("{{\n{}\n}}\n", table.columns().iter().enumerate().map(column).collect::<Vec<_>>().join(",\n")))
+ }
+diff --git a/src/formats/json_objects.rs b/src/formats/json_objects.rs
+index 9e332cd..ecf4c1e 100644
+--- a/src/formats/json_objects.rs
++++ b/src/formats/json_objects.rs
+@@ -1,13 +1,19 @@
+ //! `formats/json-objects.md`
+ 
++use crate::json;
++use crate::text::{by_name, named, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "json-objects", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    by_name(json::whole(text, |text| json::list(text, |text| json::object(text, json::value)))?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: Vec<(&str, &str)>| {
++        let fields = row.iter().map(|(name, value)| format!("{}: {}", quote(name), quote(value)));
++        format!("  {{{}}}", fields.collect::<Vec<_>>().join(", "))
++    };
++    Ok(format!("[\n{}\n]\n", named(table)?.into_iter().map(row).collect::<Vec<_>>().join(",\n")))
+ }
+diff --git a/src/formats/json_rows.rs b/src/formats/json_rows.rs
+index 79d8bc1..eecf861 100644
+--- a/src/formats/json_rows.rs
++++ b/src/formats/json_rows.rs
+@@ -1,13 +1,27 @@
+ //! `formats/json-rows.md`
+ 
++use crate::json;
++use crate::text::{all_rows, quote, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "json-rows", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let rows = json::whole(text, |text| {
++        let mut is_first = true;
++        json::list(text, |text| {
++            if std::mem::take(&mut is_first) { json::list(text, json::quoted) } else { json::list(text, json::value) }
++        })
++    })?;
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// With a space after each comma.
++pub fn list(values: &[String]) -> String {
++    format!("[{}]", values.iter().map(|value| quote(value)).collect::<Vec<_>>().join(", "))
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let rows: Vec<String> = all_rows(table).map(|row| format!("  {}", list(row))).collect();
++    Ok(format!("[\n{}\n]\n", rows.join(",\n")))
+ }
+diff --git a/src/formats/json_table.rs b/src/formats/json_table.rs
+index 1b22e12..3944d6f 100644
+--- a/src/formats/json_table.rs
++++ b/src/formats/json_table.rs
+@@ -1,13 +1,43 @@
+ //! `formats/json-table.md`
+ 
++use super::json_rows::list;
++use crate::json;
++use crate::text::{Scanner, no};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "json-table", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    let (mut columns, mut rows) = (None, None);
++    text.space();
++    text.expect("{")?;
++    loop {
++        text.space();
++        let name = text.quoted()?;
++        text.space();
++        text.expect(":")?;
++        text.space();
++        match name.as_str() {
++            "columns" if columns.is_none() => columns = Some(json::list(&mut text, json::quoted)?),
++            "rows" if rows.is_none() => rows = Some(json::list(&mut text, |text| json::list(text, json::value))?),
++            _ => return no(format!("`{name}` is there twice, or should not be there")),
++        }
++        text.space();
++        if text.eat("}") {
++            break;
++        }
++        text.expect(",")?;
++    }
++    text.space();
++    text.end()?;
++    match (columns, rows) {
++        (Some(columns), Some(rows)) => Table::new(columns, rows),
++        _ => no("`columns` or `rows` is missing"),
++    }
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let rows: Vec<String> = table.rows().iter().map(|row| list(row)).collect();
++    Ok(format!("{{\"columns\": {}, \"rows\": [{}]}}\n", list(table.columns()), rows.join(", ")))
+ }
+diff --git a/src/formats/latex.rs b/src/formats/latex.rs
+index 8112a14..17f542a 100644
+--- a/src/formats/latex.rs
++++ b/src/formats/latex.rs
+@@ -1,13 +1,70 @@
+ //! `formats/latex.md`
+ 
++use crate::text::{Scanner, all_rows, is_simple, lines, no, only, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "latex", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const COMMANDS: [(char, &str); 3] =
++    [('\\', "\\textbackslash{}"), ('~', "\\textasciitilde{}"), ('^', "\\textasciicircum{}")];
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines: Vec<&str> = lines(text)?.into_iter().map(|line| line.trim_matches(' ')).collect();
++    let lines: Vec<&str> = lines.into_iter().filter(|line| !line.is_empty()).collect();
++    let [first, lines @ .., "\\end{tabular}"] = lines.as_slice() else { return no("the tabular has no end") };
++    let kinds = first.strip_prefix("\\begin{tabular}{").and_then(|rest| rest.strip_suffix('}'));
++    let Some(kinds) = kinds.filter(|kinds| kinds.chars().all(|one| "lcr".contains(one))) else {
++        return no(format!("`{first}` does not begin a tabular"));
++    };
++    let mut rows = Vec::new();
++    for line in lines.iter().filter(|line| **line != "\\hline") {
++        let Some(row) = line.strip_suffix("\\\\") else { return no(format!("`{line}` has no `\\\\` at its end")) };
++        rows.push(values(row)?);
++    }
++    if rows.first().is_some_and(|names| names.len() != kinds.len()) {
++        return no("the first line has another number of columns");
++    }
++    with_names(rows)
++}
++
++fn values(line: &str) -> Result<Vec<String>, Problem> {
++    let mut line = Scanner(line);
++    let mut values = vec![String::new()];
++    while !line.0.is_empty() {
++        let command = COMMANDS.iter().find(|(_, command)| line.eat(command));
++        let one = match command {
++            Some((one, _)) => *one,
++            None => match line.take() {
++                Some('&') => {
++                    values.push(String::new());
++                    continue;
++                }
++                Some('\\') => match line.take() {
++                    Some(one) if "&%$#_{}".contains(one) => one,
++                    _ => return no("there is a command that is not of a table"),
++                },
++                Some(one) if !"%$#_{}~^".contains(one) => one,
++                other => return no(format!("{other:?} wants a backslash")),
++            },
++        };
++        values.last_mut().expect("there is always one").push(one);
++    }
++    Ok(values.iter().map(|value| value.trim_matches(' ').to_owned()).collect())
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, is_simple)?;
++    let one = |one: char| match COMMANDS.iter().find(|(known, _)| *known == one) {
++        Some((_, command)) => command.to_string(),
++        None if "&%$#_{}".contains(one) => format!("\\{one}"),
++        None => one.to_string(),
++    };
++    let line = |row: &[String]| {
++        let values: Vec<String> = row.iter().map(|value| value.chars().map(one).collect()).collect();
++        values.join(" & ") + " \\\\\n"
++    };
++    let mut lines: Vec<String> = all_rows(table).map(line).collect();
++    lines.insert(1, "\\hline\n".to_owned());
++    let kinds = "l".repeat(table.columns().len());
++    Ok(format!("\\begin{{tabular}}{{{kinds}}}\n{}\\end{{tabular}}\n", lines.concat()))
+ }
+diff --git a/src/formats/logfmt.rs b/src/formats/logfmt.rs
+index 61f8b85..101d2aa 100644
+--- a/src/formats/logfmt.rs
++++ b/src/formats/logfmt.rs
+@@ -1,13 +1,39 @@
+ //! `formats/logfmt.md`
+ 
++use crate::text::{Scanner, by_name, lines, named, no, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "logfmt", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows = Vec::new();
++    for line in lines(text)? {
++        let mut line = Scanner(line.trim_matches(' '));
++        let mut row = Vec::new();
++        while !line.0.is_empty() {
++            let name = line.while_is(|one| !" \"=".contains(one)).to_owned();
++            line.expect("=")?;
++            let is_quoted = line.peek() == Some('"');
++            let value = if is_quoted { line.quoted()? } else { line.while_is(|one| !" \"=".contains(one)).to_owned() };
++            row.push((name, value));
++            if !line.0.is_empty() {
++                line.expect(" ")?;
++                line.while_is(|one| one == ' ');
++            }
++        }
++        rows.push(row);
++    }
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    if let Some(name) = table.columns().iter().find(|name| name.contains([' ', '"', '='])) {
++        return no(format!("there is no place for a name like `{name}`"));
++    }
++    let value =
++        |text: &str| if text.contains([' ', '"', '=', '\\', '\t', '\n']) { quote(text) } else { text.to_owned() };
++    let row = |row: Vec<(&str, &str)>| {
++        row.iter().map(|(name, text)| format!("{name}={}", value(text))).collect::<Vec<_>>().join(" ") + "\n"
++    };
++    Ok(named(table)?.into_iter().map(row).collect())
+ }
+diff --git a/src/formats/markdown.rs b/src/formats/markdown.rs
+index 69ec8d2..f9757a2 100644
+--- a/src/formats/markdown.rs
++++ b/src/formats/markdown.rs
+@@ -1,13 +1,50 @@
+ //! `formats/markdown.md`
+ 
++use crate::text::{all_rows, is_simple, lines, no, only, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "markdown", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows = lines(text)?.into_iter().map(values).collect::<Result<Vec<_>, _>>()?;
++    if rows.len() < 2 {
++        return no("there is no line under the names");
++    }
++    let rule = rows.remove(1);
++    let is_rule = |cell: &String| {
++        let cell = cell.strip_prefix(':').unwrap_or(cell);
++        let cell = cell.strip_suffix(':').unwrap_or(cell);
++        !cell.is_empty() && cell.bytes().all(|one| one == b'-')
++    };
++    if rule.len() != rows[0].len() || !rule.iter().all(is_rule) {
++        return no("the line under the names is not `|---|` for each column");
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn values(line: &str) -> Result<Vec<String>, Problem> {
++    let line = line.trim_matches(' ');
++    let Some(rest) = line.strip_prefix('|') else { return no(format!("`{line}` does not begin with a bar")) };
++    let mut values = vec![];
++    let mut value = String::new();
++    let mut chars = rest.chars().peekable();
++    while let Some(one) = chars.next() {
++        match one {
++            '|' => values.push(std::mem::take(&mut value).trim_matches(' ').to_owned()),
++            '\\' => value.push(chars.next_if(|next| "|\\".contains(*next)).unwrap_or('\\')),
++            one => value.push(one),
++        }
++    }
++    if value.is_empty() { Ok(values) } else { no(format!("`{line}` does not end with a bar")) }
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, is_simple)?;
++    let row = |row: &[String]| {
++        let values = row.iter().map(|value| value.replace('\\', "\\\\").replace('|', "\\|"));
++        format!("| {} |\n", values.collect::<Vec<_>>().join(" | "))
++    };
++    let mut rows: Vec<String> = all_rows(table).map(row).collect();
++    rows.insert(1, "|---".repeat(table.columns().len()) + "|\n");
++    Ok(rows.concat())
+ }
+diff --git a/src/formats/mediawiki.rs b/src/formats/mediawiki.rs
+index b4315fd..606736c 100644
+--- a/src/formats/mediawiki.rs
++++ b/src/formats/mediawiki.rs
+@@ -1,13 +1,37 @@
+ //! `formats/mediawiki.md`
+ 
++use crate::text::{is_simple, lines, no, only, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "mediawiki", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines: Vec<&str> = lines(text)?.into_iter().map(|line| line.trim_matches(' ')).collect();
++    let ["{|", lines @ .., "|}"] = lines.as_slice() else { return no("there is no `{|` or no `|}`") };
++    let mut rows: Vec<Vec<String>> = vec![Vec::new()];
++    for line in lines {
++        if line.starts_with("|-") {
++            if *line != "|-" {
++                return no(format!("there is something after `|-`: `{line}`"));
++            }
++            rows.push(Vec::new());
++            continue;
++        }
++        let mark = if rows.len() == 1 { '!' } else { '|' };
++        let Some(values) = line.strip_prefix(mark) else { return no(format!("`{line}` does not begin with `{mark}`")) };
++        for value in values.split(if mark == '!' { "!!" } else { "||" }) {
++            if value.contains(['|', '!']) {
++                return no(format!("there is a bar or a `!` in `{value}`"));
++            }
++            rows.last_mut().expect("there is always one").push(value.trim_matches(' ').to_owned());
++        }
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, |text| is_simple(text) && !text.contains(['|', '!']))?;
++    let rows = table.rows().iter().map(|row| format!("|-\n| {}\n", row.join(" || "))).collect::<String>();
++    // The last value can be empty, and its space stays.
++    Ok(format!("{{|\n! {}\n{rows}|}}\n", table.columns().join(" !! ")))
+ }
+diff --git a/src/formats/ndjson.rs b/src/formats/ndjson.rs
+index 79c22a6..2d18c37 100644
+--- a/src/formats/ndjson.rs
++++ b/src/formats/ndjson.rs
+@@ -1,13 +1,20 @@
+ //! `formats/ndjson.md`
+ 
++use crate::json;
++use crate::text::{by_name, lines, named, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "ndjson", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let rows = lines(text)?.into_iter().filter(|line| !line.trim().is_empty());
++    by_name(rows.map(|line| json::whole(line, |text| json::object(text, json::value))).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: Vec<(&str, &str)>| {
++        let fields = row.iter().map(|(name, value)| format!("{}:{}", quote(name), quote(value)));
++        format!("{{{}}}\n", fields.collect::<Vec<_>>().join(","))
++    };
++    Ok(named(table)?.into_iter().map(row).collect())
+ }
+diff --git a/src/formats/netstring.rs b/src/formats/netstring.rs
+index 882b84c..ee61c36 100644
+--- a/src/formats/netstring.rs
++++ b/src/formats/netstring.rs
+@@ -1,13 +1,49 @@
+ //! `formats/netstring.md`
+ 
++use crate::text::{all_rows, no, number, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "netstring", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows = Vec::new();
++    let mut rest = text;
++    while !rest.is_empty() {
++        let (mut row, after) = netstring(rest)?;
++        let mut values = Vec::new();
++        while !row.is_empty() {
++            let (value, more) = netstring(row)?;
++            values.push(value.to_owned());
++            row = more;
++        }
++        rows.push(values);
++        rest = match after.strip_prefix('\n') {
++            Some(rest) => rest,
++            None if after.is_empty() => after,
++            None => return no("a row does not end with its line"),
++        };
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// The first one, and what comes after it.
++fn netstring(text: &str) -> Result<(&str, &str), Problem> {
++    let (value, rest) = counted(text)?;
++    match rest.strip_prefix(',') {
++        Some(rest) => Ok((value, rest)),
++        None => no("a text is not as long as it says"),
++    }
++}
++
++/// A number of bytes, `:` and so many, and what comes after them.
++pub fn counted(text: &str) -> Result<(&str, &str), Problem> {
++    let Some((bytes, rest)) = text.split_once(':') else { return no("there is no `:`") };
++    let end = rest.char_indices().map(|(at, _)| at).chain([rest.len()]).nth(number(bytes)?);
++    end.map(|end| rest.split_at(end)).ok_or_else(|| Problem::new("a text is not as long as it says"))
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let netstring = |text: &str| format!("{}:{text},", text.chars().count());
++    let row = |row: &[String]| netstring(&row.iter().map(|value| netstring(value)).collect::<String>()) + "\n";
++    Ok(all_rows(table).map(row).collect())
+ }
+diff --git a/src/formats/org.rs b/src/formats/org.rs
+index 1d4a46e..1e1a5a7 100644
+--- a/src/formats/org.rs
++++ b/src/formats/org.rs
+@@ -1,13 +1,33 @@
+ //! `formats/org.md`
+ 
++use crate::text::{all_rows, is_simple, lines, no, only, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "org", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const BAR: &str = "\\vert{}";
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows = Vec::new();
++    for line in lines(text)? {
++        let line = line.trim_matches(' ');
++        if line.starts_with("|-") {
++            continue;
++        }
++        let Some(values) = line.strip_prefix('|').and_then(|line| line.strip_suffix('|')) else {
++            return no(format!("`{line}` is not between bars"));
++        };
++        rows.push(values.split('|').map(|value| value.trim_matches(' ').replace(BAR, "|")).collect());
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, |text| is_simple(text) && !text.contains(BAR))?;
++    let row = |row: &[String]| {
++        format!("| {} |\n", row.iter().map(|value| value.replace('|', BAR)).collect::<Vec<_>>().join(" | "))
++    };
++    let mut rows: Vec<String> = all_rows(table).map(row).collect();
++    rows.insert(1, format!("|{}|\n", vec!["---"; table.columns().len()].join("+")));
++    Ok(rows.concat())
+ }
+diff --git a/src/formats/properties.rs b/src/formats/properties.rs
+index ab3dd2a..8d0659a 100644
+--- a/src/formats/properties.rs
++++ b/src/formats/properties.rs
+@@ -1,13 +1,42 @@
+ //! `formats/properties.md`
+ 
++use crate::text::{Named, by_name, escape, lines, named, no, number, unescape};
+ use crate::{Format, Problem, Table};
++use std::collections::BTreeMap;
+ 
+ pub const FORMAT: Format = Format { name: "properties", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: BTreeMap<usize, Named> = BTreeMap::new();
++    let plain = |text: &str| unescape(text, |one| "=:# ".contains(one).then_some(one));
++    for line in lines(text)? {
++        if line.is_empty() || line.starts_with('#') {
++            continue;
++        }
++        let Some((row, field)) = line.split_once('.') else { return no(format!("`{line}` has no number")) };
++        let mut is_escaped = false;
++        let end = field.find(|one| {
++            let is_end = one == '=' && !is_escaped;
++            is_escaped = one == '\\' && !is_escaped;
++            is_end
++        });
++        let Some(end) = end else { return no(format!("`{line}` has no `=`")) };
++        rows.entry(number(row)?).or_default().push((plain(&field[..end])?, plain(&field[end + 1..])?));
++    }
++    if rows.keys().zip(1..).any(|(number, expected)| *number != expected) {
++        return no("the numbers of the rows are not 1, 2, 3...");
++    }
++    by_name(rows.into_values().collect())
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut text = String::new();
++    for (at, row) in named(table)?.into_iter().enumerate() {
++        for (name, value) in row {
++            let name = escape(name).replace('=', "\\=").replace(':', "\\:").replace(' ', "\\ ");
++            let space = if value.starts_with(' ') { "\\" } else { "" };
++            text += &format!("{}.{name}={space}{}\n", at + 1, escape(value));
++        }
++    }
++    Ok(text)
+ }
+diff --git a/src/formats/python.rs b/src/formats/python.rs
+index ad5f893..558b1f1 100644
+--- a/src/formats/python.rs
++++ b/src/formats/python.rs
+@@ -1,13 +1,72 @@
+ //! `formats/python.md`
+ 
++use crate::text::{Scanner, all_rows, escape, no, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "python", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    text.space();
++    let (rows, _) = items(&mut text, "[", "]", |text| {
++        let (row, has_comma) = items(text, "(", ")", string)?;
++        if row.len() == 1 && !has_comma { no("a tuple of one wants a comma") } else { Ok(row) }
++    })?;
++    text.space();
++    text.end()?;
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// And whether there is a comma after the last one.
++fn items<T>(
++    text: &mut Scanner,
++    open: &str,
++    close: &str,
++    item: impl Fn(&mut Scanner) -> Result<T, Problem>,
++) -> Result<(Vec<T>, bool), Problem> {
++    text.expect(open)?;
++    let mut items = Vec::new();
++    let mut has_comma = false;
++    loop {
++        text.space();
++        if text.eat(close) {
++            return Ok((items, has_comma));
++        }
++        if !items.is_empty() && !has_comma {
++            return no("a comma is missing");
++        }
++        items.push(item(text)?);
++        text.space();
++        has_comma = text.eat(",");
++    }
++}
++
++fn string(text: &mut Scanner) -> Result<String, Problem> {
++    let Some(quote @ ('\'' | '"')) = text.take() else { return no("there is something else than a text") };
++    let mut string = String::new();
++    loop {
++        string.push(match text.take() {
++            None | Some('\n' | '\t') => return no("a text has no end in its line"),
++            Some(one) if one == quote => return Ok(string),
++            Some('\\') => match text.take() {
++                Some('n') => '\n',
++                Some('t') => '\t',
++                Some(one @ ('\\' | '\'' | '"')) => one,
++                _ => return no("there is a backslash that means nothing"),
++            },
++            Some(one) => one,
++        });
++    }
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let string = |text: &String| match text.contains('\'') && !text.contains('"') {
++        true => format!("\"{}\"", escape(text)),
++        false => format!("'{}'", escape(text).replace('\'', "\\'")),
++    };
++    let tuple = |row: &[String]| {
++        let comma = if row.len() == 1 { "," } else { "" };
++        format!("    ({}{comma}),\n", row.iter().map(string).collect::<Vec<_>>().join(", "))
++    };
++    Ok(format!("[\n{}]\n", all_rows(table).map(tuple).collect::<String>()))
+ }
+diff --git a/src/formats/query.rs b/src/formats/query.rs
+index 88f7126..e713634 100644
+--- a/src/formats/query.rs
++++ b/src/formats/query.rs
+@@ -1,13 +1,51 @@
+ //! `formats/query.md`
+ 
++use crate::text::{by_name, lines, named, no};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "query", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let field = |field: &str| match field.split('=').collect::<Vec<_>>()[..] {
++        [name, value] => Ok((plain(name)?, plain(value)?)),
++        _ => no(format!("`{field}` is not a name and a value")),
++    };
++    let row = |line: &str| line.split('&').map(field).collect::<Result<_, _>>();
++    by_name(lines(text)?.into_iter().map(row).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn plain(text: &str) -> Result<String, Problem> {
++    let mut bytes = Vec::new();
++    let mut rest = text.as_bytes();
++    while let [one, after @ ..] = rest {
++        rest = after;
++        bytes.push(match one {
++            b' ' => return no("there is a space"),
++            b'+' => b' ',
++            b'%' => {
++                let digit = |at: usize| rest.get(at).and_then(|one| char::from(*one).to_digit(16));
++                let (Some(high), Some(low)) = (digit(0), digit(1)) else { return no("a `%` has no two digits") };
++                rest = &rest[2..];
++                (high * 16 + low) as u8
++            }
++            one => *one,
++        });
++    }
++    String::from_utf8(bytes).map_err(|_| Problem::new("these bytes are no text"))
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let coded = |text: &str| {
++        let byte = |one: u8| match one {
++            b' ' => "+".to_owned(),
++            b'-' | b'.' | b'_' | b'~' => char::from(one).to_string(),
++            one if one.is_ascii_alphanumeric() => char::from(one).to_string(),
++            one => format!("%{one:02X}"),
++        };
++        text.bytes().map(byte).collect::<String>()
++    };
++    let row = |row: Vec<(&str, &str)>| {
++        row.iter().map(|(name, value)| format!("{}={}", coded(name), coded(value))).collect::<Vec<_>>().join("&") + "\n"
++    };
++    Ok(named(table)?.into_iter().map(row).collect())
+ }
+diff --git a/src/formats/rst.rs b/src/formats/rst.rs
+index 53ef69a..de0f6ce 100644
+--- a/src/formats/rst.rs
++++ b/src/formats/rst.rs
+@@ -1,13 +1,48 @@
+ //! `formats/rst.md`
+ 
++use crate::text::{is_simple, lines, no, only, pad, widths, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "rst", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let lines: Vec<Vec<char>> = lines(text)?.iter().map(|line| line.chars().collect()).collect();
++    let bars: Vec<usize> = (0..lines[0].len()).filter(|at| lines[0][*at] == '+').collect();
++    if lines.len() < 3 || lines.len().is_multiple_of(2) || bars.len() < 2 {
++        return no("that is not a grid");
++    }
++    let mut rows = Vec::new();
++    for (at, line) in lines.iter().enumerate() {
++        if line.len() != lines[0].len() || line[0] != line[line.len() - 1] {
++            return no(format!("line {} is not as long as the first one", at + 1));
++        }
++        let cells = || bars.windows(2).map(|ends| &line[ends[0] + 1..ends[1]]);
++        let bar = if at % 2 == 0 { '+' } else { '|' };
++        if bars.iter().any(|at| line[*at] != bar) || line[0] != bar {
++            return no(format!("line {} has no `{bar}` where a column ends", at + 1));
++        }
++        if at % 2 == 1 {
++            rows.push(cells().map(|cell| cell.iter().collect::<String>().trim_matches(' ').to_owned()).collect());
++            continue;
++        }
++        let filling = if at == 2 { '=' } else { '-' };
++        if cells().any(|cell| cell.is_empty() || cell.iter().any(|one| *one != filling)) {
++            return no(format!("line {} is not a rule of `{filling}`", at + 1));
++        }
++    }
++    with_names(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    only(table, is_simple)?;
++    let widths = widths(table);
++    let rule = |filling: &str| {
++        format!("+{}\n", widths.iter().map(|width| filling.repeat(width + 2) + "+").collect::<String>())
++    };
++    let line = |row: &[String]| {
++        let cells = row.iter().zip(&widths).map(|(value, width)| format!(" {} |", pad(value, *width)));
++        format!("|{}\n", cells.collect::<String>())
++    };
++    let rows: String = table.rows().iter().map(|row| line(row) + &rule("-")).collect();
++    Ok(rule("-") + &line(table.columns()) + &rule("=") + &rows)
+ }
+diff --git a/src/formats/runs.rs b/src/formats/runs.rs
+index 1bc3cd2..8d28924 100644
+--- a/src/formats/runs.rs
++++ b/src/formats/runs.rs
+@@ -1,13 +1,44 @@
+ //! `formats/runs.md`
+ 
++use super::transposed::from_columns;
++use crate::text::{escape, lines, no, number, plain_tabs};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "runs", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const MOST: usize = 1_000_000;
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut columns = Vec::new();
++    let mut long = None;
++    for line in lines(text)? {
++        let mut runs = line.split('\t');
++        let mut column = vec![plain_tabs(runs.next().unwrap_or_default())?];
++        for run in runs {
++            let Some((many, value)) = run.split_once('*') else { return no(format!("`{run}` is not a run")) };
++            let many = number(many)?;
++            if many == 0 || many > MOST || column.len() + many > MOST + 1 {
++                return no("a run is empty, or there are too many rows");
++            }
++            column.resize(column.len() + many, plain_tabs(value)?);
++        }
++        // Before the next one takes as much memory.
++        if *long.get_or_insert(column.len()) != column.len() {
++            return no("some columns are longer than others");
++        }
++        columns.push(column);
++    }
++    from_columns(columns)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let mut text = String::new();
++    for (at, name) in table.columns().iter().enumerate() {
++        text += &escape(name);
++        for run in table.rows().chunk_by(|one, next| one[at] == next[at]) {
++            text += &format!("\t{}*{}", run.len(), escape(&run[0][at]));
++        }
++        text.push('\n');
++    }
++    Ok(text)
+ }
+diff --git a/src/formats/semicolon.rs b/src/formats/semicolon.rs
+index 522a796..c6b5121 100644
+--- a/src/formats/semicolon.rs
++++ b/src/formats/semicolon.rs
+@@ -1,13 +1,12 @@
+ //! `formats/semicolon.md`
+ 
++use super::csv;
++use crate::text::all_rows;
+ use crate::{Format, Problem, Table};
+ 
+-pub const FORMAT: Format = Format { name: "semicolon", read, write };
++pub const FORMAT: Format = Format { name: "semicolon", read: |text| csv::read(text, ';'), write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
+-}
+-
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let value = |text: &String| format!("\"{}\"", text.replace('"', "\"\""));
++    Ok(all_rows(table).map(|row| row.iter().map(value).collect::<Vec<_>>().join(";") + "\n").collect())
+ }
+diff --git a/src/formats/sexpr.rs b/src/formats/sexpr.rs
+index 718ffdf..8f09ab0 100644
+--- a/src/formats/sexpr.rs
++++ b/src/formats/sexpr.rs
+@@ -1,13 +1,53 @@
+ //! `formats/sexpr.md`
+ 
++use crate::text::{Scanner, no, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "sexpr", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    open(&mut text, "table")?;
++    open(&mut text, "columns")?;
++    let columns = rest(&mut text)?;
++    let mut rows = Vec::new();
++    loop {
++        text.lisp_space("");
++        if text.eat(")") {
++            break;
++        }
++        open(&mut text, "row")?;
++        rows.push(rest(&mut text)?);
++    }
++    text.lisp_space("");
++    text.end()?;
++    Table::new(columns, rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn open(text: &mut Scanner, name: &str) -> Result<(), Problem> {
++    text.lisp_space("");
++    text.expect("(")?;
++    text.lisp_space("");
++    if text.bare()? == name { Ok(()) } else { no(format!("there is no `{name}`")) }
++}
++
++/// The texts up to the end of the list.
++fn rest(text: &mut Scanner) -> Result<Vec<String>, Problem> {
++    let mut items = Vec::new();
++    loop {
++        text.lisp_space("");
++        if text.eat(")") {
++            return Ok(items);
++        }
++        items.push(if text.peek() == Some('"') { text.quoted()? } else { text.bare()?.to_owned() });
++    }
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let list = |name: &str, items: &[String]| {
++        let items: String = items.iter().map(|item| format!(" {}", quote(item))).collect();
++        format!("\n  ({name}{items})")
++    };
++    let rows: String = table.rows().iter().map(|row| list("row", row)).collect();
++    Ok(format!("(table{}{rows})\n", list("columns", table.columns())))
+ }
+diff --git a/src/formats/sql.rs b/src/formats/sql.rs
+index 838fa30..a334d66 100644
+--- a/src/formats/sql.rs
++++ b/src/formats/sql.rs
+@@ -1,13 +1,91 @@
+ //! `formats/sql.md`
+ 
++use crate::text::{Named, Scanner, by_name, named, no};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "sql", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    let mut rows: Vec<Named> = Vec::new();
++    text.space();
++    while !text.0.is_empty() {
++        word(&mut text, "INSERT")?;
++        word(&mut text, "INTO")?;
++        name(&mut text)?;
++        let names = list(&mut text, name)?;
++        word(&mut text, "VALUES")?;
++        loop {
++            let values = list(&mut text, value)?;
++            if values.len() != names.len() {
++                return no("there are more names than values, or fewer");
++            }
++            rows.push(names.iter().cloned().zip(values).collect());
++            text.space();
++            if !text.eat(",") {
++                break;
++            }
++        }
++        text.expect(";")?;
++        text.space();
++    }
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn word(text: &mut Scanner, expected: &str) -> Result<(), Problem> {
++    text.space();
++    let word = text.bare()?;
++    if word.eq_ignore_ascii_case(expected) { Ok(()) } else { no(format!("there is `{word}` and not `{expected}`")) }
++}
++
++fn list(text: &mut Scanner, item: fn(&mut Scanner) -> Result<String, Problem>) -> Result<Vec<String>, Problem> {
++    text.space();
++    text.expect("(")?;
++    let mut items = Vec::new();
++    loop {
++        items.push(item(text)?);
++        text.space();
++        if text.eat(")") {
++            return Ok(items);
++        }
++        text.expect(",")?;
++    }
++}
++
++fn name(text: &mut Scanner) -> Result<String, Problem> {
++    text.space();
++    if text.peek() == Some('"') { between(text, "\"") } else { text.bare().map(str::to_owned) }
++}
++
++fn value(text: &mut Scanner) -> Result<String, Problem> {
++    text.space();
++    if text.peek() == Some('\'') {
++        return between(text, "'");
++    }
++    let word = text.bare()?;
++    Ok(if word.eq_ignore_ascii_case("NULL") { String::new() } else { word.to_owned() })
++}
++
++/// A text where the quote of its ends is written twice.
++fn between(text: &mut Scanner, quote: &str) -> Result<String, Problem> {
++    text.expect(quote)?;
++    let mut whole = String::new();
++    loop {
++        let Some((some, rest)) = text.0.split_once(quote) else { return no("a quote has no end") };
++        whole += some;
++        text.0 = rest;
++        if !text.eat(quote) {
++            return Ok(whole);
++        }
++        whole += quote;
++    }
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let names: Vec<String> = table.columns().iter().map(|name| format!("\"{}\"", name.replace('"', "\"\""))).collect();
++    let row = |row: Vec<(&str, &str)>| {
++        let values: Vec<String> = row.iter().map(|(_, value)| format!("'{}'", value.replace('\'', "''"))).collect();
++        format!("INSERT INTO rows ({}) VALUES ({});\n", names.join(", "), values.join(", "))
++    };
++    Ok(named(table)?.into_iter().map(row).collect())
+ }
+diff --git a/src/formats/toml.rs b/src/formats/toml.rs
+index 9197cf3..0a5283f 100644
+--- a/src/formats/toml.rs
++++ b/src/formats/toml.rs
+@@ -1,13 +1,42 @@
+ //! `formats/toml.md`
+ 
++use crate::text::{Named, Scanner, by_name, is_bare, lines, named, no, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "toml", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn is_key(one: char) -> bool {
++    is_bare(one) && one != '+' && one != '.'
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: Vec<Named> = Vec::new();
++    for line in lines(text)? {
++        let mut line = Scanner(line.trim_matches([' ', '\t']));
++        if line.0.is_empty() || line.0.starts_with('#') {
++            continue;
++        }
++        if line.0 == "[[row]]" {
++            rows.push(Vec::new());
++            continue;
++        }
++        let Some(row) = rows.last_mut() else { return no("there is something before the first row") };
++        let name = if line.peek() == Some('"') { line.quoted()? } else { line.while_is(is_key).to_owned() };
++        line.space();
++        line.expect("=")?;
++        line.space();
++        let value = if line.peek() == Some('"') { line.quoted()? } else { line.bare()?.to_owned() };
++        line.end()?;
++        row.push((name, value));
++    }
++    by_name(rows)
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: Vec<(&str, &str)>| {
++        let key = |name: &str| if name.chars().all(is_key) { name.to_owned() } else { quote(name) };
++        let fields = row.iter().map(|(name, value)| format!("{} = {}\n", key(name), quote(value)));
++        format!("[[row]]\n{}", fields.collect::<String>())
++    };
++    Ok(named(table)?.into_iter().map(row).collect::<Vec<_>>().join("\n"))
+ }
+diff --git a/src/formats/transposed.rs b/src/formats/transposed.rs
+index b82ccd3..f977430 100644
+--- a/src/formats/transposed.rs
++++ b/src/formats/transposed.rs
+@@ -1,13 +1,32 @@
+ //! `formats/transposed.md`
+ 
++use crate::text::{escape, lines, no, plain_tabs};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "transposed", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let line = |line: &str| line.split('\t').map(plain_tabs).collect();
++    from_columns(lines(text)?.into_iter().map(line).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++/// Each one begins with its name.
++pub fn from_columns(columns: Vec<Vec<String>>) -> Result<Table, Problem> {
++    let long = columns.first().map_or(0, Vec::len);
++    if columns.iter().any(|column| column.len() != long) {
++        return no("some columns are longer than others");
++    }
++    let mut rows = vec![Vec::with_capacity(columns.len()); long];
++    for column in columns {
++        rows.iter_mut().zip(column).for_each(|(row, value)| row.push(value));
++    }
++    crate::text::with_names(rows)
++}
++
++fn write(table: &Table) -> Result<String, Problem> {
++    let column = |(at, name): (usize, &String)| {
++        let values = table.rows().iter().map(|row| &row[at]);
++        std::iter::once(name).chain(values).map(|value| escape(value)).collect::<Vec<_>>().join("\t") + "\n"
++    };
++    Ok(table.columns().iter().enumerate().map(column).collect())
+ }
+diff --git a/src/formats/tsv.rs b/src/formats/tsv.rs
+index 7240013..011c0de 100644
+--- a/src/formats/tsv.rs
++++ b/src/formats/tsv.rs
+@@ -1,13 +1,16 @@
+ //! `formats/tsv.md`
+ 
++use crate::text::{all_rows, escape, lines, plain_tabs, with_names};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "tsv", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let row = |line: &str| line.split('\t').map(plain_tabs).collect();
++    with_names(lines(text)?.into_iter().map(row).collect::<Result<_, _>>()?)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: &[String]| row.iter().map(|value| escape(value)).collect::<Vec<_>>().join("\t") + "\n";
++    Ok(all_rows(table).map(row).collect())
+ }
+diff --git a/src/formats/vertical.rs b/src/formats/vertical.rs
+index 7868519..027f438 100644
+--- a/src/formats/vertical.rs
++++ b/src/formats/vertical.rs
+@@ -1,13 +1,38 @@
+ //! `formats/vertical.md`
+ 
++use crate::text::{Named, by_name, escape, is_simple, lines, named, no, number, plain_tabs};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "vertical", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: Vec<Named> = Vec::new();
++    for line in lines(text)? {
++        if let Some(at) = line.strip_prefix("*** ").and_then(|line| line.strip_suffix(" ***")) {
++            if number(at)? != rows.len() + 1 {
++                return no(format!("row {at} is not the next one"));
++            }
++            rows.push(Vec::new());
++            continue;
++        }
++        let Some(row) = rows.last_mut() else { return no("there is something before the first row") };
++        let Some((name, value)) = line.split_once(": ") else { return no(format!("there is no `: ` in `{line}`")) };
++        row.push((name.trim_start_matches(' ').to_owned(), plain_tabs(value)?));
++    }
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    if let Some(name) = table.columns().iter().find(|name| !is_simple(name) || name.contains(':')) {
++        return no(format!("there is no place for a name like `{name}`"));
++    }
++    let width = table.columns().iter().map(|name| name.chars().count()).max().unwrap_or(0);
++    let mut text = String::new();
++    for (at, row) in named(table)?.into_iter().enumerate() {
++        text += &format!("*** {} ***\n", at + 1);
++        for (name, value) in row {
++            text += &format!("{name:>width$}: {}\n", escape(value));
++        }
++    }
++    Ok(text)
+ }
+diff --git a/src/formats/xml.rs b/src/formats/xml.rs
+index 1352fe0..b4ff624 100644
+--- a/src/formats/xml.rs
++++ b/src/formats/xml.rs
+@@ -1,13 +1,111 @@
+ //! `formats/xml.md`
+ 
++use crate::text::{Named, Scanner, by_name, named, no};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "xml", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++const KNOWN: [(&str, char); 5] = [("amp", '&'), ("lt", '<'), ("gt", '>'), ("quot", '"'), ("apos", '\'')];
++
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut text = Scanner(text);
++    if text.eat("<?xml ") {
++        let Some((_, rest)) = text.0.split_once("?>") else { return no("the first line has no end") };
++        text.0 = rest;
++    }
++    let mut rows: Vec<Named> = Vec::new();
++    between(&mut text)?;
++    tag(&mut text, "<table")?;
++    loop {
++        between(&mut text)?;
++        if text.0.starts_with("</") {
++            break;
++        }
++        tag(&mut text, "<row")?;
++        let mut row = Vec::new();
++        loop {
++            between(&mut text)?;
++            if text.0.starts_with("</") {
++                break;
++            }
++            row.push(cell(&mut text)?);
++        }
++        tag(&mut text, "</row")?;
++        rows.push(row);
++    }
++    tag(&mut text, "</table")?;
++    between(&mut text)?;
++    text.end()?;
++    by_name(rows)
++}
++
++/// Spaces and comments.
++fn between(text: &mut Scanner) -> Result<(), Problem> {
++    loop {
++        text.space();
++        if !text.eat("<!--") {
++            return Ok(());
++        }
++        let Some((_, rest)) = text.0.split_once("-->") else { return no("a comment has no end") };
++        text.0 = rest;
++    }
++}
++
++/// A tag without attributes. There can be spaces before its end.
++fn tag(text: &mut Scanner, begin: &str) -> Result<(), Problem> {
++    text.expect(begin)?;
++    text.space();
++    text.expect(">")
++}
++
++fn cell(text: &mut Scanner) -> Result<(String, String), Problem> {
++    text.expect("<cell")?;
++    if !text.0.starts_with([' ', '\t', '\r', '\n']) {
++        return no("there is something else than a cell");
++    }
++    text.space();
++    text.expect("name")?;
++    text.space();
++    text.expect("=")?;
++    text.space();
++    let Some(quote @ ('"' | '\'')) = text.take() else { return no("a name has no quotes") };
++    let name = until(text, quote)?;
++    text.space();
++    if text.eat("/>") {
++        return Ok((name, String::new()));
++    }
++    text.expect(">")?;
++    let value = until(text, '<')?;
++    tag(text, "/cell")?;
++    Ok((name, value))
++}
++
++/// The text up to this character, which is behind us then.
++fn until(text: &mut Scanner, end: char) -> Result<String, Problem> {
++    let mut value = String::new();
++    loop {
++        value.push(match text.take() {
++            Some(one) if one == end => return Ok(value),
++            Some('&') => text.entity(&KNOWN)?,
++            None | Some('<') => return no("a name or a value has no end"),
++            Some(one) => one,
++        });
++    }
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let coded = |text: &str| text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
++    let mut text = "<table>\n".to_owned();
++    for row in named(table)? {
++        text += "  <row>\n";
++        for (name, value) in row {
++            let name = coded(name).replace('"', "&quot;");
++            text += &match value {
++                "" => format!("    <cell name=\"{name}\"/>\n"),
++                value => format!("    <cell name=\"{name}\">{}</cell>\n", coded(value)),
++            };
++        }
++        text += "  </row>\n";
++    }
++    Ok(text + "</table>\n")
+ }
+diff --git a/src/formats/yaml.rs b/src/formats/yaml.rs
+index d319367..f3158a9 100644
+--- a/src/formats/yaml.rs
++++ b/src/formats/yaml.rs
+@@ -1,13 +1,45 @@
+ //! `formats/yaml.md`
+ 
++use crate::text::{Named, Scanner, by_name, lines, named, no, quote};
+ use crate::{Format, Problem, Table};
+ 
+ pub const FORMAT: Format = Format { name: "yaml", read, write };
+ 
+-fn read(_text: &str) -> Result<Table, Problem> {
+-    Err(Problem::new("not written yet"))
++fn read(text: &str) -> Result<Table, Problem> {
++    let mut rows: Vec<Named> = Vec::new();
++    for line in lines(text)? {
++        if line.trim().is_empty() || line.starts_with('#') {
++            continue;
++        }
++        let mut line = Scanner(line);
++        if line.eat("- ") {
++            rows.push(Vec::new());
++        } else {
++            line.expect("  ")?;
++        }
++        let Some(row) = rows.last_mut() else { return no("there is something before the first row") };
++        let name = if line.peek() == Some('"') { line.quoted()? } else { line.bare()?.to_owned() };
++        line.expect(":")?;
++        if !line.0.is_empty() {
++            line.expect(" ")?;
++        }
++        let value = if line.peek() == Some('"') {
++            let value = line.quoted()?;
++            line.space();
++            line.end()?;
++            value
++        } else {
++            line.0.trim_matches(' ').to_owned()
++        };
++        row.push((name, value));
++    }
++    by_name(rows)
+ }
+ 
+-fn write(_table: &Table) -> Result<String, Problem> {
+-    Err(Problem::new("not written yet"))
++fn write(table: &Table) -> Result<String, Problem> {
++    let row = |row: Vec<(&str, &str)>| {
++        let fields = row.iter().map(|(name, value)| format!("{}: {}\n", quote(name), quote(value)));
++        format!("- {}", fields.collect::<Vec<_>>().join("  "))
++    };
++    Ok(named(table)?.into_iter().map(row).collect())
+ }
+diff --git a/src/json.rs b/src/json.rs
+new file mode 100644
+index 0000000..ed136e3
+--- /dev/null
++++ b/src/json.rs
+@@ -0,0 +1,87 @@
++//! As much of JSON as tables need.
++
++use crate::Problem;
++use crate::text::{Scanner, no};
++
++/// A value that is not a list or an object, as text.
++pub fn value(text: &mut Scanner) -> Result<String, Problem> {
++    if text.peek() == Some('"') {
++        return text.quoted();
++    }
++    let word = text.while_is(|one| one.is_ascii_alphanumeric() || "+-.".contains(one));
++    match word {
++        "null" => Ok(String::new()),
++        "true" | "false" => Ok(word.to_owned()),
++        _ if is_number(word) => Ok(word.to_owned()),
++        _ => no(format!("there is no value at `{word}{}`", text.near())),
++    }
++}
++
++/// A text and nothing else.
++pub fn quoted(text: &mut Scanner) -> Result<String, Problem> {
++    text.quoted()
++}
++
++fn is_number(word: &str) -> bool {
++    let digits = |text: &str| !text.is_empty() && text.bytes().all(|one| one.is_ascii_digit());
++    let word = word.strip_prefix('-').unwrap_or(word);
++    let (word, power) = word.split_once(['e', 'E']).map_or((word, None), |(word, power)| (word, Some(power)));
++    let (whole, fraction) = word.split_once('.').map_or((word, None), |(whole, fraction)| (whole, Some(fraction)));
++    digits(whole)
++        && (whole == "0" || !whole.starts_with('0'))
++        && fraction.is_none_or(digits)
++        && power.is_none_or(|power| digits(power.strip_prefix(['+', '-']).unwrap_or(power)))
++}
++
++pub fn list<T>(
++    text: &mut Scanner,
++    mut item: impl FnMut(&mut Scanner) -> Result<T, Problem>,
++) -> Result<Vec<T>, Problem> {
++    between(text, "[", "]", &mut item)
++}
++
++pub fn object<T>(
++    text: &mut Scanner,
++    mut item: impl FnMut(&mut Scanner) -> Result<T, Problem>,
++) -> Result<Vec<(String, T)>, Problem> {
++    between(text, "{", "}", &mut |text| {
++        let name = text.quoted()?;
++        text.space();
++        text.expect(":")?;
++        text.space();
++        Ok((name, item(text)?))
++    })
++}
++
++fn between<T>(
++    text: &mut Scanner,
++    open: &str,
++    close: &str,
++    item: &mut impl FnMut(&mut Scanner) -> Result<T, Problem>,
++) -> Result<Vec<T>, Problem> {
++    text.expect(open)?;
++    text.space();
++    let mut items = Vec::new();
++    if text.eat(close) {
++        return Ok(items);
++    }
++    loop {
++        items.push(item(text)?);
++        text.space();
++        if text.eat(close) {
++            return Ok(items);
++        }
++        text.expect(",")?;
++        text.space();
++    }
++}
++
++/// The whole text is one of these.
++pub fn whole<T>(text: &str, item: impl FnOnce(&mut Scanner) -> Result<T, Problem>) -> Result<T, Problem> {
++    let mut text = Scanner(text);
++    text.space();
++    let item = item(&mut text)?;
++    text.space();
++    text.end()?;
++    Ok(item)
++}
+diff --git a/src/lib.rs b/src/lib.rs
+index 5e846ba..c0eeb6f 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2,7 +2,9 @@
+ #![forbid(unsafe_code)]
+ 
+ pub mod formats;
++mod json;
+ mod table;
++mod text;
+ 
+ pub use table::{Problem, Table};
+ 
+diff --git a/src/text.rs b/src/text.rs
+new file mode 100644
+index 0000000..81eceb1
+--- /dev/null
++++ b/src/text.rs
+@@ -0,0 +1,252 @@
++//! What several formats need.
++
++use crate::{Problem, Table};
++
++pub fn no<T>(what: impl Into<String>) -> Result<T, Problem> {
++    Err(Problem::new(what))
++}
++
++/// The lines of a text that has some.
++pub fn lines(text: &str) -> Result<Vec<&str>, Problem> {
++    if text.is_empty() {
++        return no("there is nothing");
++    }
++    let lines = text.strip_suffix('\n').unwrap_or(text).split('\n');
++    Ok(lines.map(|line| line.strip_suffix('\r').unwrap_or(line)).collect())
++}
++
++/// A table whose first row has the names.
++pub fn with_names(mut rows: Vec<Vec<String>>) -> Result<Table, Problem> {
++    if rows.is_empty() {
++        return no("there are no names of columns");
++    }
++    let columns = rows.remove(0);
++    Table::new(columns, rows)
++}
++
++/// All rows, the names first.
++pub fn all_rows(table: &Table) -> impl Iterator<Item = &[String]> {
++    std::iter::once(table.columns()).chain(table.rows().iter().map(Vec::as_slice))
++}
++
++/// A row that says the name of each value.
++pub type Named = Vec<(String, String)>;
++
++/// A table of rows by name.
++pub fn by_name(rows: Vec<Named>) -> Result<Table, Problem> {
++    let Some(first) = rows.first() else { return no("there are no rows") };
++    let columns: Vec<String> = first.iter().map(|(name, _)| name.clone()).collect();
++    let mut table = Vec::new();
++    for mut row in rows {
++        if row.len() != columns.len() {
++            return no(format!("row {} has other columns than the first one", table.len() + 1));
++        }
++        let mut values = Vec::new();
++        for column in &columns {
++            let Some(at) = row.iter().position(|(name, _)| name == column) else {
++                return no(format!("row {} has no `{column}`", table.len() + 1));
++            };
++            values.push(row.swap_remove(at).1);
++        }
++        table.push(values);
++    }
++    Table::new(columns, table)
++}
++
++/// The rows with their names, if there are any.
++pub fn named(table: &Table) -> Result<Vec<Vec<(&str, &str)>>, Problem> {
++    if table.rows().is_empty() {
++        return no("a table without rows would lose its columns");
++    }
++    let mut rows = Vec::new();
++    for row in table.rows() {
++        rows.push(table.columns().iter().map(String::as_str).zip(row.iter().map(String::as_str)).collect());
++    }
++    Ok(rows)
++}
++
++pub fn is_simple(text: &str) -> bool {
++    !text.contains(['\t', '\n']) && !text.starts_with(' ') && !text.ends_with(' ')
++}
++
++/// Whether the format has a place for all names and values.
++pub fn only(table: &Table, fits: impl Fn(&str) -> bool) -> Result<(), Problem> {
++    match all_rows(table).flatten().find(|text| !fits(text)) {
++        Some(text) => no(format!("there is no place for {text:?} in this format")),
++        None => Ok(()),
++    }
++}
++
++/// With tab escapes.
++pub fn escape(text: &str) -> String {
++    text.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t")
++}
++
++/// Without them, and without what else can come after a backslash here.
++pub fn unescape(text: &str, more: impl Fn(char) -> Option<char>) -> Result<String, Problem> {
++    let mut plain = String::new();
++    let mut chars = text.chars();
++    while let Some(one) = chars.next() {
++        plain.push(match one {
++            '\\' => match chars.next() {
++                Some('n') => '\n',
++                Some('t') => '\t',
++                Some('\\') => '\\',
++                Some(other) => more(other).ok_or_else(|| Problem::new(format!("what is `\\{other}`?")))?,
++                None => return no("there is a backslash at the end"),
++            },
++            one => one,
++        });
++    }
++    Ok(plain)
++}
++
++pub fn plain_tabs(text: &str) -> Result<String, Problem> {
++    unescape(text, |_| None)
++}
++
++/// As quoted text.
++pub fn quote(text: &str) -> String {
++    format!("\"{}\"", escape(text).replace('"', "\\\""))
++}
++
++pub fn is_bare(one: char) -> bool {
++    one.is_ascii_alphanumeric() || "_-+.".contains(one)
++}
++
++/// Digits without a 0 in front.
++pub fn number(text: &str) -> Result<usize, Problem> {
++    let is_number = !text.is_empty() && text.bytes().all(|one| one.is_ascii_digit());
++    match text.parse() {
++        Ok(number) if is_number && (text == "0" || !text.starts_with('0')) => Ok(number),
++        _ => no(format!("`{text}` is not a number")),
++    }
++}
++
++pub fn pad(text: &str, width: usize) -> String {
++    format!("{text:width$}")
++}
++
++pub fn widths(table: &Table) -> Vec<usize> {
++    let longest = |at: usize| all_rows(table).map(|row| row[at].chars().count()).max().unwrap_or(0);
++    (0..table.columns().len()).map(longest).collect()
++}
++
++/// Goes through a text from its beginning to its end.
++pub struct Scanner<'a>(pub &'a str);
++
++impl<'a> Scanner<'a> {
++    pub fn peek(&self) -> Option<char> {
++        self.0.chars().next()
++    }
++
++    pub fn take(&mut self) -> Option<char> {
++        let one = self.peek()?;
++        self.0 = &self.0[one.len_utf8()..];
++        Some(one)
++    }
++
++    /// Whether this came next. Then it is behind us.
++    pub fn eat(&mut self, what: &str) -> bool {
++        let rest = self.0.strip_prefix(what);
++        self.0 = rest.unwrap_or(self.0);
++        rest.is_some()
++    }
++
++    pub fn expect(&mut self, what: &str) -> Result<(), Problem> {
++        if self.eat(what) { Ok(()) } else { no(format!("`{what}` is missing before `{}`", self.near())) }
++    }
++
++    pub fn near(&self) -> String {
++        self.0.chars().take(20).collect()
++    }
++
++    pub fn while_is(&mut self, is: impl Fn(char) -> bool) -> &'a str {
++        let end = self.0.find(|one| !is(one)).unwrap_or(self.0.len());
++        let (some, rest) = self.0.split_at(end);
++        self.0 = rest;
++        some
++    }
++
++    pub fn space(&mut self) {
++        self.while_is(|one| " \t\r\n".contains(one));
++    }
++
++    /// Spaces, what else counts as one, and comments from a `;` to the end of the line.
++    pub fn lisp_space(&mut self, also: &str) {
++        loop {
++            self.while_is(|one| " \t\r\n".contains(one) || also.contains(one));
++            if !self.eat(";") {
++                return;
++            }
++            self.while_is(|one| one != '\n');
++        }
++    }
++
++    pub fn end(&self) -> Result<(), Problem> {
++        if self.0.is_empty() { Ok(()) } else { no(format!("there is something at the end: `{}`", self.near())) }
++    }
++
++    pub fn bare(&mut self) -> Result<&'a str, Problem> {
++        match self.while_is(is_bare) {
++            "" => no(format!("there is no value at `{}`", self.near())),
++            word => Ok(word),
++        }
++    }
++
++    pub fn quoted(&mut self) -> Result<String, Problem> {
++        self.expect("\"")?;
++        let mut text = String::new();
++        loop {
++            match self.take() {
++                Some('"') => return Ok(text),
++                Some('\\') => text.push(match self.take() {
++                    Some('n') => '\n',
++                    Some('t') => '\t',
++                    Some(one @ ('"' | '\\' | '/')) => one,
++                    Some('u') => self.unicode()?,
++                    _ => return no("there is a backslash that means nothing"),
++                }),
++                None | Some('\n' | '\t') => return no("a quoted text has no end in its line"),
++                Some(one) => text.push(one),
++            }
++        }
++    }
++
++    fn unicode(&mut self) -> Result<char, Problem> {
++        let first = self.four()?;
++        let whole = if (0xd800..0xdc00).contains(&first) && self.eat("\\u") {
++            let second = self.four()?;
++            if !(0xdc00..0xe000).contains(&second) {
++                return no("half a pair of surrogates");
++            }
++            0x10000 + ((first - 0xd800) << 10) + (second - 0xdc00)
++        } else {
++            first
++        };
++        char::from_u32(whole).ok_or_else(|| Problem::new("half a pair of surrogates"))
++    }
++
++    fn four(&mut self) -> Result<u32, Problem> {
++        let digits = self.0.get(..4).filter(|text| text.bytes().all(|one| one.is_ascii_hexdigit()));
++        let digits = digits.ok_or_else(|| Problem::new("`\\u` wants four digits"))?;
++        self.0 = &self.0[4..];
++        u32::from_str_radix(digits, 16).map_err(|why| Problem::new(why.to_string()))
++    }
++
++    /// What `&` begins, in HTML and XML, without the `&`.
++    pub fn entity(&mut self, names: &[(&str, char)]) -> Result<char, Problem> {
++        let strange = || Problem::new("there is a `&` that means nothing");
++        let (name, rest) = self.0.split_once(';').ok_or_else(strange)?;
++        self.0 = rest;
++        if let Some((_, one)) = names.iter().find(|(known, _)| *known == name) {
++            return Ok(*one);
++        }
++        let code = name.strip_prefix('#').ok_or_else(strange)?;
++        let (digits, base) = code.strip_prefix(['x', 'X']).map_or((code, 10), |digits| (digits, 16));
++        if !digits.chars().all(|one| one.is_digit(base)) {
++            return Err(strange());
++        }
++        u32::from_str_radix(digits, base).ok().and_then(char::from_u32).ok_or_else(strange)
++    }
++}
+diff --git a/tests/examples.rs b/tests/examples.rs
+new file mode 100644
+index 0000000..78a8ed8
+--- /dev/null
++++ b/tests/examples.rs
+@@ -0,0 +1,75 @@
++//! What the page of each format has as its example is what it writes, and what it reads.
++
++use reshape::{Format, Table, formats};
++
++fn table(rows: &[[&str; 3]]) -> Table {
++    let mut rows = rows.iter().map(|row| row.map(str::to_owned).to_vec());
++    Table::new(rows.next().unwrap(), rows.collect()).unwrap()
++}
++
++fn example(format: &Format, page: &str) {
++    let text = page.split("```\n").nth(1).unwrap();
++    let mut rows = vec![["name", "qty", "note"], ["pear", "3", "ripe, soft"], ["fig", "", "say \"hi\""]];
++    if page.contains("has a third row") {
++        rows.push(["fig", "", "ripe"]);
++    }
++    let text = match format.name {
++        "ascii" => text.trim_end().replace('␟', "\u{1f}").replace('␞', "\u{1e}"),
++        _ => text.to_owned(),
++    };
++    assert_eq!((format.write)(&table(&rows)).unwrap(), text);
++    assert_eq!((format.read)(&text).unwrap(), table(&rows));
++    assert!((format.read)("").is_err());
++}
++
++macro_rules! examples {
++    ($($name:ident $page:literal)*) => {
++        $(#[test]
++        fn $name() {
++            example(&formats::$name::FORMAT, include_str!(concat!("../formats/", $page, ".md")));
++        })*
++    };
++}
++
++examples! {
++    ascii "ascii"
++    asciidoc "asciidoc"
++    base64 "base64"
++    bencode "bencode"
++    blocks "blocks"
++    box_drawing "box-drawing"
++    csv "csv"
++    dictionary "dictionary"
++    ditto "ditto"
++    dokuwiki "dokuwiki"
++    edn "edn"
++    fixed "fixed"
++    html "html"
++    ini "ini"
++    jira "jira"
++    json_columns "json-columns"
++    json_objects "json-objects"
++    json_rows "json-rows"
++    json_table "json-table"
++    latex "latex"
++    logfmt "logfmt"
++    markdown "markdown"
++    mediawiki "mediawiki"
++    ndjson "ndjson"
++    netstring "netstring"
++    org "org"
++    properties "properties"
++    python "python"
++    query "query"
++    rst "rst"
++    runs "runs"
++    semicolon "semicolon"
++    sexpr "sexpr"
++    sql "sql"
++    toml "toml"
++    transposed "transposed"
++    tsv "tsv"
++    vertical "vertical"
++    xml "xml"
++    yaml "yaml"
++}

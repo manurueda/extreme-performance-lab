@@ -1,0 +1,5 @@
+<table>
+  <tr><th>name</th><th>qty</th><th>note</th></tr>
+  <tr><td>pear</td><td>3</td><td>ripe, soft</td></tr>
+  <tr><td>fig</td><td></td><td>say "hi"</td></tr>
+</table>

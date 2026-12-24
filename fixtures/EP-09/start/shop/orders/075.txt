@@ -1,0 +1,8 @@
+for: Tomas Santos
+street: Mill Lane 51
+postcode: 63646
+copies: 1
+text:
+You are invited to the summer party of the choir.
+On the 22 of August, from 15 o'clock.
+Please tell Tomas Santos whether you come.

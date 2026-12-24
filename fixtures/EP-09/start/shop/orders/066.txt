@@ -1,0 +1,8 @@
+for: Dario Ferrari
+street: Harbour Street 68
+postcode: 76903
+copies: 500
+text:
+You are invited to the opening of our bakery.
+On the 20 of September, from 19 o'clock.
+Please tell Dario Ferrari whether you come.

@@ -1,0 +1,8 @@
+for: Ravi Novak
+street: Upper Meadow 77
+postcode: 54698
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 9 of September, from 11 o'clock.
+Please tell Ravi Novak whether you come.

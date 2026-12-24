@@ -1,0 +1,226 @@
+id = "EP-10"
+title = "Forty formats for a converter, each one independent and with its own check"
+size = "large"
+split = "development"
+reference = "reference.patch"
+timeout_s = 14400
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "what is shared"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "shared"]
+hidden = "hidden"
+
+[[check]]
+name = "ascii"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "ascii"]
+hidden = "hidden"
+
+[[check]]
+name = "asciidoc"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "asciidoc"]
+hidden = "hidden"
+
+[[check]]
+name = "base64"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "base64"]
+hidden = "hidden"
+
+[[check]]
+name = "bencode"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "bencode"]
+hidden = "hidden"
+
+[[check]]
+name = "blocks"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "blocks"]
+hidden = "hidden"
+
+[[check]]
+name = "box-drawing"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "box_drawing"]
+hidden = "hidden"
+
+[[check]]
+name = "csv"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "csv"]
+hidden = "hidden"
+
+[[check]]
+name = "dictionary"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "dictionary"]
+hidden = "hidden"
+
+[[check]]
+name = "ditto"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "ditto"]
+hidden = "hidden"
+
+[[check]]
+name = "dokuwiki"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "dokuwiki"]
+hidden = "hidden"
+
+[[check]]
+name = "edn"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "edn"]
+hidden = "hidden"
+
+[[check]]
+name = "fixed"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "fixed"]
+hidden = "hidden"
+
+[[check]]
+name = "html"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "html"]
+hidden = "hidden"
+
+[[check]]
+name = "ini"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "ini"]
+hidden = "hidden"
+
+[[check]]
+name = "jira"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "jira"]
+hidden = "hidden"
+
+[[check]]
+name = "json-columns"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "json_columns"]
+hidden = "hidden"
+
+[[check]]
+name = "json-objects"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "json_objects"]
+hidden = "hidden"
+
+[[check]]
+name = "json-rows"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "json_rows"]
+hidden = "hidden"
+
+[[check]]
+name = "json-table"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "json_table"]
+hidden = "hidden"
+
+[[check]]
+name = "latex"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "latex"]
+hidden = "hidden"
+
+[[check]]
+name = "logfmt"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "logfmt"]
+hidden = "hidden"
+
+[[check]]
+name = "markdown"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "markdown"]
+hidden = "hidden"
+
+[[check]]
+name = "mediawiki"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "mediawiki"]
+hidden = "hidden"
+
+[[check]]
+name = "ndjson"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "ndjson"]
+hidden = "hidden"
+
+[[check]]
+name = "netstring"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "netstring"]
+hidden = "hidden"
+
+[[check]]
+name = "org"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "org"]
+hidden = "hidden"
+
+[[check]]
+name = "properties"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "properties"]
+hidden = "hidden"
+
+[[check]]
+name = "python"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "python"]
+hidden = "hidden"
+
+[[check]]
+name = "query"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "query"]
+hidden = "hidden"
+
+[[check]]
+name = "rst"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "rst"]
+hidden = "hidden"
+
+[[check]]
+name = "runs"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "runs"]
+hidden = "hidden"
+
+[[check]]
+name = "semicolon"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "semicolon"]
+hidden = "hidden"
+
+[[check]]
+name = "sexpr"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "sexpr"]
+hidden = "hidden"
+
+[[check]]
+name = "sql"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "sql"]
+hidden = "hidden"
+
+[[check]]
+name = "toml"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "toml"]
+hidden = "hidden"
+
+[[check]]
+name = "transposed"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "transposed"]
+hidden = "hidden"
+
+[[check]]
+name = "tsv"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "tsv"]
+hidden = "hidden"
+
+[[check]]
+name = "vertical"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "vertical"]
+hidden = "hidden"
+
+[[check]]
+name = "xml"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "xml"]
+hidden = "hidden"
+
+[[check]]
+name = "yaml"
+command = ["cargo", "test", "--offline", "--quiet", "--manifest-path", "checks/Cargo.toml", "--test", "jobs", "--", "--exact", "yaml"]
+hidden = "hidden"
+
+[[check]]
+name = "its own tests"
+command = ["cargo", "test", "--offline"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"

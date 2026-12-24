@@ -1,0 +1,8 @@
+for: Bruno Okoye
+street: Station Square 40
+postcode: 31063
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 28 of September, from 12 o'clock.
+Please tell Bruno Okoye whether you come.

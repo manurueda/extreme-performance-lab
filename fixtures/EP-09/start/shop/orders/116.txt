@@ -1,0 +1,8 @@
+for: Jana Ferrari
+street: Upper Meadow 87
+postcode: 13916
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 4 of June, from 10 o'clock.
+Please tell Jana Ferrari whether you come.

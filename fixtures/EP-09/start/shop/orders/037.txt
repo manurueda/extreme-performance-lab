@@ -1,0 +1,8 @@
+for: Petra Novak
+street: Harbour Street 50
+postcode: 50892
+copies: 0
+text:
+You are invited to the farewell of our teacher.
+On the 14 of September, from 14 o'clock.
+Please tell Petra Novak whether you come.

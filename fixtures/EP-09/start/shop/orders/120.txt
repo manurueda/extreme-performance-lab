@@ -1,0 +1,8 @@
+for: Ulla Novak
+street: Mill Lane 45
+postcode: 51848
+copies: 150
+text:
+You are invited to the summer party of the choir.
+On the 8 of September, from 16 o'clock.
+Please tell Ulla Novak whether you come.

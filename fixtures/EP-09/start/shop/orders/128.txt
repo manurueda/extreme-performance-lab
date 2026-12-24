@@ -1,0 +1,8 @@
+for: Tomas Kowalski
+street: Mill Lane 38
+postcode: 57742
+copies: 1
+text:
+You are invited to the opening of our bakery.
+On the 7 of July, from 16 o'clock.
+Please tell Tomas Kowalski whether you come.

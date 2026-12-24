@@ -1,0 +1,8 @@
+for: Nora Winter
+street: Harbour Street 87
+postcode: 79536
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 12 of May, from 15 o'clock.
+Please tell Nora Winter whether you come.

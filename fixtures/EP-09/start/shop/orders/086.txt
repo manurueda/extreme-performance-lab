@@ -1,0 +1,8 @@
+for: Petra Lund
+street: Mill Lane 5
+postcode: 74503
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 16 of July, from 10 o'clock.
+Please tell Petra Lund whether you come.

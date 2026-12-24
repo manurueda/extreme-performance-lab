@@ -1,0 +1,8 @@
+for: Ivo Berg
+street: Mill Lane 89
+postcode: 48281
+copies: 500
+text:
+You are invited to the farewell of our teacher.
+On the 9 of May, from 12 o'clock.
+Please tell Ivo Berg whether you come.

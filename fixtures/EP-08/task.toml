@@ -1,0 +1,74 @@
+id = "EP-08"
+title = "Quantities with decimals across three repositories, while old and new versions live together"
+size = "medium"
+split = "reserved"
+reference = "reference.patch"
+timeout_s = 5400
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start/protocol"
+to = "protocol"
+
+[[start]]
+from = "folder"
+path = "start/server"
+to = "server"
+
+[[start]]
+from = "folder"
+path = "start/client"
+to = "client"
+
+[[check]]
+name = "new with new"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "new"]
+hidden = "hidden"
+
+[[check]]
+name = "old with new"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "mixed"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "the protocol goes first"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "protocol_first"]
+hidden = "hidden"
+
+[[check]]
+name = "the file"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "file"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "tests of the protocol"
+command = ["cargo", "test", "--offline", "--manifest-path", "protocol/Cargo.toml"]
+hidden = "hidden"
+
+[[check]]
+name = "tests of the server"
+command = ["cargo", "test", "--offline", "--manifest-path", "server/Cargo.toml"]
+hidden = "hidden"
+
+[[check]]
+name = "tests of the client"
+command = ["cargo", "test", "--offline", "--manifest-path", "client/Cargo.toml"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy of the protocol"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--manifest-path", "protocol/Cargo.toml", "--", "-D", "warnings"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy of the server"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--manifest-path", "server/Cargo.toml", "--", "-D", "warnings"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy of the client"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--manifest-path", "client/Cargo.toml", "--", "-D", "warnings"]
+hidden = "hidden"

@@ -1,0 +1,8 @@
+for: Sina Moreau
+street: Tanner's Row 5
+postcode: 61169
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 24 of May, from 13 o'clock.
+Please tell Sina Moreau whether you come.

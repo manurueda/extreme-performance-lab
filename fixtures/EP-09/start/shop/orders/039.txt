@@ -1,0 +1,8 @@
+for: Tomas Kowalski
+street: Station Square 43
+postcode: 48913
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 20 of May, from 15 o'clock.
+Please tell Tomas Kowalski whether you come.

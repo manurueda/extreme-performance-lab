@@ -1,0 +1,8 @@
+for: Ada Okoye
+street: Linden Road 37
+postcode: 57495
+copies: 80
+text:
+You are invited to forty years of the rowing club.
+On the 15 of September, from 10 o'clock.
+Please tell Ada Okoye whether you come.

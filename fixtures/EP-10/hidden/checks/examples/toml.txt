@@ -1,0 +1,9 @@
+[[row]]
+name = "pear"
+qty = "3"
+note = "ripe, soft"
+
+[[row]]
+name = "fig"
+qty = ""
+note = "say \"hi\""

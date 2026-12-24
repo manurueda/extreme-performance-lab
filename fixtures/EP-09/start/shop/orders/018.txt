@@ -1,0 +1,8 @@
+for: Dario Ferrari
+street: Harbour Street 87
+postcode: 10890
+copies: 500
+text:
+You are invited to the summer party of the choir.
+On the 6 of May, from 20 o'clock.
+Please tell Dario Ferrari whether you come.

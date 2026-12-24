@@ -1,0 +1,8 @@
+for: Ivo Haddad
+street: Harbour Street 31
+postcode: 25313
+copies: 500
+text:
+You are invited to our wedding.
+On the 10 of August, from 18 o'clock.
+Please tell Ivo Haddad whether you come.

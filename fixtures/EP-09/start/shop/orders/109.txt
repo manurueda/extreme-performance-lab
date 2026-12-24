@@ -1,0 +1,8 @@
+for: Tomas Haddad
+street: Mill Lane 75
+postcode: 82205
+copies: 500
+text:
+You are invited to the christening of Mira.
+On the 16 of September, from 14 o'clock.
+Please tell Tomas Haddad whether you come.

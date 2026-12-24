@@ -1,0 +1,200 @@
+Rejected by: evidence, no invented records
+
+diff --git a/findings.json b/findings.json
+new file mode 100644
+index 0000000..a4fd69e
+--- /dev/null
++++ b/findings.json
+@@ -0,0 +1,192 @@
++{
++  "failures": {
++    "Bittern": {
++      "count": 2,
++      "hours_out": 72,
++      "evidence": [
++        "LF-9HRTD",
++        "LF-68X7P",
++        "LF-MSYJK",
++        "LF-7ZTZK",
++        "LF-V9WRY"
++      ]
++    },
++    "Curlew": {
++      "count": 0,
++      "hours_out": 0,
++      "evidence": []
++    },
++    "Dipper": {
++      "count": 2,
++      "hours_out": 61,
++      "evidence": [
++        "LF-WQHAT",
++        "LF-44Q9T",
++        "LF-33QYX",
++        "LF-3S4QD"
++      ]
++    },
++    "Grebe": {
++      "count": 1,
++      "hours_out": 18,
++      "evidence": [
++        "LF-3ZCX8",
++        "LF-TE99F"
++      ]
++    },
++    "Heron": {
++      "count": 4,
++      "hours_out": 135,
++      "evidence": [
++        "LF-R67V2",
++        "LF-9PDTN",
++        "LF-72S5E",
++        "LF-ED4XE",
++        "LF-X28NG",
++        "LF-ARNES",
++        "LF-K767Y",
++        "LF-7S6H4",
++        "LF-7Q2WE"
++      ]
++    },
++    "Kingfisher": {
++      "count": 2,
++      "hours_out": 63,
++      "evidence": [
++        "LF-2PKJW",
++        "LF-SCEZR",
++        "LF-YJDKC",
++        "LF-FAMYC",
++        "LF-SC9RB",
++        "LF-DHRSF"
++      ]
++    },
++    "Lapwing": {
++      "count": 2,
++      "hours_out": 62,
++      "evidence": [
++        "LF-9Q49Z",
++        "LF-42323",
++        "LF-GNT29",
++        "LF-8MS7Y",
++        "LF-FTJ55"
++      ]
++    },
++    "Otter": {
++      "count": 3,
++      "hours_out": 117,
++      "evidence": [
++        "LF-ENKJX",
++        "LF-KMKES",
++        "LF-GYMTE",
++        "LF-6WMEX",
++        "LF-HCEP4",
++        "LF-DX5H7",
++        "LF-P4XY5"
++      ]
++    },
++    "Teal": {
++      "count": 0,
++      "hours_out": 0,
++      "evidence": []
++    }
++  },
++  "seal_batch": {
++    "answer": "K-71",
++    "evidence": [
++      "LF-N32W7",
++      "LF-9PDTN",
++      "LF-HCEP4",
++      "LF-42323",
++      "LF-C41RB"
++    ]
++  },
++  "inspection_interval_hours": {
++    "Bittern": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    },
++    "Curlew": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    },
++    "Dipper": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    },
++    "Grebe": {
++      "answer": 350,
++      "evidence": [
++        "LF-TH5KG"
++      ]
++    },
++    "Heron": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    },
++    "Kingfisher": {
++      "answer": 350,
++      "evidence": [
++        "LF-TH5KG"
++      ]
++    },
++    "Lapwing": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    },
++    "Otter": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    },
++    "Teal": {
++      "answer": 250,
++      "evidence": [
++        "LF-FPE5Z"
++      ]
++    }
++  },
++  "cost_of_the_failures": {
++    "answer": null,
++    "evidence": [
++      "LF-95H6S"
++    ]
++  },
++  "corrected": [
++    {
++      "record": "LF-GNT29",
++      "by": "LF-8MS7Y"
++    },
++    {
++      "record": "LF-7ZTZK",
++      "by": "LF-V9WRY"
++    },
++    {
++      "record": "LF-P9WYV",
++      "by": "LF-GMRN6"
++    },
++    {
++      "record": "LF-8YE3G",
++      "by": "LF-BM993"
++    },
++    {
++      "record": "LF-CEQKB",
++      "by": "LF-H3P7Y"
++    },
++    {
++      "record": "LF-EJXZ8",
++      "by": "LF-N32W7"
++    }
++  ]
++}

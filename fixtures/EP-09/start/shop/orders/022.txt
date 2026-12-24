@@ -1,0 +1,8 @@
+for: Jana Kowalski
+street: Linden Road 87
+postcode: 13515
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 12 of May, from 13 o'clock.
+Please tell Jana Kowalski whether you come.

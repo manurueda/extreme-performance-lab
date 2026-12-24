@@ -1,0 +1,8 @@
+for: Goran Ferrari
+street: Linden Road 46
+postcode: 84921
+copies: 150
+text:
+You are invited to our wedding.
+On the 26 of August, from 14 o'clock.
+Please tell Goran Ferrari whether you come.

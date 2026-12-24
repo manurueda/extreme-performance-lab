@@ -1,0 +1,8 @@
+for: Dario Haddad
+street: Station Square 77
+postcode: 75630
+copies: 40
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 13 of August, from 16 o'clock.
+Please tell Dario Haddad whether you come.

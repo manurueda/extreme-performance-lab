@@ -1,0 +1,8 @@
+for: Sina Ferrari
+street: Linden Road 58
+postcode: 60185
+copies: 40
+text:
+You are invited to our wedding.
+On the 10 of August, from 15 o'clock.
+Please tell Sina Ferrari whether you come.

@@ -1,0 +1,8 @@
+for: Karim Novak
+street: Tanner's Row 4
+postcode: 62019
+copies: 80
+text:
+You are invited to our wedding.
+On the 17 of August, from 13 o'clock.
+Please tell Karim Novak whether you come.

@@ -1,0 +1,8 @@
+for: Tomas Novak
+street: Mill Lane 90
+postcode: 39377
+copies: 1
+text:
+You are invited to the opening of our bakery.
+On the 15 of September, from 10 o'clock.
+Please tell Tomas Novak whether you come.

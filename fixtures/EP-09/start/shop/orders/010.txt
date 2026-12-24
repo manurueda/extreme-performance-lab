@@ -1,0 +1,8 @@
+for: Ivo Ferrari
+street: Upper Meadow 89
+postcode: 64077
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 16 of May, from 12 o'clock.
+Please tell Ivo Ferrari whether you come.

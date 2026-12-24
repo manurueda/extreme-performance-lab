@@ -1,0 +1,6 @@
+\begin{tabular}{lll}
+name & qty & note \\
+\hline
+pear & 3 & ripe, soft \\
+fig &  & say "hi" \\
+\end{tabular}

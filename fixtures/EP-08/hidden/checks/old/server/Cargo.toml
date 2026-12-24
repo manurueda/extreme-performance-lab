@@ -1,0 +1,16 @@
+# As it is in the beginning.
+[package]
+name = "stock-server"
+description = "Keeps how much there is of everything"
+version = "1.3.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "stockd"
+path = "src/main.rs"
+
+[dependencies]
+stock-protocol = { path = "../protocol" }

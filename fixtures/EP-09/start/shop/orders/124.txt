@@ -1,0 +1,8 @@
+for: Karim Berg
+street: Harbour Street 78
+postcode: 03563
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 27 of May, from 16 o'clock.
+Please tell Karim Berg whether you come.

@@ -1,0 +1,8 @@
+for: Sina Berg
+street: Upper Meadow 61
+postcode: 26866
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 3 of May, from 13 o'clock.
+Please tell Sina Berg whether you come.

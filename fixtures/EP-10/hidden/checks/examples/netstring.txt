@@ -1,0 +1,3 @@
+20:4:name,3:qty,4:note,,
+25:4:pear,1:3,10:ripe, soft,,
+20:3:fig,0:,8:say "hi",,

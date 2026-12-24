@@ -1,0 +1,8 @@
+for: Jana Moreau
+street: Mill Lane 38
+postcode: 76319
+copies: 40
+text:
+You are invited to the summer party of the choir.
+On the 17 of September, from 19 o'clock.
+Please tell Jana Moreau whether you come.

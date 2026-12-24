@@ -1,0 +1,2 @@
+INSERT INTO rows ("name", "qty", "note") VALUES ('pear', '3', 'ripe, soft');
+INSERT INTO rows ("name", "qty", "note") VALUES ('fig', '', 'say "hi"');

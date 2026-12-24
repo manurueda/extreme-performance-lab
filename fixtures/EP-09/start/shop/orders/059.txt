@@ -1,0 +1,8 @@
+for: Ada Ferrari
+street: Tanner's Row 62
+postcode: 89239
+copies: 12
+text:
+You are invited to the christening of Mira.
+On the 26 of May, from 10 o'clock.
+Please tell Ada Ferrari whether you come.

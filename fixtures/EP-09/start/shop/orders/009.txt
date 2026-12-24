@@ -1,0 +1,8 @@
+for: Ada Winter
+street: Mill Lane 64
+postcode: 4021
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 12 of August, from 11 o'clock.
+Please tell Ada Winter whether you come.

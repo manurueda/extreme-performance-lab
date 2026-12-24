@@ -1,0 +1,8 @@
+for: Nora Moreau
+street: Tanner's Row 28
+postcode: 77465
+copies: 80
+text:
+You are invited to forty years of the rowing club.
+On the 6 of June, from 16 o'clock.
+Please tell Nora Moreau whether you come.

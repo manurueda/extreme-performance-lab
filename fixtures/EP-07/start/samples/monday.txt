@@ -1,0 +1,8 @@
+# resource start end load label
+1 540 600 1200 Weekly planning
+1 570 630 300 Interview
+2 480 720 2500 Laser cutter
+1 660 690 300 weekly-planning
+2 720 780 2500 Laser  Cutter
+3 600 615 50 Phone call
+1 690 750 300 Demo

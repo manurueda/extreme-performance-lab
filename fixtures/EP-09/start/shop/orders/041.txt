@@ -1,0 +1,8 @@
+for: Jana Haddad
+street: Linden Road 12
+postcode: 86920
+copies: 25
+text:
+You are invited to forty years of the rowing club.
+On the 26 of June, from 12 o'clock.
+Please tell Jana Haddad whether you come.

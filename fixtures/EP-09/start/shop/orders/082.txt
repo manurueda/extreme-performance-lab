@@ -1,0 +1,8 @@
+for: Milo Novak
+street: Harbour Street 6
+postcode: 76662
+copies: 80
+text:
+You are invited to our wedding.
+On the 27 of September, from 19 o'clock.
+Please tell Milo Novak whether you come.

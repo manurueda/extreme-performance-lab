@@ -1,0 +1,8 @@
+for: Goran Haddad
+street: Linden Road 35
+postcode: 28751
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 26 of June, from 15 o'clock.
+Please tell Goran Haddad whether you come.

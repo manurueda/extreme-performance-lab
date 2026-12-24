@@ -1,0 +1,8 @@
+for: Ivo Novak
+street: Tanner's Row 85
+postcode: 53302
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 17 of May, from 20 o'clock.
+Please tell Ivo Novak whether you come.

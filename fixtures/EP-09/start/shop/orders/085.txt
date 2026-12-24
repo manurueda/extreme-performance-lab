@@ -1,0 +1,8 @@
+for: Ada Winter
+street: Tanner's Row 80
+postcode: 99016
+copies: 150
+text:
+You are invited to the summer party of the choir.
+On the 28 of August, from 18 o'clock.
+Please tell Ada Winter whether you come.

@@ -1,0 +1,8 @@
+for: Nora Santos
+street: Mill Lane 77
+postcode: 07147
+copies: 1
+text:
+You are invited to our wedding.
+On the 25 of August, from 14 o'clock.
+Please tell Nora Santos whether you come.

@@ -1,0 +1,8 @@
+for: Tomas Lund
+street: Mill Lane 34
+postcode: 54895
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 23 of July, from 18 o'clock.
+Please tell Tomas Lund whether you come.

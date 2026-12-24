@@ -1,0 +1,8 @@
+for: Hanna Moreau
+street: Mill Lane 36
+postcode: 59683
+copies: 12
+text:
+You are invited to our wedding.
+On the 14 of September, from 11 o'clock.
+Please tell Hanna Moreau whether you come.

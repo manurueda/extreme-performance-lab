@@ -1,0 +1,8 @@
+for: Dario Haddad
+street: Harbour Street 16
+postcode: 83801
+copies: 40
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 10 of September, from 15 o'clock.
+Please tell Dario Haddad whether you come.

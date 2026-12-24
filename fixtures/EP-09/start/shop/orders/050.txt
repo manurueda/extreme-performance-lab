@@ -1,0 +1,8 @@
+for: Ivo Haddad
+street: Station Square 47
+postcode: 96867
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 26 of May, from 10 o'clock.
+Please tell Ivo Haddad whether you come.

@@ -1,0 +1,8 @@
+for: Oskar Novak
+street: Harbour Street 56
+postcode: 40 217
+copies: 1
+text:
+You are invited to our wedding.
+On the 10 of August, from 15 o'clock.
+Please tell Oskar Novak whether you come.

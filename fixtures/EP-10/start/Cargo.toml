@@ -1,0 +1,8 @@
+[package]
+name = "reshape"
+description = "Takes a table from one format to another"
+version = "0.3.0"
+edition = "2024"
+publish = false
+
+[workspace]

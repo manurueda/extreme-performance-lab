@@ -1,0 +1,8 @@
+for: Lena Moreau
+street: Mill Lane 58
+postcode: 91576
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 2 of August, from 19 o'clock.
+Please tell Lena Moreau whether you come.

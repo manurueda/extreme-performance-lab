@@ -1,0 +1,8 @@
+for: Sina Lund
+street: Upper Meadow 69
+postcode: 10000
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 26 of June, from 15 o'clock.
+Please tell Sina Lund whether you come.

@@ -1,0 +1,8 @@
+for: Ivo Moreau
+street: Upper Meadow 86
+postcode: 11507
+copies: 1
+text:
+You are invited to our wedding.
+On the 18 of August, from 18 o'clock.
+Please tell Ivo Moreau whether you come.

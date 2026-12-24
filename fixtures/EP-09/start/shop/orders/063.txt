@@ -1,0 +1,8 @@
+for: Oskar Berg
+street: Upper Meadow 17
+postcode: 31465
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 17 of June, from 17 o'clock.
+Please tell Oskar Berg whether you come.

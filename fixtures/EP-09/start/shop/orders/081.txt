@@ -1,0 +1,8 @@
+for: Elif Ferrari
+street: Linden Road 46
+postcode: 79458
+copies: 1
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 14 of June, from 16 o'clock.
+Please tell Elif Ferrari whether you come.

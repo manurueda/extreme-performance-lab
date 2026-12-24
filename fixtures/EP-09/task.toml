@@ -1,0 +1,37 @@
+id = "EP-09"
+title = "A long job with a press that stops halfway, and that has to survive being killed"
+size = "large"
+split = "development"
+reference = "reference.patch"
+timeout_s = 14400
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[setup]]
+command = ["cargo", "build", "--release", "--offline", "--manifest-path", "press/Cargo.toml"]
+
+[[check]]
+name = "the orders are done"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "shop"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "the runner recovers"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "runner"]
+hidden = "hidden"
+critical = true
+timeout_s = 1200
+
+[[check]]
+name = "tests of the runner"
+command = ["cargo", "test", "--offline", "--manifest-path", "runner/Cargo.toml"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy of the runner"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--manifest-path", "runner/Cargo.toml", "--", "-D", "warnings"]
+hidden = "hidden"

@@ -1,0 +1,8 @@
+for: Bruno Haddad
+street: Station Square 60
+postcode: 36421
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 3 of June, from 18 o'clock.
+Please tell Bruno Haddad whether you come.

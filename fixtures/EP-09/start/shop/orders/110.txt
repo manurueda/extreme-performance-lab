@@ -1,0 +1,8 @@
+for: Ivo Ferrari
+street: Linden Road 31
+postcode: 65096
+copies: 150
+text:
+You are invited to the summer party of the choir.
+On the 27 of May, from 10 o'clock.
+Please tell Ivo Ferrari whether you come.

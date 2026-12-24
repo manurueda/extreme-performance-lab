@@ -1,0 +1,8 @@
+for: Lena Okoye
+street: Harbour Street 58
+postcode: 84007
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 13 of May, from 20 o'clock.
+Please tell Lena Okoye whether you come.

@@ -1,0 +1,1169 @@
+=== 001
+for: Ivo Haddad
+street: Harbour Street 31
+postcode: 25313
+copies: 500
+text:
+You are invited to our wedding.
+On the 10 of August, from 18 o'clock.
+Please tell Ivo Haddad whether you come.
+=== 002
+for: Ulla Santos
+street: Harbour Street 72
+postcode: 82660
+copies: 150
+text:
+You are invited to the farewell of our teacher.
+On the 1 of July, from 10 o'clock.
+Please tell Ulla Santos whether you come.
+=== 003
+for: Petra Moreau
+street: Harbour Street 65
+postcode: 50928
+copies: 12
+text:
+You are invited to the opening of our bakery.
+On the 11 of May, from 11 o'clock.
+Please tell Petra Moreau whether you come.
+=== 004
+for: Sina Berg
+street: Upper Meadow 61
+postcode: 26866
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 3 of May, from 13 o'clock.
+Please tell Sina Berg whether you come.
+=== 005
+for: Sina Lund
+street: Upper Meadow 69
+postcode: 10000
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 26 of June, from 15 o'clock.
+Please tell Sina Lund whether you come.
+=== 006
+for: Clara Kowalski
+street: Upper Meadow 60
+postcode: 10398
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 18 of May, from 14 o'clock.
+Please tell Clara Kowalski whether you come.
+=== 007
+for: Oskar Ferrari
+street: Mill Lane 45
+postcode: 69431
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 27 of August, from 19 o'clock.
+Please tell Oskar Ferrari whether you come.
+=== 008
+for: Ulla Ferrari
+street: Harbour Street 29
+postcode: 75060
+copies: 40
+text:
+You are invited to the summer party of the choir.
+On the 24 of June, from 16 o'clock.
+Please tell Ulla Ferrari whether you come.
+=== 009
+for: Ada Winter
+street: Mill Lane 64
+postcode: 4021
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 12 of August, from 11 o'clock.
+Please tell Ada Winter whether you come.
+=== 010
+for: Ivo Ferrari
+street: Upper Meadow 89
+postcode: 64077
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 16 of May, from 12 o'clock.
+Please tell Ivo Ferrari whether you come.
+=== 011
+for: Jana Ferrari
+street: Mill Lane 3
+postcode: 63638
+copies: 25
+text:
+You are invited to forty years of the rowing club.
+On the 25 of August, from 19 o'clock.
+Please tell Jana Ferrari whether you come.
+=== 012
+for: Ada Winter
+street: Station Square 19
+postcode: 99697
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 1 of May, from 13 o'clock.
+Please tell Ada Winter whether you come.
+=== 013
+for: Clara Lund
+street: Mill Lane 50
+postcode: 62377
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 5 of June, from 14 o'clock.
+Please tell Clara Lund whether you come.
+=== 014
+for: Goran Kowalski
+street: Harbour Street 22
+postcode: 19550
+copies: 1
+text:
+You are invited to our wedding.
+On the 28 of June, from 20 o'clock.
+Please tell Goran Kowalski whether you come.
+=== 015
+for: Ravi Novak
+street: Upper Meadow 77
+postcode: 54698
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 9 of September, from 11 o'clock.
+Please tell Ravi Novak whether you come.
+=== 016
+for: Petra Okoye
+street: Station Square 38
+postcode: 70903
+copies: 25
+text:
+You are invited to the opening of our bakery.
+On the 15 of June, from 10 o'clock.
+Please tell Petra Okoye whether you come.
+=== 017
+for: Tomas Lund
+street: Mill Lane 5
+postcode: 02465
+copies: 150
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 1 of May, from 20 o'clock.
+Please tell Tomas Lund whether you come.
+=== 018
+for: Dario Ferrari
+street: Harbour Street 87
+postcode: 10890
+copies: 500
+text:
+You are invited to the summer party of the choir.
+On the 6 of May, from 20 o'clock.
+Please tell Dario Ferrari whether you come.
+=== 019
+for: Milo Berg
+street: Station Square 63
+postcode: 69799
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 25 of August, from 13 o'clock.
+Please tell Milo Berg whether you come.
+=== 020
+for: Nora Berg
+street: Linden Road 12
+postcode: 68631
+copies: 25
+text:
+You are invited to the opening of our bakery.
+On the 7 of July, from 15 o'clock.
+Please tell Nora Berg whether you come.
+=== 021
+for: Petra Ferrari
+street: Station Square 65
+postcode: 70056
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 9 of August, from 18 o'clock.
+Please tell Petra Ferrari whether you come.
+=== 022
+for: Jana Kowalski
+street: Linden Road 87
+postcode: 13515
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 12 of May, from 13 o'clock.
+Please tell Jana Kowalski whether you come.
+=== 023
+for:
+street: Upper Meadow 78
+postcode: 88748
+copies: 80
+text:
+You are invited to our wedding.
+On the 17 of May, from 19 o'clock.
+Please tell Tomas Okoye whether you come.
+=== 024
+for: Dario Moreau
+street: Linden Road 21
+postcode: 85549
+copies: 25
+text:
+You are invited to our wedding.
+On the 22 of September, from 19 o'clock.
+Please tell Dario Moreau whether you come.
+=== 025
+for: Tomas Novak
+street: Mill Lane 90
+postcode: 39377
+copies: 1
+text:
+You are invited to the opening of our bakery.
+On the 15 of September, from 10 o'clock.
+Please tell Tomas Novak whether you come.
+=== 026
+for: Bruno Lund
+street: Tanner's Row 20
+postcode: 64949
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 18 of May, from 16 o'clock.
+Please tell Bruno Lund whether you come.
+=== 027
+for: Ada Kowalski
+street: Mill Lane 49
+postcode: 16596
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 21 of July, from 19 o'clock.
+Please tell Ada Kowalski whether you come.
+=== 028
+for: Ivo Moreau
+street: Upper Meadow 86
+postcode: 11507
+copies: 1
+text:
+You are invited to our wedding.
+On the 18 of August, from 18 o'clock.
+Please tell Ivo Moreau whether you come.
+=== 029
+for: Clara Moreau
+street: Tanner's Row 62
+postcode: 26737
+copies: 80
+text:
+You are invited to the farewell of our teacher.
+On the 25 of July, from 15 o'clock.
+Please tell Clara Moreau whether you come.
+=== 030
+for: Petra Santos
+street: Harbour Street 63
+postcode: 75682
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 13 of September, from 13 o'clock.
+Please tell Petra Santos whether you come.
+=== 031
+for: Milo Kowalski
+street: Harbour Street 79
+postcode: 85987
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 21 of July, from 15 o'clock.
+Please tell Milo Kowalski whether you come.
+=== 032
+for: Nora Santos
+street: Upper Meadow 65
+postcode: 46310
+copies: 500
+text:
+You are invited to the christening of Mira.
+On the 7 of July, from 15 o'clock.
+Please tell Nora Santos whether you come.
+=== 033
+for: Hanna Moreau
+street: Linden Road 86
+postcode: 19074
+copies: 500
+text:
+You are invited to the opening of our bakery.
+On the 17 of August, from 14 o'clock.
+Please tell Hanna Moreau whether you come.
+=== 034
+for: Jana Lund
+street: Harbour Street 90
+postcode: 12323
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 22 of May, from 14 o'clock.
+Please tell Jana Lund whether you come.
+=== 035
+for: Jana Moreau
+street: Mill Lane 38
+postcode: 76319
+copies: 40
+text:
+You are invited to the summer party of the choir.
+On the 17 of September, from 19 o'clock.
+Please tell Jana Moreau whether you come.
+=== 036
+for: Nora Novak
+street: Mill Lane 88
+postcode: 57713
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 18 of July, from 17 o'clock.
+Please tell Nora Novak whether you come.
+=== 037
+for: Petra Novak
+street: Harbour Street 50
+postcode: 50892
+copies: 0
+text:
+You are invited to the farewell of our teacher.
+On the 14 of September, from 14 o'clock.
+Please tell Petra Novak whether you come.
+=== 038
+for: Ada Okoye
+street: Linden Road 37
+postcode: 57495
+copies: 80
+text:
+You are invited to forty years of the rowing club.
+On the 15 of September, from 10 o'clock.
+Please tell Ada Okoye whether you come.
+=== 039
+for: Tomas Kowalski
+street: Station Square 43
+postcode: 48913
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 20 of May, from 15 o'clock.
+Please tell Tomas Kowalski whether you come.
+=== 040
+for: Lena Moreau
+street: Mill Lane 58
+postcode: 91576
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 2 of August, from 19 o'clock.
+Please tell Lena Moreau whether you come.
+=== 041
+for: Jana Haddad
+street: Linden Road 12
+postcode: 86920
+copies: 25
+text:
+You are invited to forty years of the rowing club.
+On the 26 of June, from 12 o'clock.
+Please tell Jana Haddad whether you come.
+=== 042
+for: Karim Novak
+street: Tanner's Row 4
+postcode: 62019
+copies: 80
+text:
+You are invited to our wedding.
+On the 17 of August, from 13 o'clock.
+Please tell Karim Novak whether you come.
+=== 043
+for: Goran Okoye
+street: Mill Lane 62
+postcode: 14046
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 1 of May, from 10 o'clock.
+Please tell Goran Okoye whether you come.
+=== 044
+for: Bruno Haddad
+street: Station Square 60
+postcode: 36421
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 3 of June, from 18 o'clock.
+Please tell Bruno Haddad whether you come.
+=== 045
+for: Lena Ferrari
+street: Harbour Street 75
+postcode: 92022
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 22 of September, from 12 o'clock.
+Please tell Lena Ferrari whether you come.
+=== 046
+for: Frida Ferrari
+street: Harbour Street 36
+postcode: 45964
+copies: 25
+text:
+You are invited to our wedding.
+On the 24 of September, from 18 o'clock.
+Please tell Frida Ferrari whether you come.
+=== 047
+for: Clara Ferrari
+street: Harbour Street 47
+postcode: 83676
+copies: 40
+text:
+You are invited to the christening of Mira.
+On the 22 of August, from 13 o'clock.
+Please tell Clara Ferrari whether you come.
+=== 048
+for: Dario Ferrari
+street: Station Square 58
+postcode: 95972
+copies: 40
+text:
+You are invited to the christening of Mira.
+On the 14 of September, from 17 o'clock.
+Please tell Dario Ferrari whether you come.
+=== 049
+for: Dario Haddad
+street: Harbour Street 16
+postcode: 83801
+copies: 40
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 10 of September, from 15 o'clock.
+Please tell Dario Haddad whether you come.
+=== 050
+for: Ivo Haddad
+street: Station Square 47
+postcode: 96867
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 26 of May, from 10 o'clock.
+Please tell Ivo Haddad whether you come.
+=== 051
+for: Ada Ferrari
+street: Harbour Street 77
+postcode: 03293
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 3 of June, from 20 o'clock.
+Please tell Ada Ferrari whether you come.
+=== 052
+for: Nora Santos
+street: Upper Meadow 63
+postcode: 93752
+copies: 500
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 10 of July, from 13 o'clock.
+Please tell Nora Santos whether you come.
+=== 053
+for: Dario Haddad
+street: Station Square 77
+postcode: 75630
+copies: 40
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 13 of August, from 16 o'clock.
+Please tell Dario Haddad whether you come.
+=== 054
+for: Elif Moreau
+street: Mill Lane 5
+postcode: 06538
+copies: 12
+text:
+You are invited to our wedding.
+On the 12 of August, from 14 o'clock.
+Please tell Elif Moreau whether you come.
+=== 055
+for: Sina Lund
+street: Upper Meadow 12
+postcode: 36673
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 18 of May, from 19 o'clock.
+Please tell Sina Lund whether you come.
+=== 056
+for: Oskar Winter
+street: Harbour Street 48
+postcode: 60499
+copies: 500
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 4 of June, from 18 o'clock.
+Please tell Oskar Winter whether you come.
+=== 057
+for: Ivo Berg
+street: Mill Lane 89
+postcode: 48281
+copies: 500
+text:
+You are invited to the farewell of our teacher.
+On the 9 of May, from 12 o'clock.
+Please tell Ivo Berg whether you come.
+=== 058
+for: Jana Berg
+postcode: 54093
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 11 of June, from 20 o'clock.
+Please tell Jana Berg whether you come.
+=== 059
+for: Ada Ferrari
+street: Tanner's Row 62
+postcode: 89239
+copies: 12
+text:
+You are invited to the christening of Mira.
+On the 26 of May, from 10 o'clock.
+Please tell Ada Ferrari whether you come.
+=== 060
+for: Nora Novak
+street: Harbour Street 51
+postcode: 16973
+copies: 1
+text:
+You are invited to the opening of our bakery.
+On the 26 of May, from 15 o'clock.
+Please tell Nora Novak whether you come.
+=== 061
+for: Jana Santos
+street: Tanner's Row 76
+postcode: 60971
+copies: 12
+text:
+You are invited to the farewell of our teacher.
+On the 9 of August, from 11 o'clock.
+Please tell Jana Santos whether you come.
+=== 062
+for: Elif Winter
+street: Mill Lane 66
+postcode: 76622
+copies: 1
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 10 of August, from 11 o'clock.
+Please tell Elif Winter whether you come.
+=== 063
+for: Oskar Berg
+street: Upper Meadow 17
+postcode: 31465
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 17 of June, from 17 o'clock.
+Please tell Oskar Berg whether you come.
+=== 064
+for: Clara Haddad
+street: Upper Meadow 67
+postcode: 29627
+copies: 500
+text:
+You are invited to the christening of Mira.
+On the 14 of August, from 16 o'clock.
+Please tell Clara Haddad whether you come.
+=== 065
+for: Milo Winter
+street: Harbour Street 27
+postcode: 04870
+copies: 80
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 13 of August, from 11 o'clock.
+Please tell Milo Winter whether you come.
+=== 066
+for: Dario Ferrari
+street: Harbour Street 68
+postcode: 76903
+copies: 500
+text:
+You are invited to the opening of our bakery.
+On the 20 of September, from 19 o'clock.
+Please tell Dario Ferrari whether you come.
+=== 067
+for: Ravi Moreau
+street: Harbour Street 39
+postcode: 59379
+copies: 150
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 3 of September, from 11 o'clock.
+Please tell Ravi Moreau whether you come.
+=== 068
+for: Clara Winter
+street: Station Square 35
+postcode: 51503
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 17 of June, from 17 o'clock.
+Please tell Clara Winter whether you come.
+=== 069
+for: Ada Novak
+street: Station Square 53
+postcode: 52973
+copies: 25
+text:
+You are invited to the opening of our bakery.
+On the 28 of May, from 11 o'clock.
+Please tell Ada Novak whether you come.
+=== 070
+for: Hanna Berg
+street: Mill Lane 68
+postcode: 80956
+copies: 500
+text:
+You are invited to our wedding.
+On the 10 of July, from 11 o'clock.
+Please tell Hanna Berg whether you come.
+=== 071
+for: Oskar Novak
+street: Harbour Street 56
+postcode: 40 217
+copies: 1
+text:
+You are invited to our wedding.
+On the 10 of August, from 15 o'clock.
+Please tell Oskar Novak whether you come.
+=== 072
+for: Jana Berg
+street: Mill Lane 40
+postcode: 90498
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 12 of May, from 13 o'clock.
+Please tell Jana Berg whether you come.
+=== 073
+for: Ada Lund
+street: Upper Meadow 61
+postcode: 15943
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 11 of August, from 20 o'clock.
+Please tell Ada Lund whether you come.
+=== 074
+for: Bruno Okoye
+street: Station Square 40
+postcode: 31063
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 28 of September, from 12 o'clock.
+Please tell Bruno Okoye whether you come.
+=== 075
+for: Tomas Santos
+street: Mill Lane 51
+postcode: 63646
+copies: 1
+text:
+You are invited to the summer party of the choir.
+On the 22 of August, from 15 o'clock.
+Please tell Tomas Santos whether you come.
+=== 076
+for: Ulla Berg
+street: Mill Lane 6
+postcode: 02642
+copies: 80
+text:
+You are invited to the christening of Mira.
+On the 28 of June, from 16 o'clock.
+Please tell Ulla Berg whether you come.
+=== 077
+for: Ravi Berg
+street: Mill Lane 32
+postcode: 51426
+copies: 25
+text:
+You are invited to the summer party of the choir.
+On the 22 of September, from 15 o'clock.
+Please tell Ravi Berg whether you come.
+=== 078
+for: Milo Ferrari
+street: Upper Meadow 3
+postcode: 55138
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 28 of September, from 16 o'clock.
+Please tell Milo Ferrari whether you come.
+=== 079
+for: Nora Santos
+street: Mill Lane 77
+postcode: 07147
+copies: 1
+text:
+You are invited to our wedding.
+On the 25 of August, from 14 o'clock.
+Please tell Nora Santos whether you come.
+=== 080
+for: Goran Haddad
+street: Linden Road 35
+postcode: 28751
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 26 of June, from 15 o'clock.
+Please tell Goran Haddad whether you come.
+=== 081
+for: Elif Ferrari
+street: Linden Road 46
+postcode: 79458
+copies: 1
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 14 of June, from 16 o'clock.
+Please tell Elif Ferrari whether you come.
+=== 082
+for: Milo Novak
+street: Harbour Street 6
+postcode: 76662
+copies: 80
+text:
+You are invited to our wedding.
+On the 27 of September, from 19 o'clock.
+Please tell Milo Novak whether you come.
+=== 083
+for: Nora Moreau
+street: Tanner's Row 28
+postcode: 77465
+copies: 80
+text:
+You are invited to forty years of the rowing club.
+On the 6 of June, from 16 o'clock.
+Please tell Nora Moreau whether you come.
+=== 084
+for: Dario Moreau
+street: Upper Meadow 3
+postcode: 90375
+copies: a dozen
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 21 of June, from 16 o'clock.
+Please tell Dario Moreau whether you come.
+=== 085
+for: Ada Winter
+street: Tanner's Row 80
+postcode: 99016
+copies: 150
+text:
+You are invited to the summer party of the choir.
+On the 28 of August, from 18 o'clock.
+Please tell Ada Winter whether you come.
+=== 086
+for: Petra Lund
+street: Mill Lane 5
+postcode: 74503
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 16 of July, from 10 o'clock.
+Please tell Petra Lund whether you come.
+=== 087
+for: Bruno Kowalski
+street: Tanner's Row 73
+postcode: 22720
+copies: 40
+text:
+You are invited to our wedding.
+On the 12 of July, from 11 o'clock.
+Please tell Bruno Kowalski whether you come.
+=== 088
+for: Milo Winter
+street: Upper Meadow 79
+postcode: 29855
+copies: 12
+text:
+You are invited to our wedding.
+On the 4 of August, from 15 o'clock.
+Please tell Milo Winter whether you come.
+=== 089
+for: Tomas Kowalski
+street: Linden Road 33
+postcode: 55049
+copies: 40
+text:
+You are invited to the opening of our bakery.
+On the 10 of May, from 20 o'clock.
+Please tell Tomas Kowalski whether you come.
+=== 090
+for: Oskar Lund
+street: Tanner's Row 15
+postcode: 18903
+copies: 500
+text:
+You are invited to our wedding.
+On the 10 of May, from 10 o'clock.
+Please tell Oskar Lund whether you come.
+=== 091
+for: Ada Haddad
+street: Station Square 53
+postcode: 11951
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 8 of September, from 13 o'clock.
+Please tell Ada Haddad whether you come.
+=== 092
+for: Jana Lund
+street: Upper Meadow 56
+postcode: 41553
+copies: 1
+text:
+You are invited to the farewell of our teacher.
+On the 2 of September, from 12 o'clock.
+Please tell Jana Lund whether you come.
+=== 093
+for: Frida Moreau
+street: Harbour Street 71
+postcode: 65456
+copies: 80
+text:
+You are invited to the christening of Mira.
+On the 7 of September, from 11 o'clock.
+Please tell Frida Moreau whether you come.
+=== 094
+for: Frida Haddad
+street: Harbour Street 23
+postcode: 42928
+copies: 80
+text:
+You are invited to the opening of our bakery.
+On the 2 of August, from 10 o'clock.
+Please tell Frida Haddad whether you come.
+=== 095
+for: Milo Haddad
+street: Linden Road 23
+postcode: 13435
+copies: 150
+text:
+You are invited to forty years of the rowing club.
+On the 19 of September, from 18 o'clock.
+Please tell Milo Haddad whether you come.
+=== 096
+for: Hanna Winter
+street: Tanner's Row 48
+postcode: 57218
+copies: 500
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 26 of July, from 11 o'clock.
+Please tell Hanna Winter whether you come.
+=== 097
+for: Lena Haddad
+street: Tanner's Row 8
+postcode: 05822
+copies: 80
+text:
+You are invited to forty years of the rowing club.
+On the 28 of May, from 10 o'clock.
+Please tell Lena Haddad whether you come.
+=== 098
+for: Frida Ferrari
+street: Linden Road 6
+postcode: 07144
+copies: 500
+text:
+You are invited to the summer party of the choir.
+On the 6 of August, from 20 o'clock.
+Please tell Frida Ferrari whether you come.
+=== 099
+for: Jana Moreau
+street: Mill Lane 34
+postcode: 94890
+copies: 40
+text:
+You are invited to our wedding.
+On the 9 of August, from 20 o'clock.
+Please tell Jana Moreau whether you come.
+=== 100
+for: Sina Moreau
+street: Tanner's Row 5
+postcode: 61169
+copies: 40
+text:
+You are invited to the farewell of our teacher.
+On the 24 of May, from 13 o'clock.
+Please tell Sina Moreau whether you come.
+=== 101
+for: Petra Kowalski
+street: Station Square 23
+postcode: 61798
+copies: 25
+text:
+You are invited to the farewell of our teacher.
+On the 9 of July, from 12 o'clock.
+Please tell Petra Kowalski whether you come.
+=== 102
+for: Ulla Lund
+street: Station Square 64
+postcode: 69318
+copies: 5000
+text:
+You are invited to the christening of Mira.
+On the 22 of September, from 18 o'clock.
+Please tell Ulla Lund whether you come.
+=== 103
+for: Sina Moreau
+street: Station Square 49
+postcode: 80449
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 21 of June, from 19 o'clock.
+Please tell Sina Moreau whether you come.
+=== 104
+for: Petra Haddad
+street: Harbour Street 36
+postcode: 59034
+copies: 12
+text:
+You are invited to the summer party of the choir.
+On the 19 of September, from 15 o'clock.
+Please tell Petra Haddad whether you come.
+=== 105
+for: Ulla Winter
+street: Mill Lane 81
+postcode: 37662
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 8 of September, from 13 o'clock.
+Please tell Ulla Winter whether you come.
+=== 106
+for: Nora Okoye
+street: Tanner's Row 68
+postcode: 81004
+copies: 1
+text:
+You are invited to the summer party of the choir.
+On the 6 of May, from 12 o'clock.
+Please tell Nora Okoye whether you come.
+=== 107
+for: Elif Winter
+street: Linden Road 30
+postcode: 61186
+copies: 40
+text:
+You are invited to the summer party of the choir.
+On the 11 of June, from 19 o'clock.
+Please tell Elif Winter whether you come.
+=== 108
+for: Lena Okoye
+street: Harbour Street 58
+postcode: 84007
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 13 of May, from 20 o'clock.
+Please tell Lena Okoye whether you come.
+=== 109
+for: Tomas Haddad
+street: Mill Lane 75
+postcode: 82205
+copies: 500
+text:
+You are invited to the christening of Mira.
+On the 16 of September, from 14 o'clock.
+Please tell Tomas Haddad whether you come.
+=== 110
+for: Ivo Ferrari
+street: Linden Road 31
+postcode: 65096
+copies: 150
+text:
+You are invited to the summer party of the choir.
+On the 27 of May, from 10 o'clock.
+Please tell Ivo Ferrari whether you come.
+=== 111
+for: Goran Novak
+street: Harbour Street 89
+postcode: 13042
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 17 of August, from 10 o'clock.
+Please tell Goran Novak whether you come.
+=== 112
+for: Hanna Moreau
+street: Mill Lane 36
+postcode: 59683
+copies: 12
+text:
+You are invited to our wedding.
+On the 14 of September, from 11 o'clock.
+Please tell Hanna Moreau whether you come.
+=== 113
+for: Nora Winter
+street: Harbour Street 87
+postcode: 79536
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 12 of May, from 15 o'clock.
+Please tell Nora Winter whether you come.
+=== 114
+for: Lena Novak
+street: Upper Meadow 19
+postcode: 79425
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 11 of May, from 16 o'clock.
+Please tell Lena Novak whether you come.
+=== 115
+for: Tomas Lund
+street: Mill Lane 34
+postcode: 54895
+copies: 1
+text:
+You are invited to forty years of the rowing club.
+On the 23 of July, from 18 o'clock.
+Please tell Tomas Lund whether you come.
+=== 116
+for: Jana Ferrari
+street: Upper Meadow 87
+postcode: 13916
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 4 of June, from 10 o'clock.
+Please tell Jana Ferrari whether you come.
+=== 117
+for: Ravi Kowalski
+street: Harbour Street 8
+postcode: 88602
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 25 of August, from 16 o'clock.
+Please tell Ravi Kowalski whether you come.
+=== 118
+for: Sina Ferrari
+street: Linden Road 58
+postcode: 60185
+copies: 40
+text:
+You are invited to our wedding.
+On the 10 of August, from 15 o'clock.
+Please tell Sina Ferrari whether you come.
+=== 119
+for: Tomas Santos
+street: Linden Road 19
+postcode: 4O217
+copies: 12
+text:
+You are invited to the christening of Mira.
+On the 4 of June, from 12 o'clock.
+Please tell Tomas Santos whether you come.
+=== 120
+for: Ulla Novak
+street: Mill Lane 45
+postcode: 51848
+copies: 150
+text:
+You are invited to the summer party of the choir.
+On the 8 of September, from 16 o'clock.
+Please tell Ulla Novak whether you come.
+=== 121
+for: Elif Ferrari
+street: Tanner's Row 38
+postcode: 78901
+copies: 25
+text:
+You are invited to our wedding.
+On the 20 of July, from 19 o'clock.
+Please tell Elif Ferrari whether you come.
+=== 122
+for: Ada Berg
+street: Mill Lane 6
+postcode: 24204
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 7 of June, from 12 o'clock.
+Please tell Ada Berg whether you come.
+=== 123
+for: Clara Moreau
+street: Mill Lane 83
+postcode: 00041
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 10 of July, from 16 o'clock.
+Please tell Clara Moreau whether you come.
+=== 124
+for: Karim Berg
+street: Harbour Street 78
+postcode: 03563
+copies: 12
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 27 of May, from 16 o'clock.
+Please tell Karim Berg whether you come.
+=== 125
+for: Karim Santos
+street: Tanner's Row 67
+postcode: 85752
+copies: 12
+text:
+You are invited to the christening of Mira.
+On the 8 of May, from 19 o'clock.
+Please tell Karim Santos whether you come.
+=== 126
+for: Frida Santos
+street: Harbour Street 72
+postcode: 07374
+copies: 25
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 22 of August, from 20 o'clock.
+Please tell Frida Santos whether you come.
+=== 127
+for: Goran Ferrari
+street: Linden Road 46
+postcode: 84921
+copies: 150
+text:
+You are invited to our wedding.
+On the 26 of August, from 14 o'clock.
+Please tell Goran Ferrari whether you come.
+=== 128
+for: Tomas Kowalski
+street: Mill Lane 38
+postcode: 57742
+copies: 1
+text:
+You are invited to the opening of our bakery.
+On the 7 of July, from 16 o'clock.
+Please tell Tomas Kowalski whether you come.
+=== 129
+for: Ivo Novak
+street: Tanner's Row 85
+postcode: 53302
+copies: 1
+text:
+You are invited to the christening of Mira.
+On the 17 of May, from 20 o'clock.
+Please tell Ivo Novak whether you come.
+=== 130
+for: Sina Okoye
+street: Mill Lane 63
+postcode: 03108
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 1 of May, from 11 o'clock.
+Please tell Sina Okoye whether you come.

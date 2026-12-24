@@ -1,0 +1,8 @@
+for: Ulla Berg
+street: Mill Lane 6
+postcode: 02642
+copies: 80
+text:
+You are invited to the christening of Mira.
+On the 28 of June, from 16 o'clock.
+Please tell Ulla Berg whether you come.

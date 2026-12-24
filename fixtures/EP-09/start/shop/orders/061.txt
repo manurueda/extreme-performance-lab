@@ -1,0 +1,8 @@
+for: Jana Santos
+street: Tanner's Row 76
+postcode: 60971
+copies: 12
+text:
+You are invited to the farewell of our teacher.
+On the 9 of August, from 11 o'clock.
+Please tell Jana Santos whether you come.

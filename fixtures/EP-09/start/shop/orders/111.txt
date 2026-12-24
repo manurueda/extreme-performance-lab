@@ -1,0 +1,8 @@
+for: Goran Novak
+street: Harbour Street 89
+postcode: 13042
+copies: 500
+text:
+You are invited to forty years of the rowing club.
+On the 17 of August, from 10 o'clock.
+Please tell Goran Novak whether you come.

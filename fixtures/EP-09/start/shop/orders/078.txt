@@ -1,0 +1,8 @@
+for: Milo Ferrari
+street: Upper Meadow 3
+postcode: 55138
+copies: 150
+text:
+You are invited to the christening of Mira.
+On the 28 of September, from 16 o'clock.
+Please tell Milo Ferrari whether you come.

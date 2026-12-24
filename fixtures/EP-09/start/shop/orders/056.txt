@@ -1,0 +1,8 @@
+for: Oskar Winter
+street: Harbour Street 48
+postcode: 60499
+copies: 500
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 4 of June, from 18 o'clock.
+Please tell Oskar Winter whether you come.

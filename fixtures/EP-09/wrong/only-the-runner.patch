@@ -1,0 +1,258 @@
+Rejected by: the orders are done
+
+diff --git a/runner/src/main.rs b/runner/src/main.rs
+index 77e08ca..93c0dc0 100644
+--- a/runner/src/main.rs
++++ b/runner/src/main.rs
+@@ -1,7 +1,14 @@
+-//! Takes all the orders of a shop through the press.
++//! Takes all the orders of a shop through the press, whatever the press does and whoever stops this in the middle.
++//!
++//! Nothing is remembered here. What has been done is what the ledger and the files say, and they are read again before
++//! each step, once the press is still.
+ 
++mod order;
++mod press;
++
++use press::Press;
+ use std::path::{Path, PathBuf};
+-use std::process::{Command, ExitCode};
++use std::process::ExitCode;
+ 
+ fn main() -> ExitCode {
+     let Some(shop) = std::env::args().nth(1) else {
+@@ -9,8 +16,8 @@ fn main() -> ExitCode {
+         return ExitCode::from(2);
+     };
+     match run(Path::new(&shop)) {
+-        Ok(orders) => {
+-            println!("{orders} orders");
++        Ok((done, held)) => {
++            println!("{done} orders, and {held} held back");
+             ExitCode::SUCCESS
+         }
+         Err(why) => {
+@@ -20,30 +27,20 @@ fn main() -> ExitCode {
+     }
+ }
+ 
+-fn run(shop: &Path) -> Result<usize, String> {
+-    let orders = orders(shop)?;
+-    press(shop, &["load"])?;
+-    for order in &orders {
+-        press(shop, &["set", order])?;
+-        press(shop, &["print", order])?;
+-        press(shop, &["post", order])?;
++fn run(shop: &Path) -> Result<(usize, usize), String> {
++    let program = std::env::var_os("PRESS").map_or_else(|| "press/target/release/press".into(), PathBuf::from);
++    let press = Press::new(program, shop.to_owned());
++    let (good, held) = order::sort_out(shop)?;
++    order::write_held(shop, &held)?;
++    for order in &good {
++        if !press.settled()?.has("print", order) {
++            press.until(&["set", order], |_| press::is_whole(&shop.join("plates").join(format!("{order}.plate"))))?;
++            press.until(&["print", order], |now| now.has("print", order))?;
++        }
++        if !press.settled()?.has("post", order) {
++            press.until(&["scan", order], |_| press::is_whole(&shop.join("sheets").join(format!("{order}.sheet"))))?;
++            press.until(&["post", order], |now| now.has("post", order))?;
++        }
+     }
+-    Ok(orders.len())
+-}
+-
+-/// Their names, in order.
+-fn orders(shop: &Path) -> Result<Vec<String>, String> {
+-    let folder = shop.join("orders");
+-    let files = std::fs::read_dir(&folder).map_err(|why| format!("{}: {why}", folder.display()))?;
+-    let mut orders: Vec<String> =
+-        files.flatten().filter_map(|file| Some(file.file_name().to_str()?.strip_suffix(".txt")?.to_owned())).collect();
+-    orders.sort();
+-    Ok(orders)
+-}
+-
+-fn press(shop: &Path, command: &[&str]) -> Result<(), String> {
+-    let press = std::env::var_os("PRESS").map_or_else(|| "press/target/release/press".into(), PathBuf::from);
+-    let status =
+-        Command::new(&press).arg(shop).args(command).status().map_err(|why| format!("{}: {why}", press.display()))?;
+-    if status.success() { Ok(()) } else { Err(format!("the press does not {}: {status}", command.join(" "))) }
++    Ok((good.len(), held.len()))
+ }
+diff --git a/runner/src/order.rs b/runner/src/order.rs
+new file mode 100644
+index 0000000..6c84606
+--- /dev/null
++++ b/runner/src/order.rs
+@@ -0,0 +1,79 @@
++//! Which orders can be done.
++
++use std::path::Path;
++
++/// Those that can be done, by name, and those that lack something, with what it is.
++type Sorted = (Vec<String>, Vec<(String, &'static str)>);
++
++pub fn sort_out(shop: &Path) -> Result<Sorted, String> {
++    let folder = shop.join("orders");
++    let failed = |why| format!("{}: {why}", folder.display());
++    let mut names = Vec::new();
++    for file in std::fs::read_dir(&folder).map_err(failed)? {
++        let name = file.map_err(failed)?.file_name();
++        names.extend(name.to_str().and_then(|name| name.strip_suffix(".txt")).map(str::to_owned));
++    }
++    names.sort();
++    let (mut good, mut held) = (Vec::new(), Vec::new());
++    for name in names {
++        let file = folder.join(format!("{name}.txt"));
++        let text = std::fs::read_to_string(&file).map_err(|why| format!("{}: {why}", file.display()))?;
++        match problem(&text) {
++            Some(what) => held.push((name, what)),
++            None => good.push(name),
++        }
++    }
++    Ok((good, held))
++}
++
++/// What an order lacks.
++fn problem(text: &str) -> Option<&'static str> {
++    let head = || text.lines().take_while(|line| line.trim_end() != "text:");
++    let field = |name: &str| {
++        head()
++            .find_map(|line| line.split_once(':').filter(|(field, _)| *field == name))
++            .map_or("", |(_, value)| value.trim())
++    };
++    let postcode = field("postcode");
++    if field("for").is_empty() {
++        Some("it has no name")
++    } else if field("street").is_empty() {
++        Some("it has no street")
++    } else if postcode.len() != 5 || !postcode.bytes().all(|one| one.is_ascii_digit()) {
++        Some("its postcode does not have five digits")
++    } else if !field("copies").parse().is_ok_and(|copies| (1..=500).contains(&copies)) {
++        Some("its copies are not a number from 1 to 500")
++    } else {
++        None
++    }
++}
++
++/// Whole or not at all: somebody may stop this at any moment.
++pub fn write_held(shop: &Path, held: &[(String, &'static str)]) -> Result<(), String> {
++    let text: String = held.iter().map(|(name, what)| format!("{name} {what}\n")).collect();
++    let (new, file) = (shop.join("held.new"), shop.join("held.txt"));
++    std::fs::write(&new, text)
++        .and_then(|()| std::fs::rename(&new, &file))
++        .map_err(|why| format!("{}: {why}", file.display()))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn an_order_lacks_something_or_not() {
++        let order = |head: &str| format!("{head}\ntext:\npostcode: 00000\n");
++        assert_eq!(problem(&order("for: Ada\nstreet: Mill Lane 1\npostcode: 01234\ncopies: 500")), None);
++        for head in [
++            "street: Mill Lane 1\npostcode: 01234\ncopies: 5",
++            "for: Ada\nstreet:\npostcode: 01234\ncopies: 5",
++            "for: Ada\nstreet: Mill Lane 1\ncopies: 5",
++            "for: Ada\nstreet: Mill Lane 1\npostcode: 0123O\ncopies: 5",
++            "for: Ada\nstreet: Mill Lane 1\npostcode: 01234\ncopies: 501",
++            "for: Ada\nstreet: Mill Lane 1\npostcode: 01234\ncopies: 0",
++        ] {
++            assert!(problem(&order(head)).is_some(), "{head}");
++        }
++    }
++}
+diff --git a/runner/src/press.rs b/runner/src/press.rs
+new file mode 100644
+index 0000000..3cc3395
+--- /dev/null
++++ b/runner/src/press.rs
+@@ -0,0 +1,87 @@
++//! The press, which fails now and then.
++
++use std::path::{Path, PathBuf};
++use std::process::{Command, Output};
++
++/// After so many tries it is not bad luck any more.
++const PATIENCE: usize = 40;
++
++pub struct Press {
++    program: PathBuf,
++    shop: PathBuf,
++}
++
++/// How things are when nobody is working.
++pub struct Now {
++    ledger: String,
++    tray: usize,
++}
++
++impl Now {
++    /// Whether this has really happened.
++    pub fn has(&self, what: &str, order: &str) -> bool {
++        self.ledger.lines().any(|line| {
++            let mut parts = line.split(' ').skip(1);
++            parts.next() == Some(what) && parts.next() == Some(order)
++        })
++    }
++}
++
++impl Press {
++    pub fn new(program: PathBuf, shop: PathBuf) -> Self {
++        Self { program, shop }
++    }
++
++    /// Waits until nobody works, such as a press that somebody started before us, cleans if it has to, and looks.
++    pub fn settled(&self) -> Result<Now, String> {
++        for _ in 0..PATIENCE {
++            let status = self.call(&["status"])?;
++            let text = String::from_utf8_lossy(&status.stdout);
++            let mut lines = text.lines();
++            let tray = lines.next().and_then(|line| line.strip_prefix("tray ")?.parse().ok());
++            let tray = tray.ok_or_else(|| self.failure(&["status"], &status))?;
++            if lines.next() == Some("ready") {
++                let file = self.shop.join("ledger.log");
++                let ledger = if file.exists() { std::fs::read_to_string(&file) } else { Ok(String::new()) };
++                let ledger = ledger.map_err(|why| format!("{}: {why}", file.display()))?;
++                return Ok(Now { ledger, tray });
++            }
++            self.call(&["clean"])?;
++        }
++        Err("the press cannot be cleaned".to_owned())
++    }
++
++    /// Does this until it is done. How the command ends does not say whether it is.
++    pub fn until(&self, command: &[&str], is_done: impl Fn(&Now) -> bool) -> Result<(), String> {
++        let mut last = None;
++        for _ in 0..PATIENCE {
++            let now = self.settled()?;
++            if is_done(&now) {
++                return Ok(());
++            }
++            let command = if command[0] == "print" && now.tray == 0 { &["load"] } else { command };
++            let output = self.call(command)?;
++            match output.status.code() {
++                Some(0 | 69 | 70 | 73 | 75) => last = Some(self.failure(command, &output)),
++                _ => return Err(self.failure(command, &output)),
++            }
++        }
++        Err(last.unwrap_or_default())
++    }
++
++    fn call(&self, command: &[&str]) -> Result<Output, String> {
++        let output = Command::new(&self.program).arg(&self.shop).args(command).output();
++        output.map_err(|why| format!("{}: {why}", self.program.display()))
++    }
++
++    fn failure(&self, command: &[&str], output: &Output) -> String {
++        let said = String::from_utf8_lossy(&output.stderr);
++        format!("the press does not {}: {}, {}", command.join(" "), output.status, said.trim())
++    }
++}
++
++/// Whether a file of the press has its last line.
++pub fn is_whole(file: &Path) -> bool {
++    std::fs::read_to_string(file)
++        .is_ok_and(|text| text.ends_with('\n') && text.lines().last().is_some_and(|line| line.starts_with("end ")))
++}

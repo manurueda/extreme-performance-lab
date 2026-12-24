@@ -1,0 +1,8 @@
+for: Nora Santos
+street: Upper Meadow 63
+postcode: 93752
+copies: 500
+text:
+You are invited to the fiftieth birthday of Grandma.
+On the 10 of July, from 13 o'clock.
+Please tell Nora Santos whether you come.

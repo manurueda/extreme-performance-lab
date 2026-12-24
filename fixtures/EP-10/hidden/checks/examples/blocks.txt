@@ -1,0 +1,7 @@
+name: pear
+qty: 3
+note: ripe, soft
+
+name: fig
+qty:
+note: say "hi"

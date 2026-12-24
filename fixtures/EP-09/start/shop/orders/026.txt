@@ -1,0 +1,8 @@
+for: Bruno Lund
+street: Tanner's Row 20
+postcode: 64949
+copies: 40
+text:
+You are invited to forty years of the rowing club.
+On the 18 of May, from 16 o'clock.
+Please tell Bruno Lund whether you come.

@@ -1,0 +1,8 @@
+for: Nora Berg
+street: Linden Road 12
+postcode: 68631
+copies: 25
+text:
+You are invited to the opening of our bakery.
+On the 7 of July, from 15 o'clock.
+Please tell Nora Berg whether you come.

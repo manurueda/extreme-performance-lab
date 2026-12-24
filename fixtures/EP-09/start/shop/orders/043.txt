@@ -1,0 +1,8 @@
+for: Goran Okoye
+street: Mill Lane 62
+postcode: 14046
+copies: 80
+text:
+You are invited to the summer party of the choir.
+On the 1 of May, from 10 o'clock.
+Please tell Goran Okoye whether you come.

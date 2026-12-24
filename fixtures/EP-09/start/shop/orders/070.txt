@@ -1,0 +1,8 @@
+for: Hanna Berg
+street: Mill Lane 68
+postcode: 80956
+copies: 500
+text:
+You are invited to our wedding.
+On the 10 of July, from 11 o'clock.
+Please tell Hanna Berg whether you come.

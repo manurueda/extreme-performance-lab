@@ -1,0 +1,8 @@
+for: Sina Moreau
+street: Station Square 49
+postcode: 80449
+copies: 25
+text:
+You are invited to the christening of Mira.
+On the 21 of June, from 19 o'clock.
+Please tell Sina Moreau whether you come.

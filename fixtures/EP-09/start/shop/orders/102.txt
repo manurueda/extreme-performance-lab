@@ -1,0 +1,8 @@
+for: Ulla Lund
+street: Station Square 64
+postcode: 69318
+copies: 5000
+text:
+You are invited to the christening of Mira.
+On the 22 of September, from 18 o'clock.
+Please tell Ulla Lund whether you come.

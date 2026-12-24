@@ -1,0 +1,8 @@
+for: Milo Kowalski
+street: Harbour Street 79
+postcode: 85987
+copies: 150
+text:
+You are invited to the opening of our bakery.
+On the 21 of July, from 15 o'clock.
+Please tell Milo Kowalski whether you come.
