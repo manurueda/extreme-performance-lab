@@ -68,7 +68,7 @@ All of them print a [`Measure`](../lab-core/src/measure.rs) for each thing:
 | Probe | Metrics |
 |---|---|
 | `mcp.load` | `call_ms` and `answer_bytes` of each good call, and `calls_per_s`. Failures are counted apart: `tool error`, `protocol error`, `timed out`, `lost` |
-| `mcp.start` | `ready_ms` until it has answered the first question, `list_ms` for its tools, `start_ms` for all of it. `via` says whether it was `alone` or through the `proxy` |
+| `mcp.start` | `ready_ms` until it has answered the first question, `list_ms` for its tools, `start_ms` for all of it, and how many `tools` it has. `via` says whether it was `alone` or through the `proxy` |
 | `mcp.session` | `round_ms` of each round, with the start of the session and its list of tools if it is a new one, and without its end. `ready_ms` of each start, `call_ms` of each call, and `rounds_per_s` of all of it, ends too |
 
 ## One in place of another

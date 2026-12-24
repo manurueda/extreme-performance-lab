@@ -5,6 +5,6 @@
     "pieces": "EXP-P01 EXP-P02 EXP-P03 EXP-P04 EXP-P05 EXP-P06 EXP-P07 EXP-P08 EXP-P17 EXP-P18"
   },
   { "name": "claude", "pieces": "EXP-P10 EXP-P11 EXP-P12 EXP-P13 EXP-P14 EXP-P15 EXP-P16" },
-  { "name": "builds", "repository": "EXP-B08 EXP-0026", "pieces": "EXP-P09" },
+  { "name": "builds", "repository": "EXP-B08 EXP-0026", "pieces": "EXP-P09 EXP-P19" },
   { "name": "load", "repository": "EXP-0018" }
 ]

@@ -12,6 +12,7 @@
 use crate::compare::{Comparison, Side, TaskKey, compare};
 use crate::design::Pilot;
 use crate::interval::{Bootstrap, Interval, newcombe};
+use crate::plans::{Plans, plans};
 use crate::{Error, input};
 use lab_core::experiment::{Decision, Metrics};
 use lab_core::run::{Dataset, Outcome, RunRecord};
@@ -102,6 +103,10 @@ pub struct Verdict {
     pub quality: Option<Interval>,
     /// All the numbers, task by task.
     pub comparison: Comparison,
+    /// Whether both arms went about the work in the same way. Nothing if nobody launches agents. It decides nothing, and
+    /// what it warns of is the first of the notes.
+    #[serde(default)]
+    pub plans: Option<Plans>,
     /// What whoever reads the answer has to know.
     pub notes: Vec<String>,
 }
@@ -148,8 +153,10 @@ pub fn decide<'a>(
     } else {
         Answer::Adopt
     };
-    let notes = notes(&found, runs());
-    Ok(Verdict { answer, reasons, improvement, quality, comparison: found, notes })
+    let plans = plans(&baseline, &candidate, metrics, &bootstrap);
+    let warning = plans.as_ref().and_then(Plans::warning);
+    let notes = warning.into_iter().chain(notes(&found, runs())).collect();
+    Ok(Verdict { answer, reasons, improvement, quality, comparison: found, plans, notes })
 }
 
 /// A number from 0 to 1 as people read it.

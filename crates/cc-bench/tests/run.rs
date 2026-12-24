@@ -241,6 +241,43 @@ fn a_probe_says_its_own_numbers() {
 }
 
 #[test]
+fn a_probe_that_goes_out_another_way_says_who_gives_that_connection() {
+    let line = r#"{"v":1,"probe":"net.path","labels":{"isp":"WHO"},"metrics":{"rtt_ms":{"unit":"ms","samples":[3]}}}"#;
+    for (varies, valid) in [("varies = [\"isp\"]", 4), ("", 2)] {
+        let lab = Lab::new();
+        lab.write("probe.sh", &format!("echo '{line}' | sed s/WHO/$1/\n"));
+        experiment(
+            &lab,
+            "EXP-0006",
+            &format!(
+                r#"
+                {varies}
+                workload = {{ kind = "probe", command = ["sh", "probe.sh", "{{who}}"] }}
+                metrics = {{ primary = "rtt_ms" }}
+                schedule = {{ blocks = 2 }}
+                [[arm]]
+                name = "one"
+                role = "baseline"
+                vars = {{ who = "home" }}
+                [[arm]]
+                name = "unnamed"
+                vars = {{ who = "unknown" }}
+                "#
+            ),
+        );
+        lab.bench(&["run", "EXP-0006"]);
+        let records = lab.records();
+        assert_eq!(records.len(), 4);
+        for record in &records {
+            let isp = (record.arm == "one").then_some("home");
+            assert_eq!(record.environment.isp.as_deref(), isp, "{record:?}");
+        }
+        // If nobody wrote that it changes, two providers are two places.
+        assert_eq!(records.iter().filter(|record| record.valid()).count(), valid, "{records:#?}");
+    }
+}
+
+#[test]
 fn load_grows_until_programs_fail() {
     let lab = Lab::new();
     // With more than two at once somebody is there already, and then it fails. A folder is made by one of them only.

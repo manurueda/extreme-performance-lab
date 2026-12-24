@@ -8,7 +8,7 @@ Measures what is between this computer and a server, one step at a time: DNS, TC
 
 ## Commands
 
-Everything that measures prints a [`Measure`](../lab-core/src/measure.rs) for each thing that it looked at, as a line of JSON on standard output, and the same in a few words on standard error. All of them have the labels `host`, `site` (from `lab.toml`, or `--site`), `network` (`wifi`, `ethernet`, `cellular`, `vpn`, `virtual`, `loopback`: the way that the system takes to *that* server) and `family` (`ipv4`, `ipv6`).
+Everything that measures prints a [`Measure`](../lab-core/src/measure.rs) for each thing that it looked at, as a line of JSON on standard output, and the same in a few words on standard error. All of them have the labels `host`, `site` (from `lab.toml`, or `--site`), `network` (`wifi`, `ethernet`, `cellular`, `vpn`, `virtual`, `loopback`: the way that the system takes to *that* server) and `family` (`ipv4`, `ipv6`). If `isp` in `lab.toml` has names for whoever gives each connection, there is a label `isp` too, that is `unknown` for an interface without one. Nobody checks those names, and nobody outside is asked.
 
 ```sh
 cc-net how                                                # which interface, what it is, and the default route

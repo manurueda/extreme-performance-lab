@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use lab_core::event::{Body, Event, Source};
+use lab_core::event::{Body, Event, RequestFinished, Source};
 use lab_core::jsonl::Writer;
 use lab_core::run::{Dataset, Outcome};
 use lab_core::{Clock, SystemClock, clock::ManualClock};
@@ -681,6 +681,72 @@ fn more_at_once_is_only_better_while_more_gets_done() {
     write(&lab, &half("EXP-0002"));
     experiment(&lab, "EXP-0002", TWO_ARMS);
     assert!(lines(&lab, &["experiment", "EXP-0002"], 0)[0]["at_once"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn a_level_says_what_all_of_them_wrote_together_and_its_slowest_requests() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    for (copies, order, requests) in [(1_u32, 0_u32, 6_u64), (2, 1, 15)] {
+        for copy in 0..copies {
+            // Two at once that begin a minute after each other, and take ten.
+            let name = format!("r-{copies}-{copy}");
+            let mut one = run(&name, "EXP-0001", "A", 0, 600_000.0);
+            (one.copies, one.order, one.repetition) = (copies, order, copy);
+            one.started = one.started.plus(Duration::from_secs(u64::from(copy) * 60));
+            write(&lab, &[one]);
+            let mut out = Writer::open(lab.run(&name.as_str().into()).join("events.jsonl")).unwrap();
+            let clock = ManualClock::new();
+            for n in 0..requests {
+                let mut say = |body: Body| {
+                    let mut event = Event::new(clock.now(), Source::Otel, body);
+                    event.run_id = Some(name.as_str().into());
+                    event.request_id = Some(format!("{name}-{n}").as_str().into());
+                    out.write(&event).unwrap();
+                };
+                say(Body::RequestStarted { model: None });
+                clock.advance(Duration::from_millis(100 * u64::from(copies)));
+                say(Body::RequestFirstEvent);
+                clock.advance(Duration::from_millis(900));
+                let first = 100.0 * f64::from(copies);
+                say(Body::RequestFinished(RequestFinished { ttft_ms: Some(first), ..Default::default() }));
+                clock.advance(Duration::from_secs(1));
+            }
+        }
+    }
+    let found = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let levels = found["at_once"].as_array().unwrap();
+    // A thousand tokens each: one in 600 s, and two in 660.
+    let together = |n: usize| levels[n]["tps_together"]["known"].as_f64().unwrap_or_else(|| panic!("{levels:#?}"));
+    assert!((together(0) - 1000.0 / 600.0).abs() < 1e-9 && (together(1) - 2000.0 / 660.0).abs() < 1e-9);
+    assert_eq!((levels[0]["request_ms"]["samples"].as_u64(), levels[1]["ttft_ms"]["samples"].as_u64()), (Some(6), Some(30)));
+    assert!(levels[0]["request_ms"]["p95"]["unknown"].as_str().unwrap().contains("20 samples"), "{levels:#?}");
+    let slowest = |what: &str| levels[1][what]["p95"]["known"].as_f64().unwrap_or_else(|| panic!("{levels:#?}"));
+    assert!((slowest("request_ms") - 1100.0).abs() < 1e-6 && (slowest("ttft_ms") - 200.0).abs() < 1e-6);
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("tokens/s, all together") && text.contains("6 of 20 requests"), "{text}");
+}
+
+#[test]
+fn arms_that_did_not_launch_as_many_agents_say_so_beside_the_verdict() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    let before = {
+        write(&lab, &runs);
+        lines(&lab, &["experiment", "EXP-0001"], 0).remove(0)
+    };
+    assert!(before["against"][0]["verdict"]["plans"].is_null(), "no run says anything of agents");
+    for one in &mut runs {
+        let agents = if one.arm == "A" { 2.0 } else { 6.0 };
+        one.metrics.insert("agents".into(), lab_core::Observed::Known(agents));
+    }
+    write(&lab, &runs);
+    let verdict = &lines(&lab, &["experiment", "EXP-0001"], 0)[0]["against"][0]["verdict"];
+    assert_eq!(verdict["answer"], before["against"][0]["verdict"]["answer"], "it decides nothing");
+    assert_eq!(verdict["plans"]["differ"], true, "{verdict:#}");
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("the plans were not the same: `agents` 2 ") && text.contains("There are not enough"), "{text}");
 }
 
 #[test]

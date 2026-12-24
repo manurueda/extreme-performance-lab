@@ -17,7 +17,7 @@ fn lab() -> &'static PathBuf {
     LAB.get_or_init(|| {
         let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("cc-net-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("lab.toml"), "site = \"Testville\"\n").unwrap();
+        std::fs::write(folder.join("lab.toml"), "site = \"Testville\"\nisp = { loopback = \"nobody\" }\n").unwrap();
         folder
     })
 }
@@ -47,6 +47,13 @@ fn run(arguments: &[&str], ends: i32) -> Vec<Measure> {
         for label in ["host", "network", "family"] {
             assert!(line.labels.contains_key(label), "{label} is missing: {line:?}");
         }
+        // Who gives the connection is what the lab calls whoever is behind that interface.
+        let isp = match line.labels["network"].as_str() {
+            "loopback" => Some("nobody"),
+            _ if line.labels.contains_key("interface") => Some("unknown"),
+            _ => None,
+        };
+        assert_eq!(line.labels.get("isp").map(String::as_str), isp, "{line:?}");
     }
     lines
 }

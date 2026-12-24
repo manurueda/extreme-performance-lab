@@ -6,6 +6,8 @@
 
 - A relative link leads to a file or folder of the repository, and `#something` to a heading of it.
 - A metric that is named in a document is in docs/metrics.md, or in the README of a crate, which can have others.
+- A number that our programs write is in docs/metrics.md if it goes into a record, and there or in the README of its crate
+  if a probe prints it. The names are looked for in the Rust, and the tests of cc-bench look at the records themselves.
 
 It needs nothing but Python and Git, and asks nobody outside. It ends with 0, or with 1 and a line for each problem.
 """
@@ -33,6 +35,20 @@ METRIC = re.compile(
     r"|[a-z][a-z0-9_]*_(?:ms|ms_p\d+|bytes|ratio|usd|mj|per_h|tokens|tps|rate)"
     r"|tps_[a-z0-9_]+"
 )
+
+# The crates that write the numbers of a record. The others only print them, and what is a probe goes into a record too.
+RECORDS = ("cc-bench", "lab-trace")
+# It reads numbers and shows them. What it works out itself is in the list because its documents name it.
+READERS = ("cc-report",)
+# The first word of a call that keeps a number: `measure.sample("wall_ms", …)`, `put("tvc_ms", …)`. With `json!` it is
+# something else.
+KEPT = re.compile(
+    r"\b(?:put|metric|metrics\s*\.\s*(?:insert|entry))\(\s*\"([a-z][a-z0-9_]*)\"(?!\s*,\s*json!)"
+)
+SAMPLE = re.compile(r"\.\s*sample\(\s*\"([a-z][a-z0-9_]*)\"")
+# The first word of several things that belong together, as in `[("user_ms", self.user), …]`, and what a `match` gives.
+PAIR = re.compile(r"(?:\(|=>)\s*\"([a-z][a-z0-9_]*)\"(?:\.\w+\(\))?\s*,")
+TESTS = re.compile(r"^#\[cfg\(test\)\]\n(?:#\[.*\]\n)*mod \w+ \{", re.MULTILINE)
 
 
 def prose(text):
@@ -88,6 +104,40 @@ def metrics(text):
             name = code[2].strip().split("{")[0]
             if METRIC.fullmatch(name):
                 yield number, name
+
+
+def named(text):
+    """Everything that a text names in code, whatever it looks like."""
+    return {code[2].strip().split("{")[0] for _, line in prose(text) for code in CODE.finditer(line)}
+
+
+def numbers(crate, text):
+    """The numbers that a file of Rust writes, with the number of their line. What its tests make up is not there."""
+    tests = TESTS.search(text)
+    text = text[: tests.start()] if tests else text
+    found = {one.start(1): one[1] for one in SAMPLE.finditer(text)}
+    writes = bool(found) or crate in RECORDS
+    if crate in RECORDS:
+        found.update((one.start(1), one[1]) for one in KEPT.finditer(text))
+    if writes:
+        found.update((one.start(1), one[1]) for one in PAIR.finditer(text) if METRIC.fullmatch(one[1]))
+    return [(text.count("\n", 0, at) + 1, name) for at, name in sorted(found.items())]
+
+
+def unlisted(root):
+    """The numbers that nobody explains, as `file:line: problem`."""
+    read = lambda path: named(path.read_text(encoding="utf-8")) if path.exists() else set()
+    listed, problems = read(root / "docs/metrics.md"), []
+    for crate in sorted((root / "crates").glob("*")):
+        if crate.name in READERS:
+            continue
+        own = set() if crate.name in RECORDS else read(crate / "README.md")
+        for path in sorted((crate / "src").rglob("*.rs")):
+            for number, name in numbers(crate.name, path.read_text(encoding="utf-8")):
+                if name not in listed | own:
+                    where = "docs/metrics.md" + ("" if crate.name in RECORDS else ", nor in the README of its crate")
+                    problems.append(f"{path.relative_to(root)}:{number}: `{name}` is a number of ours and is not in {where}")
+    return problems
 
 
 def announced(root):
@@ -147,8 +197,8 @@ def main():
     command = ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"]
     names = subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE).stdout.decode().split("\0")
     files = [ROOT / name for name in sorted(set(names)) if name and (ROOT / name).is_file()]
-    problems = check(ROOT, files, building="--building" in sys.argv)
-    print("\n".join(problems) or f"{len(files)} documents, and every link and metric is there")
+    problems = check(ROOT, files, building="--building" in sys.argv) + unlisted(ROOT)
+    print("\n".join(problems) or f"{len(files)} documents, every link and metric is there, and every number of ours is explained")
     return 1 if problems else 0
 
 

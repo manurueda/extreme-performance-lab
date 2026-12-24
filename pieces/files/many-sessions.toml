@@ -1,0 +1,26 @@
+# Several sessions at once, and in each one twenty rounds of commands that only read. Each rule goes by how far a
+# conversation is, because a rule that counts would count all the sessions together.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", turn_from = 21 }
+answer = [
+  { text = "It is done." },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "a round"
+expected = true
+when = { agent = "main" }
+answer = [
+  { tool = "Bash", input = { command = "grep -rl hypothesis experiments", description = "Look for something" } },
+  { tool = "Bash", input = { command = "cat files/input.txt", description = "Read something" } },
+]
+usage = { input = 100, cache_read = 5000 }

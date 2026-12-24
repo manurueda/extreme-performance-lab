@@ -4,6 +4,12 @@
 # What to call this place in the reports, such as "Madrid". It says nothing about where the model runs.
 # site = "Madrid"
 
+# Who gives the connection, by the interface (`cc-net how` says its name) or by what it is: wifi, ethernet, cellular, vpn.
+# Nobody finds this out for you, because that would be to ask somebody outside about your address. It goes into every run and
+# into what the reports show of it, and into decisions/ only as a fingerprint. This file is in Git: if a name is private,
+# write another word for it.
+# isp = { en0 = "one", en7 = "the other", vpn = "of the office" }
+
 # Who may approve what changes a configuration. Without anybody here, nothing can be adopted.
 approvers = []
 

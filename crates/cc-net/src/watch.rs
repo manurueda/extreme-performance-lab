@@ -58,7 +58,7 @@ impl Situation {
         }
         let mut line = Measure::new("net.change")
             .label("host", host)
-            .label("site", site.0.as_deref().unwrap_or("unknown"))
+            .label("site", site.name.as_deref().unwrap_or("unknown"))
             .label("at", jiff::Timestamp::now().to_string())
             .label("from", self.say())
             .label("to", now.say());
@@ -174,12 +174,10 @@ pub async fn run(
     Ok(false)
 }
 
-/// The name that somebody gave to the place where this lab is.
+/// The names that somebody gave to the place where this lab is, and to who gives each connection.
 pub fn site(said: Option<String>, lab: Option<&std::path::Path>) -> Result<Site, lab_core::Error> {
-    Ok(Site(match said {
-        Some(site) => Some(site),
-        None => Lab::find(lab)?.config.site,
-    }))
+    let config = Lab::find(lab)?.config;
+    Ok(Site { name: said.or(config.site), isp: config.isp })
 }
 
 /// The metric that a line of a watch is about.
@@ -205,7 +203,7 @@ mod tests {
     #[test]
     fn a_change_is_said_once_and_without_addresses() {
         let here = Situation::toward([127, 0, 0, 1].into());
-        let site = Site(Some("Madrid".to_owned()));
+        let site = Site { name: Some("Madrid".to_owned()), ..Site::default() };
         assert_eq!(here.change(&here.clone(), "example.com", &site), None);
         let mut moved = here.clone();
         moved.address = Some([192, 0, 2, 77].into());

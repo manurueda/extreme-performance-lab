@@ -24,8 +24,10 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `cache_share` | Tokens read from the cache, of all that the model had in front |
 | `tps_active` | Tokens written, for each second in which that agent was generating. Of one agent |
 | `tps_task` | Tokens written by all the agents, divided by TVC |
+| `tps_together` | Of several runs at once: the tokens that all of them wrote, divided by the time from when the first one began until the last one ended. Not a sum of speeds. Only `cc-report` has it, for each number of runs at once |
 | `tps_peak_1s`, `tps_peak_10s` | The most that all agents wrote in a window of 1 and of 10 seconds. Only if the times of the pieces can be trusted |
 | `ttft_ms_p50`, `ttft_ms_p95`, `ttft_ms_p99` | From sending a request to its first event. If only the stream of the CLI says it, it is an estimate, observed by the CLI |
+| `request_ms_p50`, `request_ms_p95` | From sending a request to the end of its answer. Only `cc-report` has them, over all the requests of the runs that were there at once, and it says how many those were |
 | `chunk_gap_ms_p50`, `chunk_gap_ms_p95` | Between two pieces of an answer. A piece is not a token |
 | `input_tps` | Tokens in front of the model, divided by the time to the first event. It is not the speed of the network |
 
@@ -137,6 +139,7 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 |---|---|
 | `wall_ms`, `user_ms`, `system_ms` | Time of a program by the clock, and of the processor |
 | `start_ms`, `own_ms` | What it costs to start a program that does nothing, and `wall_ms` without that |
+| `page_faults` | How many times a program wanted a page of memory that was not there for it yet. It adds those that had to be read from the disk and those that did not, and nearly all are of the second kind |
 | `max_rss_bytes` | The most memory that a program had |
 | `cpu_ratio`, `gpu_ratio` | How busy, from 0 to 1 |
 | `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
@@ -150,6 +153,21 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `queue_ms` | How long a build waited for its turn |
 | `runs_per_s` | Under load: programs that ended well in each second |
 | `failed_ratio` | Of the programs under load, or of the tries of a probe, how many failed. Their times are in no other number |
+
+## Builds beside agents
+
+`cc-resources probe beside` has these. Its own `wall_ms` is until everybody has ended.
+
+| Name | What it is |
+|---|---|
+| `build_wall_ms`, `agent_wall_ms` | What each build took, with its wait for a turn, and each session of an agent |
+| `build_alone_ms`, `agent_alone_ms` | The median of the same thing just before or after, without the others |
+| `build_lost_ratio`, `agent_lost_ratio` | How much more it took with the others there, by the medians: 0.2 is a fifth more. Below 0, it took less |
+| `rustc_ms`, `linker_ms` | What each compilation took without its linker, and each linker |
+| `rustc_busy_ms`, `linker_busy_ms` | For how long there was at least one compiler, and at least one linker, over all the builds |
+| `rustc_linker_ms` | For how long there were both at the same time |
+| `rustc_peak`, `linker_peak` | The most that there were at once |
+| `agents_compilers_ms` | For how long an agent had a session while a compiler or a linker worked |
 
 A probe can have others, and its own documentation says what they are. They follow the same rules: a unit at the end, and every sample in the measure.
 

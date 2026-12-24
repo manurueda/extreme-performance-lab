@@ -18,7 +18,7 @@ What a probe writes is in a folder called `.cc-disk-…` that goes when it ends,
 
 | Probe | Its numbers |
 |---|---|
-| `disk.io` | `latency_ms` (up to 1000 drawn from all) and `latency_ms_p50`, `_p95`, `_p99`, `_p999` (of all, each only if there are samples beyond it), `operations_per_s` and `bytes_per_s` for each round, `operations`. By `does`, `order`, `sync`, `block`, `depth` and `cache` |
+| `disk.io` | `latency_ms` (up to 1000 drawn from all) and `latency_ms_p50`, `latency_ms_p95`, `latency_ms_p99`, `latency_ms_p999` (of all, each only if there are samples beyond it), `operations_per_s` and `bytes_per_s` for each round, `operations`. By `does`, `order`, `sync`, `block`, `depth` and `cache` |
 | `disk.clone` | `wall_ms`, `status_ms` (the first `git status`), `remove_ms`, `files`, `du_bytes`, and `new_bytes`: what it takes that was not there. By `way` |
 | `disk.worktree` | `create_ms`, `checkout_ms`, `status_ms`, `remove_ms` of each worktree, and `whole_ms` for all of them. By `at_once` |
 | `disk.search` | `create_ms`, and the time of the processor of the indexers before (`indexer_before_ms`), while (`indexer_during_ms`) and after (`indexer_after_ms`) making the files, `settle_ms` until they rest, and on a Mac `indexed_files` |

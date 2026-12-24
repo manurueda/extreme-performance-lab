@@ -2,9 +2,11 @@
 #![allow(dead_code, reason = "each file of tests uses some of it")]
 
 use lab_core::run::RunRecord;
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 
 pub struct Lab {
     pub folder: tempfile::TempDir,
@@ -50,6 +52,7 @@ impl Lab {
         // Without a record it goes on, or somebody stopped it.
         let ended = read.map(|entry| entry.unwrap().path()).filter(|path| path.join("run.json").is_file());
         let mut all: Vec<_> = ended.map(|path| RunRecord::read(&path).unwrap()).collect();
+        all.iter().for_each(explained);
         all.sort_by_key(|record| (record.order, record.copies, record.repetition));
         all
     }
@@ -61,6 +64,23 @@ impl Lab {
     pub fn file_of(&self, record: &RunRecord, name: &str) -> String {
         let path = self.folder_of(record).join(name);
         fs::read_to_string(&path).unwrap_or_else(|problem| panic!("{}: {problem}", path.display()))
+    }
+}
+
+/// Every number that a record has is in the list, or, if a probe says it, in the README of its program. That looks at what
+/// is written, and `scripts/check_docs.py` at the names that are in the Rust.
+fn explained(record: &RunRecord) {
+    static LISTED: OnceLock<BTreeSet<String>> = OnceLock::new();
+    let listed = LISTED.get_or_init(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let crates = fs::read_dir(root.join("crates")).unwrap().map(|one| one.unwrap().path().join("README.md"));
+        let read = |path: PathBuf| fs::read_to_string(path).unwrap_or_default();
+        let text: Vec<_> = crates.chain([root.join("docs/metrics.md")]).map(read).collect();
+        text.iter().flat_map(|text| text.split('`').map(str::to_owned)).collect()
+    });
+    for name in record.metrics.keys() {
+        let plain = name.split('{').next().unwrap();
+        assert!(listed.contains(plain), "nobody says what `{plain}` is: docs/metrics.md is the list");
     }
 }
 

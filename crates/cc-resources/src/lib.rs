@@ -7,9 +7,11 @@
 //! - [`client::Held`]: a service that somebody else may be using too, for as long as you have it.
 //! - [`server::Server`]: who gives the turns. [`queue`] is how it decides, and [`pool`] the jobserver.
 //! - [`digest`]: a short answer from a long log.
+//! - [`beside`]: what builds and agents take from each other. [`stopwatch`] is how the compilers and linkers are timed.
 //! - [`affected`]: which packages a change can break.
 
 pub mod affected;
+pub mod beside;
 pub mod cli;
 pub mod client;
 pub mod contention;
@@ -22,6 +24,7 @@ pub mod queue;
 pub mod server;
 pub mod services;
 pub mod status;
+pub mod stopwatch;
 
 pub use client::{Ask, Lease, lease};
 pub use server::{Server, Settings};

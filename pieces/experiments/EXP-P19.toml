@@ -1,0 +1,88 @@
+# Cost: 12 runs of the probe, of at most 30 min each. In each one, three times: two builds alone, four agents alone, and
+# both. No tokens. After `cargo fetch` in the repository. `{copy}` is for `cc-resources`, so each arm says that it stays
+# as it is.
+# What each one lost is in `build_lost_ratio` and `agent_lost_ratio`, against itself alone in the same run. The numbers of
+# those who were alone are in `measures.jsonl` of each run, with all that the compilers and the linkers did.
+# An agent here is the real Claude Code with our provider: three sessions, one after another, each with twenty rounds of two
+# commands that only read. If a permission is missing the session counts as failed, because it would do less.
+# Synthetic: the provider, which is ours and answers at once, so these agents want the processor more than those that wait
+# for a model. That all of them begin with the builds is our choice too.
+id = "EXP-P19"
+title = "Builds and agents at once, and what they take from each other"
+line = "build"
+hypothesis = "Compilers and linkers of several builds fill the processors, and every command of an agent waits behind them. With turns and one jobserver there are never more compilers than processors, so both should lose less."
+impact = "medium"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-resources",
+  "--json",
+  "probe",
+  "beside",
+  "--queue",
+  "{queue}",
+  "--builds",
+  "2",
+  "--agents",
+  "4",
+  "--sessions",
+  "3",
+  "--repeat",
+  "3",
+  "--seconds",
+  "900",
+  "--agent",
+  "claude -p 'Do it.' --model claude-opus-5-6 --effort medium --settings '{\"fastMode\":false}' --setting-sources project --permission-mode dontAsk --allowedTools 'Bash(cat *)' 'Bash(grep *)' --output-format json | grep -q '\"permission_denials\":\\[\\]'",
+  "--prepare",
+  "rm -rf data/beside-{copy}",
+  "--",
+  "cargo",
+  "build",
+  "--locked",
+  "--manifest-path",
+  "../Cargo.toml",
+  "-p",
+  "cc-disk",
+  "--target-dir",
+  "data/beside-{copy}",
+]
+select = { what = "both" }
+simulate = "../files/many-sessions.toml"
+
+[metrics]
+primary = "wall_ms"
+secondary = [
+  "build_wall_ms",
+  "build_lost_ratio",
+  "agent_wall_ms",
+  "agent_lost_ratio",
+  "queue_ms",
+  "rustc_ms",
+  "linker_ms",
+  "rustc_busy_ms",
+  "linker_busy_ms",
+  "rustc_linker_ms",
+  "rustc_peak",
+  "agents_compilers_ms",
+  "cpu_all_ms",
+  "memory_pressure_worst",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 6
+timeout_s = 1800.0
+
+[[arm]]
+name = "each build on its own"
+role = "baseline"
+vars = { queue = "without", copy = "{copy}" }
+
+[[arm]]
+name = "with turns and one jobserver"
+vars = { queue = "with", copy = "{copy}" }

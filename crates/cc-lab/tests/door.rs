@@ -448,6 +448,37 @@ fn an_incident_is_written_down_and_listed() {
 }
 
 #[test]
+fn a_plan_that_was_another_one_is_shown_and_written_down() {
+    let place = place();
+    place.good(&["propose", "EXP-0001"]);
+    place.measure("h-1", 0.5, |run| {
+        let agents = if run.arm == "C" { 6.0 } else { 2.0 };
+        run.metrics.insert("agents".into(), Observed::Known(agents));
+    });
+    place.good(&["baseline", "EXP-0001"]);
+    let warning = "the plans were not the same: `agents` 2 ";
+    let text = place.good(&["measured", "EXP-0001"]);
+    assert!(text.contains("numbers: adopt") && text.contains(warning), "{text}");
+    let page = place.good(&["record", "EXP-0001"]);
+    assert!(page.contains("the plans were not the same"), "{page}");
+}
+
+#[test]
+fn who_gives_the_connection_does_not_go_into_git() {
+    let place = place();
+    place.good(&["propose", "EXP-0001"]);
+    place.measure("h-1", 0.5, |run| run.environment.isp = Some("the line of my aunt".into()));
+    place.good(&["baseline", "EXP-0001"]);
+    place.good(&["measured", "EXP-0001"]);
+    let page = place.good(&["record", "EXP-0001"]);
+    assert!(page.contains("\"isp\": \"sealed ") && !page.contains("aunt"), "{page}");
+    let written = std::fs::read_dir(place.lab.decisions()).unwrap().map(|entry| entry.unwrap().path());
+    for file in written.filter(|path| path.is_file()) {
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("aunt"), "{}", file.display());
+    }
+}
+
+#[test]
 fn a_bad_answer_is_kept_and_cannot_be_approved() {
     let place = place();
     place.good(&["propose", "EXP-0001"]);

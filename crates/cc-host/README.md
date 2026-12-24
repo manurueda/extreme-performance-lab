@@ -39,7 +39,7 @@ cc-host probe deep -- cargo check     # a command under samply, sample, xctrace 
 |---|---|
 | `host.sustained` | `work_per_s`: units of about 0.1 ms of one core. `speed_kept_ratio`: the last quarter of the time against the first. `thermal_level`: 0 to 3, from nominal to critical. `performance_core_ratio`: processor time on performance cores |
 | `host.qos` | `work_ms`: a fixed amount of work. `class` is the priority, and `load` is `idle` or `busy`. One that takes more than `--longest-s` is not asked again: with every processor busy, the lowest ones may wait for minutes |
-| `host.memory` | `first_touch_bytes_per_s`, `read_all_bytes_per_s`, `taken_bytes`. The label `stopped_by` says why it stopped |
+| `host.memory` | `first_touch_bytes_per_s`, `read_all_bytes_per_s`, `taken_bytes`, and after each step `memory_available_bytes` and `swap_used_bytes` of the whole machine. The label `stopped_by` says why it stopped |
 | `host.gpu` | `wall_ms` and `searched_bytes_per_s` of each `way` and size. `gpu` has the text already where Metal sees it, and `gpu-with-copy` has not |
 | `host.gpu.worth` | `worth_from_bytes`: from that size on, the graphics processor was always faster. If it never was, it is not there |
 | `host.neural` | `wall_ms` of one search for each `way` and `count` of pieces, `load_ms`, `energy_mj` of this process, `score_error_ratio`: how far the worst score is from the right one. `planned_on` is where Core ML said that it would run, and `ran_on` is always `unknown` |

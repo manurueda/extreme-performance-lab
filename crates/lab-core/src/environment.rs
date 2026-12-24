@@ -42,6 +42,8 @@ pub struct Environment {
     pub site: Option<String>,
     /// What it reaches the network through: `wifi`, `ethernet`, `vpn`.
     pub network: Option<String>,
+    /// Who gives that connection, as `lab.toml` calls them. A label of the owner, that nobody has checked.
+    pub isp: Option<String>,
     /// Claude Code, if it took part.
     pub claude: Option<ClaudeSetup>,
     /// The program that was measured, if it was not Claude Code: its name and a fingerprint of its content. One that
@@ -152,5 +154,15 @@ mod tests {
         assert_eq!(found[1].other, "unknown");
         assert_eq!(one.differences(&two, &["claude.version", "tools"]), []);
         assert_eq!(one.differences(&two, &["claude.v", "too"]).len(), 2);
+    }
+
+    #[test]
+    fn another_provider_of_the_connection_is_another_environment() {
+        let of = |isp: &str| Environment { network: Some("wifi".into()), isp: Some(isp.into()), ..Default::default() };
+        let found = of("one").differences(&of("two"), &["network"]);
+        assert_eq!((found.len(), found[0].what.as_str()), (1, "isp"));
+        assert_eq!(of("one").differences(&of("two"), &["isp"]), []);
+        // What was written before anybody could say it is still read.
+        assert_eq!(serde_json::from_str::<Environment>(r#"{"network":"wifi"}"#).unwrap().isp, None);
     }
 }

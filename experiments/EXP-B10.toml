@@ -4,6 +4,9 @@
 # the service or the machine.
 # Synthetic: how many runs begin at once, which we choose. How many agents each of them launches is for Claude to
 # choose, and we count them.
+# The report has a table by how many ran at once. The tokens per second of all of them together, and the p95 of a request
+# and of its first event over all the requests of a level, are only there: no run has them by itself. They need the raw
+# events, so ask for the report before `keep` in lab.toml lets them go.
 id = "EXP-B10"
 title = "More and more at once"
 line = "distributed"
@@ -28,6 +31,11 @@ settings = { fastMode = false }
 primary = "tvc_ms"
 secondary = [
   "goodput_per_h",
+  "tps_together",
+  "request_ms_p50",
+  "request_ms_p95",
+  "ttft_ms_p50",
+  "ttft_ms_p95",
   "success_rate",
   "cost_per_accepted_usd",
   "cache_share",

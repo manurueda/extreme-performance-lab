@@ -22,8 +22,9 @@ A lab inside of the lab, for what costs no money: what a piece takes, such as a 
 | [EXP-P16](experiments/EXP-P16.toml) | Without a person, in a terminal, or through the Agent SDK | runtime | `tvc_ms` |
 | [EXP-P17](experiments/EXP-P17.toml) | One server of MCP by stdio, by HTTP, and with several processes behind the proxy | mcp | `round_ms` |
 | [EXP-P18](experiments/EXP-P18.toml) | A server of MCP as it is, the same one well configured, and one written again in Rust | mcp | `round_ms` |
+| [EXP-P19](experiments/EXP-P19.toml) | Builds and agents at once, and what they take from each other, with turns or without them | build | `wall_ms` |
 
-EXP-P10 to EXP-P16 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
+EXP-P10 to EXP-P16, and EXP-P19, start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
 
 ## Running them
 
