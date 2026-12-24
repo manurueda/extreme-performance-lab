@@ -14,6 +14,7 @@ use crate::design::Pilot;
 use crate::interval::{Bootstrap, Interval, newcombe};
 use crate::{Error, input};
 use lab_core::experiment::{Decision, Metrics};
+use lab_core::measure::time;
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -380,9 +381,9 @@ fn failures(found: &Comparison, say: &mut impl FnMut(About, Holds, String)) {
         About::Failures,
         holds,
         format!(
-            "with the failures inside it takes {:.0} ms on average, against {:.0} ms of the baseline: {} as fast",
-            restricted.candidate_ms,
-            restricted.baseline_ms,
+            "with the failures inside it takes {} on average, against {} of the baseline: {} as fast",
+            time(restricted.candidate_ms),
+            time(restricted.baseline_ms),
             between(&speedup, |times| format!("{times:.2}x"))
         ),
     );

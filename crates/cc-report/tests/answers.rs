@@ -206,8 +206,19 @@ fn a_table_for_another_program_has_one_kind_of_numbers() {
     assert_eq!(back, runs);
     assert!(said(&lab, &["table", "metrics"], 0).contains(",tvc_ms,known,"));
     assert_eq!(said(&lab, &["table", "experiments"], 0).lines().count(), 2);
-    assert_eq!(said(&lab, &["table", "events", "--run", "EXP-0001-a-0"], 0).lines().count(), 1);
+    // An empty table would say that nothing happened, and what happened is that nobody wrote it.
+    let nobody = ask(&lab, &["table", "events", "--run", "EXP-0001-a-0"]);
+    assert_eq!((nobody.status.code(), nobody.stdout.len()), (Some(2), 0));
+    assert!(String::from_utf8_lossy(&nobody.stderr).contains("nobody wrote any"));
     assert_eq!(ask(&lab, &["table", "events"]).status.code(), Some(2));
+    let clock = ManualClock::new();
+    let mut events = Writer::open(lab.run(&"EXP-0001-a-1".into()).join("events.jsonl")).unwrap();
+    for body in [Body::PromptSent, Body::PromptSent] {
+        clock.advance(Duration::from_millis(5));
+        events.write(&Event::new(clock.now(), Source::Cli, body)).unwrap();
+    }
+    drop(events);
+    assert_eq!(said(&lab, &["table", "events", "--run", "EXP-0001-a-1"], 0).lines().count(), 3);
 }
 
 #[test]
@@ -273,6 +284,8 @@ fn the_demo_says_that_it_is_invented_wherever_it_is() {
     for time in ["71.2 s", "29.4 s", "18.2 s", "12.1 s", "6.4 s", "3.1 s", "1.9 s", "500.0 ms", "142.8 s"] {
         assert!(run.contains(time), "{time}\n{run}");
     }
+    let answer = said(&lab, &["experiment", "EXP-DEMO"], 0);
+    assert!(answer.contains("takes 12m 40s on average, against 33m 54s of the baseline"), "{answer}");
     let board = said(&lab, &["scoreboard"], 0);
     for part in ["31m 00s", "12m 40s", "2.45x", "9 of 10", "10 of 10", "48", "2,840/s"] {
         assert!(board.contains(part), "{part}\n{board}");

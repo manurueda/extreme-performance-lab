@@ -4,7 +4,7 @@ The door of the lab, and the register of what was decided: which experiments the
 
 ```sh
 cc-lab init ~/lab            # a lab ready to work. --refer leaves the tasks in the repository
-cc-lab doctor                # what is there and what is missing for each line of research. It changes nothing
+cc-lab doctor                # what is there and what is missing for each line of research. It changes nothing, and ends with 1 if something is missing
 cc-lab bench run EXP-0001    # any other word is the program with that name: here, cc-bench
 ```
 

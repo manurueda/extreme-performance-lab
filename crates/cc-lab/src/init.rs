@@ -100,7 +100,10 @@ pub fn init(folder: &Path, repository: Option<&Path>, refer: bool) -> Result<Mad
     }
     ignore(&root, &mut did)?;
 
+    let empty = |name: &str| did.made.iter().any(|made| made.strip_suffix('/') == Some(name));
     match &repository {
+        // Whoever makes the repository itself their lab has them already.
+        None if !["suites", "experiments", "fixtures"].into_iter().any(empty) => {}
         None => did.notes.push(
             "there are no suites, experiments or tasks to copy: say where the repository of the lab is with --from"
                 .into(),
@@ -244,6 +247,15 @@ mod tests {
         let mode = |path: &str| std::fs::metadata(folder.join(path)).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode("private"), mode("fixtures/EP-01/start/run.sh") & 0o700), (0o700, 0o700));
         assert!(not_ignored(&std::fs::read_to_string(folder.join(".gitignore")).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn whoever_makes_the_repository_their_lab_has_everything_already() {
+        let (place, repo) = (tempfile::tempdir().unwrap(), repo());
+        let asks = |did: &Made| did.notes.iter().any(|note| note.contains("--from"));
+        let did = init(repo.path(), None, false).unwrap();
+        assert!(!asks(&did) && did.kept.contains(&"suites/".to_owned()), "{did:?}");
+        assert!(asks(&init(place.path(), None, false).unwrap()));
     }
 
     #[test]

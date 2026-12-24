@@ -1,4 +1,4 @@
-# Cost: 30 runs of the probe, of at most 5 min each. A minute, and no tokens.
+# Cost: 30 runs of the probe, of at most 5 min each. Eight minutes, and no tokens.
 # Synthetic: everything. The server is on this computer, and there is no network and no model.
 id = "EXP-0033"
 title = "What it costs to read an answer as it comes"

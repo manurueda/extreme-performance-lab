@@ -12,6 +12,9 @@ use serde::Serialize;
 /// With fewer blocks than this nobody can answer.
 const FEWEST_BLOCKS: u32 = 5;
 
+/// How much of a long order fits on a screen with what is said above it. The rest is in the JSON.
+const SHOWN: usize = 40;
+
 /// One place in the order, with its names.
 #[derive(Debug, Clone, Serialize)]
 pub struct Line {
@@ -182,13 +185,18 @@ impl Plan {
         }
         if whole {
             let _ = writeln!(text, "\n  order  block  cache  at once  arm");
-            for line in &self.order {
+            // One line more would not be worth a line that says that there is one more.
+            let shown = if self.order.len() > SHOWN + 1 { SHOWN } else { self.order.len() };
+            for line in &self.order[..shown] {
                 let copies: Vec<_> = line.copies.iter().map(u32::to_string).collect();
                 let cache = if line.cache == Cache::Cold { "cold" } else { "warm" };
                 let task = line.task.as_ref().map(|task| format!(" · {task}")).unwrap_or_default();
                 let warmup = if line.warmup { " (to warm up)" } else { "" };
                 let (order, block, copies, arm) = (line.order, line.block, copies.join(","), &line.arm);
                 let _ = writeln!(text, "  {order:>5}  {block:>5}  {cache:<5}  {copies:<7}  {arm}{task}{warmup}");
+            }
+            if shown < self.order.len() {
+                let _ = writeln!(text, "      … and {} more. With --json they are all there", self.order.len() - shown);
             }
         }
         text

@@ -23,6 +23,7 @@ Only on GitHub. A test that passes on your computer says something of your compu
 - A pull request tests everything on Linux, and also lints there what is only for macOS.
 - Who can push here has `scripts/try.sh NAME`. It takes what is committed, tests what the change can break, waits and prints what failed.
 - `scripts/try.sh NAME+stack` starts [the stack for telemetry](deploy) and checks it, `NAME+release` builds and packs the programs for Linux without publishing them, `NAME+e2e` starts the real Claude Code against [the simulated provider](crates/cc-sim), and `NAME+real` tries `cc-mcp` and `cc-index` with real servers and tools.
+- `NAME+measure` measures [what costs nothing](pieces), for hours, and `NAME+look` asks the programs on a Mac what only a Mac can answer, for a person to read. Seldom, both.
 - From a fork, turn on Actions in it and start the workflow `rust` by hand on your branch.
 - The machines with macOS are few, so nothing asks for one by itself. Before a release, or for what only a Mac can say, a maintainer starts [`mac`](.github/workflows/mac.yml) by hand. Say in the pull request if yours needs it.
 
