@@ -4,7 +4,7 @@ What we want to know, written before measuring it. Each file has the hypothesis,
 
 They are in the order of how much they could take off the time to verified completion, and not of how easy they are. The order is a guess until there is a baseline. EXP-0001 is that baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. Numbers never change, so the table has an order of its own.
 
-No result is here yet. A hypothesis is what we expect, and not what we found.
+A hypothesis is what we expect, and not what we found. What came out is in [`results/`](../results), and until now that is only what costs nothing.
 
 | Experiment | What | Line | Impact | What decides |
 |---|---|---|---|---|
@@ -65,7 +65,7 @@ These are in the programme, and have no file because something does not fit in o
 | One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
 
-Some programs compare several things by themselves, in one go and taking turns, so they need no file: `cc-term probe mux` for multiplexers, `cc-term probe scale` for more and more terminals, `cc-term probe render` for the light renderer, `cc-disk probe io` for disks, `cc-mcp probe start` for servers alone and shared, `cc-index compare` for ways to search, `cc-resources probe contention` for turns, `cc-remote spread tests --compare` for tests on several machines, `cc-net probe http` for connections and `cc-net compare` for ways out.
+What costs nothing, because it asks no model, is in [`pieces/`](../pieces): multiplexers, the light renderer, terminals at once, disks, clones, worktrees, servers of MCP, turns for builds, and the real Claude Code with our own provider. Some probes have no file there either and compare things by themselves, taking turns: `cc-index compare` for ways to search, `cc-remote spread tests --compare` for tests on several machines, `cc-net probe http` for connections and `cc-net compare` for ways out.
 
 ## Suites
 

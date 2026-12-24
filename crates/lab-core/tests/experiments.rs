@@ -157,3 +157,43 @@ fn the_files_that_an_arm_needs_are_there() {
         assert!(used.contains(&name), "nobody uses experiments/files/{}", name.display());
     }
 }
+
+/// The lab for what costs nothing. Its experiments never ask the real provider, whoever starts them.
+#[test]
+fn the_pieces_can_run_as_they_are_written_and_nobody_pays() {
+    let all = files("pieces/experiments");
+    let table = std::fs::read_to_string(root().join("pieces/README.md")).unwrap();
+    let mut used = BTreeSet::new();
+    for (number, (path, text)) in (1..).zip(&all) {
+        let experiment: Experiment = toml::from_str(text).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
+        let id = format!("EXP-P{number:02}");
+        assert_eq!((name(path), experiment.id.as_str()), (id.as_str(), id.as_str()));
+        assert_eq!(experiment.problems(), Vec::<String>::new(), "{id}");
+        assert!(table.contains(&format!("| [{id}](experiments/{id}.toml) | {} |", experiment.title)), "{id}");
+        let copies = match &experiment.workload {
+            Workload::Claude { copies, .. } | Workload::Load { copies, .. } => copies.iter().sum::<u32>(),
+            _ => 1,
+        };
+        let runs = experiment.arms.len() * (experiment.schedule.blocks * copies) as usize;
+        assert!(text.starts_with(&format!("# Cost: {runs} ")), "{id} has {runs} runs");
+        assert!(experiment.schedule.blocks >= 5, "{id}");
+        let common = experiment.workload.claude();
+        let of_arms = experiment.arms.iter().filter_map(|arm| arm.claude.simulate.as_ref());
+        let of_all = common.and_then(|claude| claude.simulate.as_ref());
+        let scenarios: Vec<_> = of_arms.chain(of_all).chain(experiment.workload.simulate()).collect();
+        let is_free = |arm: &Arm| common.is_none_or(|common| common.with(&arm.claude).simulate.is_some());
+        assert!(experiment.arms.iter().all(is_free), "{id} has an arm that asks the real provider");
+        if common.is_none() && text.contains("claude -p") {
+            assert!(experiment.workload.simulate().is_some(), "{id} starts Claude Code with the real provider");
+        }
+        for scenario in scenarios {
+            assert!(path.parent().unwrap().join(scenario).is_file(), "{id} wants {}", scenario.display());
+            used.insert(scenario.file_name().unwrap().to_owned());
+        }
+    }
+    assert!(all.len() >= 16);
+    for (path, _) in files("pieces/files") {
+        let file = path.file_name().unwrap();
+        assert!(used.contains(file) || file == "echo.toml", "nobody uses {}", path.display());
+    }
+}

@@ -1020,6 +1020,7 @@ pub fn comparison_table(found: &lab_stats::Comparison) -> Table {
 /// Whether an experiment is for the simulated provider, as far as its file says.
 pub fn simulates(experiment: &Experiment) -> bool {
     let arms = || experiment.arms.iter().chain(experiment.factors.iter().flat_map(|factor| &factor.levels));
-    experiment.workload.claude().is_some_and(|claude| claude.simulate.is_some())
+    experiment.workload.simulate().is_some()
+        || experiment.workload.claude().is_some_and(|claude| claude.simulate.is_some())
         || arms().any(|arm| arm.claude.simulate.is_some())
 }

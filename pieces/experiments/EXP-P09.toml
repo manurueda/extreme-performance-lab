@@ -1,0 +1,53 @@
+# Cost: 16 runs of the probe, of at most 30 min each, and each one builds four times in each way. No tokens. After
+# `cargo fetch` in the repository. `{copy}` is for `cc-resources`, so each arm says that it stays as it is.
+# Synthetic: that four builds begin at once, because we say so.
+id = "EXP-P09"
+title = "Four builds at once, each on its own or with turns"
+line = "build"
+hypothesis = "Each Cargo starts as many compilers as there are processors. With one jobserver for all of them there are never more than that, so all of them should end sooner, or in the same time with less memory."
+impact = "medium"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-resources",
+  "--json",
+  "probe",
+  "contention",
+  "--copies",
+  "4",
+  "--repeat",
+  "1",
+  "--prepare",
+  "rm -rf data/contention-{copy}",
+  "--",
+  "cargo",
+  "build",
+  "--locked",
+  "--manifest-path",
+  "../Cargo.toml",
+  "-p",
+  "lab-core",
+  "--target-dir",
+  "data/contention-{copy}",
+]
+select = { queue = "{queue}" }
+
+[metrics]
+primary = "wall_ms"
+secondary = ["cpu_all_ms", "copy_wall_ms", "queue_ms", "memory_pressure_worst", "swap_used_bytes"]
+
+[schedule]
+blocks = 8
+timeout_s = 1800.0
+
+[[arm]]
+name = "each on its own"
+role = "baseline"
+vars = { queue = "without", copy = "{copy}" }
+
+[[arm]]
+name = "with turns and one jobserver"
+vars = { queue = "with", copy = "{copy}" }

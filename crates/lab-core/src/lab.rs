@@ -61,9 +61,12 @@ pub struct Lab {
 }
 
 impl Lab {
-    /// The lab in this folder.
+    /// The lab in this folder. However somebody says it, such as `.` or `../lab/`, it is known by its whole path: programs
+    /// that we start run in other folders, and [`Lab::sockets`] is another one for each lab.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self, Error> {
         let root = root.into();
+        // Without a working directory there is no whole path, and then it stays as it was said.
+        let root = std::path::absolute(&root).map_or(root, |whole| whole.components().collect());
         let path = root.join("lab.toml");
         let config = if path.exists() { crate::read_toml(&path)? } else { Config::default() };
         Ok(Self { root, config })
@@ -169,6 +172,18 @@ mod tests {
         assert_eq!(lab.config, Config::default());
         assert_eq!(lab.run(&"r-1".into()), folder.path().join("data/runs/r-1"));
         assert!(lab.sockets().as_os_str().len() < 60);
+    }
+
+    #[test]
+    fn a_lab_is_the_same_however_somebody_says_where_it_is() {
+        let here = std::env::current_dir().unwrap();
+        let whole = Lab::open(here.join("somewhere")).unwrap();
+        for said in ["somewhere", "./somewhere", "somewhere/", ".//somewhere/."] {
+            let lab = Lab::open(said).unwrap();
+            assert_eq!((lab.root(), lab.sockets()), (whole.root(), whole.sockets()), "{said}");
+        }
+        assert_eq!(Lab::open(".").unwrap().root(), here);
+        assert_ne!(Lab::open(".").unwrap().sockets(), whole.sockets());
     }
 
     #[test]

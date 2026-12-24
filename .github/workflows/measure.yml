@@ -1,0 +1,179 @@
+name: measure
+
+# Everything that can be measured on these machines without paying and without asking a real provider: programs, probes, and
+# the real Claude Code with ours. They are virtual machines that others share, so it says in which order things are there and
+# nothing about a Mac. It takes hours, so nobody starts it by accident: by hand, or `scripts/try.sh NAME+measure`. What each
+# job measures is in .github/measure/jobs.json, and `NAME+measure-pieces-claude` is only those two.
+on:
+  push:
+    # The plus sign means something else there without the bar.
+    branches: ['try/**\+measure**']
+  workflow_dispatch:
+    inputs:
+      which:
+        description: Which jobs, with a space between them. All of them if it is empty
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The version that the lab is written against, and the SHA-256 of its program for Linux on x86-64.
+  CLAUDE: 2.1.358
+  CLAUDE_SHA256: b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      jobs: ${{ steps.which.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Which jobs
+        id: which
+        env:
+          WHICH: ${{ inputs.which }}
+          BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          case "$BRANCH" in *+measure-*) WHICH="$(tr - ' ' <<< "${BRANCH##*+measure-}")" ;; esac
+          jobs="$(jq -ce --arg which "$WHICH" '($which | split(" ") - [""]) as $some
+            | map(select(($some | length) == 0 or (.name | IN($some[])))) | if length > 0 then . else error("no such job") end' .github/measure/jobs.json)"
+          echo "jobs=$jobs" | tee -a "$GITHUB_OUTPUT"
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - name: The programs, as they are released
+        run: cargo --config .github/cargo.toml build --release --locked --bins
+      - name: Together
+        run: |
+          mkdir programs
+          find target/release -maxdepth 1 -type f -name 'cc-*' -executable -exec cp {} programs/ \;
+          tar -czf programs.tar.gz programs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: programs.tar.gz
+          retention-days: 1
+
+  measure:
+    needs: build
+    strategy:
+      fail-fast: false
+      # Others need these machines too.
+      max-parallel: 2
+      matrix:
+        include: ${{ fromJSON(needs.build.outputs.jobs) }}
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Worktrees and clones are of a repository with its history.
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}
+      - name: Our programs, and those of others
+        run: |
+          tar -xzf "$RUNNER_TEMP/programs.tar.gz" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/programs"
+          echo "$bin" >> "$GITHUB_PATH"
+          rustup show active-toolchain || rustup toolchain install
+          cargo fetch --locked
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends zsh fish tmux btrfs-progs > /dev/null
+          get() { # ADDRESS SHA256 FILE
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "$3" "$1"
+            echo "$2  $3" | sha256sum --check
+          }
+          mkdir "$RUNNER_TEMP/theirs" && cd "$RUNNER_TEMP/theirs"
+          at=https://github.com
+          get $at/zellij-org/zellij/releases/download/v0.46.2/zellij-x86_64-unknown-linux-musl.tar.gz f2b958c18cbb44dd05b6bc470e49fa96e1e20954de2b7c6436f9e8f2afc0e838 zellij.tar.gz
+          get $at/nushell/nushell/releases/download/0.118.0/nu-0.118.0-x86_64-unknown-linux-gnu.tar.gz 914a5c3ba77a5c9395400247fd132de523b94026c16ff26921434a7ecd67c010 nu.tar.gz
+          get $at/mozilla/sccache/releases/download/v0.23.0/sccache-v0.23.0-x86_64-unknown-linux-musl.tar.gz 14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb sccache.tar.gz
+          get $at/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz 54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0 rg.tar.gz
+          for one in *.tar.gz; do tar -xzf "$one"; done
+          for program in zellij nu sccache rg; do install -m 755 "$(find . -type f -name "$program" | head -1)" "$bin/$program"; done
+          get "https://downloads.claude.ai/claude-code-releases/$CLAUDE/linux-x64/claude" "$CLAUDE_SHA256" claude
+          install -m 755 claude "$bin/claude"
+      # The volumes of these machines cannot share blocks between files, and this one can. It is a file on their disk.
+      - name: A volume of Btrfs, and what the pieces need
+        run: |
+          # Outside of the repository, which one experiment copies whole.
+          sudo mkdir -p /mnt/private && sudo chown "$USER" /mnt/private && ln -s /mnt/private pieces/private
+          mkdir pieces/private/volume
+          sudo truncate -s 12G /mnt/volume.img
+          sudo mkfs.btrfs --quiet /mnt/volume.img
+          sudo mount -o loop /mnt/volume.img pieces/private/volume
+          sudo chown "$USER" pieces/private/volume
+          pieces/prepare.sh
+          install -m 755 pieces/private/servers/node_modules/@ast-grep/cli-linux-x64-gnu/ast-grep "$RUNNER_TEMP/programs/ast-grep"
+      - name: What there is
+        run: |
+          OUT="$RUNNER_TEMP/measured"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          mkdir -p "$OUT"
+          {
+            echo "commit $GITHUB_SHA"
+            echo "run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "image $ImageOS $ImageVersion"
+            uname -srm
+            grep PRETTY_NAME /etc/os-release
+            grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo
+            df -hT / /mnt pieces/private/volume
+            rustc -V; cargo -V; git --version; node --version; claude --version
+            zsh --version; bash --version | head -1; dpkg-query -W dash fish tmux btrfs-progs
+            nu --version; tmux -V; zellij --version; sccache --version; rg --version | head -1; ast-grep --version
+          } | tee "$OUT/machine-${{ matrix.name }}.txt"
+      - name: The task of nothing is a good one
+        if: matrix.name == 'claude'
+        run: cc-bench --lab pieces check SIM-01
+      - name: Measure, for the repository
+        if: ${{ !cancelled() && matrix.repository }}
+        env:
+          WHICH: ${{ matrix.repository }}
+        run: |
+          read -ra which <<< "$WHICH"
+          .github/measure/measure.sh "$OUT" . "${which[@]}"
+      - name: Measure, for the pieces
+        if: ${{ !cancelled() && matrix.pieces }}
+        env:
+          WHICH: ${{ matrix.pieces }}
+        run: |
+          read -ra which <<< "$WHICH"
+          .github/measure/measure.sh "$OUT" pieces "${which[@]}"
+      - name: Nobody is left
+        if: ${{ !cancelled() }}
+        run: cc-mcp --lab pieces proxy stop || true; ps -eo pid,ppid,etimes,args --sort=etimes | grep -E 'cc-|claude|node |sccache|tmux|zellij' | grep -v grep || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: measured-${{ matrix.name }}
+          path: ${{ runner.temp }}/measured
+          retention-days: 30
+      # Only to look for what went wrong: everything that a run leaves, that a scenario made up.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && matrix.name != 'load' }}
+        with:
+          name: runs-${{ matrix.name }}
+          path: |
+            data/runs
+            pieces/data/runs
+          retention-days: 7

@@ -1,0 +1,48 @@
+# Cost: 40 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It is EXP-0015 with our
+# provider.
+# Synthetic: the provider, which is ours and answers at once, and the hooks, which only sleep. Claude Code is the real
+# one.
+id = "EXP-P15"
+title = "Ten files written, with a hook that Claude waits for, or not"
+line = "runtime"
+hypothesis = "A hook of one second after each file is ten seconds more if somebody waits for it, and nothing if nobody does. A hook that does nothing still has to start a shell."
+impact = "medium"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "claude"
+tasks = ["SIM-01"]
+
+[workload.claude]
+simulate = "../files/ten-files.toml"
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = ["success_rate", "phase_hooks_ms", "phase_tools_ms", "phase_runtime_ms"]
+
+[schedule]
+blocks = 10
+warmup = 1
+timeout_s = 120.0
+
+[[arm]]
+name = "no hook"
+role = "baseline"
+
+[[arm]]
+name = "a hook that does nothing"
+claude = { settings = { fastMode = false, hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks = [{ type = "command", command = "true" }] }] } } }
+
+[[arm]]
+name = "a second, and it waits"
+claude = { settings = { fastMode = false, hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks = [{ type = "command", command = "sleep 1" }] }] } } }
+
+[[arm]]
+name = "a second, and it does not"
+claude = { settings = { fastMode = false, hooks = { PostToolUse = [{ matcher = "Edit|Write", hooks = [{ type = "command", command = "sleep 1", async = true }] }] } } }

@@ -1,0 +1,52 @@
+# Cost: 80 runs of the probe, of at most 5 min each. No tokens. It needs the same as EXP-P07.
+# Synthetic: the calls: `echo`, which does nothing, as fast as the answers come. No agent asks like this.
+id = "EXP-P08"
+title = "The two ages of the protocol of MCP, with one call and with eight at once"
+line = "mcp"
+hypothesis = "A call that does nothing says what the protocol and the server cost. That should be a millisecond or so, in both ages, and far less than a round of the model."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-mcp",
+  "--json",
+  "load",
+  "{server}",
+  "--config",
+  "private/servers.json",
+  "--cases",
+  "files/echo.toml",
+  "--only-cases",
+  "--at-once",
+  "{count}",
+  "--calls",
+  "300",
+]
+
+[metrics]
+primary = "call_ms"
+secondary = ["calls_per_s", "answer_bytes"]
+
+[schedule]
+blocks = 20
+timeout_s = 300.0
+
+[[arm]]
+name = "the old one, one call"
+role = "baseline"
+vars = { server = "everything-old", count = "1" }
+
+[[arm]]
+name = "the new one, one call"
+vars = { server = "everything", count = "1" }
+
+[[arm]]
+name = "the old one, eight at once"
+vars = { server = "everything-old", count = "8" }
+
+[[arm]]
+name = "the new one, eight at once"
+vars = { server = "everything", count = "8" }

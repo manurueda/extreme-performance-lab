@@ -3,6 +3,7 @@
 
 use crate::copy::{is_ours, open_log};
 use crate::program;
+use crate::simulate::Client;
 use crate::stop::Stop;
 use anyhow::{Context, Result};
 use cc_host::Finished;
@@ -32,6 +33,8 @@ pub struct Place<'a> {
     pub env: &'a BTreeMap<String, String>,
     /// A folder for caches of its own, that are empty. Nothing: it uses those that there are.
     pub cold: Option<&'a Path>,
+    /// Our provider, if it starts Claude Code and nobody pays.
+    pub simulated: Option<&'a Client>,
 }
 
 impl Place<'_> {
@@ -52,6 +55,9 @@ impl Place<'_> {
         }
         if let Some(cold) = self.cold {
             command.envs(caches(cold));
+        }
+        if let Some(client) = self.simulated {
+            client.give(&mut command);
         }
         command.envs(self.env);
         // Whoever starts Claude Code from a command gets it as everybody does here.
@@ -200,6 +206,12 @@ pub fn probe(
     Ok((outcome, measures))
 }
 
+/// The measures that have all of these labels.
+pub fn select(measures: Vec<Measure>, labels: &BTreeMap<String, String>) -> Vec<Measure> {
+    let has = |one: &Measure| labels.iter().all(|(name, value)| one.labels.get(name) == Some(value));
+    measures.into_iter().filter(has).collect()
+}
+
 /// The measures that a program printed, and how many lines are something else.
 fn read(path: &Path) -> Result<(Vec<Measure>, usize)> {
     let (lines, broken) = lab_core::jsonl::read_all::<serde_json::Value>(path)?;
@@ -275,6 +287,16 @@ mod tests {
     }
 
     #[test]
+    fn an_arm_can_be_one_of_the_things_that_a_probe_compares() {
+        let both = vec![with("term.mux", "tmux", &[1.0]), with("term.mux", "none", &[4.0])];
+        let labels = |value: &str| BTreeMap::from([("shell".to_owned(), value.to_owned())]);
+        let one = select(both.clone(), &labels("none"));
+        assert_eq!(numbers(&one), BTreeMap::from([("wall_ms".to_owned(), 4.0)]));
+        assert!(select(both.clone(), &labels("zellij")).is_empty());
+        assert_eq!(select(both.clone(), &BTreeMap::new()), both);
+    }
+
+    #[test]
     fn tries_that_failed_are_said() {
         let mut one = with("net.tls", "sh", &[1.0]);
         assert_eq!(failed_ratio(std::slice::from_ref(&one)), None);
@@ -287,7 +309,7 @@ mod tests {
     fn a_program_is_measured_and_its_end_is_what_somebody_wants() {
         let folder = tempfile::tempdir().unwrap();
         let env = BTreeMap::from([("GREETING".to_owned(), "hello".to_owned())]);
-        let place = Place { folder: folder.path(), env: &env, cold: None };
+        let place = Place { folder: folder.path(), env: &env, cold: None, simulated: None };
         let long = Duration::from_secs(60);
         let run = |script: &str, expect, limit, stop: &Stop| {
             once(&words(&["sh", "-c", script]), expect, &place, folder.path(), limit, stop).unwrap()
@@ -312,7 +334,7 @@ mod tests {
     fn a_cold_program_has_caches_of_its_own() {
         let folder = tempfile::tempdir().unwrap();
         let cold = folder.path().join("cold");
-        let place = Place { folder: folder.path(), env: &BTreeMap::new(), cold: Some(&cold) };
+        let place = Place { folder: folder.path(), env: &BTreeMap::new(), cold: Some(&cold), simulated: None };
         let script = words(&["sh", "-c", "printf %s \"$CARGO_HOME\""]);
         let long = Duration::from_secs(60);
         once(&script, 0, &place, folder.path(), long, &Stop::default()).unwrap();
@@ -324,7 +346,7 @@ mod tests {
     fn a_probe_that_prints_no_measure_failed() {
         let folder = tempfile::tempdir().unwrap();
         let env = BTreeMap::new();
-        let place = Place { folder: folder.path(), env: &env, cold: None };
+        let place = Place { folder: folder.path(), env: &env, cold: None, simulated: None };
         let long = Duration::from_secs(60);
         let run = |script: &str| {
             let _ = std::fs::remove_file(folder.path().join("stdout.txt"));

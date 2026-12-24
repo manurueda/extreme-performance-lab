@@ -36,7 +36,7 @@ pub fn starts_claude(words: &[String]) -> bool {
 /// Everything that an experiment starts for this arm, if it is not of kind `claude`.
 pub(crate) fn commands_of(loaded: &Loaded, arm: &Arm) -> Vec<Vec<String>> {
     let (command, prepare) = match &loaded.experiment.workload {
-        Workload::Command { command, prepare, .. } | Workload::Probe { command, prepare } => {
+        Workload::Command { command, prepare, .. } | Workload::Probe { command, prepare, .. } => {
             (command, prepare.as_slice())
         }
         Workload::Load { command, .. } => (command, [].as_slice()),

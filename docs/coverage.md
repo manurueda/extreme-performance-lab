@@ -6,10 +6,11 @@ The plan of the lab asks for many things. This is the list, by theme, with where
 |---|---|
 | **works** | There is code, and the test that is named would fail if it did not do it. Tests run on GitHub, on Linux |
 | **unseen** | There is code, and it has not been seen where it counts: on a Mac, or with the real provider |
+| **measured on Linux** | There are figures in [results/](../results), of virtual machines of GitHub that others share. They say in which order things are there, and nothing about a Mac or about a real model |
 | **to measure** | The tool is there. The answer needs somebody to start it, with time, a machine or money |
 | **missing** | There is no code for it, and the reason is next to it |
 
-A lab without results is only a lab. Nearly everything that somebody would want to know is still **to measure**.
+A lab without results is only a lab. What costs no money is [measured on Linux](../results/2026-12-github-linux/README.md), and nothing of that says how long a task takes with a real model: that is still **to measure**. [What remains, and the command for each](#what-remains-to-measure), is at the end.
 
 ## The aim and the rules
 
@@ -31,17 +32,17 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 
 | What is asked | Where | How it is |
 |---|---|---|
-| Shells: zsh with and without configuration, bash, dash, fish, nushell | `cc-term probe shells`, [EXP-0028](../experiments/EXP-0028.toml) | **works**: `all_take_turns_and_those_that_are_not_there_are_said` |
+| Shells: zsh with and without configuration, bash, dash, fish, nushell | `cc-term probe shells`, [EXP-0028](../experiments/EXP-0028.toml) | **works**: `all_take_turns_and_those_that_are_not_there_are_said`. **Measured on Linux**: [EXP-0028](../results/2026-12-github-linux/EXP-0028.md) |
 | Recordings that are replayed the same in each terminal, and can be shared | `cc-term record`, `sanitize`, `synth`, `replay` | **works**: `a_replay_ends_when_the_terminal_has_read_it`, `nothing_that_it_said_is_left_and_everything_looks_the_same` |
 | Rio, both Terns, Ghostty, Alacritty and the Terminal of Apple with the same output | `cc-term probe terminals --open-windows`, [EXP-0027](../experiments/EXP-0027.toml) | **unseen**: it has never opened a window on a Mac |
 | Processor, memory and graphics of a terminal | The same. The graphics are those of the whole machine, in `gpu_ratio` | **unseen**, for the same reason |
 | Latency of a terminal | `cc-term probe latency` | **works**: `round_trips_are_measured_from_inside`. From a key to the screen nobody can see it from inside |
-| Without a multiplexer, tmux, Zellij, seen and hidden | `cc-term probe mux` | **works** with tmux: `a_multiplexer_is_compared_with_nothing`. Zellij is young there: see [its README](../crates/cc-term/README.md) |
-| From 1 to 100 sessions and more, until it is too much | `cc-term probe scale` | **works**: `more_and_more_terminals_until_somebody_says` |
-| A light renderer of ours | `cc-term render` | **works**: `a_real_terminal_ends_the_same_with_us_and_without_us` |
-| Cold and warm start of Claude Code | [B01](../suites/B01.toml), [B02](../suites/B02.toml) | **to measure**. Cold is about caches: the program can still be in memory |
-| Interactive, headless, and the SDK | `mode`, [EXP-0021](../experiments/EXP-0021.toml) | **works** with our provider: `headless`, `interactive`, `sdk`. **To measure** with the real one |
-| Hooks that Claude waits for, or not | `cc-audit hooks`, [EXP-0015](../experiments/EXP-0015.toml) | **works** as an audit: `events_say_what_hooks_cost`. **To measure** in tasks |
+| Without a multiplexer, tmux, Zellij, seen and hidden | `cc-term probe mux` | **works** with tmux: `a_multiplexer_is_compared_with_nothing`. Zellij is young there: see [its README](../crates/cc-term/README.md). **Measured on Linux**: [EXP-P01](../results/2026-12-github-linux/EXP-P01.md) |
+| From 1 to 100 sessions and more, until it is too much | `cc-term probe scale` | **works**: `more_and_more_terminals_until_somebody_says`. **Measured on Linux**: [EXP-P03](../results/2026-12-github-linux/EXP-P03.md) |
+| A light renderer of ours | `cc-term render` | **works**: `a_real_terminal_ends_the_same_with_us_and_without_us`. **Measured on Linux**: [EXP-P02](../results/2026-12-github-linux/EXP-P02.md) |
+| Cold and warm start of Claude Code | [B01](../suites/B01.toml), [B02](../suites/B02.toml) | **Measured on Linux** with our provider, also with the program out of memory: [EXP-P10](../results/2026-12-github-linux/EXP-P10.md). **To measure** with the real one, where cold is only about caches |
+| Interactive, headless, and the SDK | `mode`, [EXP-0021](../experiments/EXP-0021.toml) | **works** with our provider: `headless`, `interactive`, `sdk`. **Measured on Linux** so: [EXP-P16](../results/2026-12-github-linux/EXP-P16.md). **To measure** with the real one |
+| Hooks that Claude waits for, or not | `cc-audit hooks`, [EXP-0015](../experiments/EXP-0015.toml) | **works** as an audit: `events_say_what_hooks_cost`. **Measured on Linux** with our provider: [EXP-P15](../results/2026-12-github-linux/EXP-P15.md). **To measure** in tasks |
 | Which terminal or shell makes a task faster | [EXP-0022](../experiments/EXP-0022.toml) | **to measure** |
 
 ## The Mac
@@ -53,8 +54,8 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Sustained speed, and the power modes | `cc-host probe sustained` | **unseen**. A person changes the mode |
 | Priorities | `cc-host probe qos`, [EXP-0024](../experiments/EXP-0024.toml) | **unseen** on Apple silicon |
 | Memory until it hurts, and not more | `cc-host probe memory` | **works**: `memory_until_the_limit` |
-| Internal and external disks | `cc-disk probe io` | **works**: `reading_and_writing_are_measured_and_nothing_stays`. **Unseen** with the cache of a Mac turned off |
-| Clones, worktrees, sparse ones, and the room that they really take | `cc-disk probe clone`, `probe worktree`, `space` | **works** on Linux: `ways_to_copy_are_compared_and_the_repository_stays_as_it_was`. **Unseen** on APFS |
+| Internal and external disks | `cc-disk probe io` | **works**: `reading_and_writing_are_measured_and_nothing_stays`. **Measured on Linux**: [EXP-P04](../results/2026-12-github-linux/EXP-P04.md). **Unseen** with the cache of a Mac turned off |
+| Clones, worktrees, sparse ones, and the room that they really take | `cc-disk probe clone`, `probe worktree`, `space` | **works** on Linux: `ways_to_copy_are_compared_and_the_repository_stays_as_it_was`, and several at once: `a_worktree_that_somebody_else_is_making_is_waited_for`. **Measured on Linux**: [EXP-0023](../results/2026-12-github-linux/EXP-0023.md), and with Btrfs [EXP-P05](../results/2026-12-github-linux/EXP-P05.md), [EXP-P06](../results/2026-12-github-linux/EXP-P06.md). **Unseen** on APFS |
 | What Spotlight does | `cc-disk probe search`, [EXP-0025](../experiments/EXP-0025.toml) | **unseen** |
 | Known profilers, such as samply and Instruments | `cc-host probe deep` | **unseen** with the ones of a Mac |
 | Metal for tools of ours | `cc-host probe gpu` | **unseen**: the machines that ran it had no graphics processor to ask |
@@ -68,7 +69,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Distance, jitter, losses, stability | `cc-net probe path`, `cc-net watch` | **works**: `round_trips_have_a_distance_and_a_loss` |
 | Cable, Wi-Fi, VPN, resolvers, taking turns | `cc-net compare`, [EXP-0031](../experiments/EXP-0031.toml), [EXP-0032](../experiments/EXP-0032.toml) | **unseen** on a Mac with several ways out, and then **to measure** |
 | Two cities | `site` in `lab.toml`, and `varies` | **to measure**: it needs somebody in each one |
-| Writing, sending and reading an answer in pieces | `cc-net probe stream`, `probe upload` | **works**: `every_event_of_a_stream_is_seen_and_gathering_shows` |
+| Writing, sending and reading an answer in pieces | `cc-net probe stream`, `probe upload` | **works**: `every_event_of_a_stream_is_seen_and_gathering_shows`. **Measured on Linux**: [EXP-0033](../results/2026-12-github-linux/EXP-0033.md) |
 | Time to the first event, gaps, and how sure they are | `ttft_ms_*`, `chunk_gap_ms_*` | **works**: `three_sources_of_one_run_are_one_run` |
 | 429, tries and waits | `throttled`, `retries`, `backoff_ms` | **works**: `it_tries_again_after_what_fails`, with the real Claude Code |
 | Requests and tokens in a minute, and how much of a limit is used | `rpm_peak`, `itpm_peak`, `otpm_peak`, `limit_used_ratio` | **works**: `the_busiest_minute_is_what_a_limit_would_see`. The notices of a real account are **unseen** |
@@ -85,9 +86,9 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Cold and warm context | [B04](../suites/B04.toml) | **to measure** |
 | Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works** with a stand-in: `a_session_with_something_before`. **Unseen** with a real summary |
 | A new session, one that goes on, and one that was summarised | `session` in an experiment, and `conversation` in a long one | **works** with a stand-in: `a_session_with_something_before`, `one_piece_after_another_with_a_cut_in_the_middle`. For `session` a person has to write a conversation to go on from |
-| Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody` |
+| Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody`. The other ways, **measured on Linux**: [EXP-0029](../results/2026-12-github-linux/EXP-0029.md) |
 | rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed: [`real-tools.yml`](../.github/workflows/real-tools.yml) asks the real one. **To measure** in tasks |
-| Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | **to measure** |
+| Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | What a round costs without a model, **measured on Linux**: [EXP-P12](../results/2026-12-github-linux/EXP-P12.md). In tasks, **to measure** |
 | Short outputs that hide no failure, with the whole one at hand | `cc-resources digest` | **works**: `a_real_cargo_in_short`, `what_is_said_and_what_is_kept` |
 
 ## Builds, tests and what is shared
@@ -96,9 +97,9 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 |---|---|---|
 | Turns for builds, by processors, memory, heat and disk | [`cc-resources`](../crates/cc-resources) | **works**: `many_at_once_never_more_than_there_is`, `the_machine_decides_too` |
 | One jobserver for all | The same | **works** with real Cargos on Linux |
-| What the queue is worth | `cc-resources probe contention`, [EXP-0018](../experiments/EXP-0018.toml) | **works** as a probe: `with_the_queue_and_without_it`. **To measure** on the Mac |
+| What the queue is worth | `cc-resources probe contention`, [EXP-0018](../experiments/EXP-0018.toml) | **works** as a probe: `with_the_queue_and_without_it`. **Measured on Linux**: [EXP-P09](../results/2026-12-github-linux/EXP-P09.md), [EXP-0018](../results/2026-12-github-linux/EXP-0018.md). **To measure** on the Mac |
 | Results by their content, that are never old | [`cc-cache`](../crates/cc-cache) | **works**: `any_change_is_another_key_and_it_says_which`, `a_damaged_result_is_a_miss_and_changes_nothing` |
-| sccache, incremental builds, fewer jobs | [EXP-0004](../experiments/EXP-0004.toml), [EXP-0026](../experiments/EXP-0026.toml) | **to measure** |
+| sccache, incremental builds, fewer jobs | [EXP-0004](../experiments/EXP-0004.toml), [EXP-0026](../experiments/EXP-0026.toml) | Alone, **measured on Linux**: [EXP-0026](../results/2026-12-github-linux/EXP-0026.md), [EXP-B08](../results/2026-12-github-linux/EXP-B08.md). In tasks, **to measure** |
 | Tests chosen by what changed, and all of them before the end | `cc-resources affected`, [EXP-0003](../experiments/EXP-0003.toml) | **works**: `whoever_uses_it_too`. **To measure** in tasks |
 | Worktrees that begin warm and do not share `target/` | `cc-disk worktree add --warm` | **works**: `a_worktree_is_warm_and_shares_nothing_that_changes` |
 | Services that are shared, and end when nobody needs them | `cc-resources services` | **works**: `a_service_is_one_for_all_and_ends_with_the_last` |
@@ -127,8 +128,8 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | A catalogue: schemas, transport, what each tool may do, size, start | `cc-mcp catalog` | **works**: `a_catalog_starts_only_what_it_may`, `plugins_and_organisations_bring_servers`, and with [the reference servers](../.github/workflows/real-tools.yml) of both ages |
 | Use, failures and size of answers of each tool | `cc-mcp audit --usage` | **works**: `each_use_counts_once` |
 | Origin, limits of time, text that gives orders to the model, and what to do with each server | `cc-mcp audit` | **works**: `an_audit_finds_what_lies`, `proposals_have_their_reasons` |
-| Latencies with load, with p99 only if there are enough | `cc-mcp load`, `probe start` | **works**: `a_load_uses_only_what_it_may`, `percentiles_need_samples` |
-| Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not`, and with the real Claude Code, `two_sessions_share_a_server_and_the_profiler_sees_it` |
+| Latencies with load, with p99 only if there are enough | `cc-mcp load`, `probe start` | **works**: `a_load_uses_only_what_it_may`, `percentiles_need_samples`. **Measured on Linux**: [EXP-P07](../results/2026-12-github-linux/EXP-P07.md), [EXP-P08](../results/2026-12-github-linux/EXP-P08.md) |
+| Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not`, and with the real Claude Code, `two_sessions_share_a_server_and_the_profiler_sees_it`. **Measured on Linux** with several sessions at once: [EXP-P14](../results/2026-12-github-linux/EXP-P14.md) |
 | A cache only for what somebody names, and no write that is tried again blindly | The same | **works**: `only_what_somebody_says_is_kept`, `a_server_that_dies_comes_back` |
 | Whether one server can take the place of another | `cc-mcp compare` | **works**: `one_in_place_of_another` |
 | A server in Rust that stays | `cc-mcp serve` | **works**: `our_own_server_says_which_revision_it_is_about` |
@@ -149,7 +150,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 
 | What is asked | Where | How it is |
 |---|---|---|
-| How many, how many at once, how long each one lives, what it waits for | `agents*`, `parent_wait_ms`, and each agent in `lab-trace` | **works**: `three_agents_at_once`, `an_agent_inside_of_an_agent` |
+| How many, how many at once, how long each one lives, what it waits for | `agents*`, `parent_wait_ms`, and each agent in `lab-trace` | **works**: `three_agents_at_once`, `an_agent_inside_of_an_agent`. What several at once cost to Claude Code itself, **measured on Linux**: [EXP-P13](../results/2026-12-github-linux/EXP-P13.md) |
 | From launching to the first event, and the time to put it together | `agent_first_event_ms_p50`, `consolidation_ms` | **works**: the same |
 | Work that is done twice | `duplicate_tools` | **works**: `the_same_question_by_two_agents` |
 | Unknown is said, and not made up | `Observed` | **works**: `nothing_at_all_is_not_a_run_of_zeros` |
@@ -168,7 +169,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Timeline by agent, and a critical path that does not add up what overlaps | `cc-report run` | **works**: `the_phases_add_up_and_the_path_has_no_holes` |
 | MCP servers, as a real session tells them | `cc-profiler` | **works**: `two_sessions_share_a_server_and_the_profiler_sees_it` |
 | Permissions and nested agents, as a real session tells them | `cc-profiler` | **unseen**: only from recordings that we made |
-| What measuring costs | `cc-profiler probe overhead`, [EXP-0020](../experiments/EXP-0020.toml) | **works** as a probe: `what_measuring_costs_is_a_measure`. **To measure** |
+| What measuring costs | `cc-profiler probe overhead`, [EXP-0020](../experiments/EXP-0020.toml) | **works** as a probe: `what_measuring_costs_is_a_measure`. **Measured on Linux** with our provider: [EXP-P11](../results/2026-12-github-linux/EXP-P11.md). **To measure** with the real one |
 | Latency of tools, p50, p95 and p99 | `tool_ms_*` | **works**: `how_long_tools_take_does_not_count_agents` |
 | Collector, Jaeger, Prometheus and Grafana | [`deploy/`](../deploy) | **works**: [`check.py`](../deploy/check.py) asks every panel, on GitHub |
 | A dashboard with agents, tokens, machine, builds, tasks for each hour and cost | `cc-report dashboard` | **works**: `it_opens_by_itself_fits_and_can_be_read`, `it_follows_a_run_while_it_goes_on` |
@@ -194,7 +195,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | What is asked | Where | How it is |
 |---|---|---|
 | Fresh copies, hidden checks, a beginning that fails and a reference that passes | `cc-bench check` | **works**: `a_good_task_fails_before_and_passes_after`, `what_is_hidden_is_not_shown` |
-| B01 to B12 | [`suites/`](../suites) | **to measure**. That each one can run is a test: `every_one_can_run_as_it_is_written` |
+| B01 to B12 | [`suites/`](../suites) | **to measure**, apart from B08, that asks no model. That each one can run is a test: `every_one_can_run_as_it_is_written` |
 | EP-01 to EP-05: a feature, a refactoring, several bugs, an application, and a decision with its sources | [`fixtures/`](../fixtures) | **unseen**: a [workflow](../.github/workflows/fixtures.yml) checks each one, with its reference and with wrong solutions. No model has done them |
 | EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | [`fixtures/`](../fixtures) | **unseen**, as the first ones |
 | Tasks of real repositories, with a commit that does not move | [`task.toml`](../crates/lab-core/src/task.rs), `private_fixtures` | **works**: `a_commit_comes_once_and_leaves_no_history`. One is of a public repository. Those of private ones are for whoever has them |
@@ -212,6 +213,23 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | What did not work stays | `cc-lab experiments list --state rejected` | **works**: `a_bad_answer_is_kept_and_cannot_be_approved` |
 | The phases, and what each one lacks | [programme.md](programme.md), `cc-lab status` | **works**: `an_empty_lab_has_everything_to_do` |
 | The risks, and what stands in between | [risks.md](risks.md) | **works**: what it names has its tests above |
+
+## What remains to measure
+
+Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, and Claude Code may do anything there, so read [this](../experiments/README.md#before-running-one).
+
+| What | What it needs | Command |
+|---|---|---|
+| The same pieces on a Mac | A Mac, about two hours, and nobody using it. `pieces/prepare.sh` before. EXP-P10 and EXP-P01 have arms to leave out if there is no `sudo` or no Zellij | `for one in $(seq -w 1 16); do cc-bench --lab pieces run EXP-P$one; done` |
+| Shells, search, builds, sccache and load on a Mac | A Mac, and the programs that each file names | `cc-bench run EXP-0028 EXP-0029 EXP-0033 EXP-B08 EXP-0026 EXP-0018` |
+| Clones of APFS, priorities, Spotlight | A Mac, plugged in | `cc-bench run EXP-0023 EXP-0024 EXP-0025` |
+| Terminals | A Mac, and somebody who does not type meanwhile | `cc-bench run EXP-0027` |
+| The network to the service | Any computer. No credential, but it asks a real provider, so no machine of GitHub does | `cc-bench run EXP-0030 EXP-0031`, and EXP-0032 with your own interfaces |
+| The start of Claude Code and what measuring costs, with the real provider | Money: 150 short runs | `cc-bench run B01 B02 EXP-0020 --spend --limit-usd 40` |
+| The baseline, before anything else that costs | Money, and a machine that can be thrown away | `cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions` |
+| Everything else that is **to measure** in a task, by its id: hooks, tools, agents, MCP on demand, sccache, teams, the SDK | The same, once there is a baseline | `cc-bench run EXP-0015 --spend --limit-usd 40 --without-permissions` |
+| Hours in one session | Money, and a machine for 80 hours | `cc-bench run B11 --spend --limit-usd 200 --without-permissions --work FOLDER` |
+| Two cities, and somebody else who gets the same | Another person, or another place | The same command there, and `cc-lab reproduced EXP` |
 
 ## What nobody has seen yet
 

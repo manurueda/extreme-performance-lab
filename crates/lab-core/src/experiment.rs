@@ -140,6 +140,11 @@ pub enum Workload {
         /// What it has to end with. Anything else is a failure, and failures are reported and never averaged.
         #[serde(default)]
         expect: i32,
+        /// Our provider and the scenario that it plays, for a program that starts Claude Code: from where the experiment is.
+        /// Each repetition has a provider of its own, `${dir}` in the scenario is the folder where the program runs, and all
+        /// the repetitions share a folder of configuration that is not yours. Then the results are `simulated`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        simulate: Option<PathBuf>,
     },
     /// A program that measures by itself and prints [`crate::measure::Measure`] lines.
     Probe {
@@ -148,6 +153,13 @@ pub enum Workload {
         /// Something to run before each repetition.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         prepare: Vec<String>,
+        /// Only the measures with these labels count, as in `{ mux = "{mux}" }`. It is for a probe that compares several
+        /// things by itself: each arm is one of them. If no measure has them, the run failed.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        select: BTreeMap<String, String>,
+        /// The same as in a `command`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        simulate: Option<PathBuf>,
     },
     /// The same program many times at once: synthetic load on the machine. It says nothing about native agents.
     Load {
@@ -196,6 +208,14 @@ impl Workload {
     pub fn claude(&self) -> Option<&Claude> {
         match self {
             Self::Claude { claude, .. } | Self::Long { claude, .. } => Some(claude),
+            _ => None,
+        }
+    }
+
+    /// The scenario of our provider for a program that is not Claude Code but starts it.
+    pub fn simulate(&self) -> Option<&PathBuf> {
+        match self {
+            Self::Command { simulate, .. } | Self::Probe { simulate, .. } => simulate.as_ref(),
             _ => None,
         }
     }
@@ -514,9 +534,13 @@ impl Experiment {
         say(!positive(decision.max_cost_ratio), "`decision.max_cost_ratio` has to be more than nothing".to_owned());
 
         match &self.workload {
-            Workload::Command { command, prepare, .. } | Workload::Probe { command, prepare } => {
+            Workload::Command { command, prepare, .. } => {
                 say(command.is_empty(), "the command is empty".to_owned());
                 self.unknown_names(command.iter().chain(prepare), &mut problems);
+            }
+            Workload::Probe { command, prepare, select, .. } => {
+                say(command.is_empty(), "the command is empty".to_owned());
+                self.unknown_names(command.iter().chain(prepare).chain(select.values()), &mut problems);
             }
             Workload::Load { command, copies } => {
                 say(command.is_empty(), "the command is empty".to_owned());

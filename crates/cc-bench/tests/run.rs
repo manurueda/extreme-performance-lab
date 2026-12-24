@@ -309,3 +309,92 @@ fn whoever_takes_long_says_how_the_machine_was_meanwhile() {
         assert!(busy.is_none_or(|busy| (0.0..=1.0).contains(&busy)), "{busy:?}");
     }
 }
+
+/// A program that starts Claude Code by itself gets our provider and nothing of whoever measures.
+#[test]
+fn a_command_can_have_our_provider() {
+    let lab = Lab::new();
+    lab.write(
+        "experiments/scenario.toml",
+        "[[rule]]\nname = \"hello\"\nexpected = true\nanswer = [{ text = \"ok\" }]\n",
+    );
+    // It does not ask anything, so the scenario does not go as it is written.
+    let script = "ls $CLAUDE_CONFIG_DIR; touch $CLAUDE_CONFIG_DIR/been; echo $ANTHROPIC_API_KEY $ANTHROPIC_BASE_URL; \
+                  test $0 = sh";
+    let with = |more: &str| {
+        format!(
+            "[workload]\nkind = \"command\"\ncommand = [\"sh\", \"-c\", \"{script}\", \"sh\", \"claude\", \"{{arm}}\"]\n\
+             {more}\n[metrics]\nprimary = \"wall_ms\"\n[schedule]\nblocks = 2\n\
+             [[arm]]\nname = \"a\"\nrole = \"baseline\"\nvars = {{ arm = \"a\" }}\n\
+             [[arm]]\nname = \"b\"\nvars = {{ arm = \"b\" }}\n"
+        )
+    };
+    experiment(&lab, "EXP-0001", &with(""));
+    experiment(&lab, "EXP-0002", &with("simulate = \"scenario.toml\""));
+    assert!(lab.bench(&["run", "EXP-0001"]).2.contains("--spend"), "without our provider somebody pays");
+    assert!(lab.bench(&["plan", "EXP-0002"]).1.contains("nobody pays"));
+    let words = ["run", "EXP-0002"];
+    let ran =
+        lab.command(&words).env("ANTHROPIC_API_KEY", "sk-of-somebody").env("CLAUDE_CONFIG_DIR", "/theirs").output();
+    assert_eq!(common::said(ran.unwrap(), &words).0, Some(0));
+    let records = lab.records();
+    assert_eq!(records.len(), 4);
+    for (at, record) in records.iter().enumerate() {
+        assert_eq!((record.dataset, &record.outcome), (lab_core::run::Dataset::Simulated, &Outcome::Accepted));
+        assert!(record.problems.iter().any(|one| one.contains("nobody asked for `hello`")), "{:?}", record.problems);
+        let said = lab.file_of(record, "stdout.txt");
+        assert!(said.contains(&format!("{} http://127.0.0.1:", cc_sim::key::DUMMY)), "{said}");
+        assert_eq!(said.contains("been"), at > 0, "all of them share a folder that is not theirs: {said}");
+    }
+}
+
+/// A probe that compares several things by itself is an experiment with an arm for each.
+#[test]
+fn an_arm_is_one_of_the_things_that_a_probe_compares() {
+    let lab = Lab::new();
+    let line = |way: &str, ms: u32| {
+        format!(
+            r#"{{"v":1,"probe":"t.way","labels":{{"way":"{way}"}},"metrics":{{"wall_ms":{{"unit":"ms","samples":[{ms}]}}}}}}"#
+        )
+    };
+    lab.write("both.txt", &format!("{}\n{}\n", line("one", 3), line("other", 5)));
+    let arm = |way: &str, role: &str| format!("[[arm]]\nname = \"{way}\"\n{role}\nvars = {{ way = \"{way}\" }}\n");
+    let rest = format!(
+        "[workload]\nkind = \"probe\"\ncommand = [\"cat\", \"both.txt\"]\nselect = {{ way = \"{{way}}\" }}\n\
+         [metrics]\nprimary = \"wall_ms\"\n[schedule]\nblocks = 1\n{}{}{}",
+        arm("one", "role = \"baseline\""),
+        arm("other", ""),
+        arm("none", "")
+    );
+    experiment(&lab, "EXP-0001", &rest);
+    assert_eq!(lab.bench(&["run", "EXP-0001"]).0, Some(0));
+    for record in lab.records() {
+        let took = record.metrics.get("wall_ms").and_then(|ms| ms.measured().copied());
+        match record.arm.as_str() {
+            "one" => assert_eq!(took, Some(3.0)),
+            "other" => assert_eq!(took, Some(5.0)),
+            _ => assert!(matches!(&record.outcome, Outcome::Failed { why } if why.contains("no measure with"))),
+        }
+    }
+}
+
+#[test]
+fn a_program_that_does_not_say_what_decides_does_not_run_for_hours() {
+    let line = |way: &str| {
+        format!(
+            r#"{{"v":1,"probe":"t.way","labels":{{"way":"{way}"}},"metrics":{{"wall_ms":{{"unit":"ms","samples":[3]}}}}}}"#
+        )
+    };
+    let rest = "[workload]\nkind = \"probe\"\ncommand = [\"cat\", \"both.txt\", \"{no}\"]\n[metrics]\nprimary = \"NAME\"\n\
+                [[arm]]\nname = \"a\"\nrole = \"baseline\"\nvars = { no = \"/dev/null\" }\n\
+                [[arm]]\nname = \"b\"\nvars = { no = \"/dev/null\" }\n";
+    for (name, why) in [("wall_ms", "`select` has to say"), ("whole_ms", "did not say `whole_ms`")] {
+        let lab = Lab::new();
+        lab.write("both.txt", &format!("{}\n{}\n", line("one"), line("other")));
+        experiment(&lab, "EXP-0001", &rest.replace("NAME", name));
+        let (code, said, _) = lab.bench(&["run", "EXP-0001"]);
+        assert_eq!(code, Some(1));
+        assert!(said.contains(why), "{said}");
+        assert_eq!(lab.records().len(), 3, "it ends after three");
+    }
+}

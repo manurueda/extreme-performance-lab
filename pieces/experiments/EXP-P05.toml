@@ -1,0 +1,42 @@
+# Cost: 40 runs of the probe, of at most 10 min each, and each one measures all the ways. No tokens.
+# `private/volume/repository` is the repository to copy, on a volume that can share blocks: APFS, Btrfs or XFS.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-P05"
+title = "A copy of a repository, on a volume that can share blocks"
+line = "filesystem"
+hypothesis = "A clone of files writes no data, so it should take less than a copy and hardly any room. A worktree writes the files again and has what Git needs. With only one folder it is less of everything."
+impact = "low"
+owner = "manurueda"
+risks = ["A clone has the history of Git in it, and a worktree does not"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = ["cc-disk", "probe", "clone", "private/volume/repository", "--rounds", "1"]
+select = { way = "{way}" }
+
+[metrics]
+primary = "wall_ms"
+secondary = ["remove_ms", "status_ms", "files", "new_bytes"]
+
+[schedule]
+blocks = 10
+warmup = 1
+timeout_s = 600.0
+
+[[arm]]
+name = "copy"
+role = "baseline"
+vars = { way = "copy" }
+
+[[arm]]
+name = "clone of files"
+vars = { way = "clone" }
+
+[[arm]]
+name = "worktree"
+vars = { way = "worktree" }
+
+[[arm]]
+name = "worktree with one folder"
+vars = { way = "worktree_sparse" }

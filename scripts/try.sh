@@ -6,6 +6,7 @@
 #   scripts/try.sh NAME+release   in its place, building and packing the programs
 #   scripts/try.sh NAME+e2e       in its place, the real Claude Code against the simulated provider
 #   scripts/try.sh NAME+real      in its place, cc-mcp and cc-index with real servers and real tools
+#   scripts/try.sh NAME+measure   in its place, everything that can be measured there for nothing. It takes hours
 #
 # It ends with 0 if everything passed. It pushes to the branch try/NAME, which is yours alone: whatever was there goes.
 set -euo pipefail
@@ -15,6 +16,7 @@ case "$name" in
   *+release) workflow=release.yml ;;
   *+e2e) workflow=e2e.yml ;;
   *+real) workflow=real-tools.yml ;;
+  *+measure*) workflow=measure.yml ;;
   *) workflow=try.yml ;;
 esac
 sha="$(git rev-parse HEAD)"
@@ -31,7 +33,9 @@ run=""
 for _ in $(seq 30); do
   run="$(gh api -X GET "repos/$repo/actions/workflows/$workflow/runs" -f head_sha="$sha" -f branch="try/$name" -F per_page=1 \
     --jq '.workflow_runs[0].id // empty' 2> /dev/null || true)"
-  [ -n "$run" ] && break
+  # What `gh` prints when there is an error is not a number.
+  [[ "$run" =~ ^[0-9]+$ ]] && break
+  run=""
   sleep 4
 done
 [ -n "$run" ] || { echo "GitHub has not started anything for $sha" >&2; exit 2; }

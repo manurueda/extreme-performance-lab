@@ -368,10 +368,7 @@ impl One<'_> {
         if broken > 0 {
             found.problems.push(format!("{broken} events cannot be read"));
         }
-        if let Some(report) = report.filter(|report| !report.good()) {
-            let what = [report.what, report.missing.iter().map(|rule| format!("nobody asked for `{rule}`")).collect()];
-            found.problems.push(format!("the scenario did not go as it is written: {}", what.concat().join(", ")));
-        }
+        found.problems.extend(report.as_ref().and_then(crate::simulate::problem));
         Ok(found)
     }
 

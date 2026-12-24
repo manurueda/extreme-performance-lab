@@ -1,0 +1,35 @@
+# Twenty rounds of a command that only reads, and then the work.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "a round"
+expected = true
+times = 20
+when = { agent = "main" }
+answer = [
+  { tool = "Bash", input = { command = "cat input.txt", description = "One step" } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "the work"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Bash", input = { command = "echo done > work.txt", description = "One step" } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main" }
+answer = [
+  { text = "It is done." },
+]
+usage = { input = 100, cache_read = 5000 }

@@ -1,0 +1,42 @@
+# Cost: 90 runs of the command, of at most 2 min each. No tokens. It is EXP-0020 with our provider.
+# Synthetic: the provider, which is ours and answers at once. What is left is what the real Claude Code does by itself
+# on this computer: nothing here says how long a model takes. With a model that takes minutes, the same cost is a much
+# smaller part.
+id = "EXP-P11"
+title = "What measuring costs, with a provider that answers at once"
+line = "observability"
+hypothesis = "Measuring takes time too. Here nearly all the time is of Claude Code itself, so a cost that nobody would notice in a task should be seen."
+impact = "medium"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "command"
+command = [
+  "sh",
+  "-c",
+  "{with} claude -p 'Do it.' --model claude-opus-5-6 --effort medium --setting-sources project --permission-mode dontAsk --allowedTools 'Bash(cat *)' --output-format stream-json --verbose --include-partial-messages",
+]
+simulate = "../files/ten-rounds.toml"
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[schedule]
+blocks = 30
+warmup = 2
+timeout_s = 120.0
+
+[[arm]]
+name = "alone"
+role = "baseline"
+vars = { with = "" }
+
+[[arm]]
+name = "cc-profiler"
+vars = { with = "cc-profiler run --" }
+
+[[arm]]
+name = "cc-profiler with hooks"
+vars = { with = "cc-profiler run --hooks --" }

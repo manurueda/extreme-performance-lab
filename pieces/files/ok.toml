@@ -1,0 +1,14 @@
+# Answers a question without any tool. Nobody has to ask: `claude --version` does not.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "ok"
+when = { agent = "main" }
+answer = [
+  { text = "ok" },
+]
+usage = { input = 100, cache_read = 5000 }

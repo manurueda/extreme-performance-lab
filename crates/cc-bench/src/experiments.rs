@@ -151,6 +151,11 @@ impl Loaded {
         claude
     }
 
+    /// The scenario of our provider for a program that starts Claude Code by itself, with its whole path.
+    pub fn scenario(&self) -> Option<PathBuf> {
+        self.experiment.workload.simulate().map(|path| self.folder.join(path))
+    }
+
     /// The time that a run has with this task.
     pub fn horizon_s(&self, task: Option<&Task>) -> f64 {
         // Whoever says for how long a session goes on has said it all.
@@ -162,6 +167,9 @@ impl Loaded {
 
     /// Whether the real provider answers, or ours. Not some arms each.
     pub fn dataset(&self) -> Result<Dataset> {
+        if self.scenario().is_some() {
+            return Ok(Dataset::Simulated);
+        }
         let simulated = (0..self.arms.len()).filter(|arm| self.claude(*arm).simulate.is_some()).count();
         match simulated {
             0 => Ok(Dataset::Real),
@@ -173,6 +181,9 @@ impl Loaded {
     }
 
     fn files_are_there(&self, problems: &mut Vec<String>) {
+        if let Some(file) = self.scenario().filter(|file| !file.is_file()) {
+            problems.push(format!("the scenario {} is not there", file.display()));
+        }
         for (at, one) in self.arms.iter().enumerate() {
             let claude = self.claude(at);
             for (name, file) in &claude.files {

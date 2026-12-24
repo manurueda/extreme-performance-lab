@@ -51,6 +51,8 @@ cc-disk worktree remove ~/work/fix
 
 **A clone isolates files, and not Git.** Each worktree has its files and its index. The objects, branches, configuration, hooks and stashes are the same for all of them. `add` says it each time.
 
+**Several at once.** `git worktree` looks at all the worktrees before it does anything, and gives up with `failed to read .git/worktrees/…/commondir` if somebody is making one at that moment. We saw it on GitHub, with eight at once. Here it is asked again for up to two seconds, and in a probe that time counts. Whoever calls Git without us still gets the error.
+
 `--warm FOLDER` brings a folder that Git ignores, such as `target` or `node_modules`, by sharing its blocks. Whoever writes into one of the two changes only that one, so two builds never write into the same folder. It is brought only if all of this holds, and if not, the worktree is there without it and `add` says why:
 
 - Git ignores it and has none of its files, and it is a folder and not a link.

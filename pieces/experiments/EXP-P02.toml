@@ -1,0 +1,32 @@
+# Cost: 40 runs of the probe, of at most 5 min each, and each one measures both ways. No tokens.
+# Synthetic: the output, which is invented, and the terminal, which reads and draws nothing, so what a real one saves
+# by drawing less is not here.
+id = "EXP-P02"
+title = "The light renderer, or everything as it comes"
+line = "terminal"
+hypothesis = "The renderer sends only what changed, so the terminal gets far fewer bytes. Working out what changed takes processor, and it can be more than what it saves."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = ["cc-term", "--json", "probe", "render", "--times", "3", "--seed", "1"]
+select = { way = "{way}", recording = "session" }
+
+[metrics]
+primary = "total_ms"
+secondary = ["terminal_ms", "render_ms", "bytes_out", "state_bytes"]
+
+[schedule]
+blocks = 20
+timeout_s = 300.0
+
+[[arm]]
+name = "as it comes"
+role = "baseline"
+vars = { way = "pass" }
+
+[[arm]]
+name = "the light renderer"
+vars = { way = "render" }
