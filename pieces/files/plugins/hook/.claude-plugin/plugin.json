@@ -1,0 +1,5 @@
+{
+  "name": "lab-hook",
+  "version": "1.0.0",
+  "description": "A hook after each command, that does nothing"
+}

@@ -1,11 +1,11 @@
-# Cost: 45 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It needs Node 24 and the
+# Cost: 75 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It needs Node 24 and the
 # Agent SDK, that `prepare.sh` puts there.
 # Synthetic: the provider, which is ours and answers at once. What is left is what the real Claude Code does by itself
 # on this computer: nothing here says how long a model takes. The terminal is ours too, and draws on no screen.
 id = "EXP-P16"
-title = "Without a person, in a terminal, or through the Agent SDK"
+title = "What Claude Code prints: a stream, text, JSON, a terminal, or the Agent SDK"
 line = "runtime"
-hypothesis = "All three are the same Claude Code. The SDK starts Node before, and in a terminal it draws what it does, so both should take somewhat longer than `claude -p`."
+hypothesis = "All of them are the same Claude Code. The SDK starts Node before, and in a terminal it draws what it does, so both should take somewhat longer than `claude -p`. Printing only the answer into a log saves some hundreds of lines of JSON, which nobody should notice."
 impact = "low"
 owner = "manurueda"
 rollback = "Nothing to undo: it only measures."
@@ -37,6 +37,14 @@ timeout_s = 120.0
 [[arm]]
 name = "claude -p"
 role = "baseline"
+
+[[arm]]
+name = "claude -p, text into a log"
+claude = { mode = "text" }
+
+[[arm]]
+name = "claude -p, JSON into a log"
+claude = { mode = "json" }
 
 [[arm]]
 name = "in a terminal"

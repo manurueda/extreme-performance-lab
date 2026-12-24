@@ -9,6 +9,7 @@ use crate::load::{self, Climb};
 use crate::long;
 use crate::network::around;
 use crate::plan::{Plan, ladder, slots, wanted};
+use crate::program;
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
 use crate::simulate::Played;
 use crate::stop::Stop;
@@ -20,7 +21,7 @@ use lab_core::environment::Environment;
 use lab_core::event::{Body, HostSample};
 use lab_core::experiment::{Arm, Experiment, Schedule, Workload, fill};
 use lab_core::lab::Lab;
-use lab_core::private::sha256;
+use lab_core::private::{scrub, sha256};
 use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
 use lab_core::task::Task;
 use lab_core::{ExperimentId, Observed, TaskId};
@@ -70,6 +71,9 @@ const EACH: Duration = Duration::from_millis(500);
 /// The number that says that a climb is over, and with how many at once.
 const CLIMB_ENDED: &str = "climb_ended_at_copies";
 
+/// How long whoever says what is here may take.
+const NEEDS: Duration = Duration::from_secs(60);
+
 /// What somebody who runs an experiment says.
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -77,6 +81,8 @@ pub struct Options {
     pub resume: bool,
     /// Only these arms or tasks. All of them if it is empty.
     pub only: Vec<String>,
+    /// These too, that only run if somebody asks for them.
+    pub with: Vec<String>,
     /// Somebody said that they want to pay.
     pub spend: bool,
     /// Somebody said that Claude Code may do anything on this computer, if an arm lets it.
@@ -111,6 +117,9 @@ pub struct Summary {
     pub spent_usd: f64,
     /// How many runs do not say what they cost. For the limit they count as much as the dearest one.
     pub unknown_costs: u64,
+    /// The arms that were left out because something that they need is not here, and what that is.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub left_out: BTreeMap<String, String>,
     /// The commands that begin the reviews that the experiment wants and nobody has done.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub reviews: Vec<String>,
@@ -295,12 +304,13 @@ fn run_alone(
     stop: &Stop,
     mut tell: impl FnMut(&RunRecord),
 ) -> Result<Summary> {
-    let plan = Plan::of(loaded, &options.only)?;
+    let plan = Plan::of(loaded, &options.only, &options.with)?;
     let experiment = &loaded.experiment;
     consent(loaded, &plan, options)?;
     if experiment.workload.claude().is_some() {
         let cold = experiment.schedule.cache.contains(&Cache::Cold);
-        (0..loaded.arms.len()).try_for_each(|arm| claude::preflight(&loaded.claude(arm), cold))?;
+        let runs = |arm: &usize| plan.order.iter().any(|line| line.arm == loaded.arms[*arm].arm.name);
+        (0..loaded.arms.len()).filter(runs).try_for_each(|arm| claude::preflight(loaded, arm, cold))?;
     }
     if !lab.config.encrypt_to.is_empty() {
         lab_store::away::ready(lab)?;
@@ -356,9 +366,16 @@ fn run_alone(
         ended_early: None,
         spent_usd: 0.0,
         unknown_costs: 0,
+        left_out: BTreeMap::new(),
         reviews: Vec::new(),
     };
-    let order: Vec<Slot> = slots(loaded)?.into_iter().filter(|slot| wanted(loaded, &options.only, slot)).collect();
+    let mut order: Vec<Slot> = slots(loaded)?;
+    order.retain(|slot| wanted(loaded, &options.only, &options.with, slot));
+    summary.left_out = missing_here(&here, &order)?;
+    for (arm, why) in &summary.left_out {
+        eprintln!("  `{arm}` is left out: {why}");
+    }
+    order.retain(|slot| !summary.left_out.contains_key(&loaded.arms[slot.arm].arm.name));
     let missing = |slot: &Slot| slot.warmup || !levels(loaded, slot, &done).is_empty();
     // Whoever has nothing left to measure does not warm up either.
     let nothing_left = !order.iter().any(|slot| !slot.warmup && missing(slot));
@@ -449,6 +466,44 @@ fn run_alone(
         summary.reviews = reviews(lab, experiment)?;
     }
     Ok(summary)
+}
+
+/// The arms of these places that cannot run here, and why, as the experiment says that it can be asked. Nothing has run
+/// yet. It is an error if nobody can be asked.
+fn missing_here(here: &Here<'_>, order: &[Slot]) -> Result<BTreeMap<String, String>> {
+    let Workload::Probe { needs, .. } = &here.loaded.experiment.workload else { return Ok(BTreeMap::new()) };
+    let mut left_out = BTreeMap::new();
+    if needs.is_empty() {
+        return Ok(left_out);
+    }
+    let scratch = here.places.scratch()?;
+    let log = scratch.path().join("needs.txt");
+    // Several arms ask the same.
+    let mut said: BTreeMap<Vec<String>, Option<String>> = BTreeMap::new();
+    for arm in order.iter().map(|slot| slot.arm).collect::<BTreeSet<_>>() {
+        let arm = &here.loaded.arms[arm].arm;
+        let words = fill(needs, &arm.vars);
+        let why = match said.get(&words) {
+            Some(why) => why.clone(),
+            None => {
+                let place = Place { folder: here.lab.root(), env: &arm.env, cold: None, simulated: None };
+                let file = std::fs::File::create(&log)?;
+                let ended = program::run(place.command(&words), file.try_clone()?, file, NEEDS, here.stop);
+                let ended = ended.with_context(|| format!("`{}` cannot be asked what is here", words.join(" ")))?;
+                let text = program::tail_of(&log, 4_000);
+                let last = text.lines().rev().find(|line| !line.trim().is_empty());
+                let last =
+                    last.map_or_else(|| format!("`{}` {}", words.join(" "), ended.how), |line| line.trim().into());
+                let why = (!ended.how.ok()).then(|| scrub(&last).chars().take(300).collect::<String>());
+                said.insert(words, why.clone());
+                why
+            }
+        };
+        if let Some(why) = why {
+            left_out.insert(arm.name.clone(), why);
+        }
+    }
+    Ok(left_out)
 }
 
 /// The commands that begin the reviews that are missing.

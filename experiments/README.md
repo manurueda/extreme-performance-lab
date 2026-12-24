@@ -35,7 +35,9 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0043](EXP-0043.toml) | A job of hours that is interrupted twice, or never | runtime | medium | `tvc_ms` |
 | [EXP-0044](EXP-0044.toml) | A new session, one that goes on, and one that was summarised | tokens | medium | `tvc_ms` |
 | [EXP-0045](EXP-0045.toml) | What a stale conversation gives back: the value of now, or the one of before | tokens | medium | `facts_right_ratio` |
-| [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
+| [EXP-0050](EXP-0050.toml) | Without plugins, or with the ones that you use | configuration | medium | `tvc_ms` |
+| [EXP-0051](EXP-0051.toml) | One process that stays, or a new one that takes up the conversation | runtime | medium | `piece_tvc_ms_p50` |
+| [EXP-0021](EXP-0021.toml) | A person in front, a stream, or only a log | runtime | low | `tvc_ms` |
 | [EXP-0022](EXP-0022.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
 | [EXP-0023](EXP-0023.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
 | [EXP-0024](EXP-0024.toml) | A build with less priority | hardware | low | `wall_ms` |
@@ -55,7 +57,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0037](EXP-0037.toml) | The programs of a workspace, made on one machine or on several | build | low | `wall_ms` |
 | [EXP-0039](EXP-0039.toml) | The energy mode of a Mac | hardware | low | `work_per_s` |
 | [EXP-0040](EXP-0040.toml) | The disk of the computer, or another one | filesystem | low | `latency_ms_p50` |
-| [EXP-0046](EXP-0046.toml) | More and more windows of a real terminal at once | terminal | low | `round_trip_ms` |
+| [EXP-0046](EXP-0046.toml) | More and more windows at once, in each terminal | terminal | low | `round_trip_ms` |
 | [EXP-0047](EXP-0047.toml) | A key, until the program has it | terminal | low | `key_ms` |
 
 ## Before running one

@@ -132,6 +132,40 @@ fn one_piece_after_another_with_a_cut_in_the_middle() {
     }
 }
 
+/// The same conversation in both arms, in one process or in a new one for each piece.
+#[test]
+fn a_new_process_for_each_piece_takes_the_conversation_up() {
+    let lab = lab(
+        "for_s = 600\npieces = 4\nfacts = 2",
+        &[("one", "0.3", r#"process = "one""#), ("each", "0.3", r#"process = "each""#)],
+    );
+    let file = lab.path().join("experiments/EXP-0001.toml");
+    let text = fs::read_to_string(&file).unwrap().replace("TAKES =", "PIECES = \"1\", TAKES =");
+    fs::write(file, text).unwrap();
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    for record in &records {
+        assert_eq!((record.outcome.clone(), record.problems.clone()), (Outcome::Accepted, Vec::new()));
+        assert_eq!((number(record, "pieces"), number(record, "pieces_accepted")), (4.0, 4.0));
+        assert_eq!((number(record, "sessions_lost"), number(record, "cuts")), (0.0, 0.0));
+        // Nothing was forgotten, so it was one conversation.
+        assert_eq!(number(record, "facts_right_ratio"), 1.0);
+        let first = number(record, "piece_first_request_ms_p50");
+        assert!(first > 0.0 && first < number(record, "piece_tvc_ms_p50"), "{first}");
+        assert!(number(record, "claude_cpu_ms") > 0.0);
+    }
+    let (one, each) = (of(&records, "one"), of(&records, "each"));
+    assert_eq!(number(one, "processes"), 1.0);
+    // One that heard the facts, and one for each piece.
+    assert_eq!(number(each, "processes"), 5.0);
+    // Python has to start before each request, and only for the first one in the other arm.
+    assert!(number(each, "piece_first_request_ms_p50") > number(one, "piece_first_request_ms_p50"));
+    assert!(number(each, "claude_cpu_ms") > number(one, "claude_cpu_ms"));
+    let starts = lines(lab.path().join("saw/starts"));
+    let new = |resumed: bool| starts.iter().filter(|one| one["fork"] == false && one["resumed"] == resumed).count();
+    assert_eq!((new(false), new(true)), (2, 4), "{starts:?}");
+}
+
 fn start(lab: &Lab, words: &[&str]) -> Child {
     lab.command(words).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
 }

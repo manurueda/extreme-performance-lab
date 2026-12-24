@@ -44,6 +44,12 @@ pub struct State {
     pub ran_ms: f64,
     /// How many processes there have been.
     pub processes: u32,
+    /// The processor time of those that have ended, with all that they had started.
+    #[serde(default)]
+    pub cpu_ms: f64,
+    /// Of how many processes that is. The others ended without anybody looking.
+    #[serde(default)]
+    pub cpu_of: u32,
     /// How many of the cuts of the experiment have been.
     pub cuts: usize,
     /// How many times the lab itself was stopped.
@@ -79,6 +85,10 @@ pub struct Current {
     pub repositories: BTreeMap<PathBuf, String>,
     /// When it began, as the session counts the time.
     pub from_ms: f64,
+    /// From when somebody wanted it to be said, with the start of a process if there had to be one, until its first
+    /// request left.
+    #[serde(default)]
+    pub first_request_ms: Option<f64>,
     /// How long it has taken in the processes before this one.
     pub spent_ms: f64,
     /// How many times it was cut.
@@ -153,6 +163,10 @@ pub struct Piece {
     pub context_tokens: Option<u64>,
     /// The memory of Claude Code with what it keeps running, once it had delivered.
     pub rss_bytes: Option<u64>,
+    /// From when somebody wanted it to be said, with the start of a process if there had to be one, until its first
+    /// request left. Nothing if it was cut before.
+    #[serde(default)]
+    pub first_request_ms: Option<f64>,
 }
 
 /// What came back of the facts.

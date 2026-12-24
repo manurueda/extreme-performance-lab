@@ -62,6 +62,7 @@ fn options(words: &[OsString]) -> Result<Map<String, Value>> {
     let mut prompt = json!({ "type": "preset", "preset": "claude_code" });
     let mut options = Map::new();
     let mut extra = Map::new();
+    let mut plugins = Vec::new();
     let words: Vec<&str> =
         words.iter().map(|word| word.to_str().context("an argument is not text")).collect::<Result<_>>()?;
     let mut rest = words.iter().copied().peekable();
@@ -91,6 +92,7 @@ fn options(words: &[OsString]) -> Result<Map<String, Value>> {
             "resume",
             "max-budget-usd",
             "append-system-prompt",
+            "plugin-dir",
         ];
         if value.is_none() && with.contains(&flag) {
             // Whatever it begins with.
@@ -126,6 +128,11 @@ fn options(words: &[OsString]) -> Result<Map<String, Value>> {
                 prompt["append"] = json!(text);
                 None
             }
+            // It can be there several times.
+            "plugin-dir" => {
+                plugins.push(json!({ "type": "local", "path": text }));
+                None
+            }
             other => {
                 extra.insert(other.to_owned(), value.map_or(Value::Null, Value::from));
                 None
@@ -133,6 +140,9 @@ fn options(words: &[OsString]) -> Result<Map<String, Value>> {
         };
     }
     options.insert("systemPrompt".to_owned(), prompt);
+    if !plugins.is_empty() {
+        options.insert("plugins".to_owned(), plugins.into());
+    }
     if !extra.is_empty() {
         options.insert("extraArgs".to_owned(), extra.into());
     }
@@ -170,6 +180,8 @@ mod tests {
             "--no-session-persistence",
             "--plugin-dir",
             ".lab/rust",
+            "--plugin-dir",
+            "/copy/tidy",
             "--strict-mcp-config",
             "--mcp-config",
             "/x.json",
@@ -187,9 +199,8 @@ mod tests {
                 "settingSources": ["project", "local"], "tools": [], "maxBudgetUsd": 1.5, "persistSession": false,
                 "strictMcpConfig": true, "settings": "{\"fastMode\":false}",
                 "systemPrompt": { "type": "preset", "preset": "claude_code", "append": "--not a flag" },
-                "extraArgs": {
-                    "plugin-dir": ".lab/rust", "mcp-config": "/x.json", "exclude-dynamic-system-prompt-sections": null
-                },
+                "plugins": [{ "type": "local", "path": ".lab/rust" }, { "type": "local", "path": "/copy/tidy" }],
+                "extraArgs": { "mcp-config": "/x.json", "exclude-dynamic-system-prompt-sections": null },
             })
         );
         assert!(options(&["what".into()]).is_err());

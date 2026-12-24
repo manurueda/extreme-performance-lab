@@ -95,6 +95,18 @@ fn whole(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     };
     put("tvc_ms", tvc);
     put("tps_task", speed);
+    let first = timeline.of(Kind::Request).map(|(_, piece)| piece).min_by_key(|piece| piece.begin_ns);
+    put(
+        "first_request_ms",
+        match (prompt, first) {
+            (Some(prompt), Some(first)) => known_or(
+                ms(first.begin_ns.saturating_sub(prompt)),
+                (!first.begin_is.said()).then_some("nobody saw the first request leave"),
+            ),
+            (None, _) => Observed::unknown("nobody says when Claude Code got the task"),
+            (_, None) => Observed::unknown("nobody saw a request"),
+        },
+    );
     put(
         "first_delivery_ms",
         match (prompt, delivery(all)) {

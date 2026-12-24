@@ -149,6 +149,77 @@ fn interactive() {
     }
 }
 
+/// Only the answer goes to a file, and all that is known comes from a hook of ours and the telemetry.
+#[test]
+fn text() {
+    if let Some(lab) = play("text", "") {
+        is_right(&lab, "text");
+        let log = lab.file_of(of(&lab.records(), "right"), "claude.log.txt");
+        assert_eq!(log.trim(), "It is done.");
+    }
+}
+
+#[test]
+fn json() {
+    if let Some(lab) = play("json", "") {
+        is_right(&lab, "json");
+        let records = lab.records();
+        let right = of(&records, "right");
+        let log: serde_json::Value = serde_json::from_str(&lab.file_of(right, "claude.log.txt")).unwrap();
+        assert_eq!((log["subtype"].as_str(), log["result"].as_str()), (Some("success"), Some("It is done.")));
+        // What the telemetry adds up is what Claude Code says at its end.
+        let (said, added) = (log["total_cost_usd"].as_f64().unwrap(), *right.cost_usd.value().unwrap());
+        assert!((said - added).abs() < 1e-6 && said > 0.0, "{said} {added}");
+    }
+}
+
+/// These are the words by which the end of the money is known when there is only a log. A run with our provider has no
+/// limit, so the program is started here as a run would.
+#[test]
+fn a_log_says_that_the_money_is_over() {
+    let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else { return };
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    for mode in ["text", "json"] {
+        let home = tempfile::tempdir().unwrap();
+        let scenario = home.path().join("dear.toml");
+        std::fs::write(
+            &scenario,
+            r#"
+            [[rule]]
+            name = "dear"
+            when = { agent = "main" }
+            answer = [{ tool = "Bash", input = { command = "true", description = "Nothing" } }]
+            usage = { input = 100000, output = 1000 }
+            "#,
+        )
+        .unwrap();
+        let scenario = cc_sim::Scenario::open(&scenario, &Default::default()).unwrap();
+        let options = cc_sim::Options { quiet: true, ..Default::default() };
+        let server = runtime.block_on(cc_sim::Server::start(scenario, options)).unwrap();
+        let output = std::process::Command::new(&claude)
+            .args(["-p", "--output-format", mode, "--permission-mode", "bypassPermissions"])
+            .args(["--model", "claude-opus-5-6", "--max-budget-usd", "0.01", "Do nothing."])
+            .env("CLAUDE_CONFIG_DIR", home.path())
+            .env("ANTHROPIC_API_KEY", cc_sim::key::DUMMY)
+            .env("ANTHROPIC_BASE_URL", server.url())
+            .env("IS_SANDBOX", "1")
+            .current_dir(home.path())
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        runtime.block_on(server.stop());
+        let (out, err) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        eprintln!("{mode}: {}\nstdout: {out}\nstderr: {err}", output.status);
+        assert!(!output.status.success(), "{mode}");
+        if mode == "json" {
+            let said: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(said["subtype"], "error_max_budget_usd");
+        } else {
+            assert!(format!("{out}{err}").to_lowercase().contains("budget"));
+        }
+    }
+}
+
 /// The official Agent SDK starts the same Claude Code, and its messages are read as those of `claude -p`.
 #[test]
 fn sdk() {
@@ -290,6 +361,12 @@ macro_rules! ends {
             fn interactive() {
                 super::ends_with("interactive", stringify!($name), $end, $interactive);
             }
+
+            // With only a log the same hook says it.
+            #[test]
+            fn json() {
+                super::ends_with("json", stringify!($name), $end, $interactive);
+            }
         }
     )* };
 }
@@ -393,12 +470,118 @@ fn a_server_that_does_not_start_is_a_problem() {
     }
 }
 
+/// The plugins of `pieces/files`, as EXP-P20 gives them: nobody installs them, and the session says which ones it has.
+fn plays_with_plugins(mode: &str, more: &str) {
+    let files = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pieces/files/plugins").canonicalize().unwrap();
+    let all = ["empty", "commands", "skills", "agents", "hook"];
+    let list: Vec<_> = all.iter().map(|name| format!("\"{}\"", files.join(name).display())).collect();
+    let more = format!("plugins = [{}]\n{more}", list.join(", "));
+    let name = format!("plugins-{mode}");
+    let Some((lab, code)) = play_with(mode, &more, include_str!("scenarios/hello.toml"), &name) else { return };
+    assert_eq!(code, Some(0));
+    is_right(&lab, mode);
+    for record in lab.records() {
+        let had = record.environment.claude.as_ref().unwrap().plugins.clone();
+        let names = ["lab-agents", "lab-commands", "lab-empty", "lab-hook", "lab-skills"];
+        assert_eq!(had.keys().collect::<Vec<_>>(), names);
+        // What they bring is there too: the hook of one of them ran.
+        let events = lab.file_of(&record, "events.jsonl");
+        let ran = |line: &str| line.contains("\"hook_finished\"") && line.contains("PostToolUse:Bash");
+        assert!(events.lines().any(ran), "{mode}");
+    }
+}
+
+#[test]
+fn a_session_has_the_plugins_that_an_arm_says() {
+    plays_with_plugins("headless", "");
+}
+
+#[test]
+fn a_session_has_the_plugins_that_an_arm_says_sdk() {
+    let Some(folder) = std::env::var_os("CC_E2E_SDK") else {
+        eprintln!("skipped: CC_E2E_SDK does not say where the Agent SDK is");
+        return;
+    };
+    let version = std::env::var("CC_E2E_SDK_VERSION").unwrap();
+    plays_with_plugins(
+        "sdk",
+        &format!("sdk = {{ folder = \"{}\", version = \"{version}\" }}", Path::new(&folder).display()),
+    );
+}
+
+/// The two experiments of `pieces/` about this, as they are written, but once and not many times.
+#[test]
+fn the_pieces_about_plugins_and_processes_run_as_they_are_written() {
+    let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
+        eprintln!("skipped: CC_E2E_CLAUDE does not say where Claude Code is");
+        return;
+    };
+    let pieces = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pieces");
+    for (id, blocks, arms, metric) in
+        [("EXP-P20", "blocks = 15", 3, "first_request_ms"), ("EXP-P21", "blocks = 10", 2, "piece_first_request_ms_p50")]
+    {
+        let lab = Lab::new();
+        for folder in ["files", "fixtures/SIM-01"] {
+            cc_bench::files::copy(&pieces.join(folder), &lab.path().join(folder), false).unwrap();
+        }
+        let text = std::fs::read_to_string(pieces.join(format!("experiments/{id}.toml"))).unwrap();
+        assert!(text.contains(blocks), "{id}");
+        let program = format!("[workload.claude]\nprogram = {:?}\n", claude.to_str().unwrap());
+        let text = text.replace(blocks, "blocks = 1").replace("[workload.claude]\n", &program);
+        lab.write(&format!("experiments/{id}.toml"), &text);
+        assert_eq!(lab.bench(&["run", id]).0, Some(0), "{id}");
+        let records = lab.records();
+        assert_eq!(records.len(), arms, "{id}");
+        for record in &records {
+            assert_eq!((&record.outcome, &record.problems), (&Outcome::Accepted, &Vec::new()), "{id} {}", record.arm);
+            assert!(
+                record.metrics[metric].value().is_some_and(|value| *value > 0.0),
+                "{id}: {:?}",
+                record.metrics[metric]
+            );
+            if id == "EXP-P21" {
+                assert_eq!(record.metrics["pieces_accepted"].value(), Some(&10.0));
+            }
+        }
+    }
+}
+
+/// With an empty list a session has none, and that is looked at too.
+#[test]
+fn a_session_without_plugins_has_only_those_of_claude_code() {
+    let scenario = work_and_then("answer = [{ text = \"It is done.\" }]");
+    let Some((lab, code)) = play_with("headless", "plugins = []", &scenario, "plugins-none") else { return };
+    assert_eq!(code, Some(0));
+    for record in lab.records() {
+        assert_eq!(record.problems, Vec::<String>::new());
+        assert!(record.environment.claude.unwrap().plugins.is_empty());
+    }
+}
+
+/// One that is there and cannot be read whole: its hooks are no JSON. The work is right, and the run does not count.
+#[test]
+fn a_plugin_that_does_not_load_is_a_problem() {
+    let folder = tempfile::tempdir().unwrap();
+    for (name, text) in [(".claude-plugin/plugin.json", "{\"name\": \"broken\"}"), ("hooks/hooks.json", "{")] {
+        let file = folder.path().join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let more = format!("plugins = [\"{}\"]", folder.path().display());
+    let scenario = work_and_then("answer = [{ text = \"It is done.\" }]");
+    let Some((lab, code)) = play_with("headless", &more, &scenario, "plugins-broken") else { return };
+    assert_eq!(code, Some(0));
+    for record in lab.records() {
+        assert!(!record.problems.is_empty() && !record.valid(), "{record:?}");
+    }
+}
+
 fn of<'a>(records: &'a [lab_core::run::RunRecord], arm: &str) -> &'a lab_core::run::RunRecord {
     records.iter().find(|record| record.arm == arm).unwrap()
 }
 
 /// A session of pieces with the real Claude Code. Nothing if there is none here.
-fn play_long(workload: &str, name: &str) -> Option<Lab> {
+fn play_long(workload: &str, name: &str, only: &str) -> Option<Lab> {
     let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
         eprintln!("skipped: CC_E2E_CLAUDE does not say where a Claude Code is");
         return None;
@@ -440,11 +623,14 @@ fn play_long(workload: &str, name: &str) -> Option<Lab> {
         [[arm]]
         name = "each"
         claude = {{ conversation = "each" }}
+        [[arm]]
+        name = "resumed"
+        claude = {{ process = "each" }}
         "#,
         Path::new(&claude).display()
     );
     lab.write("experiments/EXP-0001.toml", &experiment);
-    let (code, _, _) = lab.bench(&["run", "EXP-0001", "--only", "one", "--keep-conversation"]);
+    let (code, _, _) = lab.bench(&["run", "EXP-0001", "--only", only, "--keep-conversation"]);
     if let Some(out) = std::env::var_os("CC_E2E_OUT") {
         cc_bench::files::copy(&lab.path().join("data/runs"), &Path::new(&out).join(name), false).unwrap();
     }
@@ -455,7 +641,7 @@ fn play_long(workload: &str, name: &str) -> Option<Lab> {
 /// A cut and facts, in some seconds.
 #[test]
 fn long() {
-    let Some(lab) = play_long("for_s = 25\ncuts_s = [10]\nfacts = 3", "bench-long") else { return };
+    let Some(lab) = play_long("for_s = 25\ncuts_s = [10]\nfacts = 3", "bench-long", "one") else { return };
     let records = lab.records();
     let one = of(&records, "one");
     eprintln!("{}", serde_json::to_string_pretty(one).unwrap());
@@ -468,11 +654,37 @@ fn long() {
     assert!(one.usage.value().unwrap().output > 0);
 }
 
+/// The real one stays for three pieces, or a new one takes the conversation up for each.
+#[test]
+fn one_conversation_in_one_process_or_in_several() {
+    let mut first = Vec::new();
+    for (arm, processes) in [("one", 1.0), ("resumed", 3.0)] {
+        let workload = "for_s = 100\npieces = 3";
+        let Some(lab) = play_long(workload, &format!("bench-process-{arm}"), arm) else { return };
+        let records = lab.records();
+        let one = of(&records, arm);
+        eprintln!("{}", serde_json::to_string_pretty(one).unwrap());
+        assert_eq!((one.outcome.clone(), one.problems.clone()), (Outcome::Accepted, Vec::new()));
+        let number =
+            |name: &str| *one.metrics[name].value().unwrap_or_else(|| panic!("{name}: {:?}", one.metrics[name]));
+        assert_eq!((number("pieces_accepted"), number("processes")), (3.0, processes));
+        assert_eq!(number("sessions_lost"), 0.0);
+        assert!(number("claude_cpu_ms") > 0.0 && number("piece_rss_bytes") > 1e7);
+        // Each request brings what was said in the pieces before, so the last one is of the third piece.
+        let sim = lab.file_of(one, "sim.jsonl");
+        assert!(sim.lines().count() > 0);
+        first.push(number("piece_first_request_ms_p50"));
+    }
+    // To start and read the session again takes longer than to be there.
+    assert!(first[1] > first[0] && first[0] > 0.0, "{first:?}");
+}
+
 /// Cut before it has said anything, and again while the next one takes the session up. Whether there is a session by then
 /// is for Claude Code to say, and the work gets done all the same.
 #[test]
 fn long_that_is_cut_at_once() {
-    let Some(lab) = play_long("for_s = 6\ncuts_s = [0.05, 0.4, 0.9, 1.5]", "bench-long-at-once") else { return };
+    let workload = "for_s = 6\ncuts_s = [0.05, 0.4, 0.9, 1.5]";
+    let Some(lab) = play_long(workload, "bench-long-at-once", "one") else { return };
     let records = lab.records();
     let one = of(&records, "one");
     assert_eq!((one.outcome.clone(), one.problems.clone()), (Outcome::Accepted, Vec::new()));

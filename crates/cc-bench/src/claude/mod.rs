@@ -4,6 +4,7 @@
 //! It does not say how many agents there should be, and only writes down how many were seen.
 
 pub mod cuts;
+pub mod plugins;
 pub mod sdk;
 pub mod servers;
 pub mod setup;
@@ -11,6 +12,7 @@ pub(crate) mod survivors;
 pub mod terminal;
 
 use crate::copy::{Copy, Prepared};
+use crate::experiments::Loaded;
 use crate::files;
 use crate::network::Road;
 use crate::own_lab::{OwnLab, Turns};
@@ -33,6 +35,7 @@ use lab_core::run::{Cache, Outcome};
 use lab_core::task::Task;
 use lab_core::{Observed, Stamp, jsonl};
 use lab_trace::Trace;
+use plugins::Plugin;
 use rustix::process::Signal;
 use servers::Servers;
 use setup::{Own, Setup};
@@ -76,6 +79,8 @@ pub(crate) fn slot(
     let mut environment = here.environment();
     environment.claude = Some(setup::describe(&claude, arm_of, version, &sealer)?);
     let turns = Turns::begin(here.places)?;
+    let plugins = here.loaded.plugins(arm)?;
+    plugins::note(&mut environment, &plugins);
     let together = Barrier::new(which.len());
     std::thread::scope(|scope| {
         let all: Vec<_> = which
@@ -85,6 +90,7 @@ pub(crate) fn slot(
                     here,
                     arm: arm_of,
                     claude: &claude,
+                    plugins: &plugins,
                     task,
                     send_back,
                     budget_usd: budget_usd.map(|budget| budget / which.copies as f64),
@@ -104,6 +110,7 @@ struct One<'a> {
     here: &'a Here<'a>,
     arm: &'a Arm,
     claude: &'a Claude,
+    plugins: &'a [Plugin],
     task: &'a Task,
     send_back: u32,
     budget_usd: Option<f64>,
@@ -157,7 +164,8 @@ struct Say<'a> {
     is_task: bool,
     /// Whether this is the work, that somebody can cut, and not what is around it.
     is_work: bool,
-    headless: bool,
+    /// How it is started. What is around the work is always headless, so that its answer can be read.
+    mode: Mode,
     limit: Duration,
     name: &'a str,
     /// The file for its events, in the folder of the run.
@@ -226,6 +234,8 @@ impl One<'_> {
             Err(problem) => return failed(format!("the servers of the task: {}", scrub(&format!("{problem:#}")))),
         };
 
+        let plugins = plugins::put(self.plugins, &copy.next_to_it("plugins"))?;
+
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
         let server = match &self.claude.simulate {
             Some(scenario) => {
@@ -260,6 +270,7 @@ impl One<'_> {
             budget_usd: self.budget_usd,
             goes_on: self.send_back > 0 || self.claude.session.is_some() || !watched.is_empty(),
             servers: servers.as_ref(),
+            plugins: &plugins,
         };
         let setup = Setup::new(self.claude, self.arm, &around)?;
         let before = Spent::default();
@@ -299,7 +310,8 @@ impl One<'_> {
             let name = format!("before-{:02}", number + 1);
             let first = number == 0;
             let (limit, events) = (AROUND, "before.jsonl");
-            let say = Say { prompt, first, is_task: false, is_work: false, headless: true, limit, name: &name, events };
+            let mode = Mode::Headless;
+            let say = Say { prompt, first, is_task: false, is_work: false, mode, limit, name: &name, events };
             if let Some(why) = self.turn(going, ready, &say)?.failed {
                 return Ok(Err(match why {
                     Outcome::Failed { why } => Outcome::Failed { why: format!("before the task: {why}") },
@@ -319,11 +331,11 @@ impl One<'_> {
     fn work(&self, going: &Going, which: &Which, mut ready: Ready) -> Result<Found> {
         let horizon = Duration::from_secs_f64(which.horizon_s);
         let prompt = self.task.prompt()?;
-        let headless = self.claude.mode.unwrap_or_default() != Mode::Interactive;
+        let mode = self.claude.mode.unwrap_or_default();
         let first = self.claude.session.as_ref().is_none_or(|session| session.then == Then::Fresh);
         let events = EVENTS;
         let name = "claude";
-        let say = Say { prompt, first, is_task: true, is_work: true, headless, limit: horizon, name, events };
+        let say = Say { prompt, first, is_task: true, is_work: true, mode, limit: horizon, name, events };
         let (mut turn, started) = self.through_cuts(going, &mut ready, say)?;
         let until = Instant::now() + horizon.saturating_sub(SystemClock.now().since(started));
         let delivered = turn.delivered;
@@ -351,7 +363,7 @@ impl One<'_> {
             let prompt = what_failed(&verdicts);
             let limit = until.saturating_duration_since(Instant::now());
             let name = format!("claude-{round:02}");
-            let say = Say { prompt, first: false, is_task: false, is_work: true, headless, limit, name: &name, events };
+            let say = Say { prompt, first: false, is_task: false, is_work: true, mode, limit, name: &name, events };
             (turn, _) = self.through_cuts(going, &mut ready, say)?;
         };
         going.event(ended, Body::RunFinished { outcome: outcome.clone() })?;
@@ -427,7 +439,7 @@ impl One<'_> {
                 going.event(SystemClock.now(), Body::Note { text })?;
             }
         }
-        if !headless {
+        if mode == Mode::Interactive {
             let said = |round: u32| if round == 0 { "claude".to_owned() } else { format!("claude-{round:02}") };
             let file = |round| ready.copy.next_to_it(&format!("{}.delivered", said(round)));
             let most = (0..=round).map(|round| terminal::members(&file(round))).max().unwrap_or(0);
@@ -437,6 +449,9 @@ impl One<'_> {
         found.metric("hidden_replaced", replaced.len() as f64);
         found.problems = problems(&all, turn.finished.stream.as_ref(), self.claude, self.environment);
         found.problems.extend(ready.servers.iter().flat_map(|servers| servers::missing(&servers.names, &all)));
+        if self.claude.plugins.is_some() {
+            found.problems.extend(plugins::wrong(self.plugins, &all));
+        }
         if broken > 0 {
             found.problems.push(format!("{broken} events cannot be read"));
         }
@@ -492,7 +507,8 @@ impl One<'_> {
         let (name, events) = ("facts", "facts.jsonl");
         let prompt = key.question();
         let limit = AROUND;
-        let say = Say { prompt, first: false, is_task: false, is_work: false, headless: true, limit, name, events };
+        let mode = Mode::Headless;
+        let say = Say { prompt, first: false, is_task: false, is_work: false, mode, limit, name, events };
         let turn = self.turn(going, ready, &say)?;
         let spent = spent(&going.folder.join(events));
         let score = match turn.failed {
@@ -512,10 +528,10 @@ impl One<'_> {
         recalled: &Option<(Result<recall::Score, String>, Spent)>,
     ) {
         let Some(session) = &self.claude.session else { return };
-        // A session that goes on says each time all that it has spent since its beginning. In a terminal nobody hears
+        // A session that goes on says each time all that it has spent since its beginning. Without a stream nobody hears
         // that, and what was counted is only of the program that did the task.
         let goes_on = session.then != Then::Fresh;
-        let mut before_is_inside = goes_on && self.claude.mode.unwrap_or_default() != Mode::Interactive;
+        let mut before_is_inside = goes_on && self.claude.mode.unwrap_or_default().has_stream();
         if let Some((score, spent)) = recalled {
             let mut put = |name: &str, of: fn(&recall::Score) -> f64| {
                 let value = match score {
@@ -624,8 +640,11 @@ impl One<'_> {
         let recorder = Arc::new(recorder);
         let delivered = ready.copy.next_to_it(&format!("{}.delivered", say.name));
         let setup = &ready.setup;
-        let mut what = if say.headless {
-            let words = self.headless_words(setup, say);
+        let ours = std::env::current_exe()?;
+        // Without a stream, a hook says when it delivers or fails.
+        let hooks_of_ours = (!say.mode.has_stream()).then(|| terminal::hooks(&ours, &delivered));
+        let mut what = if say.mode != Mode::Interactive {
+            let words = self.headless_words(setup, say, hooks_of_ours.as_ref());
             let mut what = match self.claude.sdk.as_ref().filter(|_| self.claude.mode == Some(Mode::Sdk)) {
                 Some(sdk) => {
                     let (node, words) = sdk::instead(sdk, &setup.program, &words, &ready.copy.next_to_it("."))?;
@@ -634,16 +653,15 @@ impl One<'_> {
                 None => Launch::new(&setup.program, words),
             };
             what.input = Input::Bytes(say.prompt.clone().into_bytes());
-            what.stream = true;
-            what.stdout = Output::File(going.folder.join(format!("{}.stream.jsonl", say.name)));
+            what.stream = say.mode.has_stream();
+            what.stdout = Output::File(going.folder.join(printed(say)));
             what
         } else {
-            let ours = std::env::current_exe()?;
             let mut words: Vec<std::ffi::OsString> = vec!["inside-terminal".into(), "--delivered".into()];
             words.extend([delivered.clone().into(), "--screen".into()]);
             words.extend([going.folder.join(format!("{}.screen.bin", say.name)).into(), "--".into()]);
             words.push(setup.program.clone().into());
-            words.extend(setup.turn(say.first, Some(&terminal::hooks(&ours, &delivered))));
+            words.extend(setup.turn(say.first, hooks_of_ours.as_ref()));
             // What comes after this is the prompt, whatever it begins with.
             words.extend(["--".into(), say.prompt.clone().into()]);
             let mut what = Launch::new(ours, words);
@@ -707,9 +725,9 @@ impl One<'_> {
             let text = format!("{left} programs that Claude Code had started were still there, and we ended them");
             going.event(SystemClock.now(), Body::Note { text })?;
         }
-        // In a terminal there is no stream to say how a turn ended.
-        let error = (!say.headless).then(|| terminal::failure(&delivered)).flatten();
-        let delivered = if say.headless {
+        // Without a stream nobody else says how a turn ended.
+        let error = (!say.mode.has_stream()).then(|| terminal::failure(&delivered)).flatten();
+        let delivered = if say.mode.has_stream() {
             finished.first_delivery().map(|at| (at, had_background(&going.folder.join(say.events))))
         } else {
             terminal::deliveries(&delivered).first().map(|one| (one.at, false))
@@ -718,11 +736,18 @@ impl One<'_> {
         Ok(Turn { finished, delivered, failed, cut: cut.map(|_| survivors) })
     }
 
-    fn headless_words(&self, setup: &Setup, say: &Say<'_>) -> Vec<std::ffi::OsString> {
-        let mut words = setup.turn(say.first, None);
-        if !words.iter().any(|word| word == "-p") {
-            // An interactive arm has turns before and after the task that nobody watches.
-            words.splice(0..0, ["-p", "--output-format", "stream-json", "--verbose"].map(Into::into));
+    fn headless_words(
+        &self,
+        setup: &Setup,
+        say: &Say<'_>,
+        hooks: Option<&serde_json::Value>,
+    ) -> Vec<std::ffi::OsString> {
+        let mut words = setup.turn(say.first, hooks);
+        let usual = self.claude.mode.unwrap_or_default();
+        if say.mode.has_stream() && !usual.has_stream() {
+            // An arm without a stream has turns before and after the task whose answer has to be read.
+            let own = setup::printing(usual).len();
+            words.splice(0..own, ["-p", "--output-format", "stream-json", "--verbose"].map(Into::into));
         }
         words
     }
@@ -742,15 +767,27 @@ impl One<'_> {
             None => {}
         }
         let last = finished.stream.as_ref().and_then(|seen| seen.turns.last());
-        if last.is_some_and(|turn| turn.ok) || (!say.headless && delivered && error.is_none()) {
+        // Without a stream it is the hook that says it, and headless also how it ends.
+        let went_well = match say.mode {
+            Mode::Headless | Mode::Sdk => last.is_some_and(|turn| turn.ok),
+            Mode::Text | Mode::Json => delivered && error.is_none() && finished.exit_code == Some(0),
+            Mode::Interactive => delivered && error.is_none(),
+        };
+        if went_well {
             return None;
         }
         let reason = last.and_then(|turn| turn.reason.clone()).or(error);
-        if reason.as_deref().is_some_and(|reason| reason.contains("budget")) {
-            return Some(Outcome::Stopped { why: "it reached the limit of what may be spent".to_owned() });
-        }
+        // Once it has answered, the last line of a text is the answer, and that is in no record.
+        let is_answer = say.mode == Mode::Text && delivered;
+        let log = going.folder.join(printed(say));
+        let reason = reason.or_else(|| last_line(&log, say.mode).filter(|_| !is_answer));
         let said = program::tail_of(&going.folder.join(format!("{}.stderr.txt", say.name)), 2_000);
         let said = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or_default().trim();
+        let is_money = |said: &str| said.contains("budget");
+        // Without a stream it can be said to whoever watches.
+        if reason.as_deref().is_some_and(is_money) || (!say.mode.has_stream() && !delivered && is_money(said)) {
+            return Some(Outcome::Stopped { why: "it reached the limit of what may be spent".to_owned() });
+        }
         let how = match (finished.exit_code, finished.signal) {
             (Some(code), _) => format!("Claude Code ended with {code}"),
             (None, signal) => format!("Claude Code was ended by signal {}", signal.unwrap_or(0)),
@@ -759,6 +796,26 @@ impl One<'_> {
         let why: Vec<_> = parts.into_iter().flatten().collect();
         Some(Outcome::Failed { why: why.join(", ").chars().take(500).collect() })
     }
+}
+
+/// Where what it prints goes, in the folder of the run.
+fn printed(say: &Say<'_>) -> String {
+    format!("{}.{}", say.name, if say.mode.has_stream() { "stream.jsonl" } else { "log.txt" })
+}
+
+/// Why a run without a stream ended badly, by the log that it left: the kind of its end in JSON, and the last line if it
+/// is text. Nothing in the other modes.
+fn last_line(log: &Path, mode: Mode) -> Option<String> {
+    let end = || program::tail_of(log, 64 << 10);
+    let said = match mode {
+        Mode::Json => {
+            let said: serde_json::Value = serde_json::from_str(end().trim()).ok()?;
+            said["subtype"].as_str().filter(|kind| *kind != "success").map(str::to_owned)
+        }
+        Mode::Text => end().lines().rev().find(|line| !line.trim().is_empty()).map(|line| line.trim().to_owned()),
+        _ => None,
+    };
+    said.map(|said| scrub(&said).chars().take(300).collect())
 }
 
 /// Kills Claude Code if one of the files has its lines, and says whether it did.
@@ -925,7 +982,7 @@ pub(crate) fn problems(
             _ => {}
         }
     }
-    // In a terminal there is no stream, and the telemetry says which models there were.
+    // In a terminal or with only a log there is no stream, and the telemetry says which models there were.
     if !model_seen {
         let requests = events.iter().filter_map(|event| match &event.body {
             Body::RequestFinished(request) => request.model.as_deref(),
@@ -950,8 +1007,10 @@ pub(crate) fn problems(
 }
 
 /// Says before anything runs why it would not.
-pub(crate) fn preflight(claude: &Claude, cold: bool) -> Result<()> {
+pub(crate) fn preflight(loaded: &Loaded, arm: usize, cold: bool) -> Result<()> {
+    let claude = &loaded.claude(arm);
     setup::program(claude)?;
+    loaded.plugins(arm)?;
     let sdk = claude.sdk.as_ref().filter(|_| claude.mode == Some(Mode::Sdk));
     match setup::problem(claude, cold).or_else(|| sdk.and_then(sdk::problem)) {
         Some(problem) => bail!(problem),

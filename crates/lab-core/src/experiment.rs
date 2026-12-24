@@ -157,6 +157,11 @@ pub enum Workload {
         /// things by itself: each arm is one of them. If no measure has them, the run failed.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         select: BTreeMap<String, String>,
+        /// What has to be here for an arm to run, as a command that opens and changes nothing: `["cc-term", "probe",
+        /// "terminals", "--installed", "--only", "{terminal}"]`. It is asked once for each arm, before anything runs. If
+        /// it does not end with 0 the arm is left out, and the last line that it wrote says why.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        needs: Vec<String>,
         /// The same as in a `command`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         simulate: Option<PathBuf>,
@@ -200,6 +205,9 @@ pub enum Workload {
         /// them, in a copy of the session, so that asking reminds it of nothing.
         #[serde(default)]
         facts: u32,
+        /// How many pieces at most. Nothing: as many as there is time for.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pieces: Option<u32>,
     },
 }
 
@@ -269,6 +277,14 @@ pub struct Claude {
     pub sdk: Option<Sdk>,
     /// In a workload of kind `long`, whether all the pieces are in one conversation.
     pub conversation: Option<Conversation>,
+    /// In a workload of kind `long`, whether one process gets all the pieces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub process: Option<Process>,
+    /// The plugins that the session has: folders, from where the experiment is, that nobody installs. `@NAME` is the one
+    /// of `plugins` in `lab.toml` that is called so, and `@*` are all of them. With `[]` it has none. Those that Claude
+    /// Code brings are always there. If somebody says it, a run only counts if the session had exactly these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plugins: Option<Vec<PathBuf>>,
 }
 
 /// The official Agent SDK for TypeScript, that somebody has installed: nobody here installs anything.
@@ -290,6 +306,17 @@ pub enum Conversation {
     One,
     /// Each piece begins another one, in another process. What gets worse with the time of the machine or of the service
     /// gets worse here too, and what gets worse with the conversation does not.
+    Each,
+}
+
+/// Which process the pieces of a long session go to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Process {
+    /// One that stays, and gets each piece as a message.
+    #[default]
+    One,
+    /// A new one for each piece. If the conversation is one, it takes it up with `--resume`.
     Each,
 }
 
@@ -327,13 +354,25 @@ pub enum Then {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
-    /// `claude -p`, which prints JSON.
+    /// `claude -p` that prints each thing that happens, as JSON: `stream-json`.
     #[default]
     Headless,
+    /// `claude -p` that only prints the answer at its end, into a file: `text`. What happens is only known from our hooks
+    /// and the telemetry.
+    Text,
+    /// The same with one JSON object at the end: `json`.
+    Json,
     /// In a terminal that we make for it, as a person would see it.
     Interactive,
     /// Through the official Agent SDK, that starts the same Claude Code. `sdk` says where it is.
     Sdk,
+}
+
+impl Mode {
+    /// Whether it prints each thing that happens.
+    pub fn has_stream(self) -> bool {
+        matches!(self, Self::Headless | Self::Sdk)
+    }
 }
 
 /// What is looked at.
@@ -439,6 +478,10 @@ pub struct Arm {
     /// `cuts = [{ file = "ledger.log", lines = 60 }]`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cuts: Vec<CutAt>,
+    /// It only runs if somebody asks for it by its name, with `--with` or `--only`: it wants more memory or time than most
+    /// have. A combination of factors is so if one of its levels is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub if_asked: bool,
 }
 
 /// A moment of the work, and not of the clock: when a file of the copy has so many lines.
@@ -500,6 +543,9 @@ impl Experiment {
         if differ(|one, other| one.program == other.program) {
             all.push("claude.version");
         }
+        if differ(|one, other| one.plugins == other.plugins) {
+            all.push("claude.plugins");
+        }
         all
     }
 
@@ -528,10 +574,14 @@ impl Experiment {
             let baselines = self.arms.iter().filter(|arm| arm.role == Role::Baseline).count();
             say(baselines != 1, format!("one arm has to be the baseline, and there are {baselines}"));
             say(self.arms.len() < 2, "there is nothing to compare the baseline with".to_owned());
+            let asked = self.baseline().is_some_and(|arm| arm.if_asked);
+            say(asked, "the baseline always runs, so it cannot have `if_asked`".to_owned());
         } else {
             say(!self.arms.is_empty(), "with factors nobody writes the arms: they are the combinations".to_owned());
             for factor in &self.factors {
                 say(factor.levels.len() < 2, format!("the factor `{}` needs two levels", factor.name));
+                let asked = factor.levels.first().is_some_and(|level| level.if_asked);
+                say(asked, format!("the first level of `{}` always runs, so it cannot have `if_asked`", factor.name));
             }
         }
         let named = self.arms.iter().chain(self.factors.iter().flat_map(|factor| &factor.levels));
@@ -563,9 +613,10 @@ impl Experiment {
                 say(command.is_empty(), "the command is empty".to_owned());
                 self.unknown_names(command.iter().chain(prepare), &mut problems);
             }
-            Workload::Probe { command, prepare, select, .. } => {
+            Workload::Probe { command, prepare, select, needs, .. } => {
                 say(command.is_empty(), "the command is empty".to_owned());
-                self.unknown_names(command.iter().chain(prepare).chain(select.values()), &mut problems);
+                let words = command.iter().chain(prepare).chain(select.values()).chain(needs);
+                self.unknown_names(words, &mut problems);
             }
             Workload::Load { command, copies } => {
                 say(command.is_empty(), "the command is empty".to_owned());
@@ -582,7 +633,8 @@ impl Experiment {
                 self.of_claude(claude, &mut problems);
                 self.of_cuts(claude, &mut problems);
             }
-            Workload::Long { tasks, claude, for_s, cuts_s, .. } => {
+            Workload::Long { tasks, claude, for_s, cuts_s, pieces, .. } => {
+                say(*pieces == Some(0), "`pieces` is how many at most, from 1".to_owned());
                 say(tasks.is_empty(), "there is no task".to_owned());
                 say(!positive(*for_s), "`for_s` has to be more than nothing".to_owned());
                 let good = |cut: &f64| positive(*cut) && cut < for_s;
@@ -596,6 +648,11 @@ impl Experiment {
                         "a long session is headless: nobody can go on with another one after a cut".to_owned(),
                     );
                     say(one.session.is_some(), "a long session has its own beginning, and no `session`".to_owned());
+                    say(
+                        one.conversation == Some(Conversation::Each) && one.process == Some(Process::One),
+                        "another conversation is another process: `conversation` is each, and `process` is one"
+                            .to_owned(),
+                    );
                 }
                 problems.dedup();
                 self.of_claude(claude, &mut problems);
@@ -675,6 +732,21 @@ impl Experiment {
             if whole.conversation.is_some() && !matches!(self.workload, Workload::Long { .. }) {
                 problems.push(format!("the arm `{}` has a `conversation`, which is for the kind long", arm.name));
             }
+            if whole.process.is_some() && !matches!(self.workload, Workload::Long { .. }) {
+                problems.push(format!("the arm `{}` has a `process`, which is for the kind long", arm.name));
+            }
+            if whole.plugins.is_some() {
+                if !whole.mode.unwrap_or_default().has_stream() {
+                    problems.push(format!(
+                        "the arm `{}` has `plugins`, and only the modes headless and sdk say which ones a session had",
+                        arm.name
+                    ));
+                }
+                let by_hand = |word: &&String| word.starts_with("--plugin-dir") || word.starts_with("--plugin-url");
+                if let Some(word) = whole.arguments.iter().find(by_hand) {
+                    problems.push(format!("the arm `{}` has `plugins`, and {word} by hand too", arm.name));
+                }
+            }
         }
     }
 
@@ -716,6 +788,8 @@ impl Claude {
             session: either(&change.session, &self.session),
             sdk: either(&change.sdk, &self.sdk),
             conversation: either(&change.conversation, &self.conversation),
+            process: either(&change.process, &self.process),
+            plugins: either(&change.plugins, &self.plugins),
         }
     }
 
@@ -874,6 +948,9 @@ mod tests {
             ("for_s = 60\ncuts_s = [70]", each, "between the beginning"),
             ("for_s = 60\ncuts_s = [20, 10]", each, "from the first one"),
             ("for_s = 60", r#"mode = "interactive""#, "headless"),
+            ("for_s = 60", r#"mode = "text""#, "headless"),
+            ("for_s = 60\npieces = 0", each, "from 1"),
+            ("for_s = 60", r#"conversation = "each", process = "one""#, "another process"),
         ] {
             let problems = experiment(&text(rest, claude)).problems();
             assert!(problems.len() == 1 && problems[0].contains(wrong), "{problems:?}");
@@ -922,7 +999,7 @@ mod tests {
         // What an arm of before says is written as before: its text is in fingerprints.
         let plain =
             serde_json::to_string(&Arm::default()).unwrap() + &serde_json::to_string(&Decision::default()).unwrap();
-        assert!(!plain.contains("cuts") && !plain.contains("review"), "{plain}");
+        assert!(!plain.contains("cuts") && !plain.contains("review") && !plain.contains("asked"), "{plain}");
     }
 
     #[test]
@@ -936,6 +1013,28 @@ mod tests {
         assert_eq!(one(r#"mode = "sdk", sdk = { folder = "x", version = "0.3.358" }"#), Vec::<String>::new());
         assert!(one(r#"mode = "sdk""#)[0].contains("does not say where"));
         assert!(one(r#"conversation = "each""#)[0].contains("kind long"));
+        assert!(one(r#"process = "each""#)[0].contains("kind long"));
+        assert_eq!(one(r#"plugins = ["p", "@mine"]"#), Vec::<String>::new());
+        assert!(one(r#"plugins = [], mode = "json""#)[0].contains("only the modes"));
+        assert!(one(r#"plugins = [], arguments = ["--plugin-dir", "p"]"#)[0].contains("by hand too"));
+        assert_eq!(one(r#"mode = "text""#), Vec::<String>::new());
+        // What a setup of before says is written as before: its text is in fingerprints.
+        let plain = serde_json::to_string(&Claude::default()).unwrap();
+        assert!(!plain.contains("plugins") && !plain.contains("process"), "{plain}");
+    }
+
+    #[test]
+    fn what_wants_more_than_most_have_is_never_the_baseline() {
+        let arms = |first: &str| {
+            let head = "[workload]\nkind = \"probe\"\ncommand = [\"p\", \"{n}\"]\nneeds = [\"has\", \"{n}\"]\n";
+            experiment(&format!(
+                "{head}[[factor]]\nname = \"n\"\nlevels = [{{ name = \"1\", vars = {{ n = \"1\" }}{first} }}, \
+                 {{ name = \"100\", vars = {{ n = \"100\" }}, if_asked = true }}]"
+            ))
+            .problems()
+        };
+        assert_eq!(arms(""), Vec::<String>::new());
+        assert!(arms(", if_asked = true")[0].contains("always runs"));
     }
 
     #[test]

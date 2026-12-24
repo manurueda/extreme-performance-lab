@@ -55,6 +55,9 @@ pub struct Plan {
     pub longest_s: f64,
     /// What somebody who wants an answer should know before.
     pub warnings: Vec<String>,
+    /// What only runs if somebody asks for it, and nobody has: the names that `--with` takes.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub if_asked: Vec<String>,
     /// The order.
     pub order: Vec<Line>,
 }
@@ -69,13 +72,29 @@ pub fn slots(loaded: &Loaded) -> Result<Vec<Slot>> {
     Ok(design::schedule(&experiment.schedule, loaded.arms.len(), loaded.tasks.len(), copies)?)
 }
 
-/// Whether this place is for whoever only wants these arms and tasks. Without any of a kind, all of that kind are.
-pub fn wanted(loaded: &Loaded, only: &[String], slot: &Slot) -> bool {
+/// The levels of an arm that only run if somebody asks, by their names, or the arm itself if somebody wrote it.
+fn waits_for(loaded: &Loaded, arm: usize) -> Vec<&str> {
+    let one = &loaded.arms[arm];
+    if !one.arm.if_asked {
+        return Vec::new();
+    }
+    let levels = loaded.experiment.factors.iter().zip(&one.levels).map(|(factor, level)| &factor.levels[*level]);
+    let levels: Vec<&str> = levels.filter(|level| level.if_asked).map(|level| level.name.as_str()).collect();
+    if levels.is_empty() { vec![&one.arm.name] } else { levels }
+}
+
+/// Whether this place is for whoever only wants these arms and tasks, and what only runs if it is asked with these names.
+/// Without any arm in `only` all of them are, and so it is with the tasks.
+pub fn wanted(loaded: &Loaded, only: &[String], with: &[String], slot: &Slot) -> bool {
     let is_arm = |one: &&String| loaded.arms.iter().any(|arm| arm.arm.name == **one);
     let (arms, tasks): (Vec<_>, Vec<_>) = only.iter().partition(is_arm);
     let arm = &loaded.arms[slot.arm].arm.name;
     let task = loaded.tasks.get(slot.task).map(|task| task.id.as_str());
-    (arms.is_empty() || arms.contains(&arm)) && (tasks.is_empty() || tasks.iter().any(|one| Some(one.as_str()) == task))
+    let is_said = |name: &str| with.iter().any(|one| one == name);
+    let asked = arms.contains(&arm) || is_said(arm) || waits_for(loaded, slot.arm).into_iter().all(is_said);
+    asked
+        && (arms.is_empty() || arms.contains(&arm))
+        && (tasks.is_empty() || tasks.iter().any(|one| Some(one.as_str()) == task))
 }
 
 /// How many at once, growing and each one once.
@@ -87,8 +106,9 @@ pub fn ladder(copies: &[u32]) -> Vec<u32> {
 }
 
 impl Plan {
-    /// The plan of an experiment, or of only these arms and tasks of it.
-    pub fn of(loaded: &Loaded, only: &[String]) -> Result<Self> {
+    /// The plan of an experiment, or of only these arms and tasks of it. `with` is what somebody asks for that does not run
+    /// by itself.
+    pub fn of(loaded: &Loaded, only: &[String], with: &[String]) -> Result<Self> {
         let experiment = &loaded.experiment;
         let there = |one: &String| {
             loaded.arms.iter().any(|arm| arm.arm.name == *one)
@@ -97,9 +117,17 @@ impl Plan {
         if let Some(nobody) = only.iter().find(|one| !there(one)) {
             bail!("{} has no arm and no task called `{nobody}`", experiment.id);
         }
+        let mut waiting: Vec<&str> = Vec::new();
+        for (at, one) in loaded.arms.iter().enumerate().filter(|(_, one)| one.arm.if_asked) {
+            let names = [waits_for(loaded, at), vec![one.arm.name.as_str()]].concat();
+            waiting.extend(names.into_iter().filter(|name| !waiting.contains(name)).collect::<Vec<_>>());
+        }
+        if let Some(nobody) = with.iter().find(|one| !waiting.contains(&one.as_str())) {
+            bail!("nothing of {} waits for somebody to ask for `{nobody}`", experiment.id);
+        }
         let order: Vec<Line> = slots(loaded)?
             .into_iter()
-            .filter(|slot| wanted(loaded, only, slot))
+            .filter(|slot| wanted(loaded, only, with, slot))
             .map(|slot| {
                 let task = loaded.tasks.get(slot.task);
                 let copies = match &experiment.workload {
@@ -159,6 +187,29 @@ impl Plan {
             }
         }
         warnings.extend(spends::warnings(loaded));
+        if let Workload::Probe { needs, .. } = &experiment.workload
+            && !needs.is_empty()
+        {
+            warnings.push(format!("an arm is left out if `{}` says that something is missing", needs.join(" ")));
+        }
+        for (at, one) in loaded.arms.iter().enumerate() {
+            if let Err(problem) = loaded.plugins(at)
+                && order.iter().any(|line| line.arm == one.arm.name)
+            {
+                warnings.push(format!("it does not run as it is: {problem:#}"));
+            }
+        }
+        let mut if_asked: Vec<String> = Vec::new();
+        for (at, one) in loaded.arms.iter().enumerate() {
+            let is_there = only.contains(&one.arm.name) || with.contains(&one.arm.name);
+            let missing =
+                waits_for(loaded, at).into_iter().filter(|name| !is_there && !with.iter().any(|one| one == name));
+            for name in missing {
+                if !if_asked.iter().any(|one| one == name) {
+                    if_asked.push(name.to_owned());
+                }
+            }
+        }
         let asks = experiment.workload.claude().is_some() || spends::hidden(loaded);
         let mut without_permissions = permissions::without(loaded);
         without_permissions.retain(|arm| order.iter().any(|line| line.arm == *arm));
@@ -171,6 +222,7 @@ impl Plan {
             runs: runs.sum(),
             longest_s: order.iter().map(|line| line.longest_s + rest_s).sum(),
             warnings,
+            if_asked,
             order,
         })
     }
@@ -201,6 +253,10 @@ impl Plan {
         }
         for warning in &self.warnings {
             let _ = writeln!(text, "  warning: {warning}");
+        }
+        if !self.if_asked.is_empty() {
+            let names: Vec<_> = self.if_asked.iter().map(|name| format!("--with \"{name}\"")).collect();
+            let _ = writeln!(text, "  only if somebody asks, and not in here: {}", names.join(", "));
         }
         if whole {
             let _ = writeln!(text, "\n  order  block  cache  at once  arm");

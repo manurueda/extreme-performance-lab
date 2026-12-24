@@ -63,12 +63,16 @@ pub struct ClaudeSetup {
     pub model: Option<String>,
     /// The effort that was asked for.
     pub effort: Option<String>,
-    /// `headless` or `interactive`.
+    /// `headless`, `text`, `json`, `interactive` or `sdk`.
     pub mode: Option<String>,
     /// The mode of its permissions.
     pub permission_mode: Option<String>,
     /// The fingerprint of everything else that sets it up: settings, instructions, servers, hooks.
     pub configuration: Option<String>,
+    /// The plugins that somebody gave to the session, by their names, and a fingerprint of what each one has. Never where
+    /// they were.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub plugins: BTreeMap<String, String>,
 }
 
 /// Something that is not the same in two environments.

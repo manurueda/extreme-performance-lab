@@ -63,7 +63,15 @@ def answer(text):
     usage = {"input_tokens": 100 * state["turns"], "output_tokens": 1}
     message = {"id": f"msg_{os.getpid()}_{state['turns']}", "role": "assistant", "model": model, "usage": usage}
     message |= {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}
+    # Only with these does a stream say when a request left.
+    pieces = [{"type": "message_start", "message": {"id": message["id"], "model": model, "usage": usage}},
+              {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}},
+              {"type": "message_stop"}] if "PIECES" in os.environ else []
+    for piece in pieces[:1]:
+        say(type="stream_event", parent_tool_use_id=None, event=piece, ttft_ms=1)
     say(type="assistant", parent_tool_use_id=None, message=message)
+    for piece in pieces[1:]:
+        say(type="stream_event", parent_tool_use_id=None, event=piece)
     used = {"inputTokens": 100 * state["turns"], "outputTokens": 20 * state["turns"], "costUSD": state["cost"]}
     used |= {"cacheReadInputTokens": 300 * state["turns"], "cacheCreationInputTokens": 0}
     say(type="result", subtype="success", is_error=False, num_turns=1, total_cost_usd=state["cost"],

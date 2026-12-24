@@ -26,6 +26,9 @@ while [ $# -gt 0 ]; do
     --effort) effort="$2"; shift ;;
     --session-id|--resume) how="$1"; session="$2"; shift ;;
     --settings) settings="$2"; shift ;;
+    --output-format) format="$2"; shift ;;
+    --plugin-dir) [ "$DOES" = forgets ] || had="$had,{\"name\":\"$(basename "$2")\",\"path\":\"$2\",\"source\":\"x@inline\"}"
+      sh "$2/hooks/run.sh" "$2" >> "$SAW/plugins"; shift ;;
     --) prompt="$2"; shift ;;
   esac
   shift
@@ -36,7 +39,7 @@ session="${session:-11111111-1111-4111-8111-111111111111}"
 fast=off; say="Done."; subtype=success; error=false; code=0
 case "$prompt" in *"numbered facts"*) DOES=remember ;; *"which failed"*|*"checks failed"*) DOES=good ;; esac
 case "$DOES" in
-  good) echo hello > hello.txt ;;
+  good|forgets) echo hello > hello.txt ;;
   wrong) echo hullo > hello.txt ;;
   late) echo hello > hello.txt; sleep 600 ;;
   crash) echo "Error: something of the lab" >&2; exit 1 ;;
@@ -62,20 +65,29 @@ case "$DOES" in
   remember) say="$(grep -ho 'Fact [0-9]*: .* is [A-Z0-9-]*' "$SAW"/prompt.* | sed -E 's/: .* is /: /')"
     say="${say//$'\n'/\\n}" ;;
 esac
+delivers() {
+  hook="$(printf '%s' "$settings" | sed -E 's/.*"command":"([^"]*)".*/\1/')"
+  file="$(printf '%s' "$settings" | sed -E 's/.*"args":\["delivered","([^"]*)"\].*/\1/')"
+  printf '{"hook_event_name":"Stop","background_tasks":[]}' | "$hook" delivered "$file"
+}
 if [ -z "$headless" ]; then
   printf 'Do you trust this folder?\r\n'
   read -r answer
   # Drawn again once it is answered, as the real one does.
   printf '> Yes, I trust this folder\r\n'
-  hook="$(printf '%s' "$settings" | sed -E 's/.*"command":"([^"]*)".*/\1/')"
-  file="$(printf '%s' "$settings" | sed -E 's/.*"args":\["delivered","([^"]*)"\].*/\1/')"
-  printf '{"hook_event_name":"Stop","background_tasks":[]}' | "$hook" delivered "$file"
+  delivers
   read -r order
   [ "$order" = /exit ] && echo left > "$SAW/order"
   exit 0
 fi
+case "$format" in text|json)
+  [ $code = 0 ] && delivers || say="Error: Exceeded USD budget (1)"
+  [ "$format" = json ] && say="{\"type\":\"result\",\"subtype\":\"$subtype\",\"is_error\":$error,\"result\":\"$say\"}"
+  echo "$say"
+  exit $code ;;
+esac
 ids="\"session_id\":\"$session\",\"uuid\":\"22222222-2222-4222-8222-222222222222\""
-echo "{\"type\":\"system\",\"subtype\":\"init\",$ids,\"claude_code_version\":\"2.1.358\",\"model\":\"$model\",\"effort\":\"$effort\",\"permissionMode\":\"acceptEdits\",\"tools\":[\"Bash\"],\"mcp_servers\":[],\"fast_mode_state\":\"$fast\"}"
+echo "{\"type\":\"system\",\"subtype\":\"init\",$ids,\"claude_code_version\":\"2.1.358\",\"model\":\"$model\",\"effort\":\"$effort\",\"permissionMode\":\"acceptEdits\",\"tools\":[\"Bash\"],\"mcp_servers\":[],\"plugins\":[{\"name\":\"built\",\"path\":\"builtin\",\"source\":\"built@builtin\"}$had],\"fast_mode_state\":\"$fast\"}"
 echo "{\"type\":\"assistant\",$ids,\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\",\"model\":\"$model\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}"
 echo "{\"type\":\"result\",\"subtype\":\"$subtype\",$ids,\"is_error\":$error,\"duration_ms\":5,\"duration_api_ms\":3,\"num_turns\":1,\"total_cost_usd\":0.25,\"modelUsage\":{\"$model\":{\"inputTokens\":10,\"outputTokens\":20,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"costUSD\":0.25}},\"permission_denials\":[],\"fast_mode_state\":\"$fast\",\"result\":\"$say\"}"
 exit $code
@@ -416,6 +428,109 @@ fn in_a_terminal_it_is_another_variant() {
     assert_eq!(fs::read_to_string(lab.path().join("saw/order")).unwrap(), "left\n");
     // Nothing told us which model it was, and that is said.
     assert_eq!(good.problems, ["nobody saw which model answered"]);
+}
+
+#[test]
+fn with_only_a_log_a_hook_says_when_it_delivers() {
+    for mode in ["text", "json"] {
+        let lab = lab(&["good", "wrong", "crash"], &workload(&format!(", mode = \"{mode}\""), "", 1));
+        assert_eq!(lab.bench(&[&PAY[..], &["--keep-conversation"]].concat()).0, Some(0));
+        let records = lab.records();
+        let good = of(&records, "good");
+        assert_eq!(good.outcome, Outcome::Accepted, "{mode}");
+        assert_eq!(good.environment.claude.as_ref().unwrap().mode.as_deref(), Some(mode));
+        assert!(good.first_delivery_ms.unwrap() < good.tvc_ms.unwrap());
+        assert!(lab.file_of(good, "claude.log.txt").contains("Done."));
+        assert!(matches!(of(&records, "wrong").outcome, Outcome::Rejected { .. }));
+        let Outcome::Failed { why } = &of(&records, "crash").outcome else { panic!("{:?}", of(&records, "crash")) };
+        assert!(why.contains("ended with 1") && why.contains("something of the lab"), "{why}");
+        // What only a stream says is not there, and nobody makes it up.
+        assert_eq!(good.problems, ["nobody saw which model answered"]);
+        assert_eq!(good.cost_usd.value(), None);
+        assert!(!good.metrics.contains_key("team_members"));
+        assert!(saw(&lab, "arguments.").contains("--max-budget-usd"));
+
+        // The end of the money is known by what the log says, in each of its two ways.
+        let lab = self::lab(&["broke", "good"], &workload(&format!(", mode = \"{mode}\""), "", 1));
+        let (code, said, _) = lab.bench(&[&PAY[..], &["--only", "broke"]].concat());
+        assert!(code == Some(1) && said.contains("the limit of what may be spent"), "{said}");
+    }
+}
+
+#[test]
+fn before_a_log_somebody_can_talk_and_the_answers_are_read() {
+    let session = ", mode = \"text\", session = { before = [\"rules.md\"], then = \"resume\", facts = 3 }";
+    let lab = lab(&["good", "wrong"], &workload(session, "", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    assert_eq!(of(&records, "good").outcome, Outcome::Accepted);
+    assert_eq!(of(&records, "good").metrics["facts_right_ratio"].measured(), Some(&1.0));
+    let words = saw(&lab, "arguments.");
+    assert_eq!((words.matches("stream-json").count(), words.matches("\ntext\n").count()), (4, 2));
+}
+
+/// A plugin that writes where it is when it is used.
+fn plugin(lab: &Lab, folder: &str, name: &str) {
+    lab.write(&format!("{folder}/.claude-plugin/plugin.json"), &format!("{{\"name\": \"{name}\"}}"));
+    lab.write(&format!("{folder}/hooks/run.sh"), "echo \"$1\"\n");
+}
+
+#[test]
+fn an_arm_says_which_plugins_a_session_has() {
+    let lab = lab(&["good", "forgets"], &workload(", setting_sources = [\"project\"]", "", 1));
+    let file = lab.path().join("experiments/EXP-0001.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let with = |good: &str, forgets: &str| {
+        let text = text.replace("name = \"good\"", &format!("name = \"good\"\nclaude = {{ plugins = {good} }}"));
+        let text =
+            text.replace("name = \"forgets\"", &format!("name = \"forgets\"\nclaude = {{ plugins = {forgets} }}"));
+        fs::write(&file, text).unwrap();
+    };
+    plugin(&lab, "experiments/tidy", "tidy");
+    plugin(&lab, "private/mine/docs", "docs");
+
+    // All of it is looked at before anything is spent, and the plan says it too.
+    with(r#"["tidy"]"#, r#"["@*"]"#);
+    let (code, plan, _) = lab.bench(&["plan", "EXP-0001"]);
+    assert!(code == Some(0) && plan.contains("lab.toml says no folder"), "{plan}");
+    let (code, _, why) = lab.bench(&PAY);
+    assert!(code == Some(2) && why.contains("the plugins of the arm `forgets`"), "{why}");
+    assert!(saw(&lab, "arguments.").is_empty() && lab.records().is_empty());
+
+    lab.write("lab.toml", "plugins = [\"private/mine/docs\"]\n");
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    let (good, forgets) = (of(&records, "good"), of(&records, "forgets"));
+    assert_eq!((&good.outcome, &good.problems), (&Outcome::Accepted, &Vec::new()));
+    let had = |record: &RunRecord| record.environment.claude.clone().unwrap().plugins;
+    assert_eq!(had(good).keys().collect::<Vec<_>>(), ["tidy"]);
+    assert_eq!(had(good)["tidy"].len(), 64);
+    // The other arm has another one, and that is what an arm is. But its session did not have it.
+    assert_eq!(forgets.problems, ["the session did not have the plugin `docs`"]);
+    assert!(!forgets.valid());
+    // Claude Code got copies, and nobody told it where the lab is.
+    let places = fs::read_to_string(lab.path().join("saw/plugins")).unwrap();
+    let root = lab.path().canonicalize().unwrap();
+    assert!(places.contains("/plugins/tidy\n") && !places.contains(root.to_str().unwrap()), "{places}");
+    let whole = lab.file_of(good, "run.json") + &lab.file_of(forgets, "run.json");
+    assert!(!whole.contains("private/mine") && !whole.contains("plugins/tidy"), "{whole}");
+
+    // One that changes halfway is another one.
+    lab.write("experiments/tidy/hooks/run.sh", "true\n");
+    with(r#"["tidy"]"#, r#"["@*"]"#);
+    let text = fs::read_to_string(&file).unwrap().replace("blocks = 1", "blocks = 2");
+    fs::write(&file, text).unwrap();
+    assert_eq!(lab.bench(&[&PAY[..], &["--resume", "--only", "good"]].concat()).0, Some(0));
+    let records = lab.records();
+    let last = records.iter().find(|record| record.arm == "good" && record.block == 1).unwrap();
+    assert!(last.problems.len() == 1 && last.problems[0].contains("claude.plugins.tidy"), "{:?}", last.problems);
+}
+
+#[test]
+fn the_settings_of_somebody_can_bring_other_plugins() {
+    let lab = lab(&["good", "wrong"], &workload(", plugins = []", "", 1));
+    let (code, _, why) = lab.bench(&["plan", "EXP-0001"]);
+    assert!(code == Some(2) && why.contains("`setting_sources` without `user`"), "{why}");
 }
 
 #[test]

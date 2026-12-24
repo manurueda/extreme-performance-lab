@@ -1,0 +1,53 @@
+# Cost: 20 runs of ten small messages each, of about a minute. No tokens.
+# Synthetic: the provider, which is ours and answers at once, and the messages, which all ask for the same word in a file.
+# Claude Code is the real one, and so is what it takes to start and to take up a conversation.
+id = "EXP-P21"
+title = "Ten messages to a process that stays, or a new process for each one"
+line = "runtime"
+hypothesis = "A new process has to start and read the conversation again before each message, which should be some tenths of a second each time, and more processor. A process that stays has more memory at the end."
+impact = "medium"
+owner = "manurueda"
+risks = [
+  "Ten messages are a short conversation: with a long one there is more to read again",
+]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "long"
+tasks = ["SIM-01"]
+for_s = 600
+pieces = 10
+
+[workload.claude]
+simulate = "../files/messages.toml"
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "piece_first_request_ms_p50"
+secondary = [
+  "piece_tvc_ms_p50",
+  "pieces_accepted",
+  "processes",
+  "sessions_lost",
+  "piece_rss_bytes",
+  "claude_cpu_ms",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "a new process for each"
+role = "baseline"
+claude = { process = "each" }
+
+[[arm]]
+name = "one that stays"
+claude = { process = "one" }

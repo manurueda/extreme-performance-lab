@@ -57,6 +57,7 @@ cc-term probe shells                 # zsh, bash, dash, fish and nushell, with a
 cc-term probe shells --interactive   # and as they start for you
 cc-term probe latency                # how long this terminal takes to answer, idle and with output in front
 cc-term probe terminals              # what is installed. With --open-windows, it measures each one
+cc-term probe terminals --installed --only rio   # opens nothing: ends with 0 if it is here, and with 1 if not
 cc-term probe keys                   # the same, and with --open-windows it times a key in each one. Only on a Mac
 cc-term probe mux                    # the same output without a multiplexer, in tmux and in Zellij
 cc-term probe scale                  # 1, 2, 5, 10, 25, 50, 100… terminals at once, until it is too much

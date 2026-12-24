@@ -1,13 +1,16 @@
-# Cost: 40 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# Cost: 80 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
 # tasks in EXP-0001.
 # Synthetic: the terminal, which is ours and draws nothing on a screen. The tasks and the service are real.
 id = "EXP-0021"
-title = "A person in front, or nobody"
+title = "A person in front, a stream, or only a log"
 line = "runtime"
-hypothesis = "In a terminal, Claude Code draws what it does. Drawing takes processor and not time of the model, so a task should take the same in both ways."
+hypothesis = "In a terminal, Claude Code draws what it does. Drawing takes processor and not time of the model, so a task should take the same in all ways. A log with only the answer at its end should save nothing that anybody notices either."
 impact = "low"
 owner = "manurueda"
-risks = ["The two do not have the same instructions inside, so a difference is not only of the terminal"]
+risks = [
+  "In a terminal it does not have the same instructions inside, so a difference is not only of the terminal",
+  "With only a log, a hook of ours says when it delivers, as in a terminal: with a stream the stream says it",
+]
 rollback = "Nothing to undo: it only measures."
 
 [workload]
@@ -42,6 +45,14 @@ blocks = 10
 name = "headless"
 role = "baseline"
 claude = { mode = "headless" }
+
+[[arm]]
+name = "text into a log"
+claude = { mode = "text" }
+
+[[arm]]
+name = "JSON into a log"
+claude = { mode = "json" }
 
 [[arm]]
 name = "in a terminal"

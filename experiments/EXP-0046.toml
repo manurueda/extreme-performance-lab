@@ -1,15 +1,21 @@
-# Cost: 60 runs of the probe, of at most 15 min each. Only on a Mac. **It opens up to 25 windows at once that take the
-# keyboard**: do not type meanwhile. No tokens. For another terminal, change its name. Take out the levels that are too much for your Mac: `cc-term probe
-# terminals --open-windows --windows 1,5,10,25,50,100` goes up by itself and says where that is.
+# Cost: 240 runs of the probe, most of a minute or two and of at most 30 min each. Only on a Mac. **It opens up to 25
+# windows at once that take the keyboard**: do not type meanwhile. No tokens. A terminal that is not installed is left
+# out, and the experiment says so. For one of them alone, `--only ghostty`. This Tern is the one of Kai Wen Cui: for the
+# other one, change its name to `tern-stencil`.
+# With 50 and 100 windows it only runs if you ask: `--with "50 windows" --with "100 windows"`, or `--with "rio + 100
+# windows"`. All of that is 120 runs more. Each window here is a process of its own, and one took from 43 to 82 MiB on the
+# Mac of GitHub (results/2026-12-github-mac): with 100 that is from 4 to 8 GiB, and more with a larger screen. When the
+# machine gets short of memory the run stops there and says so.
 # Synthetic: the output, which is invented and always the same. They are windows, and not agents.
 id = "EXP-0046"
-title = "More and more windows of a real terminal at once"
+title = "More and more windows at once, in each terminal"
 line = "terminal"
 hypothesis = "Whoever types in one window waits longer the more windows write, because all of them share the processor, the graphics processor and, in some terminals, one process. With 5 windows nobody should notice, and with 25 somebody could."
 impact = "low"
 owner = "manurueda"
 risks = [
   "The windows write as fast as they can, and an agent writes far less",
+  "Each window here is a process of its own, and somebody who opens many in one terminal has one process for all",
   "The windows lie on top of each other, and a terminal may draw less of what is covered",
 ]
 rollback = "Nothing to undo: it only measures, and all its windows are closed."
@@ -23,7 +29,7 @@ command = [
   "terminals",
   "--open-windows",
   "--only",
-  "ghostty",
+  "{terminal}",
   "--windows",
   "{windows}",
   "--rounds",
@@ -33,6 +39,7 @@ command = [
   "--late-ms",
   "60000",
 ]
+needs = ["cc-term", "probe", "terminals", "--installed", "--only", "{terminal}"]
 
 [metrics]
 primary = "round_trip_ms"
@@ -51,21 +58,24 @@ min_improvement = 0.05
 [schedule]
 blocks = 15
 rest_s = 5.0
-timeout_s = 900.0
+timeout_s = 1800.0
 
-[[arm]]
-name = "1 window"
-role = "baseline"
-vars = { windows = "1" }
+[[factor]]
+name = "terminal"
+levels = [
+  { name = "ghostty", vars = { terminal = "ghostty" } },
+  { name = "rio", vars = { terminal = "rio" } },
+  { name = "tern", vars = { terminal = "tern" } },
+  { name = "apple-terminal", vars = { terminal = "apple-terminal" } },
+]
 
-[[arm]]
-name = "5 windows"
-vars = { windows = "5" }
-
-[[arm]]
-name = "10 windows"
-vars = { windows = "10" }
-
-[[arm]]
-name = "25 windows"
-vars = { windows = "25" }
+[[factor]]
+name = "windows"
+levels = [
+  { name = "1 window", vars = { windows = "1" } },
+  { name = "5 windows", vars = { windows = "5" } },
+  { name = "10 windows", vars = { windows = "10" } },
+  { name = "25 windows", vars = { windows = "25" } },
+  { name = "50 windows", vars = { windows = "50" }, if_asked = true },
+  { name = "100 windows", vars = { windows = "100" }, if_asked = true },
+]

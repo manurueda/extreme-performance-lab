@@ -159,6 +159,7 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
         (false, false) if arm.cuts != level.cuts => return Err("when it is cut".to_owned()),
         _ => {}
     }
+    arm.if_asked |= level.if_asked;
     // Every field by its name: whoever adds one to `Claude` has to say here how two of them go together.
     let Claude {
         program,
@@ -177,6 +178,8 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
         session,
         sdk,
         conversation,
+        process,
+        plugins,
     } = &level.claude;
     let claude = &mut arm.claude;
     one("program", &mut claude.program, program)?;
@@ -191,6 +194,8 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
     one("session", &mut claude.session, session)?;
     one("sdk", &mut claude.sdk, sdk)?;
     one("conversation", &mut claude.conversation, conversation)?;
+    one("process", &mut claude.process, process)?;
+    one("plugins", &mut claude.plugins, plugins)?;
     maps("the file", &mut claude.files, files)?;
     claude.arguments.extend(arguments.iter().cloned());
     if let Some(text) = append_system_prompt {

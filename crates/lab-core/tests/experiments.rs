@@ -131,9 +131,10 @@ fn the_first_lines_say_how_many_runs_it_is_and_what_is_synthetic() {
             Workload::Command { .. } | Workload::Probe { .. } | Workload::Long { .. } => 1,
         };
         let arms = if experiment.factors.is_empty() {
-            experiment.arms.len()
+            experiment.arms.iter().filter(|arm| !arm.if_asked).count()
         } else {
-            experiment.factors.iter().map(|factor| factor.levels.len()).product()
+            let run = |levels: &[Arm]| levels.iter().filter(|level| !level.if_asked).count();
+            experiment.factors.iter().map(|factor| run(&factor.levels)).product()
         };
         let schedule = &experiment.schedule;
         let runs = runs * arms * schedule.blocks as usize * schedule.cache.len();

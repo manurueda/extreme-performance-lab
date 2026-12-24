@@ -29,6 +29,8 @@ pub fn metrics(pieces: &[Piece], recalls: &[Recalled], ran_ms: f64) -> BTreeMap<
     let times = |cut: bool| accepted.iter().filter(|one| whole(one) != cut).filter_map(|one| one.tvc_ms).collect();
     put("piece_tvc_ms_p50", middle(times(false), "no piece was accepted without a cut"));
     put("piece_tvc_cut_ms_p50", middle(times(true), "no piece that was cut was accepted"));
+    let first = pieces.iter().filter(|one| one.cuts == 0).filter_map(|one| one.first_request_ms).collect();
+    put("piece_first_request_ms_p50", middle(first, "nobody saw the first request of a piece that was not cut"));
 
     let good: Vec<&Piece> = accepted.iter().filter(whole).copied().collect();
     put("drift_tvc_ratio", drift(&good, |piece| piece.tvc_ms));
@@ -125,6 +127,7 @@ mod tests {
             compactions: 0,
             context_tokens: Some(1000 * u64::from(number)),
             rss_bytes: Some(100_000_000 + 1_000_000 * u64::from(number)),
+            first_request_ms: Some(10.0 * f64::from(number)),
         }
     }
 
@@ -162,6 +165,8 @@ mod tests {
             [(1, Some(1.0)), (3, None), (4, Some(0.5))].map(|(pieces, right)| Recalled { at_ms: 1.0, pieces, right });
         let all = metrics(&pieces, &recalls, 1_800_000.0);
         assert_eq!((value(&all, "piece_tvc_ms_p50"), value(&all, "piece_tvc_cut_ms_p50")), (1000.0, 9000.0));
+        // How a piece ended says nothing about how it began, and one that was cut may have begun twice.
+        assert_eq!(value(&all, "piece_first_request_ms_p50"), 20.0);
         assert_eq!((value(&all, "accepted_first_ratio"), value(&all, "accepted_second_ratio")), (0.5, 1.0));
         assert_eq!((value(&all, "facts_right_first_ratio"), value(&all, "facts_right_ratio")), (1.0, 0.5));
         assert_eq!(value(&all, "pieces_per_h"), 6.0);

@@ -46,6 +46,7 @@ $ cc-bench run EXP-0020 --spend --limit-usd 40       # the real provider, which 
 $ cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions   # and Claude Code may do anything: read below
 $ cc-bench run EXP-0033 --resume                     # goes on with what is missing, in the same order
 $ cc-bench run EXP-0028 --only zsh --only "zsh -f"   # only two arms; it takes tasks too
+$ cc-bench run EXP-0046 --with "50 windows"           # and what only runs if somebody asks
 $ cc-bench run B08                                   # a suite
 $ cc-bench run EXP-0033 --keep-conversation          # leaves what was said in the folders of the runs: see below
 ```
@@ -84,7 +85,7 @@ A cold run gets caches of its own, that are empty. Nobody empties yours.
 
 A task can bring MCP servers (`servers = ".mcp.json"` in its `task.toml`). Then Claude Code gets them in every arm, with all of their tools allowed. An arm with a `mcp_config` has its own servers and those of the task, and if two have the same name, the one of the arm. If one of the task was not connected, the run says so in its `problems` and does not count. A session of `long` cannot have such a task.
 
-Two more fields for a `command` or a `probe`:
+Fields for a `command` or a `probe`:
 
 ```toml
 [workload]
@@ -92,19 +93,34 @@ kind = "probe"
 command = ["cc-term", "--json", "probe", "mux", "--rounds", "1"]
 select = { mux = "{mux}", session = "{session}" }   # of all that it compares, each arm is one thing
 simulate = "scenario.toml"                          # for one that starts `claude`: our provider answers, and nobody pays
+needs = ["cc-term", "probe", "terminals", "--installed", "--only", "{terminal}"]   # only for a probe
 ```
 
 - **`select`** keeps the measures that have these labels. A probe that compares several things by itself becomes an experiment with an arm for each one. Each run still measures all of them.
+- **`needs`** is a command that opens and changes nothing, and is asked once for each arm before anything runs. If it does not end with 0, that arm is left out, and `run` says so with the last line that it printed. So an experiment can name four terminals, and run with the ones that are here.
 - **`simulate`** starts [our provider](../cc-sim) for each run and gives its address to the program, with a key that is none and a folder of configuration that is not yours. The runs of an experiment share that folder, as yours would be, and a cold run has a new one. The results are `simulated`. If the program does not ask what the scenario expects, that is in the `problems` of the run.
 
-[`pieces/`](../../pieces) has experiments with both.
+[`pieces/`](../../pieces) has experiments with `select` and `simulate`, and [EXP-0046](../../experiments/EXP-0046.toml) has `needs`.
+
+**What is too much for most machines** has `if_asked = true`, in an arm or in a level of a factor:
+
+```toml
+[[factor]]
+name = "windows"
+levels = [
+  { name = "1 window", vars = { windows = "1" } },
+  { name = "100 windows", vars = { windows = "100" }, if_asked = true },
+]
+```
+
+It only runs with `--with "100 windows"`, which adds it to the rest, or if `--only` names it. `plan` says what is waiting, and `--resume --with "100 windows"` adds it to what was already measured. The first level, or the baseline, always runs.
 
 ### Claude Code
 
 t0 is when it gets the prompt, and t1 is when the last check has passed. Both are in `events.jsonl`, with what the stream, the telemetry and the machine say, and the numbers come from [`lab-trace`](../lab-trace).
 
 - **Set up by flags.** Model and effort are always said. Fast mode is off with its variable and with both settings, also if an arm says something else. Variables that would win over the flags are taken away, and it does not update itself.
-- **Three modes.** `headless` is `claude -p`. `interactive` is Claude Code in a terminal of ours, that answers whether the folder can be trusted and leaves when a hook says that the work is delivered, or that the turn ended with an error, which is a failure. `sdk` is the official Agent SDK, that starts the same Claude Code. They are different variants.
+- **Five modes.** `headless` is `claude -p` with `--output-format stream-json`. `text` and `json` are `claude -p` with those formats, written to a file: [see below](#only-a-log). `interactive` is Claude Code in a terminal of ours, that answers whether the folder can be trusted and leaves when a hook says that the work is delivered, or that the turn ended with an error, which is a failure. `sdk` is the official Agent SDK, that starts the same Claude Code. They are different variants.
 - **The Agent SDK** has to be there already: `sdk = { folder = "../private/sdk", version = "0.3.358" }`, and `npm install --prefix private/sdk @anthropic-ai/claude-agent-sdk@0.3.358` puts it there. Nothing here installs it, and with another version nothing runs. A [driver](src/claude/sdk.mjs) of ours gives it the same instructions, tools and settings, and prints its messages, which are the lines of `claude -p`. It is the one for TypeScript, because the one for Python gives objects that have lost names, such as those of the requests.
 - **Agents, their profiles and teams** are what an arm says with variables, settings and files, as Claude Code takes them: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS`, `.claude/agents/NAME.md`, `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS`. No option here says how many. Teams only exist in the mode `interactive`: there, `team_members` and `team_messages` say what there was, and a run ends when the main agent has had the last word and every member rests. `first_delivery_ms` is there the first time that the main agent stops, which can be only to wait for the others.
 - **Permissions.** Without `permission_mode`, Claude Code asks and nobody answers, so hardly anything is allowed. An experiment should say it.
@@ -136,6 +152,41 @@ What runs inside of a run can use our programs: Claude Code, the servers of a ta
 - **A session of hours** has one lab for all of it, through its cuts, and also when `--resume` goes on another day. Who gives the turns is new each time that `cc-bench` starts. If `cc-bench` itself is killed, the turns of that time are lost.
 - **`cc-bench check`** gives a lab of its own to each copy too.
 - **A `command`, a `probe` and a `load`** run in the folder of the lab that measures, and find that one, because what they measure can be about it. They do not get these variables.
+
+### Only a log
+
+With `mode = "text"` or `mode = "json"`, Claude Code prints its answer once, at its end, into `claude.log.txt`. It is what a script does that keeps a log, and there the lab knows less:
+
+- **When it delivers** is said by a hook of ours for `Stop`, as in a terminal. With a stream there is no such hook, so an arm with a log has one short program more, at the end.
+- **The model, the tokens, the cost and the tools** come from the telemetry. If it says nothing, they are unknown and the run says so.
+- **What only the stream says is unknown**: which tools, servers and plugins the session had, how the text came piece by piece, and what the harness said between requests. So `plugins` cannot be asked for in these modes.
+- **How it ended** is its exit code, with the last line of the log as the reason. That the money was over is read in there too.
+
+### Plugins
+
+An arm can say which plugins its session has, without installing any:
+
+```toml
+[workload.claude]
+setting_sources = ["project"]        # the settings of the user can bring others
+
+[[arm]]
+name = "no plugins"
+role = "baseline"
+claude = { plugins = [] }
+
+[[arm]]
+name = "one of a folder, and one of mine"
+claude = { plugins = ["files/my-plugin", "@reviewer"] }
+```
+
+A folder is said from where the experiment is. `@NAME` is one of those in `plugins = ["../my-plugins/reviewer"]` of `lab.toml`, by the name in its `plugin.json`, and `@*` are all of them. So [EXP-0050](../../experiments/EXP-0050.toml) can measure yours, and nobody has to write them there.
+
+- **They are looked at before anything is spent**: that the folder and its manifest are there, that no two have the same name, and that no link goes out of it.
+- **Claude Code gets a copy**, with `--plugin-dir`, or `plugins` in the Agent SDK. Their settings and hooks are the ones of the copy.
+- **The record has the name and the SHA-256 of what is inside**, and never where it was. If one changes halfway, the runs after it do not count.
+- **The session has to have had exactly those.** It says so when it begins. If one is missing, did not load, or there is one more, that is in the `problems` of the run. Those that Claude Code brings itself do not matter.
+- **A plugin is a program of somebody.** Its hooks and servers run as you, as the ones of an installed one do.
 
 ### A task that is interrupted
 
@@ -176,9 +227,10 @@ tasks = ["EP-01", "EP-03", "EP-07"]   # one after another, and then again from t
 for_s = 28800                          # no piece begins later than this
 cuts_s = [7200, 18000]                 # Claude Code is stopped then, whatever it does, and another process goes on
 facts = 20                             # said at the beginning, and asked after each cut and at the end
+pieces = 6                             # and no more than these, if it is said
 ```
 
-One process of Claude Code stays, with one conversation, and gets each task as a message. Each piece is a fresh copy in a folder of its own. It is checked in another copy, so nothing hidden stays where the session goes on. With `conversation = "each"` in an arm, each piece begins another conversation in another process, and the difference is what the conversation costs.
+One process of Claude Code stays, with one conversation, and gets each task as a message. Each piece is a fresh copy in a folder of its own. It is checked in another copy, so nothing hidden stays where the session goes on. With `conversation = "each"` in an arm, each piece begins another conversation in another process, and the difference is what the conversation costs. With `process = "each"`, each piece goes to another process that takes up the same conversation with `--resume`, as a script does that calls `claude -p` for each message, and the difference is what the process costs: `piece_first_request_ms_p50`, `piece_rss_bytes` and `claude_cpu_ms`.
 
 - **It can be stopped at any moment**, with Ctrl-C, with `SIGKILL` or because the money is over, and `--resume` goes on in the same session. The time without the lab does not count. Its files are in a folder outside of the lab, where `--work` says or where the system has what is temporary. For hours, use `--work`: a restart of the computer can empty the other one.
 - **A session is only given up if Claude Code says that it is not there.** If a process ends for another reason, the next one takes up the same session. Whoever goes on hears the whole piece again, because nobody knows how much of it was kept. If a conversation was lost all the same, that is in `sessions_lost` and in the `problems` of the run, which then does not count.
@@ -212,7 +264,7 @@ While a run goes on, its folder in `data/runs/` has what Claude Code was told, w
 | `long.json`, `pieces.jsonl`, `recalls.jsonl`, `facts.json` | Where a long session was, its pieces, and how many facts came back. The facts are made up | `raw_days` |
 | `gone.jsonl` | The size and the SHA-256 of what went before there was a record | `raw_days` |
 | **`work.patch`, `work-*.patch`** | **The work that was delivered, in clear: it is code.** A [blind review](../cc-prompt) reads it | `raw_days` |
-| `*.stream.jsonl`, `*.screen.bin` | The conversation, as it was printed or on the screen | The end of the run |
+| `*.stream.jsonl`, `*.log.txt`, `*.screen.bin` | The conversation, as it was printed or on the screen | The end of the run |
 | `*.stderr.txt`, `setup.txt`, `piece-*.setup.txt`, `check-*.txt`, `piece-*-check-*.txt` | What Claude Code wrote as an error, and what the setup and the checks printed | The end of the run |
 | `piece-*.patch` | The work of each piece of a long session, that nobody reads later | The end of the run, or of the day if the session is stopped |
 | `stdout.txt`, `stderr.txt`, `prepare.txt` of a command, a probe or a load that starts `claude` by itself, or has `simulate` | What it printed, once its cost was read | The end of the run |
