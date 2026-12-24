@@ -146,6 +146,10 @@ pub struct RunRecord {
     /// Why it cannot be compared with the others, if it cannot: another model, fast mode, another version. A run with
     /// something here stays in the records and out of the statistics, and the report says how many there are.
     pub problems: Vec<String>,
+    /// The checks of its task that nobody may break, however fast they are. They count as critical in every experiment,
+    /// also in one that does not name them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub critical: Vec<String>,
     /// The files with the raw results, next to the record, and the SHA-256 of each.
     pub files: BTreeMap<String, String>,
 }
@@ -212,6 +216,7 @@ pub fn example(arm: &str, tvc_ms: f64) -> RunRecord {
         cost_usd: Observed::unknown("an example"),
         metrics: BTreeMap::new(),
         problems: Vec::new(),
+        critical: Vec::new(),
         files: BTreeMap::new(),
     }
 }
@@ -238,8 +243,13 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let mut run = example("B", 12.5);
         run.metrics.insert("agents_peak".into(), Observed::estimated(48.0, "overlap"));
+        run.critical = vec!["on the disk".into()];
         run.write(folder.path()).unwrap();
         assert_eq!(RunRecord::read(folder.path()).unwrap(), run);
+        // Records from before these checks were written down are good too.
+        let mut old: serde_json::Value = serde_json::to_value(&run).unwrap();
+        old.as_object_mut().unwrap().remove("critical");
+        assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), RunRecord { critical: Vec::new(), ..run });
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 

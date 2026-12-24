@@ -53,13 +53,13 @@ fn ablation_first_shows_and_then_writes() {
     let (code, text, problem) = run(home.path(), &all);
     assert_eq!(code, 0, "{problem}");
     assert_eq!(json(&text)[0]["runs"], 40);
-    let made: Experiment = lab_core::read_toml(&home.path().join("exp/experiment.toml")).unwrap();
+    let made: Experiment = lab_core::read_toml(&home.path().join("exp/EXP-0100.toml")).unwrap();
     assert_eq!(made.problems(), Vec::<String>::new());
     assert_eq!(made.arms.len(), 2);
     // It is there now, and nothing is written over.
     let (code, _, problem) = run(home.path(), &all);
     assert_eq!(code, 2);
-    assert!(problem.contains("not empty"), "{problem}");
+    assert!(problem.contains("nothing is written over"), "{problem}");
     assert_eq!(run(home.path(), &all[..4]).0, 2);
 }
 

@@ -7,6 +7,7 @@ use crate::experiments::Loaded;
 use crate::load::{self, Climb};
 use crate::plan::{Plan, ladder, slots};
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
+use crate::spends;
 use crate::stop::Stop;
 use anyhow::{Context, Result, bail};
 use cc_host::Sampler;
@@ -17,6 +18,7 @@ use lab_core::experiment::{Arm, Experiment, Schedule, Workload, fill};
 use lab_core::lab::Lab;
 use lab_core::private::sha256;
 use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
+use lab_core::task::Task;
 use lab_core::{ExperimentId, Observed, TaskId};
 use lab_stats::design::Slot;
 use rustix::fs::{FlockOperation, flock};
@@ -211,6 +213,9 @@ pub fn run(
         if options.limit_usd.is_none() {
             bail!("say how much {} may cost at most, with --limit-usd", experiment.id);
         }
+        if let Some(why) = spends::silent(loaded) {
+            bail!("{} cannot run: {why}", experiment.id);
+        }
     }
     let names: BTreeSet<&str> = loaded.arms.iter().map(|one| one.arm.name.as_str()).collect();
     let tasks: BTreeSet<&str> = loaded.tasks.iter().map(|task| task.id.as_str()).collect();
@@ -271,6 +276,7 @@ pub fn run(
     let nothing_left = !order.iter().any(|slot| !slot.warmup && missing(slot));
     let mut sampler = Sampler::new(lab.root());
     let (mut in_a_row, mut rested) = (0_u32, true);
+    let (hidden, mut nobody_says) = (spends::hidden(loaded), false);
     for slot in order.iter().filter(|slot| !nothing_left && missing(slot)) {
         if !std::mem::take(&mut rested) {
             rest(Duration::from_secs_f64(experiment.schedule.rest_s), stop);
@@ -306,6 +312,7 @@ pub fn run(
             let record = going.finish(found)?;
             if plan.costs {
                 purse.pay(&record);
+                nobody_says |= hidden && record.cost_usd.value().is_none();
             }
             if !slot.warmup {
                 summary.runs += 1;
@@ -328,6 +335,9 @@ pub fn run(
         }) {
             // Whoever goes on with less and less money stops the dear runs, and only the cheap ones count.
             summary.ended_early = Some(why.clone());
+        } else if nobody_says {
+            summary.ended_early =
+                Some("a run did not say what Claude Code cost, so nobody can hold the limit".to_owned());
         } else if in_a_row >= most {
             let why = ends.outcomes.iter().rev().find_map(|outcome| match outcome {
                 Outcome::Failed { why } => Some(why.as_str()),
@@ -381,6 +391,7 @@ fn slot_ends(
         cache: slot.cache,
         copies,
         horizon_s: loaded.horizon_s(task),
+        critical: task.map(critical).unwrap_or_default(),
     };
     let limit = Duration::from_secs_f64(loaded.horizon_s(task));
     let place = Place { folder: here.lab.root(), env: &arm.env, cold };
@@ -398,6 +409,7 @@ fn slot_ends(
                     let words = fill(command, &arm.vars);
                     let (outcome, measure) = command::once(&words, *expect, &place, &going.folder, limit, here.stop)?;
                     numbers(&mut found, &[measure], &going)?;
+                    found.cost_usd = what_it_cost(&words, &going);
                     outcome
                 }
                 Err(outcome) => outcome,
@@ -420,6 +432,7 @@ fn slot_ends(
                     if let Some(ratio) = command::failed_ratio(&measures) {
                         found.metrics.entry("failed_ratio".to_owned()).or_insert(Observed::Known(ratio));
                     }
+                    found.cost_usd = what_it_cost(&words, &going);
                     outcome
                 }
                 Err(outcome) => outcome,
@@ -473,6 +486,20 @@ fn slot_ends(
         }
     }
     Ok(Ends { outcomes })
+}
+
+/// What a program that starts Claude Code by itself says that it cost.
+fn what_it_cost(words: &[String], going: &Going) -> Observed<f64> {
+    if spends::starts_claude(words) {
+        spends::cost(&going.folder.join("stdout.txt"))
+    } else {
+        Observed::unknown("no model took part")
+    }
+}
+
+/// The checks that nobody may break.
+fn critical(task: &Task) -> Vec<String> {
+    task.checks.iter().filter(|check| check.critical).map(|check| check.name.clone()).collect()
 }
 
 /// Writes down what was measured, and one number for each metric.

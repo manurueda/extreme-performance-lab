@@ -10,6 +10,7 @@
 //! confidence: see [`crate::interval::shared_confidence`].
 
 use crate::compare::{Comparison, Side, TaskKey, compare};
+use crate::design::Pilot;
 use crate::interval::{Bootstrap, Interval, newcombe};
 use crate::{Error, input};
 use lab_core::experiment::{Decision, Metrics};
@@ -20,6 +21,9 @@ use std::collections::BTreeSet;
 /// With fewer blocks than this, what is drawn again from them is nearly always the same, and an interval would look
 /// surer than it is.
 pub const FEWEST_BLOCKS: usize = 5;
+
+/// How often a result has to come out, if it is real, when we say how many blocks are needed.
+const POWER: f64 = 0.8;
 
 /// What to do with a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -233,8 +237,15 @@ fn critical(
     decision: &Decision,
     say: &mut impl FnMut(About, Holds, String),
 ) {
-    for check in &decision.critical_checks {
-        let fails = |run: &RunRecord| matches!(&run.outcome, Outcome::Rejected { failed } if failed.iter().any(|one| one == check));
+    // What the experiment names is critical in every task. What a task names, in that one.
+    let of_tasks = baseline.iter().chain(candidate).flat_map(|run| &run.critical);
+    let all: BTreeSet<&String> = decision.critical_checks.iter().chain(of_tasks).collect();
+    for check in all {
+        let everywhere = decision.critical_checks.contains(check);
+        let asked = |run: &RunRecord| everywhere || run.critical.contains(check);
+        let fails = |run: &RunRecord| {
+            asked(run) && matches!(&run.outcome, Outcome::Rejected { failed } if failed.contains(check))
+        };
         // Only a run that was delivered went through the checks.
         let checked = |run: &RunRecord| matches!(run.outcome, Outcome::Accepted | Outcome::Rejected { .. });
         let failed: Vec<_> = candidate.iter().filter(|run| run.valid() && fails(run)).collect();
@@ -271,7 +282,7 @@ fn critical(
             let which = list(&both);
             say(About::CriticalChecks, Holds::Yes, format!("`{check}` fails, and with the baseline too: {which}"));
         } else {
-            let times = candidate.iter().filter(|run| run.valid() && checked(run)).count();
+            let times = candidate.iter().filter(|run| run.valid() && asked(run) && checked(run)).count();
             let holds = if times > 0 { Holds::Yes } else { Holds::Unsure };
             say(
                 About::CriticalChecks,
@@ -323,12 +334,28 @@ fn improvement(
         Holds::Unsure
     };
     let (times, better) = (between(&speedup, |times| format!("{times:.2}x")), between(&improvement, percent));
-    say(
-        About::Improvement,
-        holds,
-        format!("`{metric}` is {times} as good, which improves it by {better}. More than {} was asked", percent(least)),
-    );
+    let mut why =
+        format!("`{metric}` is {times} as good, which improves it by {better}. More than {} was asked", percent(least));
+    if holds == Holds::Unsure {
+        why += &match blocks_needed(found, &speedup, least) {
+            Some(blocks) => format!(
+                ". If it is really that much better, about {blocks} blocks show it, 4 times of 5. More blocks than \
+                 were written down are another experiment"
+            ),
+            None => ". What was seen is no better than what was asked, so no number of blocks can be said".to_owned(),
+        };
+    }
+    say(About::Improvement, holds, why);
     Some(improvement)
+}
+
+/// How many blocks it takes to be sure of an improvement as large as the one that was seen, if there is one: what these
+/// blocks say of how much one differs from the next is the pilot.
+fn blocks_needed(found: &Comparison, speedup: &Interval, least: f64) -> Option<u64> {
+    // The same as `Comparison::improvement`, the other way around.
+    let at_least = if found.more_is_better { 1.0 + least } else { 1.0 / (1.0 - least) };
+    let pilot = Pilot::from_interval(speedup, found.blocks)?.cautious();
+    pilot.blocks_for_power(speedup.estimate, at_least, speedup.confidence, POWER).ok()
 }
 
 /// Whether it is still faster with the failures inside, if there are any.
@@ -515,6 +542,38 @@ mod tests {
     }
 
     #[test]
+    fn a_result_that_is_not_sure_says_how_many_blocks_would_be() {
+        // Blocks that differ a lot: one arm is a tenth faster, and six of them cannot show it.
+        let noisy = |name: &str, time: f64, seed: u64, blocks: u32| {
+            let mut rng = Rng::new(seed);
+            (0..blocks)
+                .map(|block| RunRecord { block, ..example(name, time * (0.6 + 0.8 * rng.unit())) })
+                .collect::<Vec<_>>()
+        };
+        let why = |seed: u64, blocks: u32| {
+            let verdict =
+                ask(&noisy("A", 1000.0, seed, blocks), &noisy("C", 800.0, seed + 100, blocks), &Decision::default());
+            let reason = verdict.reasons.into_iter().find(|reason| reason.about == About::Improvement).unwrap();
+            (reason.holds, reason.why)
+        };
+        let unsure: Vec<String> = (1..=20)
+            .map(|seed| why(seed, 8))
+            .filter(|(holds, _)| *holds == Holds::Unsure)
+            .map(|(_, why)| why)
+            .collect();
+        assert!(unsure.len() > 5, "only {}", unsure.len());
+        for why in &unsure {
+            let said = why.split("about ").nth(1).and_then(|rest| rest.split(' ').next()?.parse::<u64>().ok());
+            // Either it asks for more blocks than there were, or it says why it cannot.
+            assert!(said.map_or(why.contains("no number of blocks"), |blocks| blocks > 8), "{why}");
+        }
+        assert!(unsure.iter().any(|why| why.contains("blocks show it")), "{unsure:?}");
+        // Who is sure is not told to go on.
+        let verdict = ask(&arm("A", 10, 1000.0, 1), &arm("C", 10, 700.0, 2), &Decision::default());
+        assert!(verdict.reasons.iter().all(|reason| !reason.why.contains("blocks show it")));
+    }
+
+    #[test]
     fn one_critical_failure_is_enough() {
         let baseline = arm("A", 10, 1000.0, 1);
         let mut candidate = arm("C", 10, 500.0, 2);
@@ -534,6 +593,28 @@ mod tests {
         let mut elsewhere = baseline;
         fail(&mut elsewhere[14], "no secrets");
         assert_eq!(holds(&ask(&elsewhere, &candidate, &strict), About::CriticalChecks), [Holds::No]);
+    }
+
+    #[test]
+    fn what_a_task_calls_critical_is_critical_though_the_experiment_forgets_it() {
+        let lenient = Decision { quality_margin: 0.5, max_cost_ratio: 9.0, ..Decision::default() };
+        let mark = |runs: &mut Vec<RunRecord>| {
+            for run in runs.iter_mut().filter(|run| run.task == Some("EP-03".into())) {
+                run.critical = vec!["integrity".into()];
+            }
+        };
+        let (mut baseline, mut candidate) = (arm("A", 10, 1000.0, 1), arm("C", 10, 500.0, 2));
+        mark(&mut baseline);
+        mark(&mut candidate);
+        let verdict = ask(&baseline, &candidate, &lenient);
+        assert_eq!((verdict.answer, holds(&verdict, About::CriticalChecks)), (Answer::Adopt, vec![Holds::Yes]));
+        // In a task that does not say that it is critical, a check with the same name is one like the others.
+        fail(&mut candidate[4], "integrity");
+        assert_eq!(ask(&baseline, &candidate, &lenient).answer, Answer::Adopt);
+        fail(&mut candidate[3], "integrity");
+        let verdict = ask(&baseline, &candidate, &lenient);
+        assert_eq!((verdict.answer, holds(&verdict, About::CriticalChecks)), (Answer::Reject, vec![Holds::No]));
+        assert!(verdict.reasons.iter().any(|reason| reason.why.contains("`integrity` fails in 1 runs")));
     }
 
     #[test]

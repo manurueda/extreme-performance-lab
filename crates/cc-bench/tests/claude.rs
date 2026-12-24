@@ -383,11 +383,14 @@ fn nobody_goes_on_with_another_task_or_another_surrounding() {
 }
 
 #[test]
-fn a_critical_check_that_the_experiment_forgets_is_said_before() {
+fn a_critical_check_of_a_task_is_in_each_record() {
+    // So whoever decides knows it, and whoever writes an experiment has nothing to remember.
     let lab = lab(&["good", "wrong"], &workload("", "", 1));
     lab.write("fixtures/ep-90/task.toml", &format!("{TASK}critical = true\n"));
-    let (code, _, why) = lab.bench(&PAY);
-    assert!(code == Some(2) && why.contains("`it says hello` is critical in EP-90"), "{why}");
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    assert_eq!(records.len(), 2);
+    assert!(records.iter().all(|record| record.critical == ["it says hello"]));
 }
 
 #[test]

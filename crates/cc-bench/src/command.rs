@@ -54,6 +54,8 @@ impl Place<'_> {
             command.envs(caches(cold));
         }
         command.envs(self.env);
+        // Whoever starts Claude Code from a command gets it as everybody does here.
+        command.env("CLAUDE_CODE_DISABLE_FAST_MODE", "1");
         command
     }
 }

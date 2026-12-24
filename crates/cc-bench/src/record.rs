@@ -47,6 +47,8 @@ pub struct Which {
     pub copies: u32,
     /// The time that it has.
     pub horizon_s: f64,
+    /// The checks of its task that nobody may break.
+    pub critical: Vec<String>,
 }
 
 /// A run that goes on.
@@ -189,6 +191,7 @@ impl Going {
             cost_usd: found.cost_usd,
             metrics: found.metrics,
             problems: found.problems,
+            critical: which.critical,
             files: hashes,
         };
         record.write(&folder)?;

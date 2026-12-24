@@ -1,6 +1,7 @@
 //! What will run, in which order, for how long at most and for how much at most.
 
 use crate::experiments::Loaded;
+use crate::spends;
 use anyhow::Result;
 use lab_core::experiment::{Mode, Schedule, Workload};
 use lab_core::run::{Cache, Dataset};
@@ -135,11 +136,13 @@ impl Plan {
                 }
             }
         }
+        warnings.extend(spends::warnings(loaded));
+        let asks = matches!(experiment.workload, Workload::Claude { .. }) || spends::hidden(loaded);
         Ok(Self {
             experiment: experiment.id.clone(),
             title: experiment.title.clone(),
             dataset,
-            costs: matches!(experiment.workload, Workload::Claude { .. }) && dataset == Dataset::Real,
+            costs: asks && dataset == Dataset::Real,
             runs: runs.sum(),
             longest_s: order.iter().map(|line| line.longest_s + rest_s).sum(),
             warnings,

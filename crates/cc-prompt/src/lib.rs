@@ -8,11 +8,13 @@
 //! - [`prefix`]: up to where several requests begin the same, and what breaks that.
 //! - [`lint`]: what is said twice, what contradicts itself and what points to nothing.
 //! - [`split`]: which tasks are to develop with and which are kept apart.
+//! - [`mod@collect`]: what two arms of an experiment made, brought together for a review.
 //! - [`review`]: two results side by side, without saying whose they are.
 //! - [`recall`]: numbered facts in a prompt, to see which ones get lost.
 //! - [`version`]: versions of prompts and configuration, and how to go back.
 
 pub mod ablate;
+pub mod collect;
 pub mod diff;
 pub mod files;
 pub mod lint;

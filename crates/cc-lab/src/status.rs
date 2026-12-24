@@ -6,12 +6,12 @@ use crate::register::{Register, tasks};
 use crate::siblings;
 use crate::stale::{Age, Aged};
 use anyhow::Result;
-use lab_core::ExperimentId;
 use lab_core::experiment::{Experiment, Line, Workload};
 use lab_core::folder::{Folder, Kind};
 use lab_core::lab::Lab;
 use lab_core::run::{Dataset, RunRecord};
 use lab_core::task::{Split, Task};
+use lab_core::{ExperimentId, TaskId};
 use lab_stats::Answer;
 use lab_store::{Store, Which};
 use serde::Serialize;
@@ -108,7 +108,7 @@ pub fn status(lab: &Lab, known: &Known, aged: Result<Vec<Aged>, String>) -> Resu
         ("Instrument", instrument(lab, known, &tasks, &runs, probed)),
         ("Investigate in parallel", investigate(known)),
         ("Build prototypes", prototypes(known, &runs)),
-        ("Put together", put_together(lab, known)),
+        ("Put together", put_together(lab, known, &tasks)),
         ("Go on", go_on(known, aged)),
     ];
     let phase = |(number, (name, needs)): (usize, (&'static str, Vec<Need>))| Phase {
@@ -328,7 +328,7 @@ fn reproduced(life: &Life) -> bool {
     })
 }
 
-fn put_together(lab: &Lab, known: &Known) -> Vec<Need> {
+fn put_together(lab: &Lab, known: &Known, tasks: &BTreeMap<TaskId, Task>) -> Vec<Need> {
     let which = |good: &dyn Fn(&Experiment, &Life) -> bool| -> Vec<&Experiment> {
         known.both().filter(|(one, life)| good(one, life)).map(|(one, _)| one).collect()
     };
@@ -342,9 +342,13 @@ fn put_together(lab: &Lab, known: &Known) -> Vec<Need> {
             _ => false,
         })
     });
-    let safe = which(&|one, life| {
-        !one.decision.critical_checks.is_empty() && answer(life).is_some_and(|answer| answer != Answer::Reject)
-    });
+    // The experiment can name them, and so can its tasks.
+    let has_critical = |one: &Experiment| {
+        let of_task = |id: &TaskId| tasks.get(id).is_some_and(|task| task.checks.iter().any(|check| check.critical));
+        !one.decision.critical_checks.is_empty()
+            || matches!(&one.workload, Workload::Claude { tasks, .. } if tasks.iter().any(of_task))
+    };
+    let safe = which(&|one, life| has_critical(one) && answer(life).is_some_and(|answer| answer != Answer::Reject));
     let approved = which(&|_, life| matches!(life.stand(), Stand::Approved | Stand::Adopted));
     let adopted = which(&|_, life| life.stand() == Stand::Adopted);
     let without: Vec<_> = adopted.iter().filter(|one| !in_place(lab, &one.id).unwrap_or(false)).copied().collect();
@@ -374,7 +378,7 @@ fn put_together(lab: &Lab, known: &Known) -> Vec<Need> {
             "checks of security and integrity",
             !safe.is_empty(),
             list(safe.iter().copied()),
-            "no measured experiment says `decision.critical_checks`",
+            "no measured experiment has a critical check, of its own or of its tasks",
         ),
         need(
             "the approval of a person",
