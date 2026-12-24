@@ -387,7 +387,7 @@ fn a_session_is_measured_by_both_ways() {
     std::fs::write(&cases, "[[case]]\ntool = 'count'\n[[case]]\ntool = 'count'\n").unwrap();
     let probe = |server: &str, more: &[&str]| {
         let args = ["probe", "session", server, "--config", &config, "--cases", cases.to_str().unwrap()];
-        let done = run(&[&args, &["--repeats", "6", "--at-once", "3"], more].concat());
+        let done = run(&[&args[..], &["--repeats", "6", "--at-once", "3"], more].concat());
         let starts = std::fs::read_to_string(log).unwrap_or_default().lines().count();
         let _ = std::fs::remove_file(log);
         (done, starts)
@@ -415,4 +415,69 @@ fn a_session_is_measured_by_both_ways() {
     assert_eq!((refused.status.code(), refused.stdout.len()), (Some(1), 0), "{refused:?}");
     let (nothing, _) = probe("one", &["--over", "http"]);
     assert_eq!(nothing.status.code(), Some(2), "{nothing:?}");
+}
+
+/// Each arm of the pieces about servers does what it says, with the files that `prepare.sh` writes, in a lab of its own.
+#[test]
+fn the_pieces_about_servers_can_be_measured() {
+    let there = |program: &str| Command::new(program).arg("--version").output().is_ok();
+    if !there("node") || !there("python3") {
+        eprintln!("skipped: it needs node and python3");
+        return;
+    }
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().canonicalize().unwrap();
+    let (pieces, private) = (root.join("pieces"), root.join("pieces/private"));
+    for name in ["everything", "everything-old"] {
+        let server = private.join("servers/node_modules").join(name);
+        std::fs::create_dir_all(&server).unwrap();
+        std::fs::write(server.join("package.json"), r#"{"bin": "index.js"}"#).unwrap();
+    }
+    std::os::unix::fs::symlink(repository.join("fixtures"), root.join("fixtures")).unwrap();
+    std::os::unix::fs::symlink(repository.join("pieces/files"), pieces.join("files")).unwrap();
+    let prepare = std::fs::read_to_string(repository.join("pieces/prepare.sh")).unwrap();
+    let script = prepare.split_once("<<'JS'\n").unwrap().1.split_once("\nJS\n").unwrap().0;
+    std::fs::write(root.join("prepare.cjs"), script).unwrap();
+    let wrote = Command::new("node").arg(root.join("prepare.cjs")).arg(&private).output().unwrap();
+    assert!(wrote.status.success(), "{wrote:?}");
+
+    let bin = Path::new(PROGRAM).parent().unwrap().to_str().unwrap();
+    let path = format!("{bin}:{}", std::env::var("PATH").unwrap());
+    let ours = |args: &[&str]| {
+        let mut command = Command::new(PROGRAM);
+        command.args(args).current_dir(&pieces).env("PATH", &path).env_remove("CC_LAB_HOME").output().unwrap()
+    };
+    let mut done = Vec::new();
+    for name in ["EXP-P17", "EXP-P18"] {
+        let file = repository.join(format!("pieces/experiments/{name}.toml"));
+        let experiment: toml::Table = toml::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        for arm in experiment["arm"].as_array().unwrap() {
+            let words = experiment["workload"]["command"].as_array().unwrap();
+            let mut words: Vec<String> = words.iter().map(|word| word.as_str().unwrap().to_owned()).collect();
+            for (var, value) in arm["vars"].as_table().unwrap() {
+                words.iter_mut().for_each(|word| *word = word.replace(&format!("{{{var}}}"), value.as_str().unwrap()));
+            }
+            let repeats = words.iter().position(|word| word == "--repeats").unwrap() + 1;
+            words[repeats] = "8".into();
+            let words: Vec<&str> = words[1..].iter().map(String::as_str).collect();
+            done.push((arm["name"].as_str().unwrap().to_owned(), ours(&words)));
+        }
+    }
+    // Before anything can fail, because the daemon would stay.
+    let status = ours(&["--lab", ".", "--json", "proxy", "status"]);
+    let stopped = ours(&["--lab", ".", "proxy", "stop"]);
+    for (arm, output) in &done {
+        assert_eq!(output.status.code(), Some(0), "{arm}: {output:?}");
+        let measure: Measure = lines(output).remove(0);
+        assert_eq!(measure.metrics["round_ms"].samples.len(), 8, "{arm}");
+    }
+    assert_eq!(done.len(), 13);
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap_or_else(|_| panic!("{status:?}"));
+    let processes = |name: &str| {
+        let one = status["servers"].as_array().unwrap().iter().find(|one| one["server"] == name).unwrap();
+        one["processes"].as_array().unwrap().len()
+    };
+    assert_eq!((processes("busy"), processes("busy-pool"), processes("archive")), (1, 4, 1), "{status}");
+    assert!(stopped.status.success(), "{stopped:?}");
 }

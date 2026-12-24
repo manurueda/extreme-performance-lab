@@ -331,11 +331,6 @@ mod tests {
         };
         assert!(!format!("{identity:?}").contains("hidden"));
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn several_processes_have_to_be_said_and_are_not_for_a_private_server() {
