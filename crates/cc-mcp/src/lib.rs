@@ -22,6 +22,7 @@ pub mod probe;
 pub mod process;
 pub mod protocol;
 pub mod proxy;
+pub mod queue;
 pub mod rpc;
 pub mod schema;
 pub mod serve;

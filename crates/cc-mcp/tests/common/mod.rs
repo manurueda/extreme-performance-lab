@@ -4,12 +4,12 @@
 use cc_mcp::process::{Incoming, LARGEST, Process, Start};
 use cc_mcp::protocol::Tool;
 use cc_mcp::proxy;
+use cc_mcp::queue::Receiver;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc;
 
 pub const PROGRAM: &str = env!("CARGO_BIN_EXE_cc-mcp");
 /// Nothing here takes so long, unless it hangs.
@@ -50,7 +50,7 @@ pub async fn until(what: &str, mut so: impl FnMut() -> bool) {
 /// Somebody who speaks JSON-RPC by hand.
 pub struct Raw {
     pub process: Process,
-    lines: mpsc::Receiver<Incoming>,
+    lines: Receiver<Incoming>,
 }
 
 impl Raw {

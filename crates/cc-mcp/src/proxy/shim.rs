@@ -6,6 +6,7 @@
 
 use super::{Config, Hello, VERSION, Want, Welcome, private_folder, variables};
 use crate::process::{LARGEST, read_line};
+use crate::queue;
 use crate::rpc::{Failure, Id, Kind, Message, code, field};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
@@ -115,7 +116,7 @@ impl Shim<'_> {
     async fn carry(mut self, connection: Connection) -> Result<()> {
         let (mut read, mut write) = connection;
         // A task of its own, because reading a line cannot be left halfway.
-        let (tell, mut lines) = tokio::sync::mpsc::channel(64);
+        let (tell, mut lines) = queue::channel(64);
         tokio::spawn(async move {
             let mut input = BufReader::new(tokio::io::stdin());
             while let Ok(Some(line)) = read_line(&mut input, LARGEST).await {
@@ -127,7 +128,7 @@ impl Shim<'_> {
         let mut output = tokio::io::stdout();
         let mut deaths: Vec<Instant> = Vec::new();
         loop {
-            let (answer, mut answers) = tokio::sync::mpsc::channel(64);
+            let (answer, mut answers) = queue::channel(64);
             let reader = tokio::spawn(async move {
                 while let Ok(Some(line)) = read_line(&mut read, LARGEST).await {
                     if answer.send(line).await.is_err() {

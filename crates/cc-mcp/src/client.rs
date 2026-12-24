@@ -8,6 +8,7 @@ use crate::config::{Server, Transport};
 use crate::http::{self, Http, Sending, reply_to};
 use crate::process::{Ending, Incoming, LARGEST, Process, Start};
 use crate::protocol::{Era, LEGACY, MODERN, Tool, meta, us};
+use crate::queue;
 use crate::rpc::{Failure, Id, Kind, Message, Raw, code, field, object, raw};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -15,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
 
 /// No list has more pages, nor more things in it.
 const PAGES: usize = 200;
@@ -139,7 +140,7 @@ enum Link {
 
 struct Stdio {
     process: Process,
-    input: mpsc::Sender<Vec<u8>>,
+    input: queue::Sender<Vec<u8>>,
     waiting: Arc<Mutex<Waiting>>,
 }
 

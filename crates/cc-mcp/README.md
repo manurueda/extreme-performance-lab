@@ -98,6 +98,7 @@ The shim starts the daemon if there is none (`cc-mcp proxy run`), and `proxy sta
 - **What goes to whom.** Requests get a number of ours and come back with their own. Progress, cancellations and subscriptions go only to whoever they are of. A change of the tools goes to all. A line of a log does not say whose it is, so with several sessions nobody gets it.
 - **What a server asks.** A shared one hears that its clients can do nothing, because it could not say which one it means. If yours needs to ask for something, such as a form or the folders of the project, say `private = true`.
 - **When a server dies.** Whoever waited hears error `-31001`, "nobody knows what it did", and decides. Only lists and tools with a cache are asked again by themselves. The next request finds another server. One that dies three times in 30 seconds rests.
+- **Who does not read.** What waits for a client has 64 MiB at most, and then the daemon hangs up on it, so that one that is stuck neither stops the others nor takes the memory of the machine. The same is the most that waits for a server that does not listen: the next request hears `-31003`.
 - **When the daemon dies.** The shim says the same about what was lost, looks for another daemon, and the session goes on.
 - **Not every server can be shared.** One that remembers things between calls (an open browser, a current page) mixes up its sessions, and nothing in the protocol says so. That is why nothing is shared unless you write it here.
 

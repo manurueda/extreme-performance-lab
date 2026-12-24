@@ -3,6 +3,7 @@
 use super::upstream::{self, Happens, Out, Talk, is_modern};
 use super::{Config, Hello, Identity, ServerStatus, Status, VERSION, Want, Welcome, private_folder, variables};
 use crate::process::{LARGEST, read_line};
+use crate::queue;
 use crate::rpc::{Failure, Kind, Message, code, field};
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, oneshot};
 
 /// How many shims can be connected.
 const MOST_SESSIONS: u64 = 1024;
@@ -32,7 +33,7 @@ type Key = (Identity, Talk);
 
 struct Daemon {
     settings: Settings,
-    upstreams: Mutex<HashMap<Key, mpsc::Sender<Happens>>>,
+    upstreams: Mutex<HashMap<Key, queue::Sender<Happens>>>,
     sessions: AtomicU64,
     next: AtomicU64,
     stop: Notify,
@@ -91,7 +92,7 @@ pub async fn run(settings: Settings) -> Result<()> {
 }
 
 impl Daemon {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, mpsc::Sender<Happens>>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, queue::Sender<Happens>>> {
         self.upstreams.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -159,7 +160,7 @@ impl Daemon {
             }
         };
         let session = self.next.fetch_add(1, Ordering::Relaxed);
-        let (lines_out, mut lines) = mpsc::channel::<Vec<u8>>(1024);
+        let (lines_out, mut lines) = queue::channel::<Vec<u8>>(1024);
         let out = Out { lines: lines_out, hang_up: Arc::default() };
         let ended_first = out.clone();
         let writer = tokio::spawn(async move {
@@ -236,7 +237,7 @@ impl Daemon {
         talk: Talk,
         config: &super::Shared,
         (session, out): (u64, &Out),
-    ) -> Option<mpsc::Sender<Happens>> {
+    ) -> Option<queue::Sender<Happens>> {
         let mut all = self.lock();
         let key = (identity.clone(), talk);
         let attach = Happens::Attach { session, out: out.clone() };
@@ -244,7 +245,7 @@ impl Daemon {
             return one.try_send(attach).is_ok().then(|| one.clone());
         }
         let (daemon, whose) = (Arc::downgrade(self), key.clone());
-        let gone = move |happens: &mpsc::Receiver<Happens>| {
+        let gone = move |happens: &queue::Receiver<Happens>| {
             let Some(daemon) = daemon.upgrade() else { return true };
             // With this lock nobody can find it, so nothing comes between looking and going.
             let mut all = daemon.lock();
@@ -268,8 +269,8 @@ struct Session<'a> {
     config: super::Shared,
     out: Out,
     /// The servers that it speaks with: a client can ask in the new age first, and then begin in the old one.
-    modern: Option<mpsc::Sender<Happens>>,
-    legacy: Option<mpsc::Sender<Happens>>,
+    modern: Option<queue::Sender<Happens>>,
+    legacy: Option<queue::Sender<Happens>>,
 }
 
 impl Session<'_> {
@@ -323,7 +324,7 @@ impl Session<'_> {
         }
     }
 
-    async fn attach(&self, talk: Talk) -> mpsc::Sender<Happens> {
+    async fn attach(&self, talk: Talk) -> queue::Sender<Happens> {
         loop {
             let us = (self.number, &self.out);
             if let Some(upstream) = self.daemon.attach(&self.identity, talk.clone(), &self.config, us) {
@@ -366,7 +367,7 @@ mod tests {
                 folder: "/".into(),
                 only: None,
             };
-            let (lines, _heard) = mpsc::channel(1);
+            let (lines, _heard) = queue::channel(1);
             let out = Out { lines, hang_up: Arc::default() };
             let one = daemon.attach(&identity, Talk::Modern, config, (session, &out)).unwrap();
             let (tell, answer) = oneshot::channel();

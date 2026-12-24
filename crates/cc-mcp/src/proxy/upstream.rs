@@ -7,12 +7,13 @@
 use super::{Identity, ServerStatus, Shared};
 use crate::process::{Incoming, LARGEST, Process, Start};
 use crate::protocol::{Era, META_CAPABILITIES, META_SUBSCRIPTION, MODERN, us};
+use crate::queue::{self, ROOM, Weight};
 use crate::rpc::{Failure, Id, Kind, Message, Raw, canonical_raw, code, field, fields, raw};
 use serde_json::json;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, oneshot};
 use tokio::time::Instant as When;
 
 /// How many requests can wait for one server.
@@ -29,7 +30,7 @@ const OLD: Duration = Duration::from_secs(600);
 #[derive(Clone)]
 pub struct Out {
     /// Lines for it.
-    pub lines: mpsc::Sender<Vec<u8>>,
+    pub lines: queue::Sender<Vec<u8>>,
     /// To hang up on one that does not read them.
     pub hang_up: Arc<Notify>,
 }
@@ -46,6 +47,15 @@ pub enum Happens {
     Status(oneshot::Sender<ServerStatus>),
     /// Everything ends.
     Stop(oneshot::Sender<()>),
+}
+
+impl Weight for Happens {
+    fn weight(&self) -> usize {
+        match self {
+            Self::Says { message, .. } => message.weight(),
+            _ => 1,
+        }
+    }
 }
 
 /// Which conversation a process is having.
@@ -68,32 +78,16 @@ pub fn spawn(
     identity: Identity,
     talk: Talk,
     config: Shared,
-    gone: impl Fn(&mpsc::Receiver<Happens>) -> bool + Send + 'static,
-) -> mpsc::Sender<Happens> {
-    let (tell, happens) = mpsc::channel(4096);
-    let upstream = Upstream {
-        identity,
-        talk,
-        config,
-        process: None,
-        ready: Ready::No,
-        sessions: HashMap::new(),
-        waiting: HashMap::new(),
-        next: 1,
-        early: VecDeque::new(),
-        asked: HashSet::new(),
-        subscribed: BTreeMap::new(),
-        cache: Cache::default(),
-        deaths: VecDeque::new(),
-        old: None,
-        about: ServerStatus::default(),
-    };
+    gone: impl Fn(&queue::Receiver<Happens>) -> bool + Send + 'static,
+) -> queue::Sender<Happens> {
+    let (tell, happens) = queue::channel(4096);
+    let upstream = Upstream::new(identity, talk, config);
     tokio::spawn(upstream.run(happens, gone));
     tell
 }
 
 /// A process, the way to its input, and what it says.
-type Running = (Process, mpsc::Sender<Vec<u8>>, mpsc::Receiver<Incoming>);
+type Running = (Process, queue::Sender<Vec<u8>>, queue::Receiver<Incoming>);
 
 struct Upstream {
     identity: Identity,
@@ -141,7 +135,27 @@ struct Waiting {
 }
 
 impl Upstream {
-    async fn run(mut self, mut happens: mpsc::Receiver<Happens>, gone: impl Fn(&mpsc::Receiver<Happens>) -> bool) {
+    fn new(identity: Identity, talk: Talk, config: Shared) -> Self {
+        Self {
+            identity,
+            talk,
+            config,
+            process: None,
+            ready: Ready::No,
+            sessions: HashMap::new(),
+            waiting: HashMap::new(),
+            next: 1,
+            early: VecDeque::new(),
+            asked: HashSet::new(),
+            subscribed: BTreeMap::new(),
+            cache: Cache::default(),
+            deaths: VecDeque::new(),
+            old: None,
+            about: ServerStatus::default(),
+        }
+    }
+
+    async fn run(mut self, mut happens: queue::Receiver<Happens>, gone: impl Fn(&queue::Receiver<Happens>) -> bool) {
         let idle = Duration::from_secs(self.config.idle_seconds);
         let mut empty_since = When::now();
         loop {
@@ -250,7 +264,14 @@ impl Upstream {
         }
         let hello = match &self.ready {
             Ready::Yes(hello) => hello.clone(),
-            _ => return self.early.push_back((session, message)),
+            _ => {
+                let waits: usize = self.early.iter().map(|(_, early)| early.weight()).sum();
+                if waits + message.weight() > ROOM {
+                    let failure = Failure::new(code::BUSY, "too much waits for this server to be ready");
+                    return self.refuse(session, id, failure);
+                }
+                return self.early.push_back((session, message));
+            }
         };
         match (method.as_str(), &self.talk) {
             ("initialize", Talk::Legacy { .. }) => {
@@ -809,6 +830,37 @@ mod tests {
         let mut fresh = some(r#"{"name":"progressToken","_meta":{"y":1}}"#);
         assert!(replace_token(&mut fresh, 7).is_none());
         assert_eq!(fresh.get(), r#"{"name":"progressToken","_meta":{"y":1}}"#);
+    }
+
+    #[tokio::test]
+    async fn whoever_does_not_read_is_hung_up_and_the_others_go_on() {
+        let config: crate::proxy::Config = toml::from_str("[servers.a]\ncommand = '/no/such'\n").unwrap();
+        let identity = Identity {
+            server: "a".into(),
+            command: "/no/such".into(),
+            args: Vec::new(),
+            env: BTreeMap::new(),
+            folder: "/".into(),
+            only: None,
+        };
+        let mut upstream = Upstream::new(identity, Talk::Modern, config.server("a").unwrap().clone());
+        // Room for many messages, and for two like these.
+        let client = || {
+            let (lines, heard) = queue::with_room(1000, 1000);
+            (Out { lines, hang_up: Arc::default() }, heard)
+        };
+        let ((stuck, _never_read), (reads, mut heard)) = (client(), client());
+        upstream.sessions.insert(1, stuck.clone());
+        upstream.sessions.insert(2, reads);
+        let message = Message::answer(7u64.into(), raw(&"x".repeat(400)));
+        for round in 1..=5 {
+            upstream.give(1, &message);
+            upstream.give(2, &message);
+            assert_eq!(heard.recv().await, Some(message.line()));
+            assert_eq!(upstream.sessions.contains_key(&1), round <= 2, "{round}");
+        }
+        tokio::time::timeout(Duration::from_secs(20), stuck.hang_up.notified()).await.unwrap();
+        assert!(upstream.sessions.contains_key(&2));
     }
 
     #[test]

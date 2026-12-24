@@ -3,6 +3,7 @@
 //! What a message carries stays as the bytes that came. Whoever only passes it on does not change a number that is too
 //! large for us, and does not pay to read what it does not need.
 
+use crate::queue::Weight;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
@@ -122,6 +123,15 @@ pub enum Kind {
     Notification,
     /// The answer to the request with this name. Nothing if whoever answers did not even understand which one it was.
     Answer(Option<Id>),
+}
+
+impl Weight for Message {
+    /// What it carries. The rest is a few words.
+    fn weight(&self) -> usize {
+        let raw = |raw: &Option<Raw>| raw.as_ref().map_or(0, |raw| raw.get().len());
+        let error = self.error.as_ref().map_or(0, |failure| failure.message.len());
+        raw(&self.params) + raw(&self.result) + error + 100
+    }
 }
 
 impl Message {

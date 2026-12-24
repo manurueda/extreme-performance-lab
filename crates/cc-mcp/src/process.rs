@@ -1,5 +1,6 @@
 //! A server that is a program of ours: lines go in, lines come out, and it ends when we do.
 
+use crate::queue::{self, Weight};
 use rustix::process::{Pid, Signal, kill_process_group};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -8,7 +9,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
-use tokio::sync::mpsc;
 
 /// No message is larger, unless somebody says so.
 pub const LARGEST: usize = 16 * 1024 * 1024;
@@ -43,9 +43,18 @@ pub enum Incoming {
     End(String),
 }
 
+impl Weight for Incoming {
+    fn weight(&self) -> usize {
+        match self {
+            Self::Line(line) => line.len(),
+            Self::End(why) => why.len(),
+        }
+    }
+}
+
 /// A program that is running, with whatever it has started. If this goes, they are killed.
 pub struct Process {
-    input: Option<mpsc::Sender<Vec<u8>>>,
+    input: Option<queue::Sender<Vec<u8>>>,
     child: Child,
     errors: Arc<Mutex<Vec<u8>>>,
 }
@@ -64,7 +73,7 @@ pub enum Ending {
 
 impl Process {
     /// Starts one. What it says comes through the channel, and if nobody reads that, it has to wait.
-    pub fn start(start: &Start) -> std::io::Result<(Self, mpsc::Receiver<Incoming>)> {
+    pub fn start(start: &Start) -> std::io::Result<(Self, queue::Receiver<Incoming>)> {
         let mut command = Command::new(&start.command);
         if start.only_these {
             command.env_clear();
@@ -81,7 +90,7 @@ impl Process {
         let stdout = child.stdout.take().ok_or_else(missing)?;
         let stderr = child.stderr.take().ok_or_else(missing)?;
 
-        let (input, mut lines) = mpsc::channel::<Vec<u8>>(1024);
+        let (input, mut lines) = queue::channel::<Vec<u8>>(1024);
         tokio::spawn(async move {
             while let Some(line) = lines.recv().await {
                 if stdin.write_all(&line).await.is_err() || stdin.flush().await.is_err() {
@@ -92,7 +101,7 @@ impl Process {
         });
         let errors = Arc::new(Mutex::new(Vec::new()));
         let mut last_words = tokio::spawn(keep_the_end(stderr, errors.clone()));
-        let (tell, incoming) = mpsc::channel(1024);
+        let (tell, incoming) = queue::channel(1024);
         let largest = start.largest;
         tokio::spawn(async move {
             let mut stdout = BufReader::new(stdout);
@@ -117,7 +126,7 @@ impl Process {
     }
 
     /// Where to put what has to be sent.
-    pub fn input(&self) -> mpsc::Sender<Vec<u8>> {
+    pub fn input(&self) -> queue::Sender<Vec<u8>> {
         self.input.clone().expect("only `stop` takes it, and that is the end")
     }
 
