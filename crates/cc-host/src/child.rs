@@ -183,7 +183,6 @@ pub fn measure_with(
 }
 
 /// What a command answers on its standard output, if it ends well and in time. What it says otherwise is not shown.
-#[allow(dead_code)]
 pub(crate) fn answer(mut command: Command, timeout: Duration) -> Option<String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let finished = measure(command, Some(timeout)).ok()?;
@@ -191,7 +190,6 @@ pub(crate) fn answer(mut command: Command, timeout: Duration) -> Option<String> 
 }
 
 /// A program that runs until this goes, and then ends with all that it started.
-#[allow(dead_code)]
 #[derive(Debug)]
 pub(crate) struct Background {
     child: std::process::Child,
@@ -199,7 +197,6 @@ pub(crate) struct Background {
 }
 
 impl Background {
-    #[allow(dead_code)]
     pub(crate) fn start(mut command: Command) -> io::Result<Self> {
         let mut child = command.process_group(0).spawn()?;
         match Group::enter(child.id()) {

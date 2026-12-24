@@ -3,6 +3,7 @@
 mod parse;
 mod process;
 
+use crate::inventory::Drive;
 use crate::sampler::{Cores, Disks, Kind, Memory, Ticks};
 use lab_core::event::{Pressure, Thermal};
 use std::fs;
@@ -218,7 +219,7 @@ pub(crate) fn power_mode() -> Option<String> {
 
 /// Which interface what leaves this computer goes through.
 pub(crate) fn default_interface() -> Option<String> {
-    parse::default_route(&text("/proc/net/route")?)
+    default_routes().into_iter().next()
 }
 
 pub(crate) fn interface_kind(name: &str) -> Option<&'static str> {
@@ -236,6 +237,56 @@ pub(crate) fn interface_kind(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The interfaces that lead everywhere, one for each way out.
+pub(crate) fn default_routes() -> Vec<String> {
+    text("/proc/net/route").map(|text| parse::default_routes(&text)).unwrap_or_default()
+}
+
+/// The servers of names that the system asks.
+pub(crate) fn name_servers() -> Vec<String> {
+    // Where `systemd-resolved` answers, this is whom it asks.
+    let text = text("/run/systemd/resolve/resolv.conf").or_else(|| text("/etc/resolv.conf")).unwrap_or_default();
+    let server = |line: &str| Some(line.trim().strip_prefix("nameserver")?.trim().to_owned());
+    text.lines().filter_map(server).collect()
+}
+
+/// The disks that are a thing, and not made of others.
+pub(crate) fn drives() -> Vec<Drive> {
+    folders("/sys/block")
+        .iter()
+        .filter(|disk| disk.join("device").exists())
+        .map(|disk| {
+            let name = disk.file_name().unwrap_or_default().to_string_lossy();
+            let connection = match name.get(..2) {
+                Some("nv") => Some("NVMe"),
+                Some("vd") => Some("Virtual"),
+                Some("sd") => Some("SCSI, SATA or USB"),
+                Some("mm") => Some("Secure Digital"),
+                _ => None,
+            };
+            Drive {
+                model: text(disk.join("device/model")),
+                connection: connection.map(str::to_owned),
+                place: number(disk.join("removable")).map(|out| if out == 1 { "External" } else { "Internal" }.into()),
+                solid: number(disk.join("queue/rotational")).map(|turns| turns == 0),
+            }
+        })
+        .collect()
+}
+
+/// How full the battery is, in percent.
+pub(crate) fn battery_percent() -> Option<u32> {
+    folders("/sys/class/power_supply")
+        .iter()
+        .find(|supply| text(supply.join("type")).as_deref() == Some("Battery"))
+        .and_then(|battery| u32::try_from(number(battery.join("capacity"))?).ok())
+}
+
+/// Spotlight is only on a Mac.
+pub(crate) fn spotlight() -> Option<(u32, u32)> {
+    None
+}
+
 /// Something that only this machine has, and that is never shown as it is.
 pub(crate) fn machine_secret() -> Option<Vec<u8>> {
     let id = text("/etc/machine-id").or_else(|| text("/var/lib/dbus/machine-id"))?;
@@ -249,7 +300,6 @@ pub(crate) fn boot() -> Option<String> {
 }
 
 /// What a small program of the system answers, if it does so soon and well.
-#[allow(dead_code)]
 pub(crate) fn ask(program: &str, arguments: &[&str]) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.args(arguments);

@@ -82,17 +82,19 @@ pub(super) fn thermal(now: i64, points: &[(String, i64)]) -> Option<Thermal> {
     level
 }
 
-/// The interface of the way to everywhere with the lowest metric, in `/proc/net/route`.
-pub(super) fn default_route(text: &str) -> Option<String> {
-    text.lines()
+/// The interfaces of the ways to everywhere in `/proc/net/route`, the one with the lowest metric first.
+pub(super) fn default_routes(text: &str) -> Vec<String> {
+    let mut all: Vec<_> = text
+        .lines()
         .skip(1)
         .filter_map(|line| {
             let words: Vec<_> = line.split_whitespace().collect();
             let everywhere = *words.get(1)? == "00000000" && *words.get(7)? == "00000000";
-            everywhere.then(|| Some((words.get(6)?.parse::<u64>().ok()?, words[0].to_owned())))?
+            if everywhere { Some((words.get(6)?.parse::<u64>().ok()?, words[0].to_owned())) } else { None }
         })
-        .min()
-        .map(|(_, name)| name)
+        .collect();
+    all.sort();
+    all.into_iter().map(|(_, name)| name).collect()
 }
 
 /// What `/proc/PID/stat` says that we use.
@@ -183,8 +185,8 @@ mod tests {
                     eth0 00000000 0101A8C0 0003 0 0 100 00000000 0 0 0\n\
                     wlan0 00000000 0101A8C0 0003 0 0 50 00000000 0 0 0\n\
                     br0 0000A8C0 00000000 0001 0 0 0 00FFFFFF 0 0 0\n";
-        assert_eq!(default_route(text).as_deref(), Some("wlan0"));
-        assert_eq!(default_route(""), None);
+        assert_eq!(default_routes(text), ["wlan0", "eth0"]);
+        assert!(default_routes("").is_empty());
     }
 
     #[test]
