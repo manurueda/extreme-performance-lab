@@ -8,6 +8,7 @@
 //! - [`experiment`]: what somebody wants to know, written before measuring.
 //! - [`task`]: a piece of work for Claude Code, with the tests that decide whether it is done.
 //! - [`run`]: how one run ended.
+//! - [`incident`]: when something was wrong with the service, the network or the machine.
 //! - [`environment`]: where it ran, to know which runs can be compared.
 //! - [`folder`]: files inside of a folder, without following a link out of it.
 //!
@@ -24,6 +25,7 @@ pub mod event;
 pub mod experiment;
 pub mod folder;
 pub mod id;
+pub mod incident;
 pub mod jsonl;
 pub mod lab;
 pub mod measure;

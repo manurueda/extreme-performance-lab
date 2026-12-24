@@ -47,6 +47,7 @@ $ cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions   # and Cla
 $ cc-bench run EXP-0033 --resume                     # goes on with what is missing, in the same order
 $ cc-bench run EXP-0028 --only zsh --only "zsh -f"   # only two arms; it takes tasks too
 $ cc-bench run B08                                   # a suite
+$ cc-bench run EXP-0033 --keep-conversation          # leaves what was said in the folders of the runs: see below
 ```
 
 An experiment is a TOML file in `experiments/` ([its fields](../lab-core/src/experiment.rs)), and a suite is a file in `suites/` with `id`, `title` and `experiments`, a list of ids. In each block every arm runs once with every task, in an order that is drawn from the seed.
@@ -148,4 +149,29 @@ One process of Claude Code stays, with one conversation, and gets each task as a
 - **What a clever cheat did around the hidden files.** They are replaced, and what is next to them is not. What decides how tests run, such as their configuration, should be hidden too.
 - **If this program itself is ended with `SIGKILL`**, a Mac leaves what it had started running. Linux does not.
 
-The streams that are kept in the folder of a run have the whole conversation. They stay in `data/`, which is never in Git, for as long as `lab.toml` says.
+## What stays of a run
+
+While a run goes on, its folder in `data/runs/` has what Claude Code was told, what it answered and what it wrote. When there is a record, that goes. `files` in the record keeps the SHA-256 of each file, and `gone` the size of those that went.
+
+| In the folder of a run with Claude Code | What for | Until when |
+|---|---|---|
+| `run.json` | The record. A failure has the last line of what was written as an error in it, 500 characters at most and without what looks like a secret | `runs_days` of `lab.toml` |
+| `events.jsonl`, `before.jsonl`, `facts.jsonl`, `recall.jsonl`, `sim.jsonl`, `sim-report.json`, `measures.jsonl` | What happened and when, with sizes, fingerprints, numbers and names, and no text of a prompt, an argument or a result. A hook of yours that writes a `note` there says what it wants | `raw_days` |
+| `experiment.json`, `task.txt` | The experiment as it was then, and the fingerprint of the task | `raw_days` |
+| `long.json`, `pieces.jsonl`, `recalls.jsonl`, `facts.json` | Where a long session was, its pieces, and how many facts came back. The facts are made up | `raw_days` |
+| `gone.jsonl` | The size and the SHA-256 of what went before there was a record | `raw_days` |
+| **`work.patch`, `work-*.patch`** | **The work that was delivered, in clear: it is code.** A [blind review](../cc-prompt) reads it | `raw_days` |
+| `*.stream.jsonl`, `*.screen.bin` | The conversation, as it was printed or on the screen | The end of the run |
+| `*.stderr.txt`, `setup.txt`, `piece-*.setup.txt`, `check-*.txt`, `piece-*-check-*.txt` | What Claude Code wrote as an error, and what the setup and the checks printed | The end of the run |
+| `piece-*.patch` | The work of each piece of a long session, that nobody reads later | The end of the run, or of the day if the session is stopped |
+| `stdout.txt`, `stderr.txt`, `prepare.txt` of a command, a probe or a load that starts `claude` by itself, or has `simulate` | What it printed, once its cost was read | The end of the run |
+| Any other file that is not `.json` or `.jsonl` | | The end of the run |
+
+- **With somebody in `encrypt_to`** of `lab.toml`, what goes at the end of the run is there as `NAME.age`, until `runs_days`. `age -d -i key.txt claude.stream.jsonl.age` opens it. If a file cannot be encrypted, it is deleted and that is said. A key that is wrong is said before anything runs.
+- **To look for a problem**, `cc-bench run EXP-0001 --keep-conversation` leaves everything as it is for the runs of that time, and `keep = { conversation = true }` in `lab.toml` for all. Then it stays until `raw_days`, in clear, also if there is somebody in `encrypt_to`.
+- **`raw_days` and `runs_days` are not by themselves**: `cc-report prune --yes` deletes what is older.
+- **If `cc-bench` is killed**, its files stay until the next `cc-bench run` in that lab, whatever it runs, or until `cc-report prune --yes`. Both also take away the folders outside of the lab that it left, with the copy of the task and the configuration of a simulated run, which are written down in `data/scratch.jsonl`. The folder where a long session goes on stays until that session ends.
+- **A command that does not start `claude`** keeps what it prints, as a probe of the network does. We go by its words, so if a script of yours starts it inside and nobody sees that, what it prints stays: call `claude` in the command, or delete it.
+- **In your own configuration of Claude Code** there can be transcripts, and we never touch that. A headless run with the real provider asks Claude Code not to write any. It has to if the run goes on with a session (`session`, `send_back`, a long one) or is `interactive`, and then they stay for as long as your `cleanupPeriodDays` says, 30 days if it says nothing.
+- **Runs from before this was so** still have their files, and go with `cc-report prune --yes` after `raw_days`.
+- Deleting a file does not wipe the disk: snapshots and backups can have it.

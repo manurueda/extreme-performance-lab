@@ -1,18 +1,21 @@
 //! What is written down of a run: its folder, its events and its record.
 //!
 //! The folder is there from the beginning, and `run.json` is the last thing that goes into it. So a folder without one is
-//! of a run that goes on, or of one that nobody could finish.
+//! of a run that goes on, or of one that nobody could finish. Then what has the conversation goes: see
+//! [`lab_store::conversation`].
 
 use crate::files;
 use anyhow::{Context, Result};
 use lab_core::clock::{Clock, SystemClock};
 use lab_core::environment::Environment;
 use lab_core::event::{Body, Event, RunStarted, Source};
+use lab_core::folder::Folder;
 use lab_core::lab::Lab;
 use lab_core::measure::Measure;
 use lab_core::run::{Cache, Dataset, Outcome, RunRecord, VERSION};
 use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId, Stamp, TaskId, jsonl};
+use lab_store::conversation::{self, Gone};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -61,6 +64,8 @@ pub struct Going {
     which: Which,
     host: Option<lab_core::HostId>,
     events: Mutex<jsonl::Writer>,
+    /// The lab, if what has the conversation goes when the run ends.
+    goes: Option<Lab>,
 }
 
 /// How a run ended, and what was found out.
@@ -124,7 +129,7 @@ impl Going {
         let folder = runs.join(id.as_str());
         let events = jsonl::Writer::open(folder.join(EVENTS))?;
         jsonl::replace(&folder.join(EXPERIMENT), &serde_json::to_vec_pretty(experiment)?)?;
-        let going = Self { id, folder, which, host: cc_host::host_id(), events: Mutex::new(events) };
+        let going = Self { id, folder, which, host: cc_host::host_id(), events: Mutex::new(events), goes: None };
         going.event(
             SystemClock.now(),
             Body::RunStarted(RunStarted {
@@ -142,7 +147,19 @@ impl Going {
     pub fn again(folder: PathBuf, which: Which) -> Result<Self> {
         let id = RunId::new(folder.file_name().unwrap_or_default().to_string_lossy());
         let events = Mutex::new(jsonl::Writer::open(folder.join(EVENTS))?);
-        Ok(Self { id, folder, which, host: cc_host::host_id(), events })
+        Ok(Self { id, folder, which, host: cc_host::host_id(), events, goes: None })
+    }
+
+    /// Says what becomes of the files with the conversation when there is a record: they go or, for this reason, stay. It
+    /// is in the folder too, for whoever finds it after this program was killed.
+    pub fn conversation(&mut self, lab: &Lab, stays: Option<&str>) -> Result<()> {
+        let mark = self.folder.join(conversation::STAYS);
+        if let Some(why) = stays {
+            jsonl::replace(&mark, format!("{why}\n").as_bytes())?;
+        }
+        // Whoever goes on with a session goes on with what was said when it began.
+        self.goes = (!mark.exists()).then(|| lab.clone());
+        Ok(())
     }
 
     /// Writes down something that we did ourselves.
@@ -163,15 +180,32 @@ impl Going {
         Ok(())
     }
 
-    /// Writes the record, when everything else is there.
+    /// Writes the record, when everything else is there, and then sends away the files with the conversation.
     pub fn finish(self, found: Found) -> Result<RunRecord> {
-        let Self { id, folder, which, events, .. } = self;
+        let Self { id, folder, which, events, goes, .. } = self;
         drop(events);
-        let mut hashes = BTreeMap::new();
+        let (mut hashes, mut gone) = (BTreeMap::new(), BTreeMap::new());
+        // What somebody sent away before, because the program was killed or the session was stopped.
+        let before = folder.join(conversation::GONE);
+        if before.is_file() {
+            for one in jsonl::read_all::<Gone>(&before)?.0 {
+                hashes.insert(one.name.clone(), one.sha256);
+                gone.insert(one.name, one.bytes);
+            }
+        }
         for entry in files::walk(&folder)?.into_iter().filter(|entry| entry.is.is_file()) {
+            if entry.path == Path::new(conversation::STAYS) {
+                continue;
+            }
             let print = files::fingerprint(&folder.join(&entry.path))
                 .with_context(|| format!("{} cannot be read", folder.join(&entry.path).display()))?;
-            hashes.insert(entry.path.to_string_lossy().into_owned(), print);
+            let name = entry.path.to_string_lossy().into_owned();
+            if goes.is_some() && !conversation::stays(&entry.path) {
+                gone.insert(name.clone(), entry.is.len());
+            } else {
+                gone.remove(&name);
+            }
+            hashes.insert(name, print);
         }
         let (task, split) = which.task.unzip();
         let record = RunRecord {
@@ -200,8 +234,17 @@ impl Going {
             problems: found.problems,
             critical: which.critical,
             files: hashes,
+            gone,
         };
         record.write(&folder)?;
+        // From here on the record says what happens to them, so whoever finds this halfway can end it.
+        if let Some(lab) = goes {
+            let open = Folder::open(&folder).with_context(|| folder.display().to_string())?;
+            for problem in conversation::send_away(&lab, &open, record.gone.keys().map(String::as_str)) {
+                eprintln!("cc-bench: {problem}");
+            }
+        }
+        files::remove(&folder.join(conversation::STAYS))?;
         Ok(record)
     }
 }

@@ -13,6 +13,7 @@ use lab_core::lab::Lab;
 use lab_core::run::Dataset;
 use lab_core::{ExperimentId, RunId};
 use lab_stats::Bootstrap;
+use lab_store::conversation::{self, Left};
 use lab_store::export::{self, Format};
 use lab_store::{Raw, Store, Which};
 use serde::Serialize;
@@ -193,7 +194,7 @@ enum Action {
         #[arg(long, value_enum, default_value = "real")]
         dataset: From,
     },
-    /// Delete what is older than `keep` in lab.toml says.
+    /// Delete what is older than `keep` in lab.toml says, and the conversations that killed runs left.
     Prune {
         /// Do it. Without this, it only says what would go.
         #[arg(long)]
@@ -595,7 +596,17 @@ fn prune(lab: &Lab, yes: bool, voice: Voice) -> Result<u8> {
         .collect();
     let stays: Vec<_> = plan.stays.iter().map(|(path, why)| json!({ "path": path, "why": why })).collect();
     let deleted = if yes { Some(store.delete(&plan)?) } else { None };
+    // Whoever runs an experiment now needs what it has written, and it sends that away itself.
+    let alone = lab.alone()?;
+    let left = match (&alone, yes) {
+        (None, _) => Left::default(),
+        (Some(_), true) => conversation::sweep(lab)?,
+        (Some(_), false) => conversation::left(lab)?,
+    };
+    let busy = alone.is_none();
+    drop(alone);
     let said = json!({
+        "conversation": { "somebody_runs": busy, "sent_away": yes && !busy, "left": left },
         "goes": goes, "stays": stays, "bytes": plan.bytes(),
         "deleted": deleted.as_ref().map(|one| json!({
             "files": one.files, "bytes": one.bytes, "changed": one.changed,
@@ -604,6 +615,22 @@ fn prune(lab: &Lab, yes: bool, voice: Voice) -> Result<u8> {
     voice.say(&said, || {
         let mut doc = Doc::new();
         let keep = &lab.config.keep;
+        if busy {
+            doc.text("Somebody runs an experiment here, so nobody looked for conversations that a killed run left.");
+        } else if !left.is_empty() {
+            let (files, folders) = (say::many(left.files(), "file"), say::many(left.scratches.len(), "folder"));
+            let did = match (yes, lab.config.encrypt_to.is_empty()) {
+                (false, _) => "would go with --yes",
+                (true, true) => "were deleted",
+                (true, false) => "went: the files are encrypted now, and the folders were deleted",
+            };
+            doc.text(format!(
+                "Runs that were killed left {files} with the conversation and {folders} outside of the lab. They {did}."
+            ));
+            doc.list(left.runs.iter().map(|(run, files)| format!("{run}: {}", list(files.keys()))).collect());
+            doc.list(left.scratches.iter().map(|one| one.display().to_string()).collect());
+            doc.list(left.problems.clone());
+        }
         doc.text(format!("Raw results are kept for {} days, and records for {}.", keep.raw_days, keep.runs_days));
         doc.list(plan.goes.iter().map(ToString::to_string).collect());
         doc.list(plan.stays.iter().map(|(path, why)| format!("it stays: {}: {why}", path.display())).collect());
@@ -623,7 +650,7 @@ fn prune(lab: &Lab, yes: bool, voice: Voice) -> Result<u8> {
         }
         doc
     })?;
-    Ok(0)
+    Ok(u8::from(yes && !left.problems.is_empty()))
 }
 
 fn archive(lab: &Lab, said: &[String], older_than: u32, yes: bool, voice: Voice) -> Result<u8> {
@@ -683,6 +710,10 @@ fn archive(lab: &Lab, said: &[String], older_than: u32, yes: bool, voice: Voice)
         return Err(anyhow::anyhow!("{} runs could not be put away", failed.len())).context("archive");
     }
     Ok(0)
+}
+
+fn list<'a>(all: impl Iterator<Item = &'a String>) -> String {
+    all.map(String::as_str).collect::<Vec<_>>().join(", ")
 }
 
 fn files(all: &[PathBuf]) -> String {

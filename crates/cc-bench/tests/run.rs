@@ -348,6 +348,9 @@ fn a_command_that_starts_claude_code_costs_money_too() {
     assert!(said.contains("1.20 USD") && said.contains("are spent"), "{said}");
     assert_eq!(asked(), 3);
     assert!(lab.records().iter().all(|record| record.cost_usd == lab_core::Observed::Known(0.4)));
+    // The cost was read, and then what was printed went.
+    assert!(lab.records().iter().all(|record| record.gone.contains_key("stdout.txt")));
+    assert!(lab.records().iter().all(|record| !lab.folder_of(record).join("stdout.txt").exists()));
 
     // Whoever does not say what it costs does not even begin.
     experiment(&lab, "EXP-0006", &arms.replace("FORMAT", ""));
@@ -413,7 +416,8 @@ fn a_command_can_have_our_provider() {
     experiment(&lab, "EXP-0002", &with("simulate = \"scenario.toml\""));
     assert!(lab.bench(&["run", "EXP-0001"]).2.contains("--spend"), "without our provider somebody pays");
     assert!(lab.bench(&["plan", "EXP-0002"]).1.contains("nobody pays"));
-    let words = ["run", "EXP-0002"];
+    // It has the words of who starts Claude Code, so what it prints would go.
+    let words = ["run", "EXP-0002", "--keep-conversation"];
     let ran =
         lab.command(&words).env("ANTHROPIC_API_KEY", "sk-of-somebody").env("CLAUDE_CONFIG_DIR", "/theirs").output();
     assert_eq!(common::said(ran.unwrap(), &words).0, Some(0));

@@ -11,7 +11,7 @@ Each run has a folder, `data/runs/<run>/`:
 | `run.json` | The record of the run. It is written at the end, so a folder without one is of a run that goes on |
 | `events.jsonl` | Its events |
 | `measures.jsonl` | What its probes printed, a `Measure` on each line, if there were any |
-| anything else | Raw results: what each program printed |
+| anything else | Raw results: what each program printed. If Claude Code took part, most of it goes when the run ends: see below |
 
 `data/lab.db` has the same in tables (SQLite, with several readers and a writer at once). `Store::rebuild` makes it again from the files, also when it is damaged.
 
@@ -52,13 +52,19 @@ age -d -i key.txt data/runs/r-1/events.jsonl.age
 
 Each file is also encrypted for a key that lives only until we have compared it, because we do not have yours. That is why there is one recipient more than you wrote.
 
+## What was said to Claude Code
+
+`conversation::stays(file)` says which files of a run with Claude Code stay when it has ended. The others go with `conversation::send_away`: deleted, or encrypted if there is somebody in `encrypt_to`. One that cannot be encrypted is deleted too. `gone` in the record has the size of each one, and `files` its SHA-256, so nobody takes a file that went for a damaged run.
+
+`conversation::sweep(&lab)` does the same for runs that somebody killed, and takes away the folders outside of the lab that they left. It is for whoever holds the lab (`lab.alone()`). `cc-bench run` and `cc-report prune --yes` do it.
+
 ## What is deleted
 
 ```toml
-keep = { raw_days = 30, runs_days = 365 }
+keep = { raw_days = 30, runs_days = 365, conversation = false }
 ```
 
-`store.overdue(now)` says what has been there for longer, and `store.delete(&plan)` deletes it if it is still as it was. Nothing goes by itself. Raw results go after `raw_days` and the record, with all that is left, after `runs_days`. What was put away encrypted stays as long as the record.
+`store.overdue(now)` says what has been there for longer, and `store.delete(&plan)` deletes it if it is still as it was. Of what it says, nothing goes by itself. Raw results go after `raw_days` and the record, with all that is left, after `runs_days`. What was put away encrypted stays as long as the record.
 
 ## What it cannot do
 

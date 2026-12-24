@@ -6,15 +6,20 @@
 //! suites/         the benchmarks B01 to B12       (reviewed, in Git)
 //! fixtures/       the tasks                       (reviewed, in Git)
 //! decisions/      what was decided, and by whom   (reviewed, in Git)
+//! incidents.toml  when something was wrong with the service, the network or the machine
 //! data/           what was measured               (never in Git)
 //!   runs/<run>/   run.json, events.jsonl and the raw results of one run
+//!   bench.lock    held by whoever runs an experiment
+//!   scratch.jsonl the folders outside of the lab that a run has made
 //!   lab.db        the same, to ask questions
 //! private/        inventories, and the key that seals fingerprints (never in Git, only for its owner)
 //! ```
 
 use crate::private::Sealer;
 use crate::{Error, RunId};
+use rustix::fs::{FlockOperation, flock};
 use serde::{Deserialize, Serialize};
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 /// The variable that says where the lab is.
@@ -44,11 +49,14 @@ pub struct Keep {
     pub raw_days: u32,
     /// The records of the runs and the database, in days. The answers of the experiments are in Git, and stay.
     pub runs_days: u32,
+    /// Whether what somebody said to Claude Code and what it answered stays in the folder of a run that has ended, as it
+    /// is. It is for whoever looks for a problem. Without it, it goes with the end of the run.
+    pub conversation: bool,
 }
 
 impl Default for Keep {
     fn default() -> Self {
-        Self { raw_days: 30, runs_days: 365 }
+        Self { raw_days: 30, runs_days: 365, conversation: false }
     }
 }
 
@@ -134,6 +142,31 @@ impl Lab {
         self.data().join("lab.db")
     }
 
+    /// When something was wrong with the service, the network or the machine: see [`crate::incident`].
+    pub fn incidents(&self) -> PathBuf {
+        self.root.join("incidents.toml")
+    }
+
+    /// The list of folders outside of the lab that runs have made, one on each line. Whoever makes one writes it there
+    /// before anything gets in, so that somebody else can take it away if the program that made it is killed.
+    pub fn scratches(&self) -> PathBuf {
+        self.data().join("scratch.jsonl")
+    }
+
+    /// Holds this lab for whoever runs experiments in it, until the file is closed, which also happens if the program is
+    /// killed. Nothing if somebody else holds it.
+    pub fn alone(&self) -> Result<Option<File>, Error> {
+        let path = self.data().join("bench.lock");
+        std::fs::create_dir_all(self.data()).map_err(|source| Error::file(self.data(), source))?;
+        let file =
+            File::options().create(true).append(true).open(&path).map_err(|source| Error::file(&path, source))?;
+        match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+            Ok(()) => Ok(Some(file)),
+            Err(rustix::io::Errno::WOULDBLOCK) => Ok(None),
+            Err(problem) => Err(Error::file(path, problem.into())),
+        }
+    }
+
     /// What only its owner sees.
     pub fn private(&self) -> PathBuf {
         self.root.join("private")
@@ -172,6 +205,16 @@ mod tests {
         assert_eq!(lab.config, Config::default());
         assert_eq!(lab.run(&"r-1".into()), folder.path().join("data/runs/r-1"));
         assert!(lab.sockets().as_os_str().len() < 60);
+    }
+
+    #[test]
+    fn only_one_holds_a_lab() {
+        let folder = tempfile::tempdir().unwrap();
+        let lab = Lab::open(folder.path()).unwrap();
+        let first = lab.alone().unwrap();
+        assert!(first.is_some() && lab.alone().unwrap().is_none());
+        drop(first);
+        assert!(lab.alone().unwrap().is_some());
     }
 
     #[test]

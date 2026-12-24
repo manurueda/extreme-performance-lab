@@ -81,7 +81,7 @@ fn play_with(mode: &str, more: &str, scenario: &str, name: &str) -> Option<(Lab,
         Path::new(&claude).display()
     );
     lab.write("experiments/EXP-0001.toml", &experiment);
-    let (code, _, _) = lab.bench(&["run", "EXP-0001"]);
+    let (code, _, _) = lab.bench(&["run", "EXP-0001", "--keep-conversation"]);
     if let Some(out) = std::env::var_os("CC_E2E_OUT") {
         let to = Path::new(&out).join(format!("bench-{name}"));
         cc_bench::files::copy(&lab.path().join("data/runs"), &to, false).unwrap();
@@ -299,7 +299,7 @@ fn play_long(workload: &str, name: &str) -> Option<Lab> {
         Path::new(&claude).display()
     );
     lab.write("experiments/EXP-0001.toml", &experiment);
-    let (code, _, _) = lab.bench(&["run", "EXP-0001", "--only", "one"]);
+    let (code, _, _) = lab.bench(&["run", "EXP-0001", "--only", "one", "--keep-conversation"]);
     if let Some(out) = std::env::var_os("CC_E2E_OUT") {
         cc_bench::files::copy(&lab.path().join("data/runs"), &Path::new(&out).join(name), false).unwrap();
     }

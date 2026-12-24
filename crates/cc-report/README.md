@@ -28,7 +28,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | `cc-report demo` | Writes invented runs into the lab, to see what all of this looks like. `demo --remove --yes` takes them out |
 | `cc-report metrics` | The latest results for Prometheus |
 | `cc-report table runs` | Rows for a spreadsheet, as CSV: `runs`, `metrics`, `measures`, `experiments`, or `events --run last`. With `--json`, everything, one object on each line |
-| `cc-report prune` | Says what is older than `keep` in `lab.toml`. With `--yes` it deletes it |
+| `cc-report prune` | Says what is older than `keep` in `lab.toml`, and which conversations a `cc-bench` that was killed left there. With `--yes` they go. While somebody runs an experiment, it leaves the conversations alone |
 | `cc-report archive --older-than 7` | Says which raw results would be encrypted for `encrypt_to`. With `--yes` it does it |
 
 ## An experiment
@@ -42,6 +42,12 @@ Every command answers for a terminal, with `--json` as one object for each line,
 - If it is not sure yet, the verdict says about how many blocks would be, from how much these ones differ. More blocks than were written down are another experiment.
 - If more than one number of runs went at once, there is a table by that: accepted work for each hour, and what tells that the service or the machine is full.
 - If the file of the experiment is not in `experiments/` any more, the one of the runs is used. If they do not have it either, there are numbers and no verdict.
+
+## Incidents
+
+What [`cc-lab incident add`](../cc-lab#incidents) wrote down is in the answers. `experiment` has a table with the runs of each arm that were in each incident, and says how many there are. `run` says those of one run. A run was in one if it overlaps with it. If its record does not say how long it took, it has a `perhaps` when it could have reached the incident in the time that it had.
+
+They stay in every number. If all of them are of one arm, that comparison is worth little, and a person decides what to do.
 
 ## Regressions
 

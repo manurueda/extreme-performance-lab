@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use jiff::Timestamp;
 use lab_core::environment::Environment;
 use lab_core::event::{Body, Event, Source};
+use lab_core::incident::Touch;
 use lab_core::lab::Lab;
 use lab_core::run::{Dataset, RunRecord};
 use lab_core::{ExperimentId, Observed, RunId, folder};
@@ -178,6 +179,17 @@ pub fn report(store: &Store, run: &RunId, most: usize) -> Result<RunReport> {
             None
         }
     };
+    for incident in crate::experiment::incidents(store, &mut notes) {
+        match incident.touches(&record) {
+            Some(Touch::Yes) => notes.push(format!("it was in an incident of the {incident}")),
+            Some(Touch::Perhaps) => {
+                notes.push(format!(
+                    "nobody knows when it ended, so it could have been in an incident of the {incident}"
+                ));
+            }
+            None => {}
+        }
+    }
     Ok(ended(&record, trace.as_ref(), notes, most))
 }
 

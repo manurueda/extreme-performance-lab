@@ -492,6 +492,7 @@ dependencies = [
 name = "cc-bench"
 version = "0.1.0"
 dependencies = [
+ "age",
  "anyhow",
  "cc-host",
  "cc-profiler",
@@ -501,6 +502,7 @@ dependencies = [
  "clap",
  "lab-core",
  "lab-stats",
+ "lab-store",
  "lab-trace",
  "libc",
  "rustix",

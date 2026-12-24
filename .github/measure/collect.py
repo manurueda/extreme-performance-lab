@@ -22,6 +22,7 @@ if not records:
 with open(out / f"{experiment}.jsonl", "w") as whole, open(out / f"{experiment}.samples.jsonl", "w") as samples:
     for *_, folder, record in records:
         record.pop("files", None)
+        record.pop("gone", None)
         whole.write(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
         measures = folder / "measures.jsonl"
         for line in measures.read_text().splitlines() if measures.exists() else []:

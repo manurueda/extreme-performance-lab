@@ -150,31 +150,7 @@ pub fn is_really_inside(root: &Path, path: &Path) -> bool {
 
 /// Takes away whatever is there. A link goes, and what it points to stays. Nothing there is fine.
 pub fn remove(path: &Path) -> Result<()> {
-    let Ok(is) = fs::symlink_metadata(path) else { return Ok(()) };
-    if !is.is_dir() {
-        return fs::remove_file(path).with_context(|| format!("{} cannot be taken away", path.display()));
-    }
-    if fs::remove_dir_all(path).is_ok() {
-        return Ok(());
-    }
-    // Some tools leave folders that nobody may write in, such as the modules of Go.
-    for entry in walk_folders(path) {
-        let _ = fs::set_permissions(&entry, PermissionsExt::from_mode(0o700));
-    }
-    fs::remove_dir_all(path).with_context(|| format!("{} cannot be taken away", path.display()))
-}
-
-/// The folders under this one that can be read, once each of them can.
-fn walk_folders(root: &Path) -> Vec<PathBuf> {
-    let mut all = vec![root.to_owned()];
-    let mut at = 0;
-    while at < all.len() {
-        let _ = fs::set_permissions(&all[at], PermissionsExt::from_mode(0o700));
-        let inside = fs::read_dir(&all[at]).into_iter().flatten().flatten();
-        all.extend(inside.filter(|one| one.file_type().is_ok_and(|is| is.is_dir())).map(|one| one.path()));
-        at += 1;
-    }
-    all
+    lab_core::folder::take_away(path).with_context(|| format!("{} cannot be taken away", path.display()))
 }
 
 /// A folder of ours that goes away, with all that it has, when nobody needs it.
@@ -188,7 +164,7 @@ impl Scratch {
     /// A new one inside of `base`, with a name that says nothing and always has the same length: the path of a copy is
     /// part of what the model reads.
     pub fn new(base: &Path) -> Result<Self> {
-        let made = tempfile::Builder::new().prefix("cc-bench-").rand_bytes(10).tempdir_in(base);
+        let made = tempfile::Builder::new().prefix(lab_store::conversation::SCRATCH).rand_bytes(10).tempdir_in(base);
         let made = made.with_context(|| format!("nothing can be made in {}", base.display()))?.keep();
         // As the system calls it: on a Mac, `/var` is somewhere else.
         let path = made.canonicalize()?;

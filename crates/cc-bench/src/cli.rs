@@ -13,6 +13,7 @@ use clap::{Args, Parser, Subcommand};
 use lab_core::experiment::Experiment;
 use lab_core::lab::Lab;
 use lab_core::run::{Outcome, RunRecord};
+use lab_core::say;
 use lab_core::task::Task;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -81,6 +82,10 @@ enum Command {
         /// Stops when this much is spent, in all the experiments of this time together.
         #[arg(long, value_name = "USD", value_parser = money)]
         limit_usd: Option<f64>,
+        /// Leaves in the folder of each run what Claude Code was told and what it answered, in clear, to look for a
+        /// problem. It has prompts and code. Without this it goes when the run ends.
+        #[arg(long)]
+        keep_conversation: bool,
     },
     /// For the harness: runs Claude Code in a terminal until it delivers.
     #[command(hide = true)]
@@ -184,8 +189,9 @@ fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool>
             }
             Ok(true)
         }
-        Command::Run { experiments, resume, only, spend, without_permissions, limit_usd } => {
-            let options = Options { resume, only, spend, without_permissions, limit_usd, cut_when: None };
+        Command::Run { experiments, resume, only, spend, without_permissions, limit_usd, keep_conversation } => {
+            let options =
+                Options { resume, only, spend, without_permissions, limit_usd, keep_conversation, cut_when: None };
             run_all(&lab, &common, &experiments, options, stop)
         }
         Command::InsideTerminal { .. } | Command::Delivered { .. } => bail!("somebody else starts these"),
@@ -274,7 +280,7 @@ fn run_all(lab: &Lab, common: &Common, said: &[String], mut options: Options, st
         let plan = Plan::of(loaded, &options.only)?;
         run::consent(loaded, &plan, &options).inspect_err(|_| eprint!("{}", plan.say(false, options.limit_usd)))?;
     }
-    let places = Places::new(common.work.as_deref(), lab.data().join("git"))?;
+    let places = Places::new(common.work.as_deref(), lab.data().join("git"))?.listed(lab.scratches());
     let mut whole = true;
     for loaded in &all {
         let plan = Plan::of(loaded, &options.only)?;
@@ -282,7 +288,7 @@ fn run_all(lab: &Lab, common: &Common, said: &[String], mut options: Options, st
         let mut at = 0;
         let summary = run::run(lab, loaded, &places, &options, stop, |record| {
             at += 1;
-            eprintln!("  {at:>4}  {}", line(record));
+            eprintln!("  {at:>4}  {}", line(record, !lab.config.encrypt_to.is_empty()));
         })?;
         if common.json {
             println!("{}", serde_json::to_string(&summary)?);
@@ -299,7 +305,7 @@ fn run_all(lab: &Lab, common: &Common, said: &[String], mut options: Options, st
 }
 
 /// A run in one line, for whoever watches.
-fn line(record: &RunRecord) -> String {
+fn line(record: &RunRecord, encrypts: bool) -> String {
     let task = record.task.as_ref().map(|task| format!(" · {task}")).unwrap_or_default();
     let copies = if record.copies > 1 { format!(" · {} at once", record.copies) } else { String::new() };
     let mut text = format!("{}{task}{copies}: {}", record.arm, record.outcome.word());
@@ -312,6 +318,16 @@ fn line(record: &RunRecord) -> String {
     }
     for problem in &record.problems {
         text += &format!("\n        cannot be compared: {problem}");
+    }
+    if matches!(record.outcome, Outcome::Failed { .. }) && !record.gone.is_empty() {
+        let (many, run) = (say::many(record.gone.len(), "file"), &record.run_id);
+        text += &if encrypts {
+            format!("\n        {many} with what it said are encrypted in {run}, as NAME.age")
+        } else {
+            format!(
+                "\n        {many} with what it said went with the run. To have them the next time: --keep-conversation"
+            )
+        };
     }
     text
 }

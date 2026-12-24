@@ -22,7 +22,8 @@ for one in "$@"; do
   fi
   echo "::group::$id"
   began=$SECONDS
-  cc-bench --lab "$lab" run "$id" ${only[@]+"${only[@]}"} 2>&1 | tee "$out/$id.log" | tail -n 400
+  # Whoever looks for what went wrong there has only what this leaves, and nobody real said anything in it.
+  cc-bench --lab "$lab" run "$id" --keep-conversation ${only[@]+"${only[@]}"} 2>&1 | tee "$out/$id.log" | tail -n 400
   code=${PIPESTATUS[0]}
   echo "::endgroup::"
   echo "$id ended with $code after $((SECONDS - began)) s"

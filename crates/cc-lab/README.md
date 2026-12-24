@@ -58,6 +58,26 @@ It does not protect from somebody who wants to lie:
 - The runs are files too. Somebody can make them up, and choose which ones to keep before they write them down.
 - A program can make a terminal. We ask for one, and refuse if Claude Code says that it started us, and an agent that wants to deceive gets around both. Give it no permission to run `cc-lab approve`.
 
+## Incidents
+
+```sh
+cc-lab incident add --from "2026-12-24 10:00" --to "2026-12-24 11:30" "many answers said that it was overloaded"
+cc-lab incident add --from 2026-12-24T18:00:00Z --to now --about network "the cable was out"
+cc-lab incident list
+```
+
+When something was wrong that no arm has to do with: the `service`, the `network` or the `machine`. They are in `incidents.toml` of the lab, which anybody can read and correct:
+
+```toml
+[[incident]]
+from = "2026-12-24T10:00:00Z"
+to = "2026-12-24T11:30:00Z"
+about = "service"
+what = "many answers said that it was overloaded"
+```
+
+`cc-report experiment` and `cc-report run` say which runs were in one. Nothing is left out because of that, neither there nor here: a person decides it, and says so.
+
 ## Adopting and going back
 
 ```text
