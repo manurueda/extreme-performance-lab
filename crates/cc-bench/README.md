@@ -35,3 +35,60 @@ Tasks are said by their id or their folder. Without any, all those in `fixtures/
 - The setup and the checks run without a shell, in a group of processes of their own, with our environment except for what looks like a secret or is for Claude Code. When one ends, whatever it left running is ended.
 - The hidden files are put over the copy just before the check that wants them. Whatever has the same name is replaced, a link is never followed, and what was not as in the beginning is written down.
 - A test that somebody adds next to the hidden ones stays there. So name the tests that decide, or hide the file that lists them.
+
+## Running an experiment
+
+```console
+$ cc-bench list                                      # the experiments, the suites and the tasks
+$ cc-bench plan EXP-0001 --limit-usd 40              # the order, how long and how much at most, without running anything
+$ cc-bench run EXP-0001                              # what costs nothing: programs of this machine, or our provider
+$ cc-bench run EXP-0001 --spend --limit-usd 40       # the real provider, which somebody pays
+$ cc-bench run EXP-0001 --resume                     # goes on with what is missing, in the same order
+$ cc-bench run B01 --only "zsh -f"                   # a suite, and only one arm; it takes tasks too
+```
+
+An experiment is a TOML file in `experiments/` ([its fields](../lab-core/src/experiment.rs)), and a suite is a file in `suites/` with `id`, `title` and `experiments`, a list of ids. In each block every arm runs once with every task, in an order that is drawn from the seed.
+
+Each run has a folder, `data/runs/<run>/`. `run.json` is written last, so a folder without one is of a run that nobody finished. Runs that fail, that do not end in time and that somebody stops are written down too.
+
+It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it could not begin, and 130 after Ctrl-C. It ends early if:
+
+- so many runs in a row fail for something that is not their work (`schedule.stop_after_failures`);
+- the money that was said is spent;
+- the machine is out of memory, too hot, or its disk is full.
+
+### What can run
+
+| Workload | What is measured |
+|---|---|
+| `command` | A program, from outside: `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes`, `page_faults`, and `energy_mj` on a Mac. `start_ms` is what it costs to start a program that does nothing, and `own_ms` is `wall_ms` without that |
+| `probe` | A program that prints [measures](../lab-core/src/measure.rs). The number of a run is the median of the samples. If several measures have the same metric, what tells them apart is in its name: `wall_ms{shell=zsh}` |
+| `load` | More and more copies of a program at once: `runs_per_s`, `failed_ratio`, `cpu_ratio` and the ones of `command`. It ends when two levels in a row do not get 5% more done, when they fail, or when the machine is full, and the next level is written down as stopped, with the reason. It says nothing about the agents of Claude Code |
+| `claude` | Claude Code with a task |
+
+A cold run gets caches of its own, that are empty. Nobody empties yours.
+
+### Claude Code
+
+t0 is when it gets the prompt, and t1 is when the last check has passed. Both are in `events.jsonl`, with what the stream, the telemetry and the machine say, and the numbers come from [`lab-trace`](../lab-trace).
+
+- **Set up by flags.** Model and effort are always said. Fast mode is off with its variable and with both settings, also if an arm says something else. Variables that would win over the flags are taken away, and it does not update itself.
+- **Two modes.** `headless` is `claude -p`. `interactive` is Claude Code in a terminal of ours, that answers whether the folder can be trusted and leaves when a hook says that the work is delivered. They are different variants.
+- **Permissions.** Without `permission_mode`, Claude Code asks and nobody answers, so hardly anything is allowed. An experiment should say it.
+- **When its time is over** it gets what Ctrl-C sends, then `SIGTERM`, and at last `SIGKILL`. Then whatever it had started is ended, also outside of its group, before anything is checked.
+- **What was seen against what was asked.** Another model, effort, version or speed is in the `problems` of the run, and so is any difference with the first runs that `varies` does not say. Such a run stays in the records and out of the statistics.
+- **Work goes back** only if the workload says `send_back`: Claude Code is told which checks failed, with the end of what they wrote. Those checks run in another copy, so that nothing hidden stays where it goes on.
+- **What was said before** the task goes in `session = { before = ["a.md"], then = "resume" }`, or `compact`, or `fresh`. With `facts = 20`, so many facts that nobody could guess are planted there, and `facts_right_ratio` says how many came back after the work.
+
+A real run uses the login that you have, as Claude Code finds it by itself. We never read it. A simulated run, and a cold one, have a folder of configuration of their own. In there is no login, so a cold real run needs one in a variable, such as `CLAUDE_CODE_OAUTH_TOKEN`.
+
+## What it cannot know
+
+- **What a real run costs before it runs.** So it wants a limit. Claude Code gets what is left as its own limit, and the last answers can go over it. A run that does not say what it cost counts as much as the dearest one.
+- **Whether two runs had the same instructions**, if somebody changed their own configuration meanwhile and the size and the date of its files stayed the same. It never looks inside.
+- **When the main agent delivered, if agents of the background went on.** Headless, Claude Code says it only when they have ended. Then `first_delivery_ms` is also among the metrics, as an estimate.
+- **Whoever left between two looks.** We look four times a second at what Claude Code has started. A program that left its group and its parent sooner than that is not ended.
+- **What a clever cheat did around the hidden files.** They are replaced, and what is next to them is not. What decides how tests run, such as their configuration, should be hidden too.
+- **If this program itself is ended with `SIGKILL`**, a Mac leaves what it had started running. Linux does not.
+
+The streams that are kept in the folder of a run have the whole conversation. They stay in `data/`, which is never in Git, for as long as `lab.toml` says.

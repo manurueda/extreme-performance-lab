@@ -137,6 +137,17 @@ pub fn put(root: &Path, path: &Path, bytes: &[u8], mode: u32) -> Result<()> {
         .with_context(|| format!("{} cannot be written", target.display()))
 }
 
+/// Whether something is there, and no link on the way to it goes somewhere else.
+pub fn is_really_inside(root: &Path, path: &Path) -> bool {
+    let mut folder = root.to_owned();
+    let mut parents = path.parent().unwrap_or(Path::new("")).components();
+    let real = parents.all(|part| {
+        folder.push(part);
+        fs::symlink_metadata(&folder).is_ok_and(|is| is.is_dir())
+    });
+    real && inside(path) && fs::symlink_metadata(root.join(path)).is_ok()
+}
+
 /// Takes away whatever is there. A link goes, and what it points to stays. Nothing there is fine.
 pub fn remove(path: &Path) -> Result<()> {
     let Ok(is) = fs::symlink_metadata(path) else { return Ok(()) };

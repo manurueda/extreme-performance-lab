@@ -1,0 +1,224 @@
+//! `cc-bench plan` and `run`, with programs that are not Claude Code.
+
+mod common;
+
+use common::Lab;
+use lab_core::run::Outcome;
+use std::fs;
+use std::path::Path;
+
+const HEAD: &str = r#"
+title = "A shell that waits and one that does not"
+line = "terminal"
+hypothesis = "whoever does not wait ends before"
+impact = "low"
+owner = "ada"
+rollback = "nothing to undo"
+"#;
+
+fn experiment(lab: &Lab, id: &str, rest: &str) {
+    lab.write(&format!("experiments/{id}.toml"), &format!("id = \"{id}\"{HEAD}{rest}"));
+}
+
+const TWO_ARMS: &str = r#"
+[workload]
+kind = "command"
+prepare = ["sh", "-c", "echo prepared"]
+command = ["sh", "-c", "{script}"]
+[metrics]
+primary = "wall_ms"
+[schedule]
+blocks = 3
+warmup = 1
+timeout_s = 30
+[[arm]]
+name = "waits"
+role = "baseline"
+vars = { script = "echo $WHO; sleep 0.05" }
+env = { WHO = "me" }
+[[arm]]
+name = "does not"
+vars = { script = "exit 0" }
+"#;
+
+#[test]
+fn each_arm_runs_once_in_each_block_and_everything_is_written_down() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let (code, plan, _) = lab.bench(&["plan", "EXP-0001"]);
+    assert_eq!(code, Some(0));
+    assert!(plan.contains("8 runs") && plan.contains("nobody pays") && plan.contains("3 blocks"), "{plan}");
+    let (code, plan, _) = lab.bench(&["--json", "plan", "EXP-0001"]);
+    let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+    assert_eq!((code, plan["runs"].as_u64(), plan["longest_s"].as_f64()), (Some(0), Some(8), Some(240.0)));
+
+    let (code, said, _) = lab.bench(&["run", "EXP-0001"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("6 runs, 6 accepted"), "{said}");
+    let records = lab.records();
+    let order: Vec<_> = plan["order"].as_array().unwrap().iter().filter(|line| line["warmup"] == false).collect();
+    assert_eq!(records.len(), 6);
+    for (record, line) in records.iter().zip(order) {
+        assert_eq!(
+            (Some(record.arm.as_str()), Some(u64::from(record.order))),
+            (line["arm"].as_str(), line["order"].as_u64())
+        );
+        assert_eq!(record.outcome, Outcome::Accepted);
+        assert_eq!(record.problems, Vec::<String>::new());
+        let ms = |name: &str| *record.metrics[name].measured().unwrap();
+        assert!(ms("own_ms") < ms("wall_ms") && ms("max_rss_bytes") > 0.0);
+        assert_eq!(record.arm == "waits", ms("wall_ms") > 50.0, "{} took {}", record.arm, ms("wall_ms"));
+        assert_eq!(record.environment.site.as_deref(), Some("here"));
+        let folder = lab.folder_of(record);
+        assert_eq!(fs::read_to_string(folder.join("prepare.txt")).unwrap(), "prepared\n");
+        assert_eq!(
+            fs::read_to_string(folder.join("stdout.txt")).unwrap(),
+            if record.arm == "waits" { "me\n" } else { "" }
+        );
+        for (file, hash) in &record.files {
+            assert_eq!(lab_core::private::sha256(&fs::read(folder.join(file)).unwrap()), *hash, "{file}");
+        }
+        for file in ["events.jsonl", "measures.jsonl", "experiment.json", "stdout.txt"] {
+            assert!(record.files.contains_key(file), "{file}");
+        }
+    }
+}
+
+#[test]
+fn it_goes_on_where_it_was_and_not_with_another_experiment() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    assert_eq!(lab.bench(&["run", "EXP-0001", "--only", "waits"]).0, Some(0));
+    assert_eq!(lab.records().len(), 3);
+    let (code, _, why) = lab.bench(&["run", "EXP-0001"]);
+    assert_eq!(code, Some(2));
+    assert!(why.contains("has 3 runs already"), "{why}");
+    let (code, said, _) = lab.bench(&["run", "EXP-0001", "--resume"]);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("3 runs, 3 accepted, and 3 that were there"), "{said}");
+    assert_eq!(lab.records().iter().map(|record| record.order).collect::<Vec<_>>(), [2, 3, 4, 5, 6, 7]);
+    // More blocks are the same experiment, and another command is not.
+    experiment(&lab, "EXP-0001", &TWO_ARMS.replace("blocks = 3", "blocks = 4"));
+    assert_eq!(lab.bench(&["run", "EXP-0001", "--resume"]).0, Some(0));
+    assert_eq!(lab.records().len(), 8);
+    assert!(lab.bench(&["run", "EXP-0001", "--resume"]).1.contains("0 runs"));
+    experiment(&lab, "EXP-0001", &TWO_ARMS.replace("sleep 0.05", "sleep 0.06"));
+    let (code, _, why) = lab.bench(&["run", "EXP-0001", "--resume"]);
+    assert_eq!(code, Some(2));
+    assert!(why.contains("has changed since"), "{why}");
+    assert_eq!(lab.bench(&["run", "EXP-0001", "--only", "nobody"]).0, Some(2));
+}
+
+#[test]
+fn whoever_fails_is_written_down_and_what_never_starts_ends_it() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0002", &TWO_ARMS.replace("exit 0", "exit 7").replace("warmup = 1", "warmup = 0"));
+    // An arm whose work is wrong does not stop anybody.
+    assert_eq!(lab.bench(&["run", "EXP-0002"]).0, Some(0));
+    let records = lab.records();
+    let failed: Vec<_> = records.iter().filter(|record| record.arm == "does not").collect();
+    assert_eq!((records.len(), failed.len()), (6, 3));
+    assert!(failed.iter().all(|record| record.outcome == Outcome::Rejected { failed: vec!["ended with 7".into()] }));
+    assert!(failed.iter().all(|record| !record.metrics.contains_key("wall_ms")));
+
+    let lab = Lab::new();
+    let gone = TWO_ARMS.replace(r#"command = ["sh", "#, r#"command = ["no-such-program", "#).replace("warmup = 1", "");
+    experiment(&lab, "EXP-0003", &gone);
+    let (code, said, _) = lab.bench(&["run", "EXP-0003"]);
+    assert_eq!(code, Some(1));
+    assert!(said.contains("3 runs in a row failed"), "{said}");
+    assert_eq!(lab.records().len(), 3);
+}
+
+#[test]
+fn a_probe_says_its_own_numbers() {
+    let lab = Lab::new();
+    let line = r#"{"v":1,"probe":"net.tls","metrics":{"tls_ms":{"unit":"ms","samples":[NUMBER,9,1]}}}"#;
+    lab.write("probe.sh", &format!("echo '{}' | sed s/NUMBER/$1/\n", line));
+    experiment(
+        &lab,
+        "EXP-0004",
+        r#"
+        workload = { kind = "probe", command = ["sh", "probe.sh", "{number}"] }
+        metrics = { primary = "tls_ms" }
+        schedule = { blocks = 1 }
+        [[arm]]
+        name = "a"
+        role = "baseline"
+        vars = { number = "3" }
+        [[arm]]
+        name = "b"
+        vars = { number = "5" }
+        "#,
+    );
+    assert_eq!(lab.bench(&["run", "EXP-0004"]).0, Some(0));
+    let mut said: Vec<_> =
+        lab.records().iter().map(|one| (one.arm.clone(), *one.metrics["tls_ms"].measured().unwrap())).collect();
+    said.sort_by(|one, other| one.0.cmp(&other.0));
+    assert_eq!(said, [("a".to_owned(), 3.0), ("b".to_owned(), 5.0)]);
+    let measures = fs::read_to_string(lab.folder_of(&lab.records()[0]).join("measures.jsonl")).unwrap();
+    assert_eq!(measures.lines().count(), 1);
+}
+
+#[test]
+fn load_grows_until_programs_fail() {
+    let lab = Lab::new();
+    // With more than two at once somebody is there already, and then it fails. A folder is made by one of them only.
+    lab.write(
+        "few.sh",
+        "for seat in 1 2; do if mkdir seat-$seat 2>/dev/null; then sleep 0.2; rmdir seat-$seat; exit 0; fi; done; sleep 0.05; exit 1\n",
+    );
+    experiment(
+        &lab,
+        "EXP-0005",
+        r#"
+        workload = { kind = "load", command = ["{shell}", "few.sh"], copies = [8, 1, 16, 32] }
+        metrics = { primary = "runs_per_s" }
+        schedule = { blocks = 1, stop_after_failures = 2, timeout_s = 20 }
+        [[arm]]
+        name = "a"
+        role = "baseline"
+        vars = { shell = "sh" }
+        [[arm]]
+        name = "b"
+        vars = { shell = "sh" }
+        "#,
+    );
+    assert_eq!(lab.bench(&["run", "EXP-0005", "--only", "a"]).0, Some(0));
+    let records = lab.records();
+    let ends: Vec<_> = records.iter().map(|record| (record.copies, record.outcome.word())).collect();
+    assert_eq!(ends, [(1, "accepted"), (8, "rejected"), (16, "rejected"), (32, "stopped")]);
+    assert!(matches!(&records[3].outcome, Outcome::Stopped { why } if why.contains("2 levels in a row failed")));
+    // The end of a climb is an answer, and nobody climbs again.
+    assert!(lab.bench(&["run", "EXP-0005", "--only", "a", "--resume"]).1.contains("0 runs"));
+}
+
+#[test]
+fn suites_and_what_there_is() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0001", &TWO_ARMS.replace("blocks = 3", "blocks = 1"));
+    experiment(&lab, "EXP-0002", &TWO_ARMS.replace("blocks = 3", "blocks = 1"));
+    lab.write("suites/b01.toml", "id = \"B01\"\ntitle = \"Starts\"\nexperiments = [\"EXP-0002\", \"EXP-0001\"]\n");
+    lab.write("experiments/scenario.toml", "seed = 1\n");
+    lab.write("experiments/EXP-0009.toml", "id = 3\n");
+    assert_eq!(lab.bench(&["run", "B01"]).0, Some(0));
+    assert_eq!(lab.records().len(), 4);
+    let (code, all, _) = lab.bench(&["list"]);
+    assert_eq!(code, Some(0));
+    assert!(all.contains("[2 runs]") && all.contains("B01") && all.contains("EXP-0009.toml"), "{all}");
+    assert!(!all.contains("scenario"), "{all}");
+    assert_eq!(lab.bench(&["run", "B02"]).0, Some(2));
+}
+
+#[test]
+fn two_at_once_would_measure_each_other() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    fs::create_dir_all(lab.path().join("data")).unwrap();
+    let file = fs::File::create(lab.path().join("data/bench.lock")).unwrap();
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    let (code, _, why) = lab.bench(&["run", "EXP-0001"]);
+    assert_eq!(code, Some(2));
+    assert!(why.contains("another experiment is running"), "{why}");
+    assert!(!Path::new(&lab.path().join("data/runs")).exists());
+}

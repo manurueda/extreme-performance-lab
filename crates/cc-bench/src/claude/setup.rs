@@ -1,0 +1,399 @@
+//! How Claude Code is set up for a run: its arguments, its variables and its folder of configuration.
+//!
+//! What an experiment does not say is as it is for whoever measures, apart from what would make two runs different: the
+//! model and the effort are always said, fast mode is off in every way that is documented, and nothing updates itself.
+
+use crate::command::caches;
+use crate::copy::is_ours;
+use anyhow::{Context, Result, bail};
+use lab_core::environment::ClaudeSetup;
+use lab_core::experiment::{Arm, Claude, Mode};
+use lab_core::private::{Sealer, names_a_secret};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+/// What Claude Code does with what needs a permission, if the experiment does not say it: it asks, and here nobody
+/// answers.
+pub const PERMISSION_MODE: &str = "default";
+
+/// Variables that would win over what the experiment says, or that tell Claude Code that it runs inside of itself.
+const NOT_OURS: [&str; 13] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_PROJECT_DIR",
+    "CLAUDE_JOB_DIR",
+    "CLAUDE_CODE_EFFORT_LEVEL",
+    "CLAUDE_CODE_EXTRA_BODY",
+    "CLAUDE_CODE_SIMPLE",
+    "CLAUDE_CODE_SAFE_MODE",
+    "ANTHROPIC_MODEL",
+    "ANTHROPIC_DEFAULT_MODEL",
+    "TRACEPARENT",
+];
+/// The variables with a login. We only look whether one is there, and Claude Code reads it by itself.
+const LOGINS: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+
+/// Claude Code, as it is set up for one run.
+#[derive(Debug)]
+pub struct Setup {
+    /// What the experiment says.
+    pub claude: Claude,
+    /// The program.
+    pub program: PathBuf,
+    /// Its arguments, without what is of one turn.
+    pub arguments: Vec<OsString>,
+    /// Variables that it gets, or that it does not.
+    pub variables: Vec<(OsString, Option<OsString>)>,
+    /// The session, if it has to be there later.
+    pub session: Option<String>,
+}
+
+/// What is of one run and not of its arm.
+#[derive(Debug)]
+pub struct Own<'a> {
+    /// The working directory.
+    pub work: &'a Path,
+    /// Where a folder of configuration and caches of its own go, if it needs them.
+    pub next_to_it: &'a Path,
+    /// Whether the caches have to be empty.
+    pub cold: bool,
+    /// The address of our provider. Nothing: the real one.
+    pub provider: Option<&'a str>,
+    /// How much it may spend.
+    pub budget_usd: Option<f64>,
+    /// Whether somebody will go on with its session.
+    pub goes_on: bool,
+}
+
+/// Where the program is.
+pub fn program(claude: &Claude) -> Result<PathBuf> {
+    let said = claude.program.clone().unwrap_or_else(|| "claude".into());
+    cc_profiler::setup::find(said.as_os_str())
+        .with_context(|| format!("there is no `{}` here, so nobody can run it", said.display()))
+}
+
+/// Why a run cannot begin with this setup, that somebody can know before.
+pub fn problem(claude: &Claude, cold: bool) -> Option<String> {
+    let has_login = LOGINS.iter().any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
+    (claude.simulate.is_none() && cold && !has_login).then(|| {
+        "a cold run has a folder of configuration of its own, and there is no login in there. Give Claude Code one with \
+         a variable, such as CLAUDE_CODE_OAUTH_TOKEN from `claude setup-token`"
+            .to_owned()
+    })
+}
+
+impl Setup {
+    /// The setup of an arm for one run.
+    pub fn new(claude: &Claude, arm: &Arm, own: &Own<'_>) -> Result<Self> {
+        let program = program(claude)?;
+        let mode = claude.mode.unwrap_or_default();
+        let mut arguments: Vec<OsString> = Vec::new();
+        let mut say = |words: &[&str]| arguments.extend(words.iter().map(OsString::from));
+        if mode == Mode::Headless {
+            say(&["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"]);
+            say(&["--permission-prompts", "none"]);
+        }
+        let (Some(model), Some(effort)) = (&claude.model, &claude.effort) else {
+            bail!("nobody says which model and which effort");
+        };
+        say(&["--model", model, "--effort", effort]);
+        say(&["--permission-mode", claude.permission_mode.as_deref().unwrap_or(PERMISSION_MODE)]);
+        if let Some(sources) = &claude.setting_sources {
+            say(&["--setting-sources", &sources.join(",")]);
+        }
+        if let Some(text) = &claude.append_system_prompt {
+            say(&["--append-system-prompt", text]);
+        }
+        if let Some(file) = &claude.mcp_config {
+            say(&["--strict-mcp-config", "--mcp-config", file.to_str().context("the path of a file is not text")?]);
+        }
+        if let Some(tools) = &claude.tools {
+            say(&["--tools", &tools.join(",")]);
+        }
+        if let Some(budget) = own.budget_usd.filter(|_| mode == Mode::Headless) {
+            say(&["--max-budget-usd", &format!("{budget:.4}")]);
+        }
+        let session = own.goes_on.then(fresh_uuid).transpose()?;
+        if session.is_none() && mode == Mode::Headless {
+            say(&["--no-session-persistence"]);
+        }
+        arguments.extend(claude.arguments.iter().map(OsString::from));
+
+        let mut variables: Vec<(OsString, Option<OsString>)> = Vec::new();
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
+            // Whoever talks with our provider has no need for any secret, and none should get there.
+            let private = own.provider.is_some()
+                && (text.starts_with("ANTHROPIC_") || text.starts_with("CLAUDE_") || names_a_secret(&text));
+            if is_ours(&text) || NOT_OURS.contains(&text.as_ref()) || private {
+                variables.push((name.clone(), None));
+            }
+        }
+        let mut give = |name: &str, value: &dyn AsRef<std::ffi::OsStr>| {
+            variables.push((name.into(), Some(value.as_ref().to_owned())));
+        };
+        if own.cold {
+            for (name, folder) in caches(&own.next_to_it.join("caches")) {
+                give(name, &folder);
+            }
+        }
+        if own.provider.is_some() || own.cold {
+            let folder = own.next_to_it.join("configuration");
+            new_configuration(&folder, own)?;
+            give("CLAUDE_CONFIG_DIR", &folder);
+        }
+        if let Some(provider) = own.provider {
+            give("ANTHROPIC_BASE_URL", &provider);
+            give("ANTHROPIC_API_KEY", &cc_sim::key::DUMMY);
+            give("CLAUDE_CODE_GATEWAY_HINT_HEADERS", &"1");
+            give("DISABLE_ERROR_REPORTING", &"1");
+            give("CLAUDE_CODE_DISABLE_FEATURE_FLAGS", &"1");
+        }
+        if session.is_none() {
+            give("CLAUDE_CODE_SKIP_PROMPT_HISTORY", &"1");
+        }
+        for (name, value) in &arm.env {
+            give(name, value);
+        }
+        // After what the arm says: nobody turns these around.
+        give("CLAUDE_CODE_DISABLE_FAST_MODE", &"1");
+        give("DISABLE_AUTOUPDATER", &"1");
+        Ok(Self { claude: claude.clone(), program, arguments, variables, session })
+    }
+
+    /// The arguments of one turn. `first` is whether the session begins with it, and `hooks` is more settings.
+    pub fn turn(&self, first: bool, more: Option<&Value>) -> Vec<OsString> {
+        let mut arguments = self.arguments.clone();
+        arguments.extend(["--settings".into(), settings(&self.claude, more).to_string().into()]);
+        if let Some(session) = &self.session {
+            arguments.extend([if first { "--session-id" } else { "--resume" }.into(), session.into()]);
+        }
+        arguments
+    }
+
+    /// The same setup with another session, that nobody has begun.
+    pub fn with_new_session(&mut self) -> Result<()> {
+        self.session = Some(fresh_uuid()?);
+        Ok(())
+    }
+}
+
+/// The settings of the experiment, those of ours, and fast mode off in both ways that settings have.
+fn settings(claude: &Claude, more: Option<&Value>) -> Value {
+    let mut all = claude.settings.clone().unwrap_or_else(|| json!({}));
+    if let Some(more) = more {
+        merge(&mut all, more);
+    }
+    merge(&mut all, &json!({ "fastMode": false, "fastModePerSessionOptIn": true }));
+    all
+}
+
+/// Puts one value into another as Claude Code does with its files: objects field by field, lists one after another.
+fn merge(into: &mut Value, from: &Value) {
+    match (into, from) {
+        (Value::Object(into), Value::Object(from)) => {
+            for (name, value) in from {
+                merge(into.entry(name.clone()).or_insert(Value::Null), value);
+            }
+        }
+        (Value::Array(into), Value::Array(from)) => into.extend(from.iter().cloned()),
+        (into, from) => *into = from.clone(),
+    }
+}
+
+/// A folder of configuration that is as after the first time that somebody used Claude Code: it asks nothing about
+/// colours, about this folder or about the key of our provider.
+fn new_configuration(folder: &Path, own: &Own<'_>) -> Result<()> {
+    std::fs::create_dir_all(folder).with_context(|| format!("{} cannot be made", folder.display()))?;
+    let mut state = json!({
+        "hasCompletedOnboarding": true,
+        "theme": "dark",
+        "projects": { own.work.to_string_lossy().as_ref(): { "hasTrustDialogAccepted": true } },
+    });
+    if own.provider.is_some() {
+        state["customApiKeyResponses"] = json!({ "approved": [cc_sim::key::DUMMY], "rejected": [] });
+    }
+    lab_core::jsonl::replace(&folder.join(".claude.json"), state.to_string().as_bytes())?;
+    let settings = json!({ "skipDangerousModePermissionPrompt": true });
+    lab_core::jsonl::replace(&folder.join("settings.json"), settings.to_string().as_bytes())?;
+    Ok(())
+}
+
+/// What is written down of the setup. What it says and what is in its files goes as a fingerprint, which is the same in
+/// every run of an arm and does not know where anything is. Of what the user has in their own folder we only look at
+/// sizes and dates, and never inside.
+pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Sealer) -> Result<ClaudeSetup> {
+    let inside = |file: &PathBuf| -> Result<String> {
+        let bytes = std::fs::read(file).with_context(|| format!("{} cannot be read", file.display()))?;
+        Ok(lab_core::private::sha256(&bytes))
+    };
+    let each = |files: &[PathBuf]| files.iter().map(&inside).collect::<Result<Vec<_>>>();
+    let mut session = claude.session.clone();
+    let before = session.as_mut().map(|session| std::mem::take(&mut session.before)).unwrap_or_default();
+    let files: BTreeMap<&String, String> =
+        claude.files.iter().map(|(name, file)| Ok((name, inside(file)?))).collect::<Result<_>>()?;
+    let mut all: BTreeMap<String, String> = BTreeMap::new();
+    // What has a field of its own in the record, and what is a path, is not in here.
+    let without = Claude {
+        program: None,
+        model: None,
+        effort: None,
+        mode: None,
+        permission_mode: None,
+        files: BTreeMap::new(),
+        mcp_config: None,
+        simulate: None,
+        session,
+        ..claude.clone()
+    };
+    all.insert("setup".into(), serde_json::to_string(&without)?);
+    all.insert("env".into(), serde_json::to_string(&arm.env)?);
+    all.insert("files".into(), serde_json::to_string(&files)?);
+    all.insert("servers".into(), serde_json::to_string(&claude.mcp_config.as_ref().map(&inside).transpose()?)?);
+    all.insert("scenario".into(), serde_json::to_string(&claude.simulate.as_ref().map(&inside).transpose()?)?);
+    all.insert("before".into(), serde_json::to_string(&each(&before)?)?);
+    let reads_user =
+        claude.setting_sources.as_ref().is_none_or(|sources| sources.iter().any(|source| source == "user"));
+    if reads_user && claude.simulate.is_none() {
+        let home = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
+        let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude")));
+        for name in
+            ["settings.json", "CLAUDE.md", "agents", "skills", "commands", "rules", "plugins/installed_plugins.json"]
+        {
+            let Some(is) = home.as_ref().and_then(|home| std::fs::metadata(home.join(name)).ok()) else { continue };
+            // Claude Code can write its list of plugins again by itself, so there only the size says something.
+            let day = is.modified().ok().filter(|_| !name.starts_with("plugins/"));
+            all.insert(name.to_owned(), format!("{} {day:?}", is.len()));
+        }
+    }
+    let mode = match claude.mode.unwrap_or_default() {
+        Mode::Headless => "headless",
+        Mode::Interactive => "interactive",
+    };
+    Ok(ClaudeSetup {
+        version,
+        model: claude.model.clone(),
+        effort: claude.effort.clone(),
+        mode: Some(mode.to_owned()),
+        permission_mode: Some(claude.permission_mode.clone().unwrap_or_else(|| PERMISSION_MODE.to_owned())),
+        configuration: Some(sealer.fingerprint(serde_json::to_string(&all)?.as_bytes())),
+    })
+}
+
+/// A name for a session, as Claude Code wants it: a random UUID.
+fn fresh_uuid() -> Result<String> {
+    let mut random = [0_u8; 16];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut random)?;
+    random[6] = random[6] & 0x0f | 0x40;
+    random[8] = random[8] & 0x3f | 0x80;
+    let text = lab_core::private::hex(&random);
+    Ok([&text[..8], &text[8..12], &text[12..16], &text[16..20], &text[20..]].join("-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn claude(text: &str) -> Claude {
+        let common = "program = \"/bin/sh\"\nmodel = \"claude-opus-5-6\"\neffort = \"high\"\n";
+        toml::from_str(&format!("{common}{text}")).unwrap()
+    }
+
+    fn own<'a>(folder: &'a Path, provider: Option<&'a str>) -> Own<'a> {
+        Own { work: folder, next_to_it: folder, cold: false, provider, budget_usd: None, goes_on: false }
+    }
+
+    fn words(setup: &Setup) -> Vec<String> {
+        setup.turn(true, None).into_iter().map(|word| word.into_string().unwrap()).collect()
+    }
+
+    fn value(setup: &Setup, name: &str) -> Option<String> {
+        let last = setup.variables.iter().rev().find(|(one, _)| one == name)?;
+        last.1.as_ref().map(|value| value.to_string_lossy().into_owned())
+    }
+
+    #[test]
+    fn fast_mode_is_off_whatever_somebody_says() {
+        let folder = tempfile::tempdir().unwrap();
+        let arm = Arm { env: [("CLAUDE_CODE_DISABLE_FAST_MODE".into(), "".into())].into(), ..Arm::default() };
+        let asked = claude("settings = { fastMode = true, env = { A = \"1\" }, hooks = { Stop = [1] } }");
+        let setup = Setup::new(&asked, &arm, &own(folder.path(), None)).unwrap();
+        assert_eq!(value(&setup, "CLAUDE_CODE_DISABLE_FAST_MODE").as_deref(), Some("1"));
+        let more = json!({ "hooks": { "Stop": [2] } });
+        let arguments = setup.turn(true, Some(&more));
+        let at = arguments.iter().position(|word| word == "--settings").unwrap();
+        let settings: Value = serde_json::from_str(arguments[at + 1].to_str().unwrap()).unwrap();
+        assert_eq!(settings["fastMode"], false);
+        assert_eq!(settings["fastModePerSessionOptIn"], true);
+        assert_eq!(settings["env"]["A"], "1");
+        assert_eq!(settings["hooks"]["Stop"], json!([1, 2]));
+    }
+
+    #[test]
+    fn what_an_arm_says_becomes_flags() {
+        let folder = tempfile::tempdir().unwrap();
+        let text = "tools = [\"Bash\", \"Edit\"]\nsetting_sources = []\npermission_mode = \"acceptEdits\"\n";
+        let mut own = own(folder.path(), None);
+        own.budget_usd = Some(1.5);
+        let words = words(&Setup::new(&claude(text), &Arm::default(), &own).unwrap());
+        let after = |flag: &str| words[words.iter().position(|word| word == flag).unwrap() + 1].as_str();
+        assert_eq!(after("--model"), "claude-opus-5-6");
+        assert_eq!(after("--effort"), "high");
+        assert_eq!(after("--tools"), "Bash,Edit");
+        assert_eq!(after("--setting-sources"), "");
+        assert_eq!(after("--permission-mode"), "acceptEdits");
+        assert_eq!(after("--max-budget-usd"), "1.5000");
+        assert!(words.contains(&"--no-session-persistence".to_owned()));
+        let more = Own { goes_on: true, ..own };
+        let setup = Setup::new(&claude(text), &Arm::default(), &more).unwrap();
+        let session = setup.session.clone().unwrap();
+        assert_eq!((session.len(), &session[14..15]), (36, "4"));
+        assert!(setup.turn(true, None).ends_with(&["--session-id".into(), session.clone().into()]));
+        assert!(setup.turn(false, None).ends_with(&["--resume".into(), session.into()]));
+    }
+
+    #[test]
+    fn a_simulated_run_has_a_folder_of_its_own_and_a_key_that_is_none() {
+        let folder = tempfile::tempdir().unwrap();
+        let setup = Setup::new(&claude(""), &Arm::default(), &own(folder.path(), Some("http://127.0.0.1:1"))).unwrap();
+        assert_eq!(value(&setup, "ANTHROPIC_API_KEY").as_deref(), Some(cc_sim::key::DUMMY));
+        assert_eq!(value(&setup, "ANTHROPIC_BASE_URL").as_deref(), Some("http://127.0.0.1:1"));
+        let configuration = PathBuf::from(value(&setup, "CLAUDE_CONFIG_DIR").unwrap());
+        assert!(configuration.starts_with(folder.path()));
+        let state: Value = serde_json::from_slice(&std::fs::read(configuration.join(".claude.json")).unwrap()).unwrap();
+        let project = &state["projects"][folder.path().to_str().unwrap()];
+        assert_eq!(project["hasTrustDialogAccepted"], true);
+        // The real one uses the login that whoever measures has, where they have it.
+        let real = Setup::new(&claude(""), &Arm::default(), &own(folder.path(), None)).unwrap();
+        assert!(!real.variables.iter().any(|(name, value)| name == "CLAUDE_CONFIG_DIR" && value.is_some()));
+        assert!(!real.variables.iter().any(|(name, _)| name == "ANTHROPIC_API_KEY"));
+    }
+
+    #[test]
+    fn another_text_is_another_configuration() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a.md");
+        let sealer = Sealer::new([1; 32]);
+        let print = |text: &str, claude: &Claude| {
+            std::fs::write(&file, text).unwrap();
+            describe(claude, &Arm::default(), None, &sealer).unwrap().configuration
+        };
+        let one =
+            Claude { files: [("CLAUDE.md".to_owned(), file.clone())].into(), ..claude("simulate = \"/dev/null\"") };
+        assert_eq!(print("a", &one), print("a", &one));
+        assert_ne!(print("a", &one), print("b", &one));
+        assert_ne!(print("a", &one), print("a", &Claude { tools: Some(vec![]), ..one.clone() }));
+        // Another lab with the same is the same.
+        let other = folder.path().join("b.md");
+        std::fs::write(&other, "a").unwrap();
+        let moved = Claude { files: [("CLAUDE.md".to_owned(), other)].into(), ..one.clone() };
+        assert_eq!(print("a", &one), print("a", &moved));
+        // The model is said by itself.
+        assert_eq!(print("a", &one), print("a", &Claude { model: Some("claude-x-1".into()), ..one.clone() }));
+    }
+}

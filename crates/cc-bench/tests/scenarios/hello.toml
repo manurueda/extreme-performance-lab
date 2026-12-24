@@ -1,0 +1,38 @@
+# Launches two agents and writes the file that the task wants, with the word that is in WORD.txt: each arm brings its own,
+# so one of them is right and the other one is not.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "launch two agents"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [
+  { tool = "Agent", input = { description = "Look at one", prompt = "PART-ONE", subagent_type = "general-purpose" } },
+  { tool = "Agent", input = { description = "Look at two", prompt = "PART-TWO", subagent_type = "general-purpose" } },
+]
+usage = { input = 100, cache_write = 5000 }
+
+[[rule]]
+name = "an agent answers"
+expected = true
+when = { agent = "sub" }
+answer = [{ tokens = 40 }]
+usage = { input = 30, cache_write = 2000 }
+
+[[rule]]
+name = "write the file"
+expected = true
+when = { agent = "main", turn = 2 }
+answer = [{ tool = "Bash", input = { command = "cat WORD.txt > hello.txt", description = "Write the file" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", turn_from = 3 }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }

@@ -168,7 +168,7 @@ impl Make<'_> {
             owner: self.wanted.owner.clone(),
             risks: Vec::new(),
             rollback: "nothing to undo until it is adopted: the variants only exist inside of each run".to_owned(),
-            workload: Workload::Claude { tasks: self.wanted.tasks.clone(), claude, copies: vec![1] },
+            workload: Workload::Claude { tasks: self.wanted.tasks.clone(), claude, copies: vec![1], send_back: 0 },
             metrics: Metrics {
                 primary: "tvc_ms".to_owned(),
                 secondary: ["success_rate", "ttft_ms_p50", "input_tokens", "cache_read_tokens", "cost_usd"]

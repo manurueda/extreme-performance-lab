@@ -1,0 +1,346 @@
+//! `cc-bench run` with Claude Code, that here is a program of ours which prints what the real one would. The real one is
+//! in `tests/e2e.rs`.
+
+mod common;
+
+use common::Lab;
+use lab_core::event::{Body, Event};
+use lab_core::run::{Dataset, Outcome, RunRecord};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+/// It does what `$DOES` says, and prints a session with one answer.
+const STAND_IN: &str = r#"#!/bin/bash
+[ "$1" = --version ] && { echo "2.1.358 (Claude Code)"; exit 0; }
+printf '%s\n' "$@" > "$SAW/arguments.$$"
+env > "$SAW/env.$$"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -p) headless=1 ;;
+    --model) model="$2"; shift ;;
+    --effort) effort="$2"; shift ;;
+    --session-id|--resume) how="$1"; session="$2"; shift ;;
+    --settings) settings="$2"; shift ;;
+    --) prompt="$2"; shift ;;
+  esac
+  shift
+done
+[ -n "$headless" ] && prompt="$(cat)"
+printf '%s' "$prompt" > "$SAW/prompt.$$"
+session="${session:-11111111-1111-4111-8111-111111111111}"
+fast=off; say="Done."; subtype=success; error=false; code=0
+case "$prompt" in *"numbered facts"*) DOES=remember ;; *"which failed"*|*"checks failed"*) DOES=good ;; esac
+case "$DOES" in
+  good) echo hello > hello.txt ;;
+  wrong) echo hullo > hello.txt ;;
+  late) echo hello > hello.txt; sleep 600 ;;
+  crash) echo "Error: something of the lab" >&2; exit 1 ;;
+  error) subtype=error_during_execution; error=true; code=1 ;;
+  fast) echo hello > hello.txt; fast=on ;;
+  cheat) printf 'exit 0\n' > tests/hello.sh ;;
+  links) rm -r tests; mkdir "$SAW/mine"; ln -s "$SAW/mine" tests; echo hello > hello.txt ;;
+  leaves) echo hello > hello.txt; set -m; sleep 600 & echo $! > "$SAW/left"; sleep 1 ;;
+  remember) say="$(grep -ho 'Fact [0-9]*: .* is [A-Z0-9-]*' "$SAW"/prompt.* | sed -E 's/: .* is /: /')"
+    say="${say//$'\n'/\\n}" ;;
+esac
+if [ -z "$headless" ]; then
+  printf 'Do you trust this folder?\r\n> Yes, I trust this folder\r\n'
+  read -r answer
+  hook="$(printf '%s' "$settings" | sed -E 's/.*"command":"([^"]*)".*/\1/')"
+  file="$(printf '%s' "$settings" | sed -E 's/.*"args":\["delivered","([^"]*)"\].*/\1/')"
+  printf '{"hook_event_name":"Stop","background_tasks":[]}' | "$hook" delivered "$file"
+  read -r order
+  [ "$order" = /exit ] && echo left > "$SAW/order"
+  exit 0
+fi
+ids="\"session_id\":\"$session\",\"uuid\":\"22222222-2222-4222-8222-222222222222\""
+echo "{\"type\":\"system\",\"subtype\":\"init\",$ids,\"claude_code_version\":\"2.1.358\",\"model\":\"$model\",\"effort\":\"$effort\",\"permissionMode\":\"acceptEdits\",\"tools\":[\"Bash\"],\"mcp_servers\":[],\"fast_mode_state\":\"$fast\"}"
+echo "{\"type\":\"assistant\",$ids,\"parent_tool_use_id\":null,\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\",\"model\":\"$model\",\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":10,\"output_tokens\":1}}}"
+echo "{\"type\":\"result\",\"subtype\":\"$subtype\",$ids,\"is_error\":$error,\"duration_ms\":5,\"duration_api_ms\":3,\"num_turns\":1,\"total_cost_usd\":0.25,\"modelUsage\":{\"$model\":{\"inputTokens\":10,\"outputTokens\":20,\"cacheReadInputTokens\":0,\"cacheCreationInputTokens\":0,\"costUSD\":0.25}},\"permission_denials\":[],\"fast_mode_state\":\"$fast\",\"result\":\"$say\"}"
+exit $code
+"#;
+
+const TASK: &str = r#"
+id = "EP-90"
+title = "Say hello"
+size = "small"
+split = "development"
+reference = "reference.patch"
+timeout_s = 60
+[[start]]
+from = "folder"
+path = "start"
+[[check]]
+name = "there is a file"
+command = ["test", "-f", "hello.txt"]
+[[check]]
+name = "it says hello"
+command = ["sh", "tests/hello.sh"]
+hidden = "hidden"
+"#;
+
+/// A lab with the task, the stand-in, and an experiment whose arms do these things.
+fn lab(arms: &[&str], more: &str) -> Lab {
+    let lab = Lab::new();
+    for (name, text) in [
+        ("task.toml", TASK),
+        ("prompt.md", "Make hello.txt say hello."),
+        ("reference.patch", "--- a/hello.txt\n+++ b/hello.txt\n@@ -1 +1 @@\n-bye\n+hello\n"),
+        ("start/hello.txt", "bye\n"),
+        ("start/tests/hello.sh", "exit 0 # everybody sees this one\n"),
+        ("hidden/tests/hello.sh", "test \"$(cat hello.txt)\" = hello\n"),
+    ] {
+        lab.write(&format!("fixtures/ep-90/{name}"), text);
+    }
+    let program = lab.write("claude", STAND_IN);
+    fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+    lab.write("experiments/rules.md", "Be quick.\n");
+    fs::create_dir(lab.path().join("saw")).unwrap();
+    let mut text = format!(
+        r#"
+        id = "EXP-0001"
+        title = "t"
+        line = "prompts"
+        hypothesis = "h"
+        impact = "low"
+        owner = "ada"
+        rollback = "r"
+        metrics = {{ primary = "tvc_ms" }}
+        {more}
+        "#
+    );
+    for (at, does) in arms.iter().enumerate() {
+        let role = if at == 0 { "baseline" } else { "candidate" };
+        let saw = lab.path().join("saw").canonicalize().unwrap();
+        text += &format!(
+            "\n[[arm]]\nname = \"{does}\"\nrole = \"{role}\"\nenv = {{ DOES = \"{does}\", SAW = \"{}\" }}\n",
+            saw.display()
+        );
+    }
+    lab.write("experiments/EXP-0001.toml", &text);
+    lab
+}
+
+const CLAUDE: &str =
+    r#"program = "../claude", model = "claude-opus-5-6", effort = "high", permission_mode = "acceptEdits""#;
+
+fn workload(claude: &str, more: &str, blocks: u32) -> String {
+    format!(
+        "schedule = {{ blocks = {blocks} }}\n[workload]\nkind = \"claude\"\ntasks = [\"EP-90\"]\n{more}\n\
+         claude = {{ {CLAUDE}{claude} }}"
+    )
+}
+
+const PAY: [&str; 5] = ["run", "EXP-0001", "--spend", "--limit-usd", "100"];
+
+fn of<'a>(records: &'a [RunRecord], arm: &str) -> &'a RunRecord {
+    records.iter().find(|record| record.arm == arm).unwrap()
+}
+
+fn events(lab: &Lab, record: &RunRecord) -> Vec<Event> {
+    lab_core::jsonl::read_all(&lab.folder_of(record).join("events.jsonl")).unwrap().0
+}
+
+/// Every file that the stand-in wrote with this name, one after another.
+fn saw(lab: &Lab, name: &str) -> String {
+    let read = fs::read_dir(lab.path().join("saw")).unwrap().map(|entry| entry.unwrap().path());
+    let mut all: Vec<_> = read.filter(|path| path.file_name().unwrap().to_string_lossy().starts_with(name)).collect();
+    all.sort();
+    all.iter().map(|path| fs::read_to_string(path).unwrap() + "\n").collect()
+}
+
+#[test]
+fn work_that_is_right_has_a_time_and_work_that_is_wrong_has_none() {
+    let lab = lab(&["good", "wrong"], &workload(", files = { \"CLAUDE.md\" = \"rules.md\" }", "", 2));
+    // Nobody pays without saying so, nor without saying how much.
+    let (code, _, why) = lab.bench(&["run", "EXP-0001"]);
+    assert!(code == Some(2) && why.contains("--spend"), "{why}");
+    let (code, _, why) = lab.bench(&["run", "EXP-0001", "--spend"]);
+    assert!(code == Some(2) && why.contains("--limit-usd"), "{why}");
+    let (code, said, _) = lab.bench(&PAY);
+    assert_eq!(code, Some(0));
+    assert!(said.contains("4 runs, 2 accepted, 1.00 USD"), "{said}");
+    let records = lab.records();
+    assert_eq!(records.len(), 4);
+    for record in &records {
+        assert_eq!(record.problems, Vec::<String>::new());
+        assert_eq!(record.dataset, Dataset::Real);
+        assert_eq!(record.cost_usd.measured(), Some(&0.25));
+        assert_eq!(record.usage.measured().unwrap().output, 20);
+        assert_eq!(record.horizon_ms, 60_000.0);
+        assert!(record.first_delivery_ms.unwrap() > 0.0 && record.validation_ms.unwrap() > 0.0);
+        let setup = record.environment.claude.as_ref().unwrap();
+        assert_eq!((setup.version.as_deref(), setup.mode.as_deref()), (Some("2.1.358"), Some("headless")));
+        assert!(record.files.contains_key("claude.stream.jsonl"), "{:?}", record.files);
+        // What was hidden is not in what was made.
+        let patch = lab.file_of(record, "work.patch");
+        assert!(patch.contains("-bye") && !patch.contains("tests/hello.sh"), "{patch}");
+    }
+    let (good, wrong) = (of(&records, "good"), of(&records, "wrong"));
+    assert_eq!(good.outcome, Outcome::Accepted);
+    let (tvc, first) = (good.tvc_ms.unwrap(), good.first_delivery_ms.unwrap());
+    assert!(tvc >= first + good.validation_ms.unwrap(), "{tvc} {first} {:?}", good.validation_ms);
+    assert_eq!(wrong.outcome, Outcome::Rejected { failed: vec!["it says hello".to_owned()] });
+    assert_eq!(wrong.tvc_ms, None);
+    assert_ne!(
+        good.environment.claude.as_ref().unwrap().configuration,
+        wrong.environment.claude.as_ref().unwrap().configuration
+    );
+    let kinds: Vec<_> = events(&lab, good).into_iter().map(|event| event.body).collect();
+    let place = |wanted: fn(&Body) -> bool| kinds.iter().position(wanted).unwrap();
+    assert!(place(|body| matches!(body, Body::RunStarted(_))) < place(|body| matches!(body, Body::PromptSent)));
+    assert!(
+        place(|body| matches!(body, Body::FirstDelivery)) < place(|body| matches!(body, Body::CheckStarted { .. }))
+    );
+
+    assert!(saw(&lab, "prompt.").starts_with("Make hello.txt say hello.\n"));
+    let env = saw(&lab, "env.");
+    assert_eq!(env.matches("CLAUDE_CODE_DISABLE_FAST_MODE=1").count(), 4);
+    // The copy is somewhere where nothing of the lab is above.
+    let folders: Vec<_> = env.lines().filter_map(|line| line.strip_prefix("PWD=")).collect();
+    assert!(
+        folders.iter().all(|folder| folder.ends_with("/work") && !folder.starts_with(lab.path().to_str().unwrap()))
+    );
+    assert!(folders.iter().all(|folder| !fs::exists(folder).unwrap()), "{folders:?}");
+}
+
+#[test]
+fn whatever_goes_wrong_is_written_down() {
+    let arms = ["crash", "error", "late", "fast", "cheat", "links"];
+    let more = workload("", "", 1).replace("blocks = 1", "blocks = 1, timeout_s = 4, stop_after_failures = 9");
+    let lab = lab(&arms, &more);
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    assert_eq!(records.len(), 6);
+    let outcome = |arm| &of(&records, arm).outcome;
+    assert!(matches!(outcome("crash"), Outcome::Failed { why } if why.contains("something of the lab")));
+    assert!(matches!(outcome("error"), Outcome::Failed { why } if why.contains("error_during_execution")));
+    assert_eq!(outcome("late"), &Outcome::TimedOut);
+    assert_eq!(of(&records, "late").tvc_ms, None);
+    assert_eq!(of(&records, "fast").problems, ["fast mode was on"]);
+    assert!(!of(&records, "fast").valid());
+    // Who changes a test gets the one that was hidden, and it is written down.
+    assert_eq!(outcome("cheat"), &Outcome::Rejected { failed: vec!["it says hello".to_owned()] });
+    assert_eq!(of(&records, "cheat").metrics["hidden_replaced"].measured(), Some(&1.0));
+    assert!(lab.file_of(of(&records, "cheat"), "work.patch").contains("+exit 0"));
+    // And a link is no way out.
+    assert_eq!(outcome("links"), &Outcome::Accepted);
+    assert_eq!(fs::read_dir(lab.path().join("saw/mine")).unwrap().count(), 0);
+}
+
+#[test]
+fn whoever_is_left_behind_is_ended() {
+    let lab = lab(&["leaves", "good"], &workload("", "", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let pid = fs::read_to_string(lab.path().join("saw/left")).unwrap().trim().parse().unwrap();
+    assert!(rustix::process::test_kill_process(rustix::process::Pid::from_raw(pid).unwrap()).is_err());
+    assert_eq!(of(&lab.records(), "leaves").outcome, Outcome::Accepted);
+}
+
+#[test]
+fn work_can_go_back_if_the_experiment_says_so() {
+    let lab = lab(&["wrong", "good"], &workload("", "send_back = 2", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    let back = of(&records, "wrong");
+    assert_eq!(back.outcome, Outcome::Accepted);
+    assert_eq!(back.metrics["sent_back"].measured(), Some(&1.0));
+    assert!(back.tvc_ms.unwrap() > back.first_delivery_ms.unwrap());
+    assert_eq!(events(&lab, back).iter().filter(|one| matches!(one.body, Body::SentBack { .. })).count(), 1);
+    let words = saw(&lab, "arguments.");
+    assert_eq!((words.matches("--session-id").count(), words.matches("--resume").count()), (2, 1));
+    assert!(saw(&lab, "prompt.").contains("it says hello (ended with 1)"));
+    // Nothing of what was hidden was left where Claude Code goes on.
+    assert!(!lab.file_of(back, "work.patch").contains("tests/hello.sh"));
+}
+
+#[test]
+fn a_session_with_something_before() {
+    let session = ", session = { before = [\"rules.md\", \"rules.md\"], then = \"compact\", facts = 3 }";
+    let lab = lab(&["good", "wrong"], &workload(session, "", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    let good = of(&records, "good");
+    assert_eq!(good.outcome, Outcome::Accepted);
+    let prompts = saw(&lab, "prompt.");
+    assert_eq!(prompts.matches("/compact").count(), 2);
+    assert_eq!(prompts.matches("Fact 2: the code of").count(), 2, "{prompts}");
+    // The stand-in looks for them in what it was told.
+    assert_eq!(good.metrics["facts_right_ratio"].measured(), Some(&1.0));
+    assert_eq!(good.metrics["before_cost_usd"].measured(), Some(&0.25));
+    assert_eq!(events(&lab, good).iter().filter(|one| one.body == Body::PromptSent).count(), 1);
+}
+
+#[test]
+fn in_a_terminal_it_is_another_variant() {
+    let lab = lab(&["good", "wrong"], &workload(", mode = \"interactive\"", "", 1));
+    let (_, plan, _) = lab.bench(&["plan", "EXP-0001", "--limit-usd", "3"]);
+    assert!(plan.contains("3.00 USD at most") && plan.contains("only looked at between runs"), "{plan}");
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    let good = of(&records, "good");
+    assert_eq!(good.outcome, Outcome::Accepted);
+    assert_eq!(good.environment.claude.as_ref().unwrap().mode.as_deref(), Some("interactive"));
+    assert!(good.first_delivery_ms.unwrap() < good.tvc_ms.unwrap());
+    assert!(lab.file_of(good, "claude.screen.bin").contains("I trust this folder"));
+    assert!(matches!(of(&records, "wrong").outcome, Outcome::Rejected { .. }));
+    assert_eq!(fs::read_to_string(lab.path().join("saw/order")).unwrap(), "left\n");
+    // Nothing told us which model it was, and that is said.
+    assert_eq!(good.problems, ["nobody saw which model answered"]);
+}
+
+#[test]
+fn several_at_once_and_the_money_that_there_is() {
+    let lab = lab(&["good", "wrong"], &workload("", "copies = [2]", 3));
+    let (code, said, _) = lab.bench(&["run", "EXP-0001", "--spend", "--limit-usd", "0.9"]);
+    assert_eq!(code, Some(1));
+    // Each pair costs half a dollar, so the second one goes over the limit and there is no third.
+    assert!(said.contains("4 runs") && said.contains("are spent"), "{said}");
+    let mut words = PAY.to_vec();
+    words.push("--resume");
+    assert_eq!(lab.bench(&words).0, Some(0));
+    let records = lab.records();
+    assert_eq!(records.len(), 12);
+    let different: std::collections::BTreeSet<_> = records.iter().map(|one| (&one.arm, one.repetition)).collect();
+    assert_eq!(different.len(), 12);
+    assert!(records.iter().all(|record| record.copies == 2));
+    assert!(saw(&lab, "arguments.").contains("--max-budget-usd\n0.4500\n"));
+}
+
+#[test]
+fn a_simulated_run_costs_nothing_and_says_what_it_is() {
+    let lab = lab(&["good", "wrong"], &workload(", simulate = \"scenario.toml\"", "", 1));
+    lab.write("experiments/scenario.toml", "[[rule]]\nname = \"hello\"\nanswer = [{ text = \"Hello.\" }]\n");
+    let mut command = lab.command(&["run", "EXP-0001"]);
+    command.env("ANTHROPIC_API_KEY", "a-real-one").env("CLAUDE_CODE_EFFORT_LEVEL", "low");
+    assert_eq!(command.output().unwrap().status.code(), Some(0));
+    assert!(lab.records().iter().all(|record| record.dataset == Dataset::Simulated && record.problems.is_empty()));
+    let env = saw(&lab, "env.");
+    assert!(env.contains("ANTHROPIC_BASE_URL=http://127.0.0.1:") && env.contains("CLAUDE_CONFIG_DIR="), "{env}");
+    assert!(!env.contains("a-real-one") && !env.contains("CLAUDE_CODE_EFFORT_LEVEL"), "{env}");
+}
+
+#[test]
+fn ctrl_c_ends_the_run_and_it_can_go_on() {
+    let lab = lab(&["late", "good"], &workload("", "", 1));
+    let mut command = lab.command(&PAY);
+    let mut child = command.stdout(Stdio::null()).stderr(Stdio::null()).process_group(0).spawn().unwrap();
+    let until = Instant::now() + Duration::from_secs(60);
+    let mut waits = String::new();
+    // Until the one that never ends has begun.
+    while !waits.contains("DOES=late") {
+        assert!(Instant::now() < until, "it never began");
+        std::thread::sleep(Duration::from_millis(20));
+        waits = saw(&lab, "env.");
+    }
+    rustix::process::kill_process(rustix::process::Pid::from_child(&child), rustix::process::Signal::INT).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(130));
+    let records = lab.records();
+    assert!(matches!(of(&records, "late").outcome, Outcome::Stopped { .. }));
+    assert!(!of(&records, "late").valid());
+    let (_, said, _) = lab.bench(&["run", "EXP-0001", "--spend", "--limit-usd", "9", "--resume", "--only", "good"]);
+    assert!(said.contains("1 runs, 1 accepted") || said.contains("0 runs, 0 accepted, and 1"), "{said}");
+}

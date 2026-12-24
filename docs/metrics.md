@@ -38,6 +38,8 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `agent_first_event_ms_p50` | From launching a subagent to its first event |
 | `parent_wait_ms` | How long the main agent did nothing but wait for subagents |
 | `consolidation_ms` | From the end of the last subagent to the first delivery |
+| `sent_back`, `hidden_replaced` | How many times the work went back to Claude Code, and how many hidden files found something in their place that was not there at the beginning |
+| `facts_right_ratio`, `before_cost_usd` | Of the facts that were planted before the task, how many came back after it. What the turns before the task cost |
 | `duplicate_tools` | Uses of a tool with exactly the same input as an earlier one by another agent |
 
 ## Where the time goes
@@ -72,12 +74,14 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 | Name | What it is |
 |---|---|
 | `wall_ms`, `user_ms`, `system_ms` | Time of a program by the clock, and of the processor |
+| `start_ms`, `own_ms` | What it costs to start a program that does nothing, and `wall_ms` without that |
 | `max_rss_bytes` | The most memory that a program had |
 | `cpu_ratio`, `gpu_ratio` | How busy, from 0 to 1 |
 | `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
 | `energy_mj` | Millijoules |
 | `io_read_bytes`, `io_write_bytes` | To and from the disk |
 | `queue_ms` | How long a build waited for its turn |
+| `runs_per_s`, `failed_ratio` | Under load: programs that ended well in each second, and how many of them did not |
 
 A probe can have others, and its own documentation says what they are. They follow the same rules: a unit at the end, and every sample in the measure.
 

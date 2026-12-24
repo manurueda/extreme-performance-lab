@@ -4,17 +4,29 @@
 //! - [`copy`]: a fresh copy of the beginning of a task, for one run.
 //! - [`verify`]: the checks that decide whether the work is done, with the files that nobody was shown.
 //! - [`check`]: whether a task is good for measuring: its beginning fails, and its reference passes.
+//! - [`experiments`], [`plan`]: what somebody wants to know, and what will run for it.
+//! - [`command`], [`load`]: programs that are not Claude Code, once or many at a time.
+//! - [`run`]: runs an experiment, one place of its order after another.
+//! - [`claude`]: Claude Code with a task, and how it is set up.
+//! - [`record`]: what is written down of a run.
 //! - [`program`]: one program with a limit of time, that leaves nobody behind.
 //! - [`stop`]: what happens after Ctrl-C.
 //!
 //! It starts Claude Code and does not steer it: how many agents there are, and what each one does, is for Claude.
 
 pub mod check;
+pub mod claude;
 pub mod cli;
+pub mod command;
 pub mod copy;
+pub mod experiments;
 pub mod files;
 pub mod git;
+pub mod load;
+pub mod plan;
 pub mod program;
+pub mod record;
+pub mod run;
 pub mod stop;
 pub mod tasks;
 pub mod verify;
