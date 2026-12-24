@@ -481,6 +481,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-lab"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "lab-core",
+ "lab-stats",
+ "lab-store",
+ "proptest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.24",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "cc-net"
 version = "0.1.0"
 dependencies = [
