@@ -1,0 +1,11 @@
+# This repository is a lab: the programs find it from any folder inside, and nothing here has to be filled in. What is
+# measured goes to data/ and what is private to private/, and Git ignores both. `cc-lab init FOLDER` makes one of yours.
+
+# What to call this place in the reports, such as "Madrid". It says nothing about where the model runs.
+# site = "Madrid"
+
+# Who may approve what changes a configuration. Without anybody here, nothing can be adopted.
+approvers = []
+
+# Folders with tasks of private projects, that stay on this computer.
+# private_fixtures = ["../my-tasks"]
