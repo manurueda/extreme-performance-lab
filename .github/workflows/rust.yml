@@ -50,6 +50,10 @@ jobs:
   # The lab is for Macs, so these have the last word.
   macos:
     needs: linux
+    # Only the newest commit waits for a Mac: it has everything that the ones before it had.
+    concurrency:
+      group: macos-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
     runs-on: macos-latest
     timeout-minutes: 60
     steps: *steps
