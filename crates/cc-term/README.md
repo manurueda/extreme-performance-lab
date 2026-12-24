@@ -1,3 +1,99 @@
 # cc-term
 
-Terminals, shells and multiplexers. For now, a library: [`pty::Session`](src/pty.rs) runs a program inside of a terminal that is ours.
+Terminals, shells and multiplexers: records them, replays the same output to each one, measures how long they take, and has a light renderer that gives a terminal only what changed.
+
+It answers one part of the question of the lab: how much of the time of a task goes in the terminal. Do not expect much of it. A model writes a few kilobytes in a second, and any terminal reads megabytes. Where it can be seen is in many sessions at once, in programs that draw everything again each time, and in shells that start hundreds of times with a long configuration.
+
+## Record, clean, invent
+
+```sh
+cc-term record -o session.cast -- claude          # what it writes, with its times
+cc-term sanitize session.cast shared.cast         # the same shape, with other letters
+cc-term synth -o made.cast --kind session --seed 1 --seconds 60
+```
+
+A recording is an [asciicast v2](https://docs.asciinema.org/manual/asciicast/v2/) file, so asciinema plays it too. We add one field to its first line, `cc_term`, that says where the text comes from: `as_it_was`, `replaced` or `invented` with its seed.
+
+- **`record` writes down the text itself**: code, names, and any key that is shown. Only you can read the file. What you type is not recorded, but what the program shows of it is. It ends as the program did.
+- **`sanitize`** replaces each letter and each number by another one with the same cells and the same bytes, in the text, in titles and in links. Colours, times, signs and the length of each word stay. The same word is always replaced by the same letters, or a program that draws a line again would look as if it wrote a new one. The key for that is made each time and nobody keeps it. A very common word can be guessed from its length and place, so look at the result before you share it.
+- **`synth`** makes the same recording for the same seed on every computer. The kinds are `spinner`, `redraw`, `diff`, `log`, `wide` and `session`, that has a bit of all of them. They look like the session of an agent, and how much there is of each thing is our choice, not a measurement.
+
+## Replay
+
+```sh
+cc-term replay made.cast                          # at its own pace
+cc-term replay made.cast --max --times 5 --json   # as fast as the terminal takes it
+```
+
+What is written waits in the system and in the terminal, so at the end it asks the terminal something and stops the clock when it answers. Then the terminal has read everything, which does not mean that it has drawn it. Questions that the recording has inside are taken out, because nobody waits for their answers now.
+
+## Render
+
+```sh
+cc-term render -- claude                          # at most 60 drawings a second, and only what changed
+some-program | cc-term render --fps 30 --stats
+cc-term render --headless -- some-program         # keeps the screen, draws nothing, prints it as text in the end
+```
+
+It is a terminal inside of the terminal. It keeps the screen that the program makes and the one that the terminal has, and sends the difference. What the program does and undoes between two drawings is never sent. Lines that scroll away go to the history of the terminal too, up to `--history` for each drawing.
+
+In the end the screen is the same as without it. The tests compare both on thousands of random programs, cut at any byte, with the engine of Alacritty as the one who says what a terminal shows.
+
+What is different, and what it does not do:
+
+- `CSI 2 J` erases the screen. Some terminals keep what was there in the history, and with this they do not.
+- A line that was too long and went on in the next one is two lines for the terminal, if you copy it.
+- Pictures (Sixel, Kitty, iTerm2), marks of a prompt (OSC 133) and margins at the sides do not pass. `--stats` says how many times a program asked for them. Of a sequence of colours with more than 7 in it, only the first ones pass.
+- Terminals do not agree about some things, such as how wide a family of emoji is. Then it does as Alacritty does.
+- When the window changes its size it draws everything again, and the lines are cut and not wrapped again until the program draws.
+- It needs time of the processor. `probe render` says how much, and it can be more than what it saves.
+
+## Probes
+
+Each one prints a [`Measure`](../lab-core/src/measure.rs) for each thing with `--json`, and a table without it. Orders are drawn, and the seed is in the answer.
+
+```sh
+cc-term probe shells                 # zsh, bash, dash, fish and nushell, with and without configuration
+cc-term probe shells --interactive   # and as they start for you
+cc-term probe latency                # how long this terminal takes to answer, idle and with output in front
+cc-term probe terminals              # what is installed. With --open-windows, it measures each one
+cc-term probe mux                    # the same output without a multiplexer, in tmux and in Zellij
+cc-term probe scale                  # 1, 2, 5, 10, 25, 50, 100… terminals at once, until it is too much
+cc-term probe render                 # what the renderer saves and what it costs
+```
+
+| Probe | Metrics |
+|---|---|
+| `term.shells` | `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes` (only on a Mac: Linux does not tell the memory of such a small program from ours), and `over_direct_ms`: what it took over a program started without any shell in the same round |
+| `term.latency` | `round_trip_ms`, for the questions `dsr`, `cursor` and `da1`, with the load `idle` and `busy` (behind 32 KiB of output) |
+| `term.replay` | `drain_ms`: from the first byte until the terminal had read the last one. `throughput_bytes_per_s`, `written_bytes`. At its own pace, `late_ms` and `round_trip_ms` |
+| `term.terminals` | `start_ms`: from launching it until our program runs inside. `drain_ms`, `throughput_bytes_per_s`, `cpu_ms`, `memory_before_bytes` and `memory_after_bytes` of all its processes. And `term.terminals.latency` |
+| `term.mux` | `drain_ms`, `throughput_bytes_per_s`, `outside_bytes`: what came out for the terminal outside. `mux_cpu_ms`, `mux_memory_bytes`. And `term.mux.latency` |
+| `term.scale` | For each number of `terminals`: `start_ms`, `ready_ms`, `late_ms_p95` and `round_trip_ms_p50` of each one, `cpu_ratio` of the whole processor, `programs_memory_bytes` |
+| `term.render` | For the ways `pass` and `render`: `bytes_in`, `bytes_out`, `terminal_ms`, `render_ms`, `total_ms`, `frames`, `state_bytes` |
+
+What to know before believing them:
+
+- **Shells.** A faster shell does not make the one that Claude Code uses inside faster: that is the one that it chooses. Fish and Nushell do not understand the same scripts as the others.
+- **Latency.** It is the way there and back of a question. Nobody can see from here how long a key takes to reach the screen. Inside of tmux or Zellij, they answer and not the terminal.
+- **Terminals.** It opens windows that take the keyboard, so it does nothing without `--open-windows`. On a Mac each terminal is a signed copy with an identifier and a configuration of its own, in a folder that goes away: your windows and settings are not touched. There are two terminals called Tern, and it tells them apart by their identifier. The one of Stencil shares its windows, so it is left out if it is running. The time of the graphics processor is not measured. On Linux it looks for `ghostty`, `rio` and `alacritty`.
+- **Multiplexers.** tmux and Zellij get sockets and configurations of their own, and never see your sessions. It is the multiplexer that says when it has read everything, and the terminal outside can be behind: that is why it is so fast to write to one that is hidden.
+- **Zellij** is started as its documentation says, and nobody has seen this probe work whole with it yet. A session of Zellij that nobody looks at has 50x50 and not the size that we ask for, and the answer says so.
+- **Scale.** It says by which sign it stopped: the processor, how late what was written is, or that the system does not give more terminals. On Linux, `programs_memory_bytes` counts what they share once for each one. **These are synthetic sessions and not agents.** An agent builds, searches and waits for a model, and a native subagent of Claude Code does not even have a terminal of its own.
+- **Render.** The terminal in this comparison reads and draws nothing, so what a real one saves by drawing less is not there. `probe terminals --recording` with and without it says that.
+
+## For other programs
+
+[`pty::Session`](src/pty.rs) runs a program inside of a terminal that is ours: it leads a session of its own, and when it ends, or when we do, everything in that session does too.
+
+```rust
+let mut session = Session::start(Command::new("claude").current_dir(work), Size::USUAL)?;
+let mut screen = Screen::new(Size::USUAL);
+while let Some(count) = session.read_within(&mut piece, limit)?.filter(|count| *count > 0) {
+    screen.feed(&piece[..count]);
+    session.write_all(&screen.take_answers())?; // programs ask the terminal things, and wait
+}
+session.kill()?;
+```
+
+[`screen::Screen`](src/screen/mod.rs) keeps what the terminal shows and answers as one would.
