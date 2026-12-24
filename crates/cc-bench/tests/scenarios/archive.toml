@@ -6,11 +6,32 @@ first_event_ms = 20
 tokens_per_second = 2000
 
 [[rule]]
+name = "write the file"
+expected = true
+when = { agent = "main", after_tool = "mcp__fleet-archive__list_values", tool_result = 'records', tool_failed = false }
+answer = [{ tool = "Bash", input = { command = "cat WORD.txt > hello.txt && echo written", description = "Write the file" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", after_tool = "Bash", tool_result = 'written' }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }
+
+[[rule]]
 name = "ask the archive"
 expected = true
-when = { agent = "main", turn = 1, has_tool = "mcp__fleet-archive__list_values" }
+when = { agent = "main", has_tool = "mcp__fleet-archive__list_values" }
 answer = [{ tool = "mcp__fleet-archive__list_values", input = {} }]
 usage = { input = 100, cache_write = 5000 }
+
+# In a terminal Claude Code does not wait for its servers: the first request can go before their tools are there.
+[[rule]]
+name = "the archive is not there yet"
+when = { agent = "main", has_tool = "Bash" }
+answer = [{ tool = "Bash", input = { command = "sleep 0.5", description = "Wait" } }]
+usage = { input = 100, cache_write = 4000 }
 
 # In a terminal and with the SDK it also asks for a title, and has no tools then.
 [[rule]]
@@ -18,17 +39,3 @@ name = "a title"
 when = { agent = "main", turn = 1 }
 answer = [{ text = "The archive" }]
 usage = { input = 10 }
-
-[[rule]]
-name = "write the file"
-expected = true
-when = { agent = "main", turn = 2, after_tool = "mcp__fleet-archive__list_values", tool_result = 'records', tool_failed = false }
-answer = [{ tool = "Bash", input = { command = "cat WORD.txt > hello.txt", description = "Write the file" } }]
-usage = { input = 50, cache_read = 5000, cache_write = 200 }
-
-[[rule]]
-name = "it is done"
-expected = true
-when = { agent = "main", turn_from = 3 }
-answer = [{ text = "It is done." }]
-usage = { input = 60, cache_read = 5200 }

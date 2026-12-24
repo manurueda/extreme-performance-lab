@@ -194,6 +194,9 @@ fn the_pieces_can_run_as_they_are_written_and_nobody_pays() {
     assert!(all.len() >= 16);
     for (path, _) in files("pieces/files") {
         let file = path.file_name().unwrap();
-        assert!(used.contains(file) || file == "echo.toml", "nobody uses {}", path.display());
+        // A probe gets its files in its command.
+        let said = format!("\"files/{}\"", file.display());
+        let in_a_command = all.iter().any(|(_, text)| text.contains(&said));
+        assert!(used.contains(file) || in_a_command, "nobody uses {}", path.display());
     }
 }

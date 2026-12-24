@@ -413,7 +413,7 @@ fn a_session_is_measured_by_both_ways() {
     }
     let (refused, _) = probe("other", &["--same-as", "one"]);
     assert_eq!((refused.status.code(), refused.stdout.len()), (Some(1), 0), "{refused:?}");
-    let (nothing, _) = probe("one", &["--over", "http"]);
+    let (nothing, _) = probe("one", &["--over", "http", "--start-limit", "1"]);
     assert_eq!(nothing.status.code(), Some(2), "{nothing:?}");
 }
 

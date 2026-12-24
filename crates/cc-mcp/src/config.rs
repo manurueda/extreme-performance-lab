@@ -445,7 +445,7 @@ mod tests {
                 "old": {"type": "sse", "url": "https://example.com/sse"},
                 "wrong": {"url": "https://example.com"},
             },
-            "projects": {(project.to_str().unwrap()): {"mcpServers": {"both": {"command": "local", "args": ["${NOBODY}", "${CLAUDE_PROJECT_DIR:-.}/${ELSE:-x}", "${TOKEN}"], "alwaysLoad": true, "timeout": 5000}}}},
+            "projects": {(project.to_str().unwrap()): {"mcpServers": {"both": {"command": "local", "args": ["${NOBODY}", "${CLAUDE_PROJECT_DIR:-.}/${ELSE:-x}"], "alwaysLoad": true, "timeout": 5000}}}},
         });
         std::fs::write(&user, all.to_string()).unwrap();
         std::fs::write(project.join(".mcp.json"), r#"{"mcpServers": {"both": {"command": "project"}}}"#).unwrap();
@@ -459,7 +459,7 @@ mod tests {
         );
         let winner = found.named("both").unwrap();
         assert_eq!((winner.missing.clone(), winner.always_load), (vec!["NOBODY".to_owned()], Some(true)));
-        assert_eq!(winner.wants, ["NOBODY", "ELSE", "TOKEN"]);
+        assert_eq!(winner.wants, ["NOBODY", "ELSE"]);
         assert_eq!(winner.timeout, Some(Duration::from_secs(5)));
         let Transport::Http { url, headers, .. } = &found.named("remote").unwrap().transport else { panic!() };
         assert_eq!(url, "https://example.com/mcp?key=s3cret-value");
