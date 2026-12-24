@@ -486,14 +486,14 @@ fn a_program_that_does_not_say_what_decides_does_not_run_for_hours() {
 #[test]
 fn what_is_too_much_runs_if_somebody_asks_and_what_is_missing_is_left_out() {
     let lab = Lab::new();
-    let line = r#"{"v":1,"probe":"some.probe","metrics":{"tls_ms":{"unit":"ms","samples":[2]}}}"#;
+    let line = r#"{"v":1,"probe":"some.probe","metrics":{"round_trip_ms":{"unit":"ms","samples":[2]}}}"#;
     lab.write("probe.sh", &format!("echo '{line}'\n"));
     lab.write("needs.sh", "echo looking; [ \"$1\" != pine ] || { echo \"$1: not installed\"; exit 1; }\n");
     experiment(
         &lab,
         "EXP-0004",
         r#"
-        metrics = { primary = "tls_ms" }
+        metrics = { primary = "round_trip_ms" }
         schedule = { blocks = 2 }
         [workload]
         kind = "probe"
