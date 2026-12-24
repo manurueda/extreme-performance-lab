@@ -358,6 +358,9 @@ fn the_demo_says_that_it_is_invented_wherever_it_is() {
             assert_eq!(bare.map(|(name, _)| name).collect::<Vec<_>>(), Vec::<&str>::new(), "{arguments:?}");
         }
     }
+    // The main agent called two tools, and one more for each agent that it launched.
+    let many = lines(&lab, &["run", "demo-candidate-03"], 0);
+    assert_eq!(many[0]["agents"]["rows"][0]["tool_calls"], json!({"known": 50.0}), "{}", many[0]["agents"]["rows"][0]);
     let run = said(&lab, &["run", "demo-breakdown"], 0);
     for time in ["71.2 s", "29.4 s", "18.2 s", "12.1 s", "6.4 s", "3.1 s", "1.9 s", "500.0 ms", "142.8 s"] {
         assert!(run.contains(time), "{time}\n{run}");

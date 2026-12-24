@@ -294,6 +294,10 @@ impl Script {
 
     fn tool(&mut self, at: f64, agent: Option<&AgentId>, tool: &str, takes: f64) -> f64 {
         let id = ToolCallId::new(format!("demo-tool-{}", self.name()));
+        self.call(at, agent, tool, id, takes)
+    }
+
+    fn call(&mut self, at: f64, agent: Option<&AgentId>, tool: &str, id: ToolCallId, takes: f64) -> f64 {
         let started = Body::ToolStarted { tool: tool.to_owned(), mcp_server: None, input: None };
         self.say(at, agent, Source::Cli, started).tool_call_id = Some(id.clone());
         let finished = Body::ToolFinished {
@@ -458,8 +462,10 @@ fn many_agents(run: &RunId, arm: &str, block: u32, begins: f64, tvc: f64, agents
         let begin = launched + number as f64 * 700.0;
         // The last one decides when the main one can go on.
         let end = if number == agents / 2 { together } else { together - from(6_000.0, 150_000.0) };
+        let launch = ToolCallId::new(format!("launch-{id}"));
+        script.call(begin, None, "Agent", launch.clone(), end - begin);
         let body = Body::AgentStarted { agent_type: Some(kind.clone()), background: Some(false) };
-        script.say(begin, Some(&id), Source::Cli, body).tool_call_id = Some(ToolCallId::new(format!("launch-{id}")));
+        script.say(begin, Some(&id), Source::Cli, body).tool_call_id = Some(launch);
         let each = (end - begin) / rounds as f64;
         for round in 0..rounds {
             let start = begin + round as f64 * each;

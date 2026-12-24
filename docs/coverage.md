@@ -56,6 +56,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Processors by kind, memory, pressure, swap, heat, energy, disks | [`cc-host`](../crates/cc-host) | **works**: `how_the_machine_is`. **Seen on a Mac**, without what a virtual one has not got: efficiency cores, energy, a battery, and the sensors that say the temperature |
 | Processes with all that they start | `cc-host watch`, `TreeSampler` | **works**: `nothing_is_lost_and_nothing_is_counted_twice` |
+| How much processor Claude Code uses in any run | `claude_cpu_ms` | **works**: `the_processor_of_every_process_of_claude_code_is_added_up` |
 | Sustained speed, and the power modes | `cc-host probe sustained`, [EXP-0039](../experiments/EXP-0039.toml) | **works**: `work_for_a_while_and_with_each_priority`. **Seen on a Mac**. The power modes are **unseen**: the experiment changes them if a person lets it, and puts back the one that there was |
 | Priorities | `cc-host probe qos`, [EXP-0024](../experiments/EXP-0024.toml) | **seen on a Mac**: the lowest ones wait even at rest. **Unseen** with efficiency cores |
 | Memory until it hurts, and not more | `cc-host probe memory` | **works**: `memory_until_the_limit` |
@@ -100,6 +101,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody`. The other ways, **measured on Linux**: [EXP-0029](../results/2026-12-github-linux/EXP-0029.md) for text and [EXP-0038](../results/2026-12-github-linux/EXP-0038.md) for the names of files |
 | rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed: [`real-tools.yml`](../.github/workflows/real-tools.yml) asks the real one. **To measure** in tasks |
 | Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | What a round costs without a model, **measured on Linux**: [EXP-P12](../results/2026-12-github-linux/EXP-P12.md). In tasks, **to measure** |
+| Calls of tools, and how many of them failed | `tool_calls`, `tool_errors`, and for each agent in `cc-report run` | **works**: `a_call_that_two_saw_is_one_and_one_that_launches_an_agent_counts`, `each_agent_has_its_calls_or_why_nobody_knows_them` |
 | Short outputs that hide no failure, with the whole one at hand | `cc-resources digest` | **works**: `a_real_cargo_in_short`, `what_is_said_and_what_is_kept` |
 
 ## Builds, tests and what is shared
@@ -130,7 +132,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | No secret in what is exported | `cc-audit export` | **works**: `no_secret_gets_out_of_any_surface` |
 | Repeated, contradictory and old instructions | `cc-audit instructions`, `cc-prompt lint` | **works**: `instructions_are_compared_with_each_other_and_with_what_is_there`. It looks at words and not at meaning |
 | What is in front of the model from the start | `cc-audit context` | **works**, as an estimate: `the_context_is_counted_from_the_largest` |
-| How often a skill is used | `skills_used` | **works**: `how_long_tools_take_does_not_count_agents`. Which one it was is not written down |
+| How often a skill is used | `skills_used`, that [EXP-0001](../experiments/EXP-0001.toml), [EXP-0009](../experiments/EXP-0009.toml) and [EXP-0050](../experiments/EXP-0050.toml) ask for | **works**: `how_long_tools_take_does_not_count_agents`. Which one it was is not written down |
 | What plugins cost, none against some, and yours | `plugins` in an arm and in `lab.toml`, [EXP-0050](../experiments/EXP-0050.toml) | **works** with our provider: `a_session_has_the_plugins_that_an_arm_says`. **To measure**: [EXP-P20](../pieces/experiments/EXP-P20.toml), and with the real one |
 | What skills and plugins need: programs, servers of MCP, other plugins | `cc-audit claude` | **works**: `what_skills_and_plugins_need_is_looked_for`. It says whether each one is there, or why nobody knows. A version that is asked for is shown and not compared |
 | The tools that Claude Code itself has | `cc-audit claude`, `export`, `diff` | **works**: `the_tools_of_claude_code_come_from_the_last_record`, with its version. `diff` says which ones came and went |
@@ -145,7 +147,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | What is asked | Where | How it is |
 |---|---|---|
 | A catalogue: schemas, transport, what each tool may do, size, start | `cc-mcp catalog` | **works**: `a_catalog_starts_only_what_it_may`, `plugins_and_organisations_bring_servers`, and with [the reference servers](../.github/workflows/real-tools.yml) of both ages |
-| Use, failures, size of answers and real times of each tool, and what each server needs | `cc-mcp audit --usage` | **works**: `each_use_counts_once`, `a_tool_has_its_sizes_and_its_times`, `an_audit_says_how_tools_were_used_and_what_a_server_needs` |
+| Use, failures, size and tokens of the answers and real times of each tool, and what each server needs | `cc-mcp audit --usage` | **works**: `each_use_counts_once`, `a_tool_has_its_sizes_and_its_times`, `an_audit_says_how_tools_were_used_and_what_a_server_needs` |
 | Origin, limits of time, text that gives orders to the model, and what to do with each server | `cc-mcp audit` | **works**: `an_audit_finds_what_lies`, `proposals_have_their_reasons` |
 | Latencies with load, with p99 only if there are enough | `cc-mcp load`, `probe start` | **works**: `a_load_uses_only_what_it_may`, `percentiles_need_samples`. **Measured on Linux**: [EXP-P07](../results/2026-12-github-linux/EXP-P07.md), [EXP-P08](../results/2026-12-github-linux/EXP-P08.md) |
 | Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not`, and with the real Claude Code, `two_sessions_share_a_server_and_the_profiler_sees_it`. **Measured on Linux** with 1 to 32 sessions at once: [EXP-P14](../results/2026-12-github-linux/EXP-P14.md) |
