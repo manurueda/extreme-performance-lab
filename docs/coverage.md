@@ -84,7 +84,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Requests that lost what they had in the cache | `cache_lost` in `lab-trace` | **works**: `a_summary_that_three_saw_is_one_and_explains_the_cache` |
 | Cold and warm context | [B04](../suites/B04.toml) | **to measure** |
 | Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works** with a stand-in: `a_session_with_something_before`. **Unseen** with a real summary |
-| A new session, one that goes on, and one that was summarised | `session` in an experiment | The same. No experiment has a conversation to go on from: a person has to write one |
+| A new session, one that goes on, and one that was summarised | `session` in an experiment | **unseen**, for the same reason. No experiment has a conversation to go on from: a person has to write one |
 | Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody` |
 | rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed, and **to measure** in tasks |
 | Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | **to measure** |
@@ -189,9 +189,8 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 |---|---|---|
 | Fresh copies, hidden checks, a beginning that fails and a reference that passes | `cc-bench check` | **works**: `a_good_task_fails_before_and_passes_after`, `what_is_hidden_is_not_shown` |
 | B01 to B12 | [`suites/`](../suites) | **to measure**. That each one can run is a test: `every_one_can_run_as_it_is_written` |
-| EP-01 to EP-03: a feature, a refactoring, several bugs | `fixtures/` | Being joined. They count as **works** when `cc-bench check` has passed on GitHub |
-| EP-04 and EP-05: an application, and a decision with its sources | `fixtures/` | Being written |
-| EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | `fixtures/` | Being joined, as the first ones |
+| EP-01 to EP-05: a feature, a refactoring, several bugs, an application, and a decision with its sources | [`fixtures/`](../fixtures) | **unseen**: a [workflow](../.github/workflows/fixtures.yml) checks each one, with its reference and with wrong solutions. No model has done them |
+| EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | [`fixtures/`](../fixtures) | **unseen**, as the first ones |
 | Tasks of real repositories, with a commit that does not move | [`task.toml`](../crates/lab-core/src/task.rs), `private_fixtures` | **works**: `a_commit_comes_once_and_leaves_no_history`. One is of a public repository. Those of private ones are for whoever has them |
 | 1, 2, 4… 128 programs or runs at once, until something is full | `load`, `copies` | **works**: `load_grows_until_programs_fail`, `several_at_once_and_the_money_that_there_is`. **To measure** |
 | Sessions of 8 to 24 hours | [B11](../suites/B11.toml) | **missing** in part: its task has four hours at most. Longer ones are for when that one has been seen to end |
@@ -206,7 +205,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Putting it in place, and going back | `cc-lab adopt`, `rollback` | **works**: `there_and_back`, `somebody_pulled_the_plug_halfway` |
 | What did not work stays | `cc-lab experiments list --state rejected` | **works**: `a_bad_answer_is_kept_and_cannot_be_approved` |
 | The phases, and what each one lacks | [programme.md](programme.md), `cc-lab status` | **works**: `an_empty_lab_has_everything_to_do` |
-| The risks, and what stands in between | [risks.md](risks.md) | Written. What it names has its tests above |
+| The risks, and what stands in between | [risks.md](risks.md) | **works**: what it names has its tests above |
 
 ## What nobody has seen yet
 
