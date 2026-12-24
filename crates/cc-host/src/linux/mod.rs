@@ -249,6 +249,7 @@ pub(crate) fn boot() -> Option<String> {
 }
 
 /// What a small program of the system answers, if it does so soon and well.
+#[allow(dead_code)]
 pub(crate) fn ask(program: &str, arguments: &[&str]) -> Option<String> {
     let mut command = std::process::Command::new(program);
     command.args(arguments);

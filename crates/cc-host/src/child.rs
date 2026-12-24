@@ -101,7 +101,17 @@ pub(crate) fn ms(time: Duration) -> f64 {
 /// it leaves behind in the group when it ends is ended too. What it prints goes where the command says. If that is a
 /// pipe, it is in the answer, 64 MiB of each at most. If nothing is said it goes where ours goes. A pipe to its standard
 /// input is closed at once.
-pub fn measure(mut command: Command, timeout: Option<Duration>) -> io::Result<Finished> {
+pub fn measure(command: Command, timeout: Option<Duration>) -> io::Result<Finished> {
+    measure_with(command, timeout, |_| ())
+}
+
+/// The same as [`measure`], and tells somebody the number of the process as soon as it is there, for whoever wants to
+/// look at it meanwhile. The command does not wait for `started`, but we do.
+pub fn measure_with(
+    mut command: Command,
+    timeout: Option<Duration>,
+    started: impl FnOnce(u32),
+) -> io::Result<Finished> {
     command.process_group(0);
     #[cfg(target_os = "linux")]
     // SAFETY: between the fork and the program it makes one call to the system, and does not ask for memory. It is told
@@ -141,6 +151,7 @@ pub fn measure(mut command: Command, timeout: Option<Duration>) -> io::Result<Fi
                 }
             });
         }
+        started(pid);
         let ended = wait_until_it_ends(pid);
         let wall = began.elapsed();
         drop(over);
@@ -172,10 +183,42 @@ pub fn measure(mut command: Command, timeout: Option<Duration>) -> io::Result<Fi
 }
 
 /// What a command answers on its standard output, if it ends well and in time. What it says otherwise is not shown.
+#[allow(dead_code)]
 pub(crate) fn answer(mut command: Command, timeout: Duration) -> Option<String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     let finished = measure(command, Some(timeout)).ok()?;
     finished.ok().then(|| String::from_utf8_lossy(&finished.stdout).into_owned())
+}
+
+/// A program that runs until this goes, and then ends with all that it started.
+#[allow(dead_code)]
+#[derive(Debug)]
+pub(crate) struct Background {
+    child: std::process::Child,
+    group: Group,
+}
+
+impl Background {
+    #[allow(dead_code)]
+    pub(crate) fn start(mut command: Command) -> io::Result<Self> {
+        let mut child = command.process_group(0).spawn()?;
+        match Group::enter(child.id()) {
+            Ok(group) => Ok(Self { child, group }),
+            Err(problem) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(problem)
+            }
+        }
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        // Nobody else waits for it, so its number is still its own.
+        self.group.kill();
+        let _ = self.child.wait();
+    }
 }
 
 trait Raw {
