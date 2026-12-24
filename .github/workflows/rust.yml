@@ -1,7 +1,7 @@
 name: rust
 
-# All the tests run here and nowhere else, on the standard machines for public repositories, which cost nothing. Those with
-# macOS are few for a whole account, so they are only asked for when everything has passed on Linux.
+# All the tests run here and nowhere else, on the standard machines for public repositories, which cost nothing. Every
+# change is tested on Linux. Those with macOS are few for a whole account, so somebody asks for them by hand: mac.yml.
 on:
   pull_request:
   push:
@@ -11,16 +11,16 @@ on:
 permissions:
   contents: read
 
-# Who pushes again to a pull request does not wait for what was there before. On main every commit has its own answer.
+# Whoever pushes again does not wait for what was there before.
 concurrency:
-  group: rust-${{ github.event.pull_request.number || github.sha }}
+  group: rust-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    steps: &steps
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -46,17 +46,6 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings -A rustdoc::private-intra-doc-links
         run: cargo --config .github/cargo.toml doc --workspace --no-deps --document-private-items --locked
-
-  # The lab is for Macs, so these have the last word.
-  macos:
-    needs: linux
-    # Only the newest commit waits for a Mac: it has everything that the ones before it had.
-    concurrency:
-      group: macos-${{ github.event.pull_request.number || github.ref }}
-      cancel-in-progress: true
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps: *steps
 
   dependencies:
     runs-on: ubuntu-latest

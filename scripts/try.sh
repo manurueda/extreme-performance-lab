@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Tests what is committed here on the machines of GitHub, waits, and says only what failed.
+# Tests what is committed here on the machines of GitHub, with Linux, waits, and says only what failed.
 #
-#   scripts/try.sh NAME         on Linux
-#   scripts/try.sh NAME+mac     and on a Mac, which are few: only for what is of a Mac
+#   scripts/try.sh NAME
 #
 # It ends with 0 if everything passed. It pushes to the branch try/NAME, which is yours alone: whatever was there goes.
 set -euo pipefail
