@@ -1,0 +1,34 @@
+# Cost: 20 runs of the probe, of at most 1 h each. Run it from the root of this repository, after `cargo fetch` on every
+# machine, with other machines in hosts.toml of the lab that have the same toolchain: `cc-remote check` says whether what
+# they make runs here. Everybody begins from nothing each time. No tokens.
+# Synthetic: everything. No model takes part, so it says what a build costs and not what a task gains.
+id = "EXP-0037"
+title = "The programs of a workspace, made on one machine or on several"
+line = "build"
+hypothesis = "Each machine makes whole programs, so it compiles again the libraries that they share. With many small programs over the same libraries, as here, that eats most of what another machine gives. If it is not at least a fifth faster, it is not worth having the machines."
+impact = "low"
+owner = "manurueda"
+risks = ["The sources of the workspace go to other machines", "A program that asks for its folder with env! is always made here"]
+rollback = "Nothing to undo: it only measures, and the other machines forget what they made."
+
+[workload]
+kind = "probe"
+command = ["cc-remote", "probe", "spread", "--what", "build", "--release", "--samples", "1", "--who", "{who}"]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["way_ms", "sent_bytes", "received_bytes", "machines_lost"]
+
+[schedule]
+blocks = 10
+rest_s = 30.0
+timeout_s = 3600.0
+
+[[arm]]
+name = "this machine"
+role = "baseline"
+vars = { who = "here" }
+
+[[arm]]
+name = "all of them"
+vars = { who = "spread" }

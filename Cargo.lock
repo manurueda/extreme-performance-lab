@@ -700,6 +700,7 @@ dependencies = [
  "cc-cache",
  "clap",
  "lab-core",
+ "memchr",
  "proptest",
  "rustix",
  "serde",

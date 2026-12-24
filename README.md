@@ -41,7 +41,7 @@ And where the time goes, agent by agent, with the path that the end was waiting 
 | [`cc-prompt`](crates/cc-prompt) | Takes instructions away one by one, and prepares blind reviews |
 | [`cc-mcp`](crates/cc-mcp) | Measures, audits, compares and shares MCP servers, and is one |
 | [`cc-index`](crates/cc-index) | One index of the code for each revision, against ripgrep, ast-grep and rust-analyzer |
-| [`cc-cache`](crates/cc-cache), [`cc-remote`](crates/cc-remote) | Results that are not worked out twice, and tools on other machines |
+| [`cc-cache`](crates/cc-cache), [`cc-remote`](crates/cc-remote) | Results that are not worked out twice, and tools on other machines, on one or on several at once |
 | [`cc-host`](crates/cc-host), [`cc-disk`](crates/cc-disk), [`cc-net`](crates/cc-net), [`cc-term`](crates/cc-term) | The machine, disks and worktrees, the network, terminals and shells |
 | [`cc-sim`](crates/cc-sim) | A provider that plays a script, to test the real Claude Code for nothing |
 

@@ -27,6 +27,9 @@ env = { CARGO_HOME = "/Users/ada/.cargo", RUSTUP_HOME = "/Users/ada/.rustup" }
 | `check` | What each machine is, which tools and versions it has (`--tool`), and whether a program that is made there runs here. It ends with 1 if one does not answer or lacks something |
 | `run --host H … -- COMMAND` | Runs it there. It ends with what the command ends with |
 | `run --host H --compare … -- COMMAND` | Runs it here and there, one after the other, and says what is saved. It ends with 1 if going there is not worth it |
+| `spread tests` | Builds the tests of a Cargo workspace once, here, and runs them in parts on several machines. It ends with 1 if some test fails |
+| `spread build` | Makes the programs of a workspace, each one whole on one machine, and brings them back checked. It ends with 1 if one does not compile |
+| `probe spread` | Measures what sharing gives, as `remote.spread` |
 | `probe` | Measures the way: `remote.connect` and `remote.round_trip` (`wall_ms`), and `remote.send` (`sent_bytes_per_s`) |
 
 ```sh
@@ -34,6 +37,9 @@ cc-remote check --tool cargo --tool git
 cc-remote run --host mini --input 'src/**' --input Cargo.toml --input Cargo.lock --output target/release/tool -- cargo build --release
 cc-remote run --host mini --compare --samples 5 --input . --input '!target' -- cargo test
 cc-remote probe --host mini --bytes 10000000
+cc-remote spread tests --host mini --host maxi --compare
+cc-remote spread build --host mini --release --to dist
+cc-remote probe spread --what build --samples 5
 ```
 
 `--input` takes the same patterns as [`cc-cache`](../cc-cache). Put `cc-cache run … -- cc-remote run …` around it and the result is also kept here.
@@ -58,10 +64,59 @@ A command that takes longer than `--timeout` is ended with all that it started.
 
 `--compare` says how long the command takes here and there, and what the way costs with nothing to send. From that it works out from how long a command like this one is worth it, and how much content can be sent before the time saved is gone. Both are estimates, and each one says how it was made. If too little was sent to know how fast the network is, the second one is unknown.
 
+## Several machines at once
+
+`spread` runs in a folder of a Cargo workspace and shares its work among the machines of `--host`, or all of `hosts.toml`, and this one, unless you say `--no-here`. Whoever is free takes the next part. If a machine dies, its part goes to another one and it gets no more. Each part has one result, the first and only one that arrives whole. A part that was lost can have run twice, so tests that change something outside of their folder have to stand that. It ends with 2 if a part has no result at all.
+
+It moves tools and never agents.
+
+### Tests
+
+They are built once, here. With [nextest](https://nexte.st) in the same version on every machine, they go in one archive and run in `--parts`, and at the end the tests that ran are compared with the list of those that there are: each one has to be there once. Without it, each test program of Cargo is one part. `--runner` says which way. Examples in the comments run in neither.
+
+The other machines need no Rust, only a system where programs of this one run. What a test was told when it was compiled is of this machine: `env!("CARGO_MANIFEST_DIR")` and `env!("CARGO_BIN_EXE_name")` lead nowhere there. While it runs, `std::env::var` says the right ones. For tests that do the first, `--again-here` runs here again the parts that fail there, and then only that result counts. It says which ones they were.
+
+### Programs
+
+Each machine makes whole programs, and with `--tests` the test programs too. A machine takes part only if:
+
+- `check` says that what is made there runs here (`--perhaps` also takes those that only may),
+- `rustc -vV` and `cargo -V` say the same as here, in the workspace, with its `rust-toolchain.toml`,
+- the variables and the `config.toml` of Cargo that change what is compiled are the same. Our variables, such as `RUSTFLAGS`, go there. Of that file only a hash of the parts for builds leaves the machine,
+- nobody has asked for `target-cpu=native`, which is another thing on each machine.
+
+What comes back is compared with its hash, and the paths of the other machine are changed to ours. If one is still inside, the program asked for it with `env!`, so it would look for a folder that is not here: it is made again here. All of them go to `target/spread/PROFILE`, and what Cargo keeps in `target/` is not touched. Each one is as `cargo build --package P --bin NAME` makes it, which can have fewer features in its libraries than a build of the whole workspace.
+
+Each machine keeps a folder for the workspace, in `targets/`, so the next time it compiles only what changed. It is one run at a time: another one begins from nothing in a folder of its own. It goes when nobody has used it for 30 days. `--cold` neither uses it nor leaves anything. `CARGO_HOME` and `RUSTUP_HOME` have to be in `env` of `hosts.toml`, because a command there has a new `HOME`. Libraries come from the registry, through the other machine, or from what it has with `--offline`.
+
+### Why not single crates
+
+A graph of crates has far more to share than a list of programs, and we do not do it. Cargo has no way to take a library that another machine compiled. What it keeps between crates is in a layout that [it calls internal and that changes](https://doc.rust-lang.org/cargo/reference/build-cache.html), and it believes it by paths and by the times of files, and not by content. To put something there by hand can end in a program that is wrong and that nobody notices. The place where it can be done well is around the compiler, and [`sccache`](https://github.com/mozilla/sccache) does it there: set `RUSTC_WRAPPER` in `env` of a machine and `spread` uses it. The price is that libraries which several programs need are compiled on every machine.
+
+### What leaves this machine
+
+The files of the workspace, except those that Git ignores, the target folder and `--leave-out`. Without Git, all of them.
+
+### Whether it was worth it
+
+`--compare` does the same on this machine alone, and for programs everybody begins from nothing. It says what was saved, what the way cost, from how much work it would be worth it, and how much could be sent. The work is that of the machine that worked for longest, and all the rest of the time is the way. Without `--compare`, the time of this machine alone is an estimate for tests, from the parts that ran here, and unknown for programs.
+
+`probe spread` prints one measure, `remote.spread`, with the labels `what`, `how` and `hosts`:
+
+| Name | What it is |
+|---|---|
+| `wall_ms` | From the first question to a machine until the last result. Building the tests, that is the same in both ways, is not in it. With `--who here`, what this machine takes alone |
+| `here_ms`, `saved_ms` | What this machine takes alone, and how much less the others make it. Only with `--who both` |
+| `way_ms` | Connecting, sending, preparing and bringing back, added up for all the machines, which do it at the same time |
+| `sent_bytes`, `received_bytes` | Of all of them |
+| `worth_from_ms` | From how much work here it is worth it, as an estimate. It is not there if it never is |
+| `machines_lost` | How many could not go on |
+
 ## What it cannot know
 
 - Whether what a command makes there is good here beyond the system, the processor and the version of the C library or of macOS. `check` says "may" when it depends.
 - What the command reads there that is not an input: the tools of that machine are its own. Compare their versions with `check`.
 - The time there by its own clock: all the times are of here, so the command has inside what its last word needed to arrive.
+- Whether a program that another machine made was linked with other libraries of the system: their versions are not compared. Nor a path of that machine that a program puts together from pieces.
 - Names of files with a backslash or a line break cannot go. Links go as the file that they point to.
 - It is a clean folder and not a jail: the command runs as that user, and can do what the user can. Use a user of its own there.

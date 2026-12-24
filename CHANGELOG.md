@@ -8,6 +8,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- `cc-remote spread` runs the tests of a workspace in parts, and makes its programs, on several machines at once.
 - The first version: sixteen programs that measure, compare and decide, ten tasks with hidden checks, twelve benchmarks and an initial list of experiments. [docs/architecture.md](docs/architecture.md) has the parts, and [docs/coverage.md](docs/coverage.md) what is missing.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main
