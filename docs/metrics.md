@@ -81,7 +81,8 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 | `energy_mj` | Millijoules |
 | `io_read_bytes`, `io_write_bytes` | To and from the disk |
 | `queue_ms` | How long a build waited for its turn |
-| `runs_per_s`, `failed_ratio` | Under load: programs that ended well in each second, and how many of them did not |
+| `runs_per_s` | Under load: programs that ended well in each second |
+| `failed_ratio` | Of the programs under load, or of the tries of a probe, how many failed. Their times are in no other number |
 
 A probe can have others, and its own documentation says what they are. They follow the same rules: a unit at the end, and every sample in the measure.
 

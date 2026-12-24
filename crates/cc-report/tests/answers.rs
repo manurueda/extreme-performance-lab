@@ -109,6 +109,33 @@ fn a_run_with_another_version_is_left_out_and_said() {
 }
 
 #[test]
+fn another_metric_and_work_that_went_back_do_not_look_better_than_they_are() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    for run in &mut runs {
+        run.first_delivery_ms = run.tvc_ms.map(|time| time / 2.0);
+    }
+    // It was wrong at once, and then went back and forth until its hour was over.
+    let mut lost = failed(runs[0].clone(), Outcome::Rejected { failed: vec!["hidden tests".into()] });
+    lost.run_id = "EXP-0001-a-back".into();
+    lost.block = 8;
+    lost.first_delivery_ms = Some(1_000.0);
+    lost.metrics.insert("sent_back".into(), lab_core::Observed::Known(3.0));
+    runs.push(lost);
+    write(&lab, &runs);
+    let answer = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let each_hour = answer["arms"][0]["goodput_per_h"]["estimated"]["value"].as_f64();
+    let each_hour = each_hour.unwrap_or_else(|| panic!("{:#}", answer["arms"][0]["goodput_per_h"]));
+    // Eight that took ten minutes each, and one that took its whole hour.
+    assert!((each_hour - 8.0 / (8.0 / 6.0 + 1.0)).abs() < 1e-6, "{each_hour}");
+    let notes = |answer: &serde_json::Value| answer["notes"].to_string();
+    assert!(!notes(answer).contains("not the verdict"));
+    let other = &lines(&lab, &["experiment", "EXP-0001", "--metric", "first_delivery_ms"], 0)[0];
+    assert!(notes(other).contains("not the verdict of the experiment"), "{}", notes(other));
+}
+
+#[test]
 fn numbers_of_different_kinds_are_never_together() {
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);
@@ -245,6 +272,19 @@ fn a_factorial_finds_what_each_factor_does() {
             runs.push(run(&name, "EXP-0003", arm, block, 100_000.0 * times * luck));
         }
     }
+    // In a task that was kept apart it is the other way around. Nobody chooses with that one.
+    for block in 0..6 {
+        for (arm, times) in [("zsh + none", 1.0), ("zsh + shared", 3.0), ("bare + none", 0.5), ("bare + shared", 2.0)] {
+            let name = format!("k-{block}-{}", arm.replace([' ', '+'], ""));
+            let mut kept = run(&name, "EXP-0003", arm, block, 100_000.0 * times);
+            kept.task = Some("EP-09".into());
+            kept.split = Some(lab_core::task::Split::Reserved);
+            runs.push(kept);
+        }
+    }
+    for run in runs.iter_mut().filter(|run| run.split.is_none()) {
+        run.split = Some(lab_core::task::Split::Development);
+    }
     write(&lab, &runs);
     let answer = &lines(&lab, &["factorial", "EXP-0003"], 0)[0];
     let effect = |name: &str| {
@@ -256,7 +296,8 @@ fn a_factorial_finds_what_each_factor_does() {
     assert!((shell - 0.8).abs() < 1e-9 && better == Some(true));
     assert!((effect("cache = shared").0 - 0.5).abs() < 1e-9);
     assert!((effect("shell = bare and cache = shared").0 - 1.0).abs() < 1e-9);
-    assert!(said(&lab, &["factorial", "EXP-0003"], 0).contains("bare + shared"));
+    let text = said(&lab, &["factorial", "EXP-0003"], 0);
+    assert!(text.contains("the best combination that was measured is `bare + shared`"), "{text}");
     said(&lab, &["factorial", "EXP-DEMO"], 2);
 }
 

@@ -348,6 +348,12 @@ impl One<'_> {
         }
         found.usage = trace.totals.usage;
         found.cost_usd = trace.totals.cost_usd;
+        if self.claude.session.as_ref().is_some_and(|session| session.then != Then::Fresh) {
+            // The session counts what was written before the task too, and that was not in this time.
+            let since = ["requests", "counters"].iter().filter_map(|who| trace.totals.said.get(*who));
+            let written = since.map(|usage| usage.output).max();
+            found.metrics.insert("tps_task".into(), speed_since(written, found.tvc_ms));
+        }
         self.add_what_was_around(&mut found, &ready, &recalled);
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
@@ -428,12 +434,10 @@ impl One<'_> {
         recalled: &Option<(Result<recall::Score, String>, Spent)>,
     ) {
         let Some(session) = &self.claude.session else { return };
-        // A session that goes on says each time all that it has spent since its beginning.
+        // A session that goes on says each time all that it has spent since its beginning. In a terminal nobody hears
+        // that, and what was counted is only of the program that did the task.
         let goes_on = session.then != Then::Fresh;
-        let mut around = Vec::new();
-        if !goes_on {
-            around.push(&ready.before);
-        }
+        let mut before_is_inside = goes_on && self.claude.mode.unwrap_or_default() == Mode::Headless;
         if let Some((score, spent)) = recalled {
             let right = match score {
                 Ok(score) => Observed::Known(score.right.estimate),
@@ -444,6 +448,7 @@ impl One<'_> {
                 // This is the last word of the same session, with everything inside.
                 found.cost_usd = Observed::Known(spent.cost_usd);
                 found.usage = Observed::Known(spent.usage);
+                before_is_inside = goes_on;
             }
         }
         if ready.before.unknown {
@@ -451,9 +456,10 @@ impl One<'_> {
             return;
         }
         found.metric("before_cost_usd", ready.before.cost_usd);
-        for one in around {
-            found.cost_usd = found.cost_usd.clone().map(|cost| cost + one.cost_usd);
-            found.usage = found.usage.clone().map(|usage| [usage, one.usage].into_iter().sum());
+        if !before_is_inside {
+            let before = &ready.before;
+            found.cost_usd = found.cost_usd.clone().map(|cost| cost + before.cost_usd);
+            found.usage = found.usage.clone().map(|usage| [usage, before.usage].into_iter().sum());
         }
     }
 
@@ -491,6 +497,11 @@ impl One<'_> {
         what.has_task = say.is_task;
         what.stderr = Output::File(going.folder.join(format!("{}.stderr.txt", say.name)));
         what.key = Some(self.here.lab.private().join("seal.key"));
+        // Whoever works must not hear where the lab is: the hidden checks are there, and what we write about the run.
+        // So hooks write next to the copy, and without fingerprints.
+        let hooks = ready.copy.next_to_it(&format!("{}.hooks.jsonl", say.name));
+        what.variables.push((cc_profiler::setup::EVENTS.into(), Some(hooks.clone().into())));
+        what.variables.push((cc_profiler::setup::KEY.into(), None));
         what.limit = Some(say.limit);
         what.own_group = true;
         let stop = self.here.stop.clone();
@@ -502,6 +513,9 @@ impl One<'_> {
         let finished = ready.runtime.block_on(launch(what, recorder.clone(), asked));
         let left = survivors.end();
         let finished = finished?;
+        // Anybody could write there, and only what a hook sees is taken.
+        let from_hooks = jsonl::read_all::<Event>(&hooks).map(|(all, _)| all).unwrap_or_default();
+        recorder.record_all(from_hooks.into_iter().filter(|event| event.source == Source::Hook))?;
         if left > 0 {
             let text = format!("{left} programs that Claude Code had started were still there, and we ended them");
             going.event(SystemClock.now(), Body::Note { text })?;
@@ -592,6 +606,17 @@ fn spent(events: &Path) -> Spent {
     Spent { usage: usage.unwrap_or_default(), cost_usd: cost.unwrap_or_default(), unknown }
 }
 
+/// How many tokens were written in each second of the task, by what was counted since it began.
+fn speed_since(written: Option<u64>, tvc_ms: Option<f64>) -> Observed<f64> {
+    match (written, tvc_ms.filter(|time| *time > 0.0)) {
+        (_, None) => Observed::unknown("there is no time to verified completion"),
+        (None, _) => Observed::unknown("nobody counts what was written in the task apart from what was before it"),
+        (Some(tokens), Some(time)) => {
+            Observed::estimated(tokens as f64 / (time / 1e3), "the tokens of the requests since the task was given")
+        }
+    }
+}
+
 /// Whether agents were launched that did not make the main one wait.
 fn had_background(events: &Path) -> bool {
     let Ok((all, _)) = jsonl::read_all::<Event>(events) else { return false };
@@ -679,6 +704,11 @@ fn problems(
     if fast {
         others.insert("fast mode was on".to_owned());
     }
+    // Some variable or some file of settings can send everything to another address.
+    let simulated = |event: &Event| event.request_id.as_ref().is_some_and(|id| cc_sim::is_ours(id.as_str()));
+    if claude.simulate.is_none() && events.iter().any(simulated) {
+        others.insert("our simulated provider answered, and this run says that it is real".to_owned());
+    }
     problems.into_iter().chain(others).collect()
 }
 
@@ -725,6 +755,13 @@ mod tests {
     }
 
     #[test]
+    fn the_speed_of_a_task_does_not_have_what_was_before_it() {
+        assert_eq!(speed_since(Some(50), Some(2_000.0)).value(), Some(&25.0));
+        assert_eq!(speed_since(None, Some(2_000.0)).value(), None);
+        assert_eq!(speed_since(Some(50), None).value(), None);
+    }
+
+    #[test]
     fn another_model_effort_version_or_speed_is_a_problem() {
         let claude = Claude { model: Some("claude-opus-5-6".into()), effort: Some("high".into()), ..Claude::default() };
         let setup = ClaudeSetup { version: Some("2.1.358".into()), ..ClaudeSetup::default() };
@@ -753,6 +790,9 @@ mod tests {
         let all = look(&[started("claude-opus-5-5", "low", "2.1.359"), answered("claude-opus-5-6", "fast")]);
         assert_eq!(all.len(), 4, "{all:?}");
         assert_eq!(look(&[]), ["nobody saw which model answered"]);
+        let mut ours = answered("claude-opus-5-6", "normal");
+        ours.request_id = Some("req_sim_0123456789abcdef".into());
+        assert_eq!(look(&[ours]), ["our simulated provider answered, and this run says that it is real"]);
         assert_eq!(look(&[good, answered("claude-opus-5-60", "normal")]).len(), 1);
     }
 }

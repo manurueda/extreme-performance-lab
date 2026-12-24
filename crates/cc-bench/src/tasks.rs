@@ -1,9 +1,11 @@
 //! Where the tasks of a lab are.
 
+use crate::files;
 use anyhow::{Context, Result, bail};
 use lab_core::TaskId;
 use lab_core::lab::Lab;
 use lab_core::task::Task;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 /// How deep in a folder of fixtures a task can be.
@@ -56,6 +58,24 @@ pub fn folder_of(lab: &Lab, said: &str) -> Result<PathBuf> {
             format!("there is no task {said}. There are: {}", known.join(", "))
         }),
     }
+}
+
+/// One text that is another one if anything of the task is: what is asked, the beginning, the checks and what is hidden.
+pub fn fingerprint(task: &Task) -> Result<String> {
+    let mut all = String::new();
+    for entry in files::walk(&task.folder)? {
+        let path = task.folder.join(&entry.path);
+        let is = if entry.path.file_name().is_some_and(|name| name == ".DS_Store") || entry.is.is_dir() {
+            continue;
+        } else if entry.is.is_symlink() {
+            format!("a link to {}", std::fs::read_link(&path)?.display())
+        } else {
+            let print = files::fingerprint(&path).with_context(|| format!("{} cannot be read", path.display()))?;
+            format!("{:o} {print}", entry.is.permissions().mode() & 0o111)
+        };
+        all += &format!("{:?} {is}\n", entry.path);
+    }
+    Ok(lab_core::private::sha256(all.as_bytes()) + "\n")
 }
 
 /// The task of the lab with this id.

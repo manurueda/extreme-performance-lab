@@ -49,7 +49,19 @@ pub(crate) fn totals(all: &Gathered, timeline: &Timeline) -> Totals {
         said.extend(usage.map(|usage| (name.to_owned(), usage)));
     }
     let whole = counted.len() >= done && open == 0;
+    // Whoever is ended before saying it again, such as a run whose time is over, has spent more than its last word says.
+    let went_on =
+        all.last_word.is_some_and(|at| timeline.requests.iter().any(|r| timeline.pieces[r.piece].begin_ns > at));
+    let after = "there were requests after the last time that the session said it, so this is at least what there was";
     let usage = match (session, requests, counters) {
+        (Some(session), _, _) if went_on => {
+            let of_all = |usage: &Usage| usage.all_input() + usage.output;
+            let most = [requests, counters]
+                .into_iter()
+                .flatten()
+                .fold(session, |most, one| if of_all(&one) > of_all(&most) { one } else { most });
+            Observed::estimated(most, after)
+        }
         (Some(usage), _, _) => Observed::Known(usage),
         (None, Some(usage), _) if whole => Observed::Known(usage),
         (None, _, Some(usage)) => Observed::Known(usage),
@@ -74,7 +86,12 @@ pub(crate) fn totals(all: &Gathered, timeline: &Timeline) -> Totals {
 
     let costs: Vec<f64> = timeline.requests.iter().filter_map(|r| r.cost_usd).collect();
     let cost_usd = if let Some(found) = sessions(all, |s| s.cost) {
-        Observed::Known(found.into_iter().sum())
+        let said = found.into_iter().sum::<f64>();
+        if went_on {
+            Observed::estimated(said.max(costs.iter().sum()).max(counted_cost.unwrap_or(0.0)), after)
+        } else {
+            Observed::Known(said)
+        }
     } else if !costs.is_empty() && costs.len() >= done && open == 0 {
         Observed::Known(costs.iter().sum())
     } else if let Some(cost) = counted_cost {

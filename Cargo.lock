@@ -583,6 +583,7 @@ name = "cc-lab"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cc-report",
  "clap",
  "jiff",
  "lab-core",

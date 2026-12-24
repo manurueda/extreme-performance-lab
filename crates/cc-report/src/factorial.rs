@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use lab_core::ExperimentId;
 use lab_core::experiment::Role;
 use lab_core::run::Dataset;
+use lab_core::task::Split;
 use lab_stats::effects::{Effect, Observation, effects};
 use lab_stats::{Bootstrap, design};
 use lab_store::Store;
@@ -64,7 +65,10 @@ pub fn factorial(
     let report =
         reports(store, id, &[dataset], metric, bootstrap)?.pop().context("an experiment that is there has a report")?;
     let arms = design::arms(&definition)?;
-    let accepted = report.results.iter().filter(|run| run.valid && run.outcome == "accepted");
+    // Whoever looks for the best combination develops. What was kept apart is to confirm it, so it is not in here.
+    let develops = report.results.iter().any(|run| run.split != Some(Split::Reserved));
+    let looked_at = |split: Option<Split>| !develops || split != Some(Split::Reserved);
+    let accepted = report.results.iter().filter(|run| run.valid && run.outcome == "accepted" && looked_at(run.split));
     let observations: Vec<Observation> = accepted
         .filter_map(|run| {
             let levels = arms.iter().find(|one| one.arm.name == run.arm)?.levels.clone();
@@ -126,6 +130,9 @@ pub fn factorial(
             named.len()
         ));
     }
+    if report.results.iter().any(|run| !looked_at(run.split)) {
+        notes.push("the runs of tasks that were kept apart are in no effect".to_owned());
+    }
     if let Some(best) = best(&report) {
         notes.push(format!(
             "the best combination that was measured is `{best}`. Confirm it in tasks that were kept apart before \
@@ -148,10 +155,12 @@ pub fn factorial(
     })
 }
 
-/// The combination that is the most times better than the baseline, if one is better.
+/// The combination that is the most times better than the baseline, if one is better, in the tasks to develop with if
+/// there are any: whoever chooses with those that were kept apart has nothing left to confirm it.
 fn best(report: &ExperimentReport) -> Option<String> {
     let speedups = report.arms.iter().filter_map(|arm| {
-        let speedup = report.verdict_of(&arm.name)?.comparison.speedup?;
+        let of_arm = report.against.iter().filter(|one| one.arm == arm.name);
+        let speedup = of_arm.min_by_key(|one| one.split)?.verdict.as_ref()?.comparison.speedup?;
         (speedup.estimate > 1.0).then_some((speedup.estimate, &arm.name))
     });
     speedups.max_by(|one, other| one.0.total_cmp(&other.0)).map(|(_, arm)| arm.clone())

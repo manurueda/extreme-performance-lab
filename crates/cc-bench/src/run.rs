@@ -10,13 +10,14 @@ use crate::record::{self, EXPERIMENT, Found, Going, Which};
 use crate::stop::Stop;
 use anyhow::{Context, Result, bail};
 use cc_host::Sampler;
-use lab_core::ExperimentId;
 use lab_core::clock::{Clock, SystemClock};
 use lab_core::environment::Environment;
 use lab_core::event::{Body, HostSample};
 use lab_core::experiment::{Arm, Experiment, Schedule, Workload, fill};
 use lab_core::lab::Lab;
+use lab_core::private::sha256;
 use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
+use lab_core::{ExperimentId, Observed, TaskId};
 use lab_stats::design::Slot;
 use rustix::fs::{FlockOperation, flock};
 use serde::Serialize;
@@ -51,8 +52,10 @@ const TOOLS: [&str; 20] = [
 ];
 /// Without these no task runs, so they are always written down.
 const ALWAYS: usize = 5;
-/// What is not the same in two arms because that is what an arm is.
-const OF_THE_ARM: [&str; 3] = ["claude.configuration", "claude.mode", "claude.permission_mode"];
+/// The fingerprint of the task, in the folder of the run.
+const TASK: &str = "task.txt";
+/// Why a run does not count that ended well next to one that we stopped.
+const TOGETHER: &str = "it ran at once with others that we stopped, so all of them have to run again";
 /// The number that says that a climb is over, and with how many at once.
 const CLIMB_ENDED: &str = "climb_ended_at_copies";
 
@@ -101,6 +104,8 @@ pub(crate) struct Here<'a> {
     pub stop: &'a Stop,
     pub dataset: Dataset,
     tools: Vec<&'static str>,
+    /// The fingerprint of everything that each task has.
+    tasks: BTreeMap<TaskId, String>,
 }
 
 impl Here<'_> {
@@ -111,10 +116,15 @@ impl Here<'_> {
 
     /// The folder where runs go. Those to warm up go somewhere that is thrown away.
     pub fn begin(&self, which: &Which, warmup: Option<&Path>) -> Result<Going> {
-        match warmup {
+        let going = match warmup {
             Some(folder) => Going::begin_in(folder, which.clone(), &self.loaded.experiment),
             None => Going::begin(self.lab, which.clone(), &self.loaded.experiment),
+        }?;
+        // Its print goes into the record with those of the other files, and stays there when they are deleted.
+        if let Some(print) = which.task.as_ref().and_then(|(task, _)| self.tasks.get(task)) {
+            lab_core::jsonl::replace(&going.folder.join(TASK), print.as_bytes())?;
         }
+        Ok(going)
     }
 }
 
@@ -127,8 +137,9 @@ struct Seen {
 
 impl Seen {
     /// Why a run cannot be compared with those before it: something is not the same, and nobody said that it would not.
-    fn differences(&mut self, arm: &str, now: &Environment, varies: &[String]) -> Vec<String> {
-        let mut allowed: Vec<&str> = varies.iter().map(String::as_str).collect();
+    /// `varies` is what may change inside of an arm, and `between` what may from one arm to another.
+    fn differences(&mut self, arm: &str, now: &Environment, varies: &[String], between: &[&str]) -> Vec<String> {
+        let varies: Vec<&str> = varies.iter().map(String::as_str).collect();
         let mut problems = BTreeSet::new();
         let mut look = |before: &Environment, whose: &str, allowed: &[&str]| {
             for one in before.differences(now, allowed) {
@@ -139,11 +150,10 @@ impl Seen {
             }
         };
         if let Some(before) = self.of_arm.get(arm) {
-            look(before, "of this arm", &allowed);
+            look(before, "of this arm", &varies);
         }
-        allowed.extend(OF_THE_ARM);
         if let Some(before) = &self.first {
-            look(before, "of all", &allowed);
+            look(before, "of all", between);
         }
         self.remember(arm, now);
         // One line for each thing.
@@ -218,16 +228,21 @@ pub fn run(
     if !records.is_empty() && !options.resume {
         bail!("{} has {} runs already. --resume goes on with what is missing", experiment.id, records.len());
     }
+    let mut prints = BTreeMap::new();
+    for task in &loaded.tasks {
+        prints.insert(task.id.clone(), crate::tasks::fingerprint(task)?);
+    }
     let mut seen = Seen::default();
     for (folder, record) in &records {
         same_experiment(folder, experiment)?;
+        same_task(record, &prints)?;
         if record.valid() {
             seen.remember(&record.arm, &record.environment);
         }
     }
     let done: Vec<&RunRecord> = records.iter().map(|(_, record)| record).filter(|one| is_done(one)).collect();
 
-    let here = Here { lab, loaded, places, stop, dataset: plan.dataset, tools: tools(loaded) };
+    let here = Here { lab, loaded, places, stop, dataset: plan.dataset, tools: tools(loaded), tasks: prints };
     let mut purse = Purse { limit: options.limit_usd.filter(|_| plan.costs), spent: 0.0, dearest: 0.0, unknown: 0 };
     let mut summary = Summary {
         experiment: experiment.id.clone(),
@@ -275,7 +290,12 @@ pub fn run(
         let mut finish = |going: Going, mut found: Found| -> Result<Outcome> {
             let arm = &loaded.arms[slot.arm].arm.name;
             if !slot.warmup {
-                found.problems.extend(seen.differences(arm, &found.environment, &experiment.varies));
+                found.problems.extend(seen.differences(
+                    arm,
+                    &found.environment,
+                    &experiment.varies,
+                    &experiment.may_differ(),
+                ));
             }
             let outcome = found.outcome.clone();
             let at = SystemClock.now();
@@ -302,6 +322,12 @@ pub fn run(
         let most = experiment.schedule.stop_after_failures.max(1);
         if stop.asked() {
             summary.ended_early = Some("somebody said stop".to_owned());
+        } else if let Some(why) = ends.outcomes.iter().find_map(|outcome| match outcome {
+            Outcome::Stopped { why } => Some(why),
+            _ => None,
+        }) {
+            // Whoever goes on with less and less money stops the dear runs, and only the cheap ones count.
+            summary.ended_early = Some(why.clone());
         } else if in_a_row >= most {
             let why = ends.outcomes.iter().rev().find_map(|outcome| match outcome {
                 Outcome::Failed { why } => Some(why.as_str()),
@@ -390,6 +416,10 @@ fn slot_ends(
                     let words = fill(command, &arm.vars);
                     let (outcome, measures) = command::probe(&words, &place, &going.folder, limit, here.stop)?;
                     numbers(&mut found, &measures, &going)?;
+                    // The numbers are only of the tries that went well.
+                    if let Some(ratio) = command::failed_ratio(&measures) {
+                        found.metrics.entry("failed_ratio".to_owned()).or_insert(Observed::Known(ratio));
+                    }
                     outcome
                 }
                 Err(outcome) => outcome,
@@ -431,7 +461,13 @@ fn slot_ends(
             let task = task.context("there is no task")?;
             let all: Vec<_> =
                 (0..slot.copies).map(|copy| which(slot.copies, slot.block * slot.copies + copy)).collect();
-            for (going, found) in claude::slot(here, slot.arm, task, &all, warmup, left_usd)? {
+            let all = claude::slot(here, slot.arm, task, &all, warmup, left_usd)?;
+            let broken = all.iter().any(|(_, found)| !found.outcome.counts());
+            for (going, mut found) in all {
+                // Those that ended before we stopped the others are the fast ones.
+                if broken && found.outcome.counts() {
+                    found.problems.push(TOGETHER.to_owned());
+                }
                 outcomes.push(finish(going, found)?);
             }
         }
@@ -465,9 +501,25 @@ fn levels(loaded: &Loaded, slot: &Slot, done: &[&RunRecord]) -> Vec<u32> {
     }
 }
 
-/// Whether a run does not have to be done again. One that we stopped has to, if it was not the end of a climb.
+/// Whether a run does not have to be done again. One that we stopped has to, if it was not the end of a climb, and so do
+/// those that ran at once with it.
 fn is_done(record: &RunRecord) -> bool {
-    record.outcome.counts() || record.metrics.contains_key(CLIMB_ENDED)
+    let alone = !record.problems.iter().any(|problem| problem == TOGETHER);
+    record.outcome.counts() && alone || record.metrics.contains_key(CLIMB_ENDED)
+}
+
+/// Nobody goes on with a task that is another one now: with other checks, what is accepted is something else.
+fn same_task(record: &RunRecord, now: &BTreeMap<TaskId, String>) -> Result<()> {
+    let Some(task) = &record.task else { return Ok(()) };
+    let (Some(before), Some(now)) = (record.files.get(TASK), now.get(task)) else { return Ok(()) };
+    if *before != sha256(now.as_bytes()) {
+        bail!(
+            "the task {task} has changed since the run {}: what was measured is of another one. Give the new one \
+             another id",
+            record.run_id
+        );
+    }
+    Ok(())
 }
 
 /// Nobody goes on with an experiment that is another one now. That there are more blocks is fine: those that were there
@@ -559,17 +611,26 @@ mod tests {
             }),
             ..Environment::default()
         };
+        let between = ["claude.configuration"];
+        let version = ["claude.version".to_owned()];
         let mut seen = Seen::default();
-        assert_eq!(seen.differences("a", &with("1", "x"), &[]), Vec::<String>::new());
+        assert_eq!(seen.differences("a", &with("1", "x"), &[], &between), Vec::<String>::new());
         // Another arm is set up in another way, and that is what it is for.
-        assert_eq!(seen.differences("b", &with("1", "y"), &[]), Vec::<String>::new());
+        assert_eq!(seen.differences("b", &with("1", "y"), &[], &between), Vec::<String>::new());
         // The same arm is not.
-        let problems = seen.differences("b", &with("1", "z"), &[]);
+        let problems = seen.differences("b", &with("1", "z"), &[], &between);
         assert_eq!(problems, ["claude.configuration is z and was y in the first run of this arm"]);
-        let problems = seen.differences("a", &with("2", "x"), &[]);
+        let problems = seen.differences("a", &with("2", "x"), &[], &between);
         assert_eq!(problems.len(), 1);
         assert!(problems[0].starts_with("claude.version is 2 and was 1"), "{problems:?}");
-        assert_eq!(seen.differences("a", &with("2", "x"), &["claude.version".to_owned()]), Vec::<String>::new());
+        assert_eq!(seen.differences("a", &with("2", "x"), &version, &["claude.version"]), Vec::<String>::new());
+
+        // Two arms with two programs have two versions, and one arm has only one.
+        let between = ["claude.configuration", "claude.version"];
+        let mut seen = Seen::default();
+        assert_eq!(seen.differences("a", &with("1", "x"), &[], &between), Vec::<String>::new());
+        assert_eq!(seen.differences("b", &with("2", "y"), &[], &between), Vec::<String>::new());
+        assert_eq!(seen.differences("b", &with("3", "y"), &[], &between).len(), 1);
     }
 
     #[test]

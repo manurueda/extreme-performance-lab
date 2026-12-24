@@ -38,6 +38,36 @@ const NOT_OURS: [&str; 13] = [
 /// The variables with a login. We only look whether one is there, and Claude Code reads it by itself.
 const LOGINS: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
 
+/// Variables of whoever measures that change what Claude Code does, and that it gets as they are. Not all of those that
+/// there are: some are another one in each terminal.
+const INHERITED: [&str; 25] = [
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_BETAS",
+    "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+    "ANTHROPIC_DEFAULT_OPUS_MODEL",
+    "ANTHROPIC_DEFAULT_SONNET_MODEL",
+    "BASH_DEFAULT_TIMEOUT_MS",
+    "BASH_MAX_OUTPUT_LENGTH",
+    "BASH_MAX_TIMEOUT_MS",
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW",
+    "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING",
+    "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS",
+    "CLAUDE_CODE_DISABLE_EXPLORE_PLAN_AGENTS",
+    "CLAUDE_CODE_DISABLE_THINKING",
+    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS",
+    "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS",
+    "CLAUDE_CODE_MAX_CONTEXT_TOKENS",
+    "CLAUDE_CODE_MAX_RETRIES",
+    "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS",
+    "CLAUDE_CODE_PROMPT_CACHE_TTL",
+    "CLAUDE_CODE_SUBAGENT_MODEL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "DISABLE_AUTO_COMPACT",
+    "DISABLE_PROMPT_CACHING",
+    "MAX_THINKING_TOKENS",
+];
+
 /// Claude Code, as it is set up for one run.
 #[derive(Debug)]
 pub struct Setup {
@@ -257,6 +287,13 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
     all.insert("servers".into(), serde_json::to_string(&claude.mcp_config.as_ref().map(&inside).transpose()?)?);
     all.insert("scenario".into(), serde_json::to_string(&claude.simulate.as_ref().map(&inside).transpose()?)?);
     all.insert("before".into(), serde_json::to_string(&each(&before)?)?);
+    let inherited: BTreeMap<_, _> = INHERITED
+        .iter()
+        // With our provider it does not get these.
+        .filter(|name| claude.simulate.is_none() || !(name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE_")))
+        .filter_map(|name| Some((name, std::env::var_os(name)?.to_string_lossy().into_owned())))
+        .collect();
+    all.insert("inherited".into(), serde_json::to_string(&inherited)?);
     let reads_user =
         claude.setting_sources.as_ref().is_none_or(|sources| sources.iter().any(|source| source == "user"));
     if reads_user && claude.simulate.is_none() {

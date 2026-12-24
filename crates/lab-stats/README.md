@@ -32,7 +32,7 @@ To adopt, all of this has to hold:
 - **Critical checks.** The candidate fails none that the baseline passes in the same task.
 - **Improvement.** The whole interval is beyond what was asked.
 - **Failures.** If any run failed, the time with the failures inside is also better, with its whole interval. So failing fast does not help.
-- **Cost.** An accepted task does not cost more than was allowed. If it is a task and nobody knows its cost, that is not enough.
+- **Cost.** An accepted task does not cost more than was allowed, with its whole interval. If it is a task and nobody knows its cost, that is not enough.
 
 One of them that surely does not hold is a rejection. One that is not sure is not enough.
 
