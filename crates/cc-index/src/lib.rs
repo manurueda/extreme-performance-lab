@@ -1,6 +1,6 @@
 //! One index of the code for each revision.
 //!
-//! An [`Index`](index::Index) answers where a text, a definition or a use of a name is, and says which revision that is
+//! An [`Index`] answers where a text, a definition or a use of a name is, and says which revision that is
 //! true of. It is made of pieces by the content of each file, so a new commit or another worktree only reads what is
 //! different. It looks at the files again before each answer, so what nobody has committed counts too, and nobody gets
 //! the answer of another revision.
