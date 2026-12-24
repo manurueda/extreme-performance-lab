@@ -4,6 +4,8 @@
 #   scripts/try.sh NAME           what the change can break
 #   scripts/try.sh NAME+stack     in its place, the stack of deploy/, if it changed since the last time
 #   scripts/try.sh NAME+release   in its place, building and packing the programs
+#   scripts/try.sh NAME+e2e       in its place, the real Claude Code against the simulated provider
+#   scripts/try.sh NAME+real      in its place, cc-mcp and cc-index with real servers and real tools
 #
 # It ends with 0 if everything passed. It pushes to the branch try/NAME, which is yours alone: whatever was there goes.
 set -euo pipefail
@@ -11,6 +13,8 @@ name="${1:?which name? scripts/try.sh NAME}"
 case "$name" in
   *+stack) workflow=stack.yml ;;
   *+release) workflow=release.yml ;;
+  *+e2e) workflow=e2e.yml ;;
+  *+real) workflow=real-tools.yml ;;
   *) workflow=try.yml ;;
 esac
 sha="$(git rev-parse HEAD)"

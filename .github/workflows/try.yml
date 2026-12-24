@@ -4,8 +4,8 @@ name: try
 # what the change can break is tested.
 on:
   push:
-    # Those with a plus sign at the end ask for something else: stack.yml and release.yml.
-    branches: ["try/**", '!try/**\+stack', '!try/**\+release']
+    # Those with a plus sign at the end ask for something else: stack.yml, release.yml, e2e.yml and real-tools.yml.
+    branches: ["try/**", '!try/**\+stack', '!try/**\+release', '!try/**\+e2e', '!try/**\+real']
 
 permissions:
   contents: read

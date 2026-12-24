@@ -399,11 +399,15 @@ async fn entries(which: &Which, allowed: &Allowed) -> Result<Vec<Entry>> {
 }
 
 fn described(entry: &Entry) -> String {
-    let scope = format!("{:?}", entry.scope).to_lowercase();
+    let mut scope = format!("{:?}", entry.scope).to_lowercase();
+    if let Some(plugin) = &entry.plugin {
+        scope += &format!(" {plugin}");
+    }
     let mut text = format!("{} ({}, {scope}): {}", entry.name, entry.transport, entry.how);
     if let Some(by) = entry.hidden_by {
         text += &format!("\n  not seen: another one with this name wins ({by:?})").to_lowercase();
     }
+    text += &format!("\n  in {}", entry.file);
     if !entry.names.is_empty() {
         text += &format!("\n  gets {}", entry.names.join(", "));
     }

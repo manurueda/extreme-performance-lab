@@ -17,6 +17,7 @@ pub mod compare;
 pub mod config;
 mod http;
 pub mod load;
+mod plugins;
 pub mod probe;
 pub mod process;
 pub mod protocol;

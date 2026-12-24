@@ -149,6 +149,8 @@ fn at(url: &str, headers: &[(&str, &str)]) -> Server {
         name: "web".into(),
         transport: Transport::Http { url: url.into(), headers, helper: false },
         scope: Scope::Given,
+        file: "servers.json".into(),
+        plugin: None,
         hidden_by: None,
         timeout: None,
         always_load: None,

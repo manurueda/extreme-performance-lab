@@ -65,7 +65,7 @@ jobs:
           echo "CC_E2E_CLAUDE=$RUNNER_TEMP/claude/claude" >> "$GITHUB_ENV"
           echo "CC_E2E_OUT=$RUNNER_TEMP/e2e" >> "$GITHUB_ENV"
       - name: What it does with our scenarios
-        run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler --test claude --locked --no-fail-fast --profile ci
+        run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler -p cc-mcp --test claude --locked --no-fail-fast --profile ci
       - name: An experiment of two arms, one of which fails
         if: ${{ !cancelled() }}
         run: cargo --config .github/cargo.toml nextest run -p cc-bench --test e2e --locked --no-fail-fast --profile ci

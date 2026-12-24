@@ -506,6 +506,8 @@ mod tests {
         Entry {
             name: name.into(),
             scope: Scope::User,
+            file: String::new(),
+            plugin: None,
             hidden_by: None,
             transport: if how.contains("://") { "http" } else { "stdio" }.into(),
             how: how.into(),

@@ -9,12 +9,14 @@ It speaks both ages of the protocol, the one that begins with `initialize` (`202
 ## What there is
 
 ```console
-$ cc-mcp catalog                      # those of Claude Code: ~/.claude.json and .mcp.json
+$ cc-mcp catalog                      # those that Claude Code has here
 $ cc-mcp catalog --start docs         # and starts that one, to see its tools
 $ cc-mcp catalog --config servers.json --start all --json
 ```
 
-For each server: where it is written down and who wins if two have the same name, how it starts, which age it speaks, how long it needs, and for each tool its size, its tokens (estimated: one for every 3.5 bytes) and what it says that it does. Nothing of it is used.
+It finds those of the user, of the project, of an organisation (`managed-mcp.json` and `managedMcpServers`) and of the plugins that are on, and says in which file each one is and which plugin brings it.
+
+For each server: who wins if two have the same name, how it starts, which age it speaks, how long it needs, and for each tool its size, its tokens (estimated: one for every 3.5 bytes) and what it says that it does. Nothing of it is used.
 
 ## What is wrong
 
@@ -136,4 +138,5 @@ The time of `npx` has the download in it. To measure a server, install it first 
 - **What the model really has in front.** With tool search, Claude Code only loads names and instructions at first. The tokens here are of all the tools, and estimated.
 - **Servers that want a login.** It does not read the credentials of Claude Code, so a server with OAuth says 401 here. It does not run a `headersHelper` either.
 - **The oldest HTTP (`2024-11-05`), SSE and WebSocket** are recognised and not spoken.
-- **Servers of plugins, of claude.ai and of an organisation** are not in the catalogue. Those of plugins and of an organisation can be given with `--config`.
+- **Servers of claude.ai** are not in the catalogue: they are not written on this computer. Neither are those in a bundle of a plugin (`.mcpb`), and that is said.
+- **What a plugin asks when it is installed** (`${user_config.…}`) is not read, so a server that needs it does not start from here.

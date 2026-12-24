@@ -3,9 +3,10 @@
 //! Only names, commands and addresses come out of here for others to see. What can be a secret (values of variables,
 //! headers, what an address has behind its path) stays inside of [`Server`], whose `Debug` does not show it.
 
+use crate::plugins;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -20,12 +21,16 @@ const LARGEST: u64 = 64 * 1024 * 1024;
 pub enum Scope {
     /// In a file that somebody gave us.
     Given,
+    /// Of an organisation, for all of its computers.
+    Managed,
     /// Of this user in this project.
     Local,
     /// Of the project, in `.mcp.json`.
     Project,
     /// Of this user everywhere.
     User,
+    /// Of a plugin that is on.
+    Plugin,
 }
 
 /// How to reach a server.
@@ -133,6 +138,10 @@ pub struct Server {
     pub transport: Transport,
     /// Where it is written down.
     pub scope: Scope,
+    /// In which file.
+    pub file: PathBuf,
+    /// The plugin that brings it, as `name@marketplace`.
+    pub plugin: Option<String>,
     /// Another one with the same name wins, and Claude Code does not see this one.
     pub hidden_by: Option<Scope>,
     /// The most that a call can take, if somebody has said it.
@@ -168,6 +177,10 @@ impl Found {
 pub struct Places {
     /// The file `.claude.json` of the user.
     pub user: Option<PathBuf>,
+    /// The folder of the user for Claude Code, with its settings and its plugins.
+    pub claude: Option<PathBuf>,
+    /// The folder where an organisation puts its settings.
+    pub managed: Option<PathBuf>,
     /// The folder of the project.
     pub project: PathBuf,
     /// Files that somebody gave us, with the same shape as `.mcp.json`. If there are any, they are the only ones.
@@ -177,10 +190,18 @@ pub struct Places {
 impl Places {
     /// The ones of Claude Code for whoever runs this, in this folder.
     pub fn of_claude(project: &Path) -> Self {
-        let folder = std::env::var_os("CLAUDE_CONFIG_DIR").or_else(|| std::env::var_os("HOME"));
-        let user = folder.filter(|folder| !folder.is_empty()).map(|folder| PathBuf::from(folder).join(".claude.json"));
+        let folder = |name: &str| std::env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
+        let (user, claude) = match folder("CLAUDE_CONFIG_DIR") {
+            Some(moved) => (Some(moved.join(".claude.json")), Some(moved)),
+            None => {
+                let home = folder("HOME");
+                (home.as_ref().map(|home| home.join(".claude.json")), home.map(|home| home.join(".claude")))
+            }
+        };
+        let managed =
+            if cfg!(target_os = "macos") { "/Library/Application Support/ClaudeCode" } else { "/etc/claude-code" };
         let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
-        Self { user, project, given: Vec::new() }
+        Self { user, claude, managed: Some(managed.into()), project, given: Vec::new() }
     }
 }
 
@@ -188,12 +209,15 @@ impl Places {
 pub fn read(places: &Places, variable: &dyn Fn(&str) -> Option<String>) -> Found {
     let mut found = Found::default();
     if places.given.is_empty() {
+        for written in plugins::managed(places, &mut found.problems) {
+            found.add(&written.servers, Scope::Managed, &written.file, places, variable);
+        }
         if let Some(user) = &places.user {
             match file(user) {
                 Ok(Some(all)) => {
                     let project = places.project.to_string_lossy();
-                    found.add(&all["projects"][&*project], Scope::Local, places, variable);
-                    found.add(&all, Scope::User, places, variable);
+                    found.add(within(&all["projects"][&*project]), Scope::Local, user, places, variable);
+                    found.add(within(&all), Scope::User, user, places, variable);
                 }
                 Ok(None) => {}
                 Err(problem) => found.problems.push(format!("{problem:#}")),
@@ -203,14 +227,22 @@ pub fn read(places: &Places, variable: &dyn Fn(&str) -> Option<String>) -> Found
         let nearest = places.project.ancestors().map(|folder| folder.join(".mcp.json")).find(|path| path.is_file());
         if let Some(path) = nearest {
             match file(&path) {
-                Ok(all) => found.add(&all.unwrap_or_default(), Scope::Project, places, variable),
+                Ok(all) => found.add(within(&all.unwrap_or_default()), Scope::Project, &path, places, variable),
                 Err(problem) => found.problems.push(format!("{problem:#}")),
             }
         }
     }
+    if places.given.is_empty() {
+        for written in plugins::servers(places, &mut found.problems) {
+            let before = found.servers.len();
+            let own = |name: &str| written.variables.get(name).cloned().or_else(|| variable(name));
+            found.add(&written.servers, Scope::Plugin, &written.file, places, &own);
+            found.servers[before..].iter_mut().for_each(|server| server.plugin.clone_from(&written.plugin));
+        }
+    }
     for path in &places.given {
         match file(path).and_then(|all| all.with_context(|| format!("{} is not there", path.display()))) {
-            Ok(all) => found.add(&all, Scope::Given, places, variable),
+            Ok(all) => found.add(within(&all), Scope::Given, path, places, variable),
             Err(problem) => found.problems.push(format!("{problem:#}")),
         }
     }
@@ -229,7 +261,14 @@ pub fn read_here(places: &Places) -> Found {
     read(places, &|name| std::env::var(name).ok())
 }
 
-fn file(path: &Path) -> Result<Option<Value>> {
+/// The servers of a file, that has them in `mcpServers`.
+fn within(all: &Value) -> &Map<String, Value> {
+    static NONE: std::sync::LazyLock<Map<String, Value>> = std::sync::LazyLock::new(Map::new);
+    all["mcpServers"].as_object().unwrap_or(&NONE)
+}
+
+/// What a file of JSON says. Nothing if it is not there.
+pub(crate) fn file(path: &Path) -> Result<Option<Value>> {
     use std::io::Read;
     let mut text = Vec::new();
     match std::fs::File::open(path) {
@@ -250,23 +289,27 @@ fn not_for_others(name: &str) -> bool {
 }
 
 impl Found {
-    fn add(&mut self, all: &Value, scope: Scope, places: &Places, variable: &dyn Fn(&str) -> Option<String>) {
-        for (name, entry) in all["mcpServers"].as_object().into_iter().flatten() {
-            match server(name, entry, scope, places, variable) {
-                Ok(server) => self.servers.push(server),
-                Err(problem) => self.problems.push(format!("the server {name:?}: {problem:#}")),
+    fn add(
+        &mut self,
+        servers: &Map<String, Value>,
+        scope: Scope,
+        file: &Path,
+        places: &Places,
+        variable: &dyn Fn(&str) -> Option<String>,
+    ) {
+        for (name, entry) in servers {
+            match server(name, entry, places, variable) {
+                Ok(server) => self.servers.push(Server { scope, file: file.to_owned(), ..server }),
+                Err(problem) => {
+                    let file = file.display();
+                    self.problems.push(format!("the server {name:?} of {file}: {problem:#}"));
+                }
             }
         }
     }
 }
 
-fn server(
-    name: &str,
-    entry: &Value,
-    scope: Scope,
-    places: &Places,
-    variable: &dyn Fn(&str) -> Option<String>,
-) -> Result<Server> {
+fn server(name: &str, entry: &Value, places: &Places, variable: &dyn Fn(&str) -> Option<String>) -> Result<Server> {
     let missing = RefCell::new(Vec::new());
     let remote = entry["command"].is_null();
     let text = |value: &str| {
@@ -316,7 +359,9 @@ fn server(
     Ok(Server {
         name: name.to_owned(),
         transport,
-        scope,
+        scope: Scope::Given,
+        file: PathBuf::new(),
+        plugin: None,
         hidden_by: None,
         timeout: entry["timeout"].as_u64().filter(|ms| *ms >= 1000).map(Duration::from_millis),
         always_load: entry["alwaysLoad"].as_bool(),
@@ -337,7 +382,7 @@ fn expand(text: &str, variable: &dyn Fn(&str) -> Option<String>) -> String {
             Some((name, instead)) => (name, Some(instead)),
             None => (&inside[..end], None),
         };
-        let good = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        let good = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'));
         match (good, instead) {
             (true, Some(instead)) => out.push_str(&variable(name).unwrap_or_else(|| instead.to_owned())),
             (true, None) => match variable(name) {
@@ -397,7 +442,7 @@ mod tests {
         });
         std::fs::write(&user, all.to_string()).unwrap();
         std::fs::write(project.join(".mcp.json"), r#"{"mcpServers": {"both": {"command": "project"}}}"#).unwrap();
-        let places = Places { user: Some(user.clone()), project: project.clone(), given: vec![] };
+        let places = Places { user: Some(user.clone()), project: project.clone(), ..Places::default() };
         let found = read(&places, &variables);
         let both: Vec<_> =
             found.servers.iter().filter(|one| one.name == "both").map(|one| (one.scope, one.hidden_by)).collect();
@@ -422,8 +467,88 @@ mod tests {
         let found = read(&given, &variables);
         assert_eq!((found.servers.len(), found.problems.len()), (1, 1));
         std::fs::write(&user, "{").unwrap();
-        let broken = read(&Places { user: Some(user), project: project.join("sub"), given: vec![] }, &variables);
+        let broken = read(&Places { user: Some(user), project: project.join("sub"), ..Places::default() }, &variables);
         assert_eq!((broken.servers.len(), broken.problems.len()), (1, 1));
+    }
+
+    #[test]
+    fn plugins_and_organisations_bring_servers() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let write = |name: &str, value: Value| {
+            let path = home.join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, value.to_string()).unwrap();
+        };
+        let entry =
+            |folder: &str| serde_json::json!({"scope": "user", "installPath": home.join(folder), "version": "1"});
+        let other =
+            serde_json::json!({"scope": "local", "installPath": home.join("p/deploy"), "projectPath": "/other"});
+        write(
+            "claude/plugins/installed_plugins.json",
+            serde_json::json!({"version": 2, "plugins": {
+                "deploy@shop": [entry("p/deploy")], "off@shop": [entry("p/off")], "quiet@shop": entry("p/quiet"),
+                "elsewhere@shop": [other],
+            }}),
+        );
+        let program = |name: &str| serde_json::json!({"command": "${CLAUDE_PLUGIN_ROOT}/run", "args": [name, "${user_config.key}"]});
+        write("p/deploy/.mcp.json", serde_json::json!({"mcpServers": {"api": program("a"), "both": program("b")}}));
+        write(
+            "p/deploy/.claude-plugin/plugin.json",
+            serde_json::json!({"name": "deploy", "mcpServers": ["./more.json", "../out.json", {"inline": program("c")}]}),
+        );
+        write("p/deploy/more.json", serde_json::json!({"more": program("d")}));
+        write("p/out.json", serde_json::json!({"mcpServers": {"out": program("e")}}));
+        write("p/off/.mcp.json", serde_json::json!({"mcpServers": {"off": program("f")}}));
+        write(
+            "p/quiet/.claude-plugin/plugin.json",
+            serde_json::json!({"defaultEnabled": false, "mcpServers": {"quiet": program("g")}}),
+        );
+        write("claude/settings.json", serde_json::json!({"enabledPlugins": {"off@shop": true, "deploy@shop": false}}));
+        write(
+            "project/.claude/settings.json",
+            serde_json::json!({"enabledPlugins": {"off@shop": false, "deploy@shop": true}}),
+        );
+        write("etc/managed-mcp.json", serde_json::json!({"mcpServers": {"both": {"command": "theirs"}}}));
+        write(
+            "etc/managed-settings.d/10.json",
+            serde_json::json!({"managedMcpServers": {"wiki": {"type": "http", "url": "https://example.com/mcp"}}}),
+        );
+        let places = Places {
+            claude: Some(home.join("claude")),
+            managed: Some(home.join("etc")),
+            project: home.join("project"),
+            ..Places::default()
+        };
+        let found = read(&places, &variables);
+        let shown: Vec<_> = found
+            .servers
+            .iter()
+            .map(|one| {
+                format!("{} {:?} {} {:?}", one.name, one.scope, one.plugin.as_deref().unwrap_or("-"), one.hidden_by)
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "api Plugin deploy@shop None",
+                "both Managed - None",
+                "both Plugin deploy@shop Some(Managed)",
+                "inline Plugin deploy@shop None",
+                "more Plugin deploy@shop None",
+                "wiki Managed - None",
+            ]
+        );
+        let api = found.named("api").unwrap();
+        assert_eq!(api.transport.shown(), format!("{} a ${{user_config.key}}", home.join("p/deploy/run").display()));
+        assert_eq!(
+            (&api.missing[..], &api.file),
+            (&["user_config.key".to_owned()][..], &home.join("p/deploy/.mcp.json"))
+        );
+        assert!(found.problems.len() == 1 && found.problems[0].contains("../out.json"), "{:?}", found.problems);
+        // Whoever gives a file gets that one and nothing else.
+        let given = Places { given: vec![home.join("p/out.json")], ..places };
+        assert_eq!(read(&given, &variables).servers.len(), 1);
     }
 
     #[test]
