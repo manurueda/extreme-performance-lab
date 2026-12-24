@@ -27,6 +27,6 @@ A lab that makes things faster can also make them wrong, and a wrong result that
 
 ## Risks of the lab itself
 
-It starts programs with the permissions of whoever starts it. A task, an experiment and a scenario are commands, so read those of somebody else before running them, as you would read a script. Nothing listens outside of this computer, but the ports of the [stack](../deploy) have no password: on a computer with several users, any of them can look.
+It starts programs with the permissions of whoever starts it. A task, an experiment and a scenario are commands, so read those of somebody else before running them, as you would read a script. Most experiments with tasks let Claude Code do anything without asking, and the copy of a task does not hold it: with the real provider they only run with `--without-permissions`, and their place is a container, a virtual machine or a user of its own. Nothing listens outside of this computer, but the ports of the [stack](../deploy) have no password: on a computer with several users, any of them can look.
 
 What is not in this list and should be is [a problem that we want to hear about](../CONTRIBUTING.md), and if it is about security, [in private](../SECURITY.md).

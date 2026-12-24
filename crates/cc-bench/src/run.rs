@@ -7,8 +7,8 @@ use crate::experiments::Loaded;
 use crate::load::{self, Climb};
 use crate::plan::{Plan, ladder, slots};
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
-use crate::spends;
 use crate::stop::Stop;
+use crate::{permissions, spends};
 use anyhow::{Context, Result, bail};
 use cc_host::Sampler;
 use lab_core::clock::{Clock, SystemClock};
@@ -75,6 +75,8 @@ pub struct Options {
     pub only: Vec<String>,
     /// Somebody said that they want to pay.
     pub spend: bool,
+    /// Somebody said that Claude Code may do anything on this computer, if an arm lets it.
+    pub without_permissions: bool,
     /// How much at most, in all the runs of this time.
     pub limit_usd: Option<f64>,
 }
@@ -200,16 +202,9 @@ impl Purse {
     }
 }
 
-/// Runs what is missing of an experiment. `tell` hears each record as soon as it is written.
-pub fn run(
-    lab: &Lab,
-    loaded: &Loaded,
-    places: &Places,
-    options: &Options,
-    stop: &Stop,
-    mut tell: impl FnMut(&RunRecord),
-) -> Result<Summary> {
-    let plan = Plan::of(loaded)?;
+/// What somebody has to say before an experiment runs, and has not: that they want to pay, how much, and that Claude Code
+/// may do anything on this computer. It is asked each time, also to go on.
+pub fn consent(loaded: &Loaded, plan: &Plan, options: &Options) -> Result<()> {
     let experiment = &loaded.experiment;
     if plan.costs {
         if !options.spend {
@@ -222,6 +217,30 @@ pub fn run(
             bail!("{} cannot run: {why}", experiment.id);
         }
     }
+    // Only of the arms that will run.
+    let is_arm = |one: &String| loaded.arms.iter().any(|arm| arm.arm.name == *one);
+    let some = options.only.iter().any(is_arm);
+    let mut arms = plan.without_permissions.clone();
+    arms.retain(|arm| !some || options.only.contains(arm));
+    if !arms.is_empty() && !options.without_permissions {
+        let (what, option) = (permissions::meaning(&arms), permissions::OPTION);
+        bail!("{} does not run: {what}. If that is what you want here, say {option} too", experiment.id);
+    }
+    Ok(())
+}
+
+/// Runs what is missing of an experiment. `tell` hears each record as soon as it is written.
+pub fn run(
+    lab: &Lab,
+    loaded: &Loaded,
+    places: &Places,
+    options: &Options,
+    stop: &Stop,
+    mut tell: impl FnMut(&RunRecord),
+) -> Result<Summary> {
+    let plan = Plan::of(loaded)?;
+    let experiment = &loaded.experiment;
+    consent(loaded, &plan, options)?;
     let names: BTreeSet<&str> = loaded.arms.iter().map(|one| one.arm.name.as_str()).collect();
     let tasks: BTreeSet<&str> = loaded.tasks.iter().map(|task| task.id.as_str()).collect();
     if let Some(nobody) = options.only.iter().find(|one| !names.contains(one.as_str()) && !tasks.contains(one.as_str()))

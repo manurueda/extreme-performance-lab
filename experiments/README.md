@@ -45,7 +45,7 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 ## Before running one
 
 - **Read its first lines.** They say how many runs it is, how long each may take and what is only synthetic. With Claude Code they cost money, or the limits of a subscription.
-- **Whole tasks run with everything allowed**, because nobody is there to say yes. Each run has a copy of its task, but it is no sandbox: use a machine, or a user, where that does not matter.
+- **Whole tasks run with everything allowed**, because nobody is there to say yes. Each run has a copy of its task, but it is no sandbox: whatever the model decides runs as you, and it can read, change, delete or send anything that you can. Use a container, a virtual machine, or a user of its own that has nothing of yours. With the real provider `cc-bench run` refuses such an experiment unless you say `--without-permissions` as well as `--spend --limit-usd`, each time and also with `--resume`. `cc-bench plan` says which arms they are.
 - What is faster alone, such as a shell that begins sooner, is a reason to try it in a whole task. It is not a reason to adopt it.
 - `files/` has what the arms put into the copy of the task.
 

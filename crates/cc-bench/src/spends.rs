@@ -5,7 +5,7 @@
 //! only: it may ask for `--spend` where nobody would pay.
 
 use crate::experiments::Loaded;
-use lab_core::experiment::{Workload, fill};
+use lab_core::experiment::{Arm, Workload, fill};
 use lab_core::{Observed, jsonl};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -33,8 +33,8 @@ pub fn starts_claude(words: &[String]) -> bool {
     all.iter().enumerate().any(|(at, word)| is_claude(word) && all.get(at + 1).is_none_or(|next| !FREE.contains(next)))
 }
 
-/// Everything that an experiment starts for each arm, if it is not of kind `claude`.
-fn commands(loaded: &Loaded) -> Vec<(&str, Vec<String>)> {
+/// Everything that an experiment starts for this arm, if it is not of kind `claude`.
+pub(crate) fn commands_of(loaded: &Loaded, arm: &Arm) -> Vec<Vec<String>> {
     let (command, prepare) = match &loaded.experiment.workload {
         Workload::Command { command, prepare, .. } | Workload::Probe { command, prepare } => {
             (command, prepare.as_slice())
@@ -42,8 +42,13 @@ fn commands(loaded: &Loaded) -> Vec<(&str, Vec<String>)> {
         Workload::Load { command, .. } => (command, [].as_slice()),
         Workload::Claude { .. } => return Vec::new(),
     };
+    [command, prepare].map(|words| fill(words, &arm.vars)).into()
+}
+
+/// The same for each arm, with its name.
+fn commands(loaded: &Loaded) -> Vec<(&str, Vec<String>)> {
     let arms = loaded.arms.iter().map(|one| &one.arm);
-    arms.flat_map(|arm| [command, prepare].map(|words| (arm.name.as_str(), fill(words, &arm.vars)))).collect()
+    arms.flat_map(|arm| commands_of(loaded, arm).into_iter().map(|words| (arm.name.as_str(), words))).collect()
 }
 
 /// Whether some arm of an experiment that is not of kind `claude` starts it all the same.

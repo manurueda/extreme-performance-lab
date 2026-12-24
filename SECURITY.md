@@ -23,6 +23,8 @@ If the problem is in Claude Code or in the service and not here, [Anthropic want
 
 It runs with the permissions of whoever starts it, and it is no sandbox. Experiments, tasks and scenarios have commands in them, so running those of somebody else is running their code. Whoever can write in the folder of your lab can do what you can.
 
+Most experiments with tasks let Claude Code do anything without asking, and a copy of a task does not hold it. With the real provider `cc-bench run` refuses them unless you say `--without-permissions`, each time. Run them in a container, a virtual machine or as a user of its own that has nothing of yours.
+
 The ports of [`deploy/`](deploy) are only of this computer and have no password. Other users of the same computer can look.
 
 [docs/risks.md](docs/risks.md) has what can go wrong and what is there against it.

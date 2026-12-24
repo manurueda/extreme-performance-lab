@@ -71,6 +71,10 @@ enum Command {
         /// Asks the real provider, which somebody pays. Without this, only what costs nothing runs.
         #[arg(long)]
         spend: bool,
+        /// Lets Claude Code do anything as you without asking, if an arm says so, with the real provider. A copy of a task
+        /// is no sandbox: do it in a container, a virtual machine or a user of its own.
+        #[arg(long)]
+        without_permissions: bool,
         /// Stops when this much is spent, in all the experiments of this time together.
         #[arg(long, value_name = "USD", value_parser = money)]
         limit_usd: Option<f64>,
@@ -177,8 +181,9 @@ fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool>
             }
             Ok(true)
         }
-        Command::Run { experiments, resume, only, spend, limit_usd } => {
-            run_all(&lab, &common, &experiments, Options { resume, only, spend, limit_usd }, stop)
+        Command::Run { experiments, resume, only, spend, without_permissions, limit_usd } => {
+            let options = Options { resume, only, spend, without_permissions, limit_usd };
+            run_all(&lab, &common, &experiments, options, stop)
         }
         Command::InsideTerminal { .. } | Command::Delivered { .. } => bail!("somebody else starts these"),
     }
@@ -261,6 +266,11 @@ fn list(lab: &Lab, json: bool) -> Result<bool> {
 
 fn run_all(lab: &Lab, common: &Common, said: &[String], mut options: Options, stop: &Stop) -> Result<bool> {
     let all = load(lab, said)?;
+    // Nobody hears in the middle of a suite that something was missing.
+    for loaded in &all {
+        let plan = Plan::of(loaded)?;
+        run::consent(loaded, &plan, &options).inspect_err(|_| eprint!("{}", plan.say(false, options.limit_usd)))?;
+    }
     let places = Places::new(common.work.as_deref(), lab.data().join("git"))?;
     let mut whole = true;
     for loaded in &all {
