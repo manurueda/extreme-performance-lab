@@ -66,7 +66,8 @@ async fn every_source_sees_what_really_happened() {
     };
     assert_eq!(inputs(Source::Cli), inputs(Source::Hook));
 
-    // The times of the telemetry are on our clock: a request leaves before the provider has it, and not long before.
+    // The times of the telemetry are on our clock: a request leaves before the provider has it, and not long before. Two
+    // clocks that do not agree would be hours apart, and a machine with much to do needs its time.
     let begins = |events: &[Event], source: Source| -> BTreeMap<RequestId, u64> {
         let of_source = events.iter().filter(|event| event.source == source);
         of_source
@@ -77,7 +78,7 @@ async fn every_source_sees_what_really_happened() {
     let left = begins(&events, Source::Otel);
     for (id, arrived) in begins(&truth, Source::Sim) {
         let way = (arrived as f64 - left[&id] as f64) / 1e6;
-        assert!((-5.0..500.0).contains(&way), "{id}: {way} ms");
+        assert!((-5.0..5_000.0).contains(&way), "{id}: {way} ms");
     }
     assert!(finished.first_delivery().unwrap().mono_ns > finished.prompted.mono_ns);
     assert!(finished.telemetry.unwrap().taken >= 3);
