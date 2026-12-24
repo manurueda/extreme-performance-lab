@@ -116,18 +116,17 @@ impl Homes {
         Self { home: folder("HOME"), claude: folder("CLAUDE_CONFIG_DIR") }
     }
 
-    /// Whether what is in this folder is for more than one project: the home, what programs keep right in it, and what is
-    /// of the system.
-    fn is_of_all(&self, target: &Path) -> bool {
-        let inside =
-            |of: &Option<PathBuf>| of.as_deref().and_then(|of| target.strip_prefix(of).ok().map(PathBuf::from));
-        let of_programs = |inside: PathBuf| {
-            let first = inside.components().next().map(|first| first.as_os_str().to_string_lossy().into_owned());
-            first.is_none_or(|first| first.starts_with('.') || first == "Library")
+    /// Whether this file is for more than one project: what programs keep in the home, what is right in it or above it,
+    /// because Claude Code reads the instructions of every folder on its way, and what is of the system.
+    fn is_of_all(&self, file: &Path) -> bool {
+        let of_a_program = |home: &Path| {
+            let first = file.strip_prefix(home).ok().and_then(|inside| inside.iter().next());
+            first.is_some_and(|first| first == "Library" || first.to_string_lossy().starts_with('.'))
         };
-        SYSTEM.iter().any(|system| target.starts_with(system))
-            || inside(&self.claude).is_some()
-            || inside(&self.home).is_some_and(of_programs)
+        let above = |home: &Path| file.parent().is_some_and(|folder| home.starts_with(folder));
+        SYSTEM.iter().any(|system| file.starts_with(system))
+            || self.claude.as_deref().is_some_and(|claude| file.starts_with(claude))
+            || self.home.as_deref().is_some_and(|home| of_a_program(home) || above(home))
     }
 }
 
@@ -135,11 +134,11 @@ impl Homes {
 pub fn of(swaps: &[Swap], target: Option<&Path>, homes: &Homes) -> BTreeMap<Touches, Vec<String>> {
     let mut found: BTreeMap<Touches, Vec<String>> = BTreeMap::new();
     let mut say = |touches: Touches, why: String| found.entry(touches).or_default().push(why);
-    if let Some(target) = target.filter(|target| homes.is_of_all(target)) {
-        say(Touches::Computer, format!("{} is for more than one project", target.display()));
-    }
     for Swap { path, was, becomes } in swaps {
         let file = path.display();
+        if target.is_some_and(|target| homes.is_of_all(&target.join(path))) {
+            say(Touches::Computer, format!("{file}: it is for more than one project"));
+        }
         let parts: Vec<String> = path.iter().map(|part| part.to_string_lossy().to_lowercase()).collect();
         let last = parts.last().map(String::as_str).unwrap_or_default();
         let is_in = |folder: &str| parts.iter().any(|part| part == folder);
@@ -213,7 +212,11 @@ fn head(text: &str) -> BTreeMap<String, String> {
 
 /// What is different in two versions of a file with settings.
 fn settings(file: &str, texts: &[String; 2], say: &mut impl FnMut(Touches, String)) {
-    let all = texts.each_ref().map(|text| serde_json::from_str::<Value>(text).unwrap_or_default());
+    let read = |text: &String| if text.trim().is_empty() { Ok(Value::Null) } else { serde_json::from_str(text) };
+    let [Ok(before), Ok(after)] = texts.each_ref().map(read) else {
+        return say(Touches::Security, format!("{file}: it cannot be read as JSON, so nobody can tell what is in it"));
+    };
+    let all = [before, after];
     let inside = |value: &Value, name: &str| -> BTreeMap<String, Value> {
         let map: Option<&Map<String, Value>> =
             if name.is_empty() { value.as_object() } else { value[name].as_object() };
@@ -226,7 +229,7 @@ fn settings(file: &str, texts: &[String; 2], say: &mut impl FnMut(Touches, Strin
     let [before, after] = all.each_ref().map(|value| inside(value, "env"));
     for name in different(&before, &after) {
         let upper = name.to_uppercase();
-        if ["PROXY", "_URL", "ENDPOINT", "CERT", "TLS"].iter().any(|part| upper.contains(part)) {
+        if ["PROXY", "_URL", "ENDPOINT", "CERT", "TLS", "CLAUDE_CODE_USE_"].iter().any(|part| upper.contains(part)) {
             say(Touches::Network, format!("{file}: `{name}` in `env`"));
         }
         if names_a_secret(name) {
@@ -264,7 +267,9 @@ mod tests {
             ("settings.json", None, Some(r#"{"sandbox": {"network": {"allowedDomains": ["a"]}}}"#), "security network"),
             ("settings.json", None, Some(r#"{"env": {"HTTPS_PROXY": "http://a"}}"#), "network"),
             ("settings.json", None, Some(r#"{"env": {"ANTHROPIC_BASE_URL": "http://a"}}"#), "network"),
+            ("settings.json", None, Some(r#"{"env": {"CLAUDE_CODE_USE_BEDROCK": "1"}}"#), "network"),
             ("settings.json", None, Some(r#"{"env": {"SOME_API_KEY": "a"}}"#), "security"),
+            ("settings.json", None, Some("{ // the model\n\"model\": \"a\"}"), "security"),
             ("settings.json", None, Some(r#"{"env": {"BASH_MAX_OUTPUT_LENGTH": "9"}}"#), ""),
             (".mcp.json", None, Some(r#"{"mcpServers": {"a": {"command": "b"}}}"#), "security"),
             (".mcp.json", Some(r#"{"mcpServers": {"a": {"url": "http://b"}}}"#), None, "security network"),
@@ -289,16 +294,31 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_of_everything_is_told_from_that_of_a_project() {
+    fn what_is_for_everything_is_told_from_what_is_of_a_project() {
         let homes = Homes { home: Some("/home/ada".into()), claude: Some("/data/claude".into()) };
-        let all = |target: &str| of(&[], Some(Path::new(target)), &homes).contains_key(&Touches::Computer);
-        for target in ["/home/ada", "/home/ada/.claude", "/home/ada/.config/fish", "/data/claude", "/etc", "/usr/local"]
-        {
-            assert!(all(target), "{target}");
+        let all = |target: &str, file: &str| {
+            of(&[swap(file, None, Some("a"))], Some(Path::new(target)), &homes).contains_key(&Touches::Computer)
+        };
+        for (target, file) in [
+            ("/home/ada/.claude", "rules/a.md"),
+            ("/home/ada", ".config/some/file"),
+            ("/home/ada", "CLAUDE.md"),
+            ("/home", "CLAUDE.md"),
+            ("/", "home/ada/.claude/settings.json"),
+            ("/", "etc/some/file"),
+            ("/data/claude", "settings.json"),
+            ("/usr/local", "lib/a"),
+        ] {
+            assert!(all(target, file), "{target} {file}");
         }
-        for target in ["/home/ada/work/app", "/home/ada/work/app/.claude", "/home/adam/.claude", "/tmp/x", "/etcetera"]
-        {
-            assert!(!all(target), "{target}");
+        for (target, file) in [
+            ("/home/ada", "work/app/CLAUDE.md"),
+            ("/home/ada/work/app", ".claude/settings.json"),
+            ("/home/adam/.claude", "settings.json"),
+            ("/tmp/x", "CLAUDE.md"),
+            ("/etcetera", "a"),
+        ] {
+            assert!(!all(target, file), "{target} {file}");
         }
     }
 }

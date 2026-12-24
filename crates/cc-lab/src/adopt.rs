@@ -162,13 +162,17 @@ pub fn adopt(
         Some(Step::Approved { touches, .. }) => touches.clone(),
         _ => BTreeSet::new(),
     };
-    let missing = touches::of(&swaps, Some(&real), &Homes::here()).into_iter();
-    let missing = missing.filter(|(what, _)| !said_yes.contains(what)).map(|(what, why)| {
+    let touched = touches::of(&swaps, Some(&real), &Homes::here());
+    let missing = touched.iter().filter(|(what, _)| !said_yes.contains(what)).map(|(what, why)| {
         let (what, why) = (what.words(), why.join("; "));
         format!("it touches {what} ({why}), and nobody has said yes to that: `cc-lab approve {id}` with this --target")
     });
     Refused::unless_empty(format!("{id} is not adopted"), missing.collect())?;
     say(&format!("{}\nThis changes in {}:\n{}", one.experiment.title, real.display(), show(&swaps)));
+    // The yes was to what it touched where somebody looked at it, and here it can be more.
+    for (what, why) in &touched {
+        say(&format!("It touches {}, and there is a yes for that:\n  {}\n", what.words(), why.join("\n  ")));
+    }
     asks(&format!("adopt {id}"))?;
 
     let number = format!("{:04}", life.entries.len() + 1);

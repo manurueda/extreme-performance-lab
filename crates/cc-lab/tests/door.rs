@@ -307,11 +307,11 @@ fn what_touches_more_than_it_seems_wants_a_yes_of_its_own() {
     let all = "security of EXP-0001\nnetwork of EXP-0001\ncomputer of EXP-0001\napprove EXP-0001";
     let (code, screen) = with_home(&[&approve[..], &to].concat(), all);
     assert_eq!(code, 0, "{screen}");
-    for seen in ["`permissions`", "`HTTPS_PROXY` in `env`", "is for more than one project"] {
-        assert!(screen.contains(seen), "{seen} not in {screen}");
-    }
+    let why = ["`permissions`", "`HTTPS_PROXY` in `env`", "settings.json: it is for more than one project"];
+    assert!(why.iter().all(|why| screen.contains(why)), "{screen}");
     let (code, screen) = with_home(&adopt, "adopt EXP-0001");
     assert_eq!(code, 0, "{screen}");
+    assert!(why.iter().all(|why| screen.contains(why)), "{screen}");
     assert_eq!(std::fs::read_to_string(target.join("settings.json")).unwrap(), new);
     let page = place.good(&["record", "EXP-0001"]);
     assert!(page.contains("and what it touches of security, and what it touches of the network"), "{page}");
