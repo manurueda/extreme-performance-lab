@@ -65,12 +65,17 @@ hyper = { version = "1.13.1", features = ["http1", "server"] }
 hyper-util = { version = "0.1.22", features = ["tokio"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "rustls", "stream"] }
 
+# TLS on its own, for `cc-net` to measure a handshake apart from the rest.
+rustls-native-certs = "0.8.5"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
 # What is kept, and put away so that only its owners can open it.
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 age = "0.13.0"
 
 # Tests.
 proptest = "1.12.0"
+rcgen = "0.14.12"
 tempfile = "3.27.0"
 
 [workspace.lints.rust]
