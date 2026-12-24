@@ -2,7 +2,7 @@
 
 use crate::experiments::Loaded;
 use crate::{permissions, spends};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use lab_core::experiment::{Mode, Schedule, Workload};
 use lab_core::run::{Cache, Dataset};
 use lab_core::{ExperimentId, TaskId};
@@ -69,6 +69,15 @@ pub fn slots(loaded: &Loaded) -> Result<Vec<Slot>> {
     Ok(design::schedule(&experiment.schedule, loaded.arms.len(), loaded.tasks.len(), copies)?)
 }
 
+/// Whether this place is for whoever only wants these arms and tasks. Without any of a kind, all of that kind are.
+pub fn wanted(loaded: &Loaded, only: &[String], slot: &Slot) -> bool {
+    let is_arm = |one: &&String| loaded.arms.iter().any(|arm| arm.arm.name == **one);
+    let (arms, tasks): (Vec<_>, Vec<_>) = only.iter().partition(is_arm);
+    let arm = &loaded.arms[slot.arm].arm.name;
+    let task = loaded.tasks.get(slot.task).map(|task| task.id.as_str());
+    (arms.is_empty() || arms.contains(&arm)) && (tasks.is_empty() || tasks.iter().any(|one| Some(one.as_str()) == task))
+}
+
 /// How many at once, growing and each one once.
 pub fn ladder(copies: &[u32]) -> Vec<u32> {
     let mut all = copies.to_vec();
@@ -78,11 +87,19 @@ pub fn ladder(copies: &[u32]) -> Vec<u32> {
 }
 
 impl Plan {
-    /// The plan of an experiment.
-    pub fn of(loaded: &Loaded) -> Result<Self> {
+    /// The plan of an experiment, or of only these arms and tasks of it.
+    pub fn of(loaded: &Loaded, only: &[String]) -> Result<Self> {
         let experiment = &loaded.experiment;
+        let there = |one: &String| {
+            loaded.arms.iter().any(|arm| arm.arm.name == *one)
+                || loaded.tasks.iter().any(|task| task.id.as_str() == one)
+        };
+        if let Some(nobody) = only.iter().find(|one| !there(one)) {
+            bail!("{} has no arm and no task called `{nobody}`", experiment.id);
+        }
         let order: Vec<Line> = slots(loaded)?
             .into_iter()
+            .filter(|slot| wanted(loaded, only, slot))
             .map(|slot| {
                 let task = loaded.tasks.get(slot.task);
                 let copies = match &experiment.workload {
@@ -143,12 +160,14 @@ impl Plan {
         }
         warnings.extend(spends::warnings(loaded));
         let asks = experiment.workload.claude().is_some() || spends::hidden(loaded);
+        let mut without_permissions = permissions::without(loaded);
+        without_permissions.retain(|arm| order.iter().any(|line| line.arm == *arm));
         Ok(Self {
             experiment: experiment.id.clone(),
             title: experiment.title.clone(),
             dataset,
             costs: asks && dataset == Dataset::Real,
-            without_permissions: permissions::without(loaded),
+            without_permissions,
             runs: runs.sum(),
             longest_s: order.iter().map(|line| line.longest_s + rest_s).sum(),
             warnings,

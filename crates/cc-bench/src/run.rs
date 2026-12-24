@@ -7,7 +7,7 @@ use crate::experiments::Loaded;
 use crate::files::Scratch;
 use crate::load::{self, Climb};
 use crate::long;
-use crate::plan::{Plan, ladder, slots};
+use crate::plan::{Plan, ladder, slots, wanted};
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
 use crate::simulate::Played;
 use crate::stop::Stop;
@@ -229,13 +229,8 @@ pub fn consent(loaded: &Loaded, plan: &Plan, options: &Options) -> Result<()> {
             bail!("{} cannot run: {why}", experiment.id);
         }
     }
-    // Only of the arms that will run.
-    let is_arm = |one: &String| loaded.arms.iter().any(|arm| arm.arm.name == *one);
-    let some = options.only.iter().any(is_arm);
-    let mut arms = plan.without_permissions.clone();
-    arms.retain(|arm| !some || options.only.contains(arm));
-    if !arms.is_empty() && !options.without_permissions {
-        let (what, option) = (permissions::meaning(&arms), permissions::OPTION);
+    if !plan.without_permissions.is_empty() && !options.without_permissions {
+        let (what, option) = (permissions::meaning(&plan.without_permissions), permissions::OPTION);
         bail!("{} does not run: {what}. If that is what you want here, say {option} too", experiment.id);
     }
     Ok(())
@@ -250,15 +245,9 @@ pub fn run(
     stop: &Stop,
     mut tell: impl FnMut(&RunRecord),
 ) -> Result<Summary> {
-    let plan = Plan::of(loaded)?;
+    let plan = Plan::of(loaded, &options.only)?;
     let experiment = &loaded.experiment;
     consent(loaded, &plan, options)?;
-    let names: BTreeSet<&str> = loaded.arms.iter().map(|one| one.arm.name.as_str()).collect();
-    let tasks: BTreeSet<&str> = loaded.tasks.iter().map(|task| task.id.as_str()).collect();
-    if let Some(nobody) = options.only.iter().find(|one| !names.contains(one.as_str()) && !tasks.contains(one.as_str()))
-    {
-        bail!("{} has no arm and no task called `{nobody}`", experiment.id);
-    }
     if experiment.workload.claude().is_some() {
         let cold = experiment.schedule.cache.contains(&Cache::Cold);
         (0..loaded.arms.len()).try_for_each(|arm| claude::preflight(&loaded.claude(arm), cold))?;
@@ -315,17 +304,7 @@ pub fn run(
         spent_usd: 0.0,
         unknown_costs: 0,
     };
-    let wanted = |arm: &str, task: Option<&str>| {
-        let (arms, tasks): (Vec<_>, Vec<_>) = options.only.iter().partition(|one| names.contains(one.as_str()));
-        (arms.is_empty() || arms.iter().any(|one| *one == arm))
-            && (tasks.is_empty() || task.is_some_and(|task| tasks.iter().any(|one| *one == task)))
-    };
-    let order: Vec<Slot> = slots(loaded)?
-        .into_iter()
-        .filter(|slot| {
-            wanted(&loaded.arms[slot.arm].arm.name, loaded.tasks.get(slot.task).map(|task| task.id.as_str()))
-        })
-        .collect();
+    let order: Vec<Slot> = slots(loaded)?.into_iter().filter(|slot| wanted(loaded, &options.only, slot)).collect();
     let missing = |slot: &Slot| slot.warmup || !levels(loaded, slot, &done).is_empty();
     // Whoever has nothing left to measure does not warm up either.
     let nothing_left = !order.iter().any(|slot| !slot.warmup && missing(slot));

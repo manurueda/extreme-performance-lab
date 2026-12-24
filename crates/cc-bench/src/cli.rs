@@ -53,6 +53,9 @@ enum Command {
         /// Experiments or suites, by their id or their file.
         #[arg(required = true)]
         experiments: Vec<String>,
+        /// Only this arm or this task. It can be said several times.
+        #[arg(long, value_name = "ARM|TASK")]
+        only: Vec<String>,
         /// How much it may cost at most.
         #[arg(long, value_name = "USD", value_parser = money)]
         limit_usd: Option<f64>,
@@ -170,9 +173,9 @@ fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool>
     match command {
         Command::Check(arguments) => check_tasks(&lab, &common, &arguments, stop),
         Command::List => list(&lab, common.json),
-        Command::Plan { experiments, limit_usd } => {
+        Command::Plan { experiments, only, limit_usd } => {
             for loaded in load(&lab, &experiments)? {
-                let plan = Plan::of(&loaded)?;
+                let plan = Plan::of(&loaded, &only)?;
                 if common.json {
                     println!("{}", serde_json::to_string(&plan)?);
                 } else {
@@ -268,13 +271,13 @@ fn run_all(lab: &Lab, common: &Common, said: &[String], mut options: Options, st
     let all = load(lab, said)?;
     // Nobody hears in the middle of a suite that something was missing.
     for loaded in &all {
-        let plan = Plan::of(loaded)?;
+        let plan = Plan::of(loaded, &options.only)?;
         run::consent(loaded, &plan, &options).inspect_err(|_| eprint!("{}", plan.say(false, options.limit_usd)))?;
     }
     let places = Places::new(common.work.as_deref(), lab.data().join("git"))?;
     let mut whole = true;
     for loaded in &all {
-        let plan = Plan::of(loaded)?;
+        let plan = Plan::of(loaded, &options.only)?;
         eprint!("{}", plan.say(false, options.limit_usd));
         let mut at = 0;
         let summary = run::run(lab, loaded, &places, &options, stop, |record| {

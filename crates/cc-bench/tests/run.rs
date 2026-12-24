@@ -42,6 +42,19 @@ vars = { script = "exit 0" }
 "#;
 
 #[test]
+fn a_plan_counts_only_what_somebody_wants() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let (code, plan, _) = lab.bench(&["--json", "plan", "EXP-0001", "--only", "waits"]);
+    let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+    assert_eq!((code, plan["runs"].as_u64(), plan["longest_s"].as_f64()), (Some(0), Some(4), Some(120.0)));
+    let (_, _, said) = lab.bench(&["run", "EXP-0001", "--only", "waits"]);
+    assert!(said.contains("  4 runs, 2 min at most"), "{said}");
+    let (code, _, why) = lab.bench(&["plan", "EXP-0001", "--only", "nobody"]);
+    assert!(code == Some(2) && why.contains("no arm and no task called `nobody`"), "{why}");
+}
+
+#[test]
 fn a_long_order_does_not_hide_what_is_above_it() {
     let lab = Lab::new();
     let lines = |id: &str, blocks: &str| {
