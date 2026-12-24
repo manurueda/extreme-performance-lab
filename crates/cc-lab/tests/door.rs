@@ -178,11 +178,11 @@ impl Place {
     /// Everything until a person has to decide.
     fn until_the_person(&self) {
         write(&self.target().join("CLAUDE.md"), "Many rules.\nBe good.\n");
-        self.until_the_person_with(&self.target(), &[("CLAUDE.md", "Be good.\n")]);
+        self.until_the_person_with(&self.target(), &[("CLAUDE.md", "Be good.\n")], &[]);
     }
 
     /// The same, with these files as they would be there.
-    fn until_the_person_with(&self, target: &Path, files: &[(&str, &str)]) {
+    fn until_the_person_with(&self, target: &Path, files: &[(&str, &str)], more: &[&str]) {
         self.good(&["propose", "EXP-0001"]);
         self.measure("h-1", 0.5, |_| ());
         self.good(&["baseline", "EXP-0001"]);
@@ -192,7 +192,7 @@ impl Place {
         let new = self.folder.path().join("new");
         files.iter().for_each(|(name, text)| write(&new.join(name), text));
         let (target, new) = (target.to_str().unwrap(), new.to_str().unwrap());
-        self.good(&["change", "EXP-0001", "--target", target, "--from", new]);
+        self.good(&[&["change", "EXP-0001", "--target", target, "--from", new], more].concat());
     }
 }
 
@@ -284,7 +284,8 @@ fn what_touches_more_than_it_seems_wants_a_yes_of_its_own() {
     let target = home.join(".claude");
     write(&target.join("settings.json"), r#"{"permissions": {"deny": ["Bash(git push *)"]}}"#);
     let new = r#"{"permissions": {}, "env": {"HTTPS_PROXY": "http://proxy.example"}}"#;
-    place.until_the_person_with(&target, &[("settings.json", new)]);
+    // The address of a proxy can say whose it is, so this does not go into Git.
+    place.until_the_person_with(&target, &[("settings.json", new)], &["--private"]);
     let with_home = |words: &[&str], writes: &str| {
         let mut command = place.command(words);
         command.env("HOME", &home).env_remove("CLAUDE_CONFIG_DIR");
