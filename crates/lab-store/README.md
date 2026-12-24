@@ -1,0 +1,66 @@
+# lab-store
+
+What the lab keeps: a database to ask questions, raw results put away encrypted, and what is deleted when. It is a library; `cc-report` and `cc-lab` are the programs that use it.
+
+## The files are the truth
+
+Each run has a folder, `data/runs/<run>/`:
+
+| File | What it has |
+|---|---|
+| `run.json` | The record of the run. It is written at the end, so a folder without one is of a run that goes on |
+| `events.jsonl` | Its events |
+| `measures.jsonl` | What its probes printed, a `Measure` on each line, if there were any |
+| anything else | Raw results: what each program printed |
+
+`data/lab.db` has the same in tables (SQLite, with several readers and a writer at once). `Store::rebuild` makes it again from the files, also when it is damaged.
+
+```rust
+let mut store = Store::open(&lab)?;
+let all = store.import_all()?;             // reads only what has changed
+for (path, why) in &all.problems { eprintln!("{}: {why}", path.display()); }
+
+let which = Which::of(Dataset::Real).experiment("EXP-0001").valid();
+store.runs(&which)?;                       // the records, from the oldest to the newest
+store.by_arm_and_task(&which)?;            // the same, in groups
+store.history("tvc_ms", &which)?;          // a metric over time, with version and environment
+store.metrics(&which)?;                    // every number
+store.measures(&which, Some("net.tls"))?;  // what a probe printed
+store.events(&run)?;                       // what happened in a run
+```
+
+- A question always says which dataset it is about. Real, simulated and demo numbers are together only if somebody names each one.
+- A number is known, estimated with its method, or unknown with its reason, also in the database. The fields of the record, such as `tvc_ms`, can be asked for by name like the others. A run that was not accepted has no `tvc_ms`, and says why.
+- If a file is not the one that the record says, or has lines that nobody understands, the run gets in and `store.state(&run)` says it.
+
+## Tables for other programs
+
+`export::write(format, &rows, &mut out)` takes runs, points of a history, metrics, measures, events and experiments. CSV has the columns that fit in a table, with an empty cell for what is not known. JSON lines have everything.
+
+## Put away
+
+`store.put_away(&run)` encrypts everything of a run apart from its record, in the format of [age](https://age-encryption.org/v1), for everybody in `encrypt_to` of `lab.toml`. Each file is opened again and compared before the original goes. Then the events of that run are not in the database either.
+
+```toml
+encrypt_to = ["age1…"]   # what `age-keygen` calls the public key; `age1pq1…` works too, and the two kinds do not mix
+```
+
+```sh
+age -d -i key.txt data/runs/r-1/events.jsonl.age
+```
+
+Each file is also encrypted for a key that lives only until we have compared it, because we do not have yours. That is why there is one recipient more than you wrote.
+
+## What is deleted
+
+```toml
+keep = { raw_days = 30, runs_days = 365 }
+```
+
+`store.overdue(now)` says what has been there for longer, and `store.delete(&plan)` deletes it if it is still as it was. Nothing goes by itself. Raw results go after `raw_days` and the record, with all that is left, after `runs_days`. What was put away encrypted stays as long as the record.
+
+## What it cannot do
+
+- Deleting a file does not wipe the disk: copies in snapshots and backups are beyond it.
+- A copy that somebody exported is theirs to delete.
+- It never follows a link inside of the lab. If `data/` is a link to another disk, it says so and stops: move the whole lab there.

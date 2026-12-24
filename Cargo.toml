@@ -48,8 +48,9 @@ bytes = "1.12.2"
 flate2 = "1.1.11"
 reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "rustls", "stream"] }
 
-# What is kept.
+# What is kept, and put away so that only its owners can open it.
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+age = "0.13.0"
 
 # Tests.
 proptest = "1.12.0"
