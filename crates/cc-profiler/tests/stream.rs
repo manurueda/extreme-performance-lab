@@ -1,0 +1,181 @@
+//! The streams that the real Claude Code printed against `cc-sim`, read again.
+
+use cc_profiler::stream::{Parser, Seen, Time};
+use lab_core::clock::ManualClock;
+use lab_core::event::{Body, ChunkOf, Event, Usage};
+use lab_core::private::Sealer;
+use lab_core::{Clock, Stamp};
+use proptest::prelude::*;
+use std::collections::BTreeMap;
+
+const AGENTS: &str = include_str!("data/stream.jsonl");
+const RETRIES: &str = include_str!("data/retries.jsonl");
+
+fn read(text: &str) -> (Vec<Event>, Seen) {
+    let mut parser = Parser::new(Time::Saved, Some(Sealer::new([3; 32])));
+    let heard = ManualClock::new().now();
+    let mut events: Vec<_> = text.lines().flat_map(|line| parser.line(line.as_bytes(), heard)).collect();
+    events.extend(parser.finish());
+    (events, parser.seen().clone())
+}
+
+fn ms(from: Stamp, to: Stamp) -> f64 {
+    to.since(from).as_secs_f64() * 1000.0
+}
+
+#[test]
+fn three_agents_at_once() {
+    let (events, seen) = read(AGENTS);
+    assert_eq!((seen.broken, &seen.unknown), (0, &BTreeMap::new()));
+    assert_eq!((seen.version.as_deref(), seen.model.as_deref()), (Some("2.1.358"), Some("claude-opus-5-6")));
+    assert!(seen.pieces && !seen.fast);
+    // One for the prompt, and one for each agent that ended meanwhile.
+    assert_eq!(seen.turns.iter().map(|turn| turn.notification).collect::<Vec<_>>(), [false, true, true, true]);
+
+    let mut started = BTreeMap::new();
+    let mut lives = Vec::new();
+    for event in &events {
+        match &event.body {
+            Body::AgentStarted { background, agent_type } => {
+                assert_eq!((*background, agent_type.as_deref()), (Some(true), Some("general-purpose")));
+                assert!(event.tool_call_id.is_some());
+                started.insert(event.agent_id.clone().unwrap(), event.at);
+            }
+            Body::AgentFinished { ok, duration_ms, tool_uses, .. } => {
+                assert_eq!((*ok, *tool_uses), (Some(true), Some(1)));
+                let life = ms(started[event.agent_id.as_ref().unwrap()], event.at);
+                assert!((life - duration_ms.unwrap()).abs() < 20.0, "{life} {duration_ms:?}");
+                lives.push(life);
+            }
+            _ => {}
+        }
+    }
+    assert_eq!((started.len(), lives.len()), (3, 3));
+
+    let tools: Vec<_> = events
+        .iter()
+        .filter_map(|event| match &event.body {
+            Body::ToolStarted { tool, .. } => Some((tool.as_str(), event.agent_id.is_some())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools.iter().filter(|(tool, agent)| *tool == "Bash" && *agent).count(), 3);
+    assert_eq!(tools.iter().filter(|(tool, agent)| *tool == "Agent" && !agent).count(), 3);
+    assert_eq!(tools.len(), 8);
+    assert_eq!(
+        events.iter().filter(|event| matches!(event.body, Body::ToolFinished { ok: Some(true), .. })).count(),
+        8
+    );
+}
+
+#[test]
+fn the_requests_of_the_main_agent_are_whole() {
+    let (events, _) = read(AGENTS);
+    let mut usage = Usage::default();
+    let mut requests = 0;
+    for event in &events {
+        if let Body::RequestFinished(finished) = &event.body {
+            let id = event.request_id.clone().expect("the name of the request came with its first block");
+            let of = |is: fn(&Body) -> bool| {
+                events.iter().find(|other| other.request_id.as_ref() == Some(&id) && is(&other.body)).unwrap().at
+            };
+            let begin = of(|body| matches!(body, Body::RequestStarted { .. }));
+            let first = of(|body| matches!(body, Body::RequestFirstEvent));
+            assert!(begin.mono_ns <= first.mono_ns && first.mono_ns <= event.at.mono_ns);
+            usage += finished.usage;
+            requests += 1;
+        }
+    }
+    assert_eq!(requests, 5);
+    // What `result.usage` adds up to for the main agent, which is the real count and not the placeholder.
+    assert_eq!(usage, Usage { input: 390, output: 144, cache_read: 21200, cache_write: 5500 });
+    let last = events.iter().rev().find_map(|event| match &event.body {
+        Body::SessionFinished(session) => Some(session),
+        _ => None,
+    });
+    let total = last.unwrap().usage.unwrap();
+    assert_eq!(total, Usage { input: 540, output: 309, cache_read: 27200, cache_write: 11500 });
+    assert!((last.unwrap().cost_usd.unwrap() - 0.07128).abs() < 1e-9);
+    let pieces = events.iter().filter(|event| matches!(event.body, Body::StreamChunk { of: ChunkOf::ToolInput, .. }));
+    assert_eq!(pieces.count(), 28);
+}
+
+#[test]
+fn what_is_tried_again() {
+    let (events, _) = read(RETRIES);
+    let kinds: Vec<_> = events
+        .iter()
+        .filter_map(|event| match &event.body {
+            Body::RequestStarted { .. } => Some("begins".to_owned()),
+            Body::RequestFirstEvent => Some("comes".to_owned()),
+            Body::RequestFailed(failed) => {
+                Some(format!("fails {:?} {} {}", failed.status, failed.attempt.unwrap(), failed.last))
+            }
+            Body::RequestFinished(finished) => Some(format!("ends {}", finished.usage.output)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "begins",
+            "fails Some(529) 1 false",
+            "begins",
+            "fails Some(429) 2 false",
+            "begins",
+            "comes",
+            "fails None 3 false",
+            "begins",
+            "comes",
+            "ends 3",
+        ]
+    );
+}
+
+#[test]
+fn nothing_private_is_in_the_events() {
+    for text in [AGENTS, RETRIES] {
+        let written = serde_json::to_string(&read(text).0).unwrap();
+        for private in ["hello from", "PART-", "/tmp", "Look at", "wc -c", "Three agents", "Here it is"] {
+            assert!(!written.contains(private), "{private}");
+        }
+    }
+}
+
+#[test]
+fn an_agent_that_somebody_waited_for_ends_with_its_tool() {
+    let text = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Agent","input":{}}]}}
+{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"t1","task_type":"local_agent"}
+{"type":"assistant","parent_tool_use_id":"t1","message":{"content":[{"type":"tool_use","id":"t2","name":"Read","input":{}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]},"tool_use_result":{"status":"completed","agentId":"a1","totalDurationMs":7,"totalTokens":9,"totalToolUseCount":1}}"#;
+    let (events, _) = read(text);
+    let ended = events.last().unwrap();
+    assert_eq!(ended.agent_id, Some("a1".into()));
+    assert!(matches!(ended.body, Body::AgentFinished { ok: Some(true), duration_ms: Some(7.0), tokens: Some(9), .. }));
+    let read = events.iter().find(|event| event.tool_call_id == Some("t2".into())).unwrap();
+    assert_eq!(read.agent_id, Some("a1".into()));
+    assert!(!events.iter().any(|event| matches!(event.body, Body::RequestStarted { .. })));
+}
+
+#[test]
+fn what_it_does_not_know_is_counted() {
+    let (events, seen) =
+        read("{\"type\":\"telepathy\"}\nnot json\n\n[1]\n{\"type\":\"system\",\"subtype\":\"dream\"}\n");
+    assert_eq!((events.len(), seen.lines, seen.broken), (0, 3, 1));
+    assert_eq!(seen.unknown.keys().map(String::as_str).collect::<Vec<_>>(), ["?", "system/dream", "telepathy"]);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(60))]
+    #[test]
+    fn a_stream_with_holes_is_no_disaster(gone in proptest::collection::vec(any::<bool>(), 200), cut in 0usize..400) {
+        let lines = AGENTS.lines().zip(gone.iter().cycle()).filter(|(_, gone)| !**gone);
+        let text = lines.map(|(line, _)| line).collect::<Vec<_>>().join("\n");
+        let end = (0..=text.len() - cut.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+        let (events, _) = read(&text[..end]);
+        for event in events {
+            let line = serde_json::to_string(&event).unwrap();
+            prop_assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), event);
+        }
+    }
+}
