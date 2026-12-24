@@ -129,6 +129,12 @@ impl Loaded {
         };
         let loaded = Self { experiment, folder, arms, tasks, timeout_s };
         loaded.files_are_there(&mut problems);
+        if let Workload::Long { tasks, .. } = &loaded.experiment.workload {
+            // Its Claude Code is there before any piece, and gets its servers when it starts.
+            for task in tasks.iter().filter_map(|id| tasks::find(lab, id).ok()).filter(|task| task.servers.is_some()) {
+                problems.push(format!("{} brings MCP servers, and a long session cannot have them", task.id));
+            }
+        }
         if !problems.is_empty() {
             bail!("{} cannot run:\n  {}", loaded.experiment.id, problems.join("\n  "));
         }

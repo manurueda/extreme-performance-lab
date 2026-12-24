@@ -4,6 +4,7 @@
 //! fail its checks, and with its reference they have to pass, each time in a fresh copy. And what Claude Code gets has
 //! nothing of what is hidden from it.
 
+use crate::claude::servers::Servers;
 use crate::copy::{Copy, Places, Prepared, files_in, hidden_files};
 use crate::files::{self, Scratch};
 use crate::git;
@@ -146,6 +147,14 @@ fn look(
     }
     if reference.is_none() {
         shown(task, &copy, report)?;
+        match Servers::of(task, &copy.work, None, said.path()) {
+            Err(problem) => report.problems.push(format!("the servers of the task: {problem:#}")),
+            Ok(None) if copy.work.join(".mcp.json").exists() => report.warnings.push(
+                "the beginning has a .mcp.json that nobody can approve: with `servers = \".mcp.json\"` Claude Code gets it"
+                    .to_owned(),
+            ),
+            Ok(_) => {}
+        }
         for repository in copy.repositories.keys() {
             let left = git::changed(&copy.work.join(repository), stop)?;
             if !left.is_empty() {

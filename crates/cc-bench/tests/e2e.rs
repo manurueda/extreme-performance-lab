@@ -32,13 +32,25 @@ fn play(mode: &str, more: &str) -> Option<Lab> {
 }
 
 fn play_with(mode: &str, more: &str, scenario: &str, name: &str) -> Option<(Lab, Option<i32>)> {
+    play_task(mode, more, scenario, name, TASK, &[])
+}
+
+/// The same, with this task and more files in its beginning.
+fn play_task(
+    mode: &str,
+    more: &str,
+    scenario: &str,
+    name: &str,
+    task: &str,
+    files: &[(&str, &str)],
+) -> Option<(Lab, Option<i32>)> {
     let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
         eprintln!("skipped: CC_E2E_CLAUDE does not say where a Claude Code is");
         return None;
     };
     let lab = Lab::new();
     for (name, text) in [
-        ("fixtures/ep-90/task.toml", TASK),
+        ("fixtures/ep-90/task.toml", task),
         ("fixtures/ep-90/prompt.md", "Make hello.txt say hello."),
         ("fixtures/ep-90/start/hello.txt", "bye\n"),
         ("fixtures/ep-90/hidden/tests/hello.sh", "test \"$(cat hello.txt)\" = hello\n"),
@@ -47,6 +59,9 @@ fn play_with(mode: &str, more: &str, scenario: &str, name: &str) -> Option<(Lab,
         ("experiments/wrong.txt", "hullo\n"),
     ] {
         lab.write(name, text);
+    }
+    for (name, text) in files {
+        lab.write(&format!("fixtures/ep-90/start/{name}"), text);
     }
     let experiment = format!(
         r#"
@@ -246,6 +261,95 @@ ends! {
     a_model_that_refuses "answer = [{ tokens = 12 }]\nstop_reason = \"refusal\"" "`api_error: refusal`" "`invalid_request`"
     an_answer_without_room "answer = [{ tokens = 50 }]\nstop_reason = \"max_tokens\""
         "`api_error: max_output_tokens`" "`max_output_tokens`"
+}
+
+/// The server of EP-06, as that task has it.
+const ARCHIVE: [(&str, &str); 3] = [
+    (".mcp.json", include_str!("../../../fixtures/EP-06/start/.mcp.json")),
+    ("archive/server.py", include_str!("../../../fixtures/EP-06/start/archive/server.py")),
+    ("archive/records.pack", include_str!("../../../fixtures/EP-06/start/archive/records.pack")),
+];
+
+/// What Claude Code said of each server, by its name.
+fn servers(lab: &Lab, record: &lab_core::run::RunRecord) -> Vec<(String, String)> {
+    let path = lab.folder_of(record).join("events.jsonl");
+    let (events, _) = lab_core::jsonl::read_all::<lab_core::Event>(&path).unwrap();
+    let all = events.into_iter().filter_map(|event| match event.body {
+        lab_core::event::Body::McpConnection { server, status, .. } => Some((server.unwrap_or_default(), status)),
+        _ => None,
+    });
+    all.collect()
+}
+
+/// A task that has a server in its `.mcp.json` and does not say so: this is what the real one does with it.
+#[test]
+fn nobody_approves_the_server_of_a_project() {
+    let scenario = work_and_then("answer = [{ text = \"It is done.\" }]");
+    let more = "setting_sources = [\"project\"]";
+    let Some((lab, code)) = play_task("headless", more, &scenario, "server-alone", TASK, &ARCHIVE) else { return };
+    assert_eq!(code, Some(0));
+    for record in lab.records() {
+        eprintln!("SAID {:?}", servers(&lab, &record));
+        let stream = lab.file_of(&record, "claude.stream.jsonl");
+        eprintln!("INIT {}", stream.lines().find(|line| line.contains("\"init\"")).unwrap_or_default());
+    }
+}
+
+/// The same task with `servers`: it is there in each mode, and Claude uses it.
+fn brings_its_server(mode: &str, more: &str) {
+    let task = TASK.replace("timeout_s = 120", "timeout_s = 120\nservers = \".mcp.json\"");
+    let scenario = include_str!("scenarios/archive.toml");
+    let more =
+        format!("setting_sources = [\"project\"]\nsettings = {{ env = {{ ENABLE_TOOL_SEARCH = \"false\" }} }}\n{more}");
+    let name = format!("server-{mode}");
+    let Some((lab, code)) = play_task(mode, &more, scenario, &name, &task, &ARCHIVE) else { return };
+    assert_eq!(code, Some(0));
+    let records = lab.records();
+    for record in &records {
+        eprintln!("SAID {:?}", servers(&lab, record));
+        // The scenario only goes on if the archive has answered.
+        assert_eq!(record.problems, Vec::<String>::new(), "{}", record.arm);
+    }
+    assert_eq!(of(&records, "right").outcome, Outcome::Accepted);
+}
+
+#[test]
+fn a_task_brings_its_server_headless() {
+    brings_its_server("headless", "");
+}
+
+#[test]
+fn a_task_brings_its_server_interactive() {
+    brings_its_server("interactive", "");
+}
+
+#[test]
+fn a_task_brings_its_server_sdk() {
+    let Some(folder) = std::env::var_os("CC_E2E_SDK") else {
+        eprintln!("skipped: CC_E2E_SDK does not say where the Agent SDK is");
+        return;
+    };
+    let version = std::env::var("CC_E2E_SDK_VERSION").unwrap();
+    brings_its_server(
+        "sdk",
+        &format!("sdk = {{ folder = \"{}\", version = \"{version}\" }}", Path::new(&folder).display()),
+    );
+}
+
+/// One that ends as soon as it starts. The work is right, and the run does not count.
+#[test]
+fn a_server_that_does_not_start_is_a_problem() {
+    let task = TASK.replace("timeout_s = 120", "timeout_s = 120\nservers = \".mcp.json\"");
+    let scenario = work_and_then("answer = [{ text = \"It is done.\" }]");
+    let broken = [(".mcp.json", r#"{"mcpServers": {"fleet-archive": {"command": "false"}}}"#)];
+    let Some((lab, code)) = play_task("headless", "", &scenario, "server-broken", &task, &broken) else { return };
+    assert_eq!(code, Some(0));
+    for record in lab.records() {
+        eprintln!("SAID {:?}", servers(&lab, &record));
+        assert_eq!(record.problems.len(), 1, "{:?}", record.problems);
+        assert!(record.problems[0].contains("brings the MCP server `fleet-archive`"), "{:?}", record.problems);
+        assert!(!record.valid());
+    }
 }
 
 fn of<'a>(records: &'a [lab_core::run::RunRecord], arm: &str) -> &'a lab_core::run::RunRecord {

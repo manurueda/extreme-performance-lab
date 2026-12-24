@@ -1,0 +1,27 @@
+# Asks the server of the task, and goes on only if it has answered with its records.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "ask the archive"
+expected = true
+when = { agent = "main", turn = 1, has_tool = "mcp__fleet-archive__list_values" }
+answer = [{ tool = "mcp__fleet-archive__list_values", input = {} }]
+usage = { input = 100, cache_write = 5000 }
+
+[[rule]]
+name = "write the file"
+expected = true
+when = { agent = "main", turn = 2, after_tool = "mcp__fleet-archive__list_values", tool_result = 'records', tool_failed = false }
+answer = [{ tool = "Bash", input = { command = "cat WORD.txt > hello.txt", description = "Write the file" } }]
+usage = { input = 50, cache_read = 5000, cache_write = 200 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", turn_from = 3 }
+answer = [{ text = "It is done." }]
+usage = { input = 60, cache_read = 5200 }

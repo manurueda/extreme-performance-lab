@@ -3,6 +3,7 @@
 //! What an experiment does not say is as it is for whoever measures, apart from what would make two runs different: the
 //! model and the effort are always said, fast mode is off in every way that is documented, and nothing updates itself.
 
+use super::servers::Servers;
 use crate::command::caches;
 use crate::copy::is_ours;
 use anyhow::{Context, Result, bail};
@@ -98,6 +99,8 @@ pub struct Own<'a> {
     pub budget_usd: Option<f64>,
     /// Whether somebody will go on with its session.
     pub goes_on: bool,
+    /// The servers that its task brings.
+    pub servers: Option<&'a Servers>,
 }
 
 /// Where the program is.
@@ -139,8 +142,14 @@ impl Setup {
         if let Some(text) = &claude.append_system_prompt {
             say(&["--append-system-prompt", text]);
         }
-        if let Some(file) = &claude.mcp_config {
-            say(&["--strict-mcp-config", "--mcp-config", file.to_str().context("the path of a file is not text")?]);
+        if claude.mcp_config.is_some() {
+            say(&["--strict-mcp-config"]);
+        }
+        if let Some(file) = own.servers.map(|servers| &servers.file).or(claude.mcp_config.as_ref()) {
+            say(&["--mcp-config", file.to_str().context("the path of a file is not text")?]);
+        }
+        if let Some(servers) = own.servers {
+            say(&["--allowedTools", &servers.rules().collect::<Vec<_>>().join(",")]);
         }
         if let Some(tools) = &claude.tools {
             say(&["--tools", &tools.join(",")]);
@@ -354,7 +363,7 @@ mod tests {
     }
 
     fn own<'a>(folder: &'a Path, provider: Option<&'a str>) -> Own<'a> {
-        Own { work: folder, next_to_it: folder, cold: false, provider, budget_usd: None, goes_on: false }
+        Own { work: folder, next_to_it: folder, cold: false, provider, budget_usd: None, goes_on: false, servers: None }
     }
 
     fn words(setup: &Setup) -> Vec<String> {
@@ -404,6 +413,27 @@ mod tests {
         assert_eq!((session.len(), &session[14..15]), (36, "4"));
         assert!(setup.turn(true, None).ends_with(&["--session-id".into(), session.clone().into()]));
         assert!(setup.turn(false, None).ends_with(&["--resume".into(), session.into()]));
+    }
+
+    #[test]
+    fn the_servers_of_a_task_are_given_in_every_arm() {
+        let folder = tempfile::tempdir().unwrap();
+        let servers = Servers { names: vec!["a".into(), "b".into()], file: "/copy/.mcp.json".into() };
+        let own = Own { servers: Some(&servers), ..own(folder.path(), None) };
+        let of = |text: &str, own: &Own<'_>| words(&Setup::new(&claude(text), &Arm::default(), own).unwrap());
+        let has = |words: &[String], wanted: &[&str]| words.windows(wanted.len()).any(|some| some == wanted);
+        let plain = of("", &own);
+        assert!(
+            has(&plain, &["--mcp-config", "/copy/.mcp.json", "--allowedTools", "mcp__a__*,mcp__b__*"]),
+            "{plain:?}"
+        );
+        // Whoever measures with their own servers still has them.
+        assert!(!plain.contains(&"--strict-mcp-config".to_owned()));
+        let arm = "mcp_config = \"/arm.json\"";
+        assert!(has(&of(arm, &own), &["--strict-mcp-config", "--mcp-config", "/copy/.mcp.json"]));
+        let without = of(arm, &Own { servers: None, ..own });
+        assert!(has(&without, &["--strict-mcp-config", "--mcp-config", "/arm.json"]));
+        assert!(!without.contains(&"--allowedTools".to_owned()));
     }
 
     #[test]
