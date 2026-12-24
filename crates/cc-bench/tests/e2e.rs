@@ -442,9 +442,10 @@ fn plays_with_plugins(mode: &str, more: &str) {
         let had = record.environment.claude.as_ref().unwrap().plugins.clone();
         let names = ["lab-agents", "lab-commands", "lab-empty", "lab-hook", "lab-skills"];
         assert_eq!(had.keys().collect::<Vec<_>>(), names);
-        // Its hook was there too: it ran once for each command.
+        // What they bring is there too: the hook of one of them ran.
         let events = lab.file_of(&record, "events.jsonl");
-        assert!(events.contains("\"plugin_names\""), "{mode}");
+        let ran = |line: &str| line.contains("\"hook_finished\"") && line.contains("PostToolUse:Bash");
+        assert!(events.lines().any(ran), "{mode}");
     }
 }
 
@@ -464,6 +465,43 @@ fn a_session_has_the_plugins_that_an_arm_says_sdk() {
         "sdk",
         &format!("sdk = {{ folder = \"{}\", version = \"{version}\" }}", Path::new(&folder).display()),
     );
+}
+
+/// The two experiments of `pieces/` about this, as they are written, but once and not many times.
+#[test]
+fn the_pieces_about_plugins_and_processes_run_as_they_are_written() {
+    let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
+        eprintln!("skipped: CC_E2E_CLAUDE does not say where Claude Code is");
+        return;
+    };
+    let pieces = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pieces");
+    for (id, blocks, arms, metric) in
+        [("EXP-P20", "blocks = 15", 3, "first_request_ms"), ("EXP-P21", "blocks = 10", 2, "piece_first_request_ms_p50")]
+    {
+        let lab = Lab::new();
+        for folder in ["files", "fixtures/SIM-01"] {
+            cc_bench::files::copy(&pieces.join(folder), &lab.path().join(folder), false).unwrap();
+        }
+        let text = std::fs::read_to_string(pieces.join(format!("experiments/{id}.toml"))).unwrap();
+        assert!(text.contains(blocks), "{id}");
+        let program = format!("[workload.claude]\nprogram = {:?}\n", claude.to_str().unwrap());
+        let text = text.replace(blocks, "blocks = 1").replace("[workload.claude]\n", &program);
+        lab.write(&format!("experiments/{id}.toml"), &text);
+        assert_eq!(lab.bench(&["run", id]).0, Some(0), "{id}");
+        let records = lab.records();
+        assert_eq!(records.len(), arms, "{id}");
+        for record in &records {
+            assert_eq!((&record.outcome, &record.problems), (&Outcome::Accepted, &Vec::new()), "{id} {}", record.arm);
+            assert!(
+                record.metrics[metric].value().is_some_and(|value| *value > 0.0),
+                "{id}: {:?}",
+                record.metrics[metric]
+            );
+            if id == "EXP-P21" {
+                assert_eq!(record.metrics["pieces_accepted"].value(), Some(&10.0));
+            }
+        }
+    }
 }
 
 /// With an empty list a session has none, and that is looked at too.
