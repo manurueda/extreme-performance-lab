@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 15s
+scrape_configs:
+  # What Claude Code did, added up over its sessions.
+  - job_name: claude-code
+    honor_labels: true
+    static_configs:
+      - targets: ["otel-collector:8889"]
+  # What the lab says about this moment.
+  - job_name: lab
+    honor_labels: true
+    static_configs:
+      - targets: ["otel-collector:8890"]
+  # Whether the ones who measure are well.
+  - job_name: stack
+    static_configs:
+      - targets: ["localhost:9090", "otel-collector:8888", "jaeger:8888"]
