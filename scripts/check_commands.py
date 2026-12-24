@@ -11,6 +11,7 @@ Whether a command does what is said of it, that is for the tests.
 It ends with 0, or with 1 and a line for each command that nobody understands.
 """
 
+import itertools
 import pathlib
 import re
 import shlex
@@ -100,6 +101,16 @@ def of_ours(words, programs):
     yield from of_ours(inside, programs)
 
 
+def arms(experiment):
+    """The name of each arm and what it puts in the command. With factors, there is one for each way to combine them."""
+    for arm in experiment.get("arm", ()):
+        yield arm["name"], arm.get("vars", {})
+    if factors := experiment.get("factor"):
+        for levels in itertools.product(*(factor["levels"] for factor in factors)):
+            values = {name: value for level in levels for name, value in level.get("vars", {}).items()}
+            yield ", ".join(level["name"] for level in levels), values
+
+
 def shown(programs):
     """Every command: where it is, its words, and whether it is only spoken about."""
     names = subprocess.run(["git", "ls-files", "-z", "*.md", "*.toml"], cwd=ROOT, check=True, stdout=subprocess.PIPE)
@@ -116,11 +127,11 @@ def shown(programs):
             experiment = tomllib.loads(path.read_text(encoding="utf-8"))
             work = experiment["workload"]
             for words in (work.get("command"), work.get("prepare")):
-                for arm in experiment["arm"] if words else ():
-                    values = {**work.get("vars", {}), **arm.get("vars", {})}
+                for name_of_arm, its in arms(experiment) if words else ():
+                    values = {**work.get("vars", {}), **its}
                     filled = [NAME.sub(lambda name: str(values.get(name[1], "1")), word) for word in words]
                     for one in of_ours(filled, programs):
-                        yield f"{name}, {arm['name']}", one, False
+                        yield f"{name}, {name_of_arm}", one, False
 
 
 def questions(words):
