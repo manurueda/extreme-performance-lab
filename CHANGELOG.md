@@ -39,5 +39,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-host` and `cc-audit machine` say sizes and shares as people read them, and leave out the volumes that macOS and Xcode have for themselves. With `--json`, numbers are as they were measured.
 - `cc-term` and `cc-disk` say times, sizes and shares as the other programs do: MiB and not MB, and 79.4% and not 0.794.
 - `cc-term probe scale` took longer for each terminal than for the one before, because of the memory of our own screens.
+- `cc-host probe deep --with xctrace` found no program that was only in the PATH.
+- `cc-mcp shim` gave up if it came in while the daemon was ending. Now it asks the next one.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main

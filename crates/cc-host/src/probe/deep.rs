@@ -107,7 +107,14 @@ pub(super) fn run(options: Options, lab: &Lab) -> Result<bool> {
     let mut measure = state(Measure::new("host.deep")).label("with", profiler.name());
     let powers = folder.join("powermetrics.plist");
     let power = powermetrics(&powers, &mut measure);
-    let mut command = profiler.around(&program, &profile, &options.command);
+    let mut asked = options.command;
+    // This one does not look in the PATH.
+    if profiler == Profiler::Xctrace
+        && let Some(whole) = find_program(&asked[0].to_string_lossy())
+    {
+        asked[0] = std::path::absolute(&whole).unwrap_or(whole).into();
+    }
+    let mut command = profiler.around(&program, &profile, &asked);
     // Our answer is on the standard output, so what the command says goes to whoever watches.
     command.stdin(Stdio::null()).stdout(io::stderr().as_fd().try_clone_to_owned()?);
     let limit = Duration::from_secs(options.seconds);
@@ -121,7 +128,7 @@ pub(super) fn run(options: Options, lab: &Lab) -> Result<bool> {
             watcher = Some(std::thread::spawn(move || child::measure(sample, Some(limit + Duration::from_secs(60)))));
         }
     })
-    .with_context(|| format!("{}", options.command[0].display()))?;
+    .with_context(|| format!("{}", asked[0].display()))?;
     if let Some(watcher) = watcher {
         let sampled = watcher.join().ok().and_then(Result::ok);
         if let Some(problem) = sampled.map_or(Some("did not run".to_owned()), |sampled| sampled.problem()) {
