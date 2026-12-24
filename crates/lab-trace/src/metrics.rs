@@ -243,9 +243,13 @@ fn subagents(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     put("duplicate_tools", duplicates(built));
 }
 
-/// How long the uses of tools took, apart from those that launch an agent.
+/// How long the uses of tools took, apart from those that launch an agent, and how often one loaded a skill.
 fn tools(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let timeline = &parts.built.timeline;
+    let tells = [Source::Cli, Source::Hook, Source::Otel, Source::Transcript];
+    let skills = timeline.of(Kind::Tool).filter(|(_, piece)| piece.name == "Skill").count() as f64;
+    let told = tells.iter().any(|source| parts.all.sources.contains(source));
+    put("skills_used", Observed::from_option(told.then_some(skills), "no source tells of tools"));
     let uses = timeline.of(Kind::Tool).map(|(_, piece)| piece).filter(|piece| !timeline.launches(piece));
     let took: Vec<f64> = uses.filter(|piece| piece.sure()).map(|piece| ms(piece.end_ns - piece.begin_ns)).collect();
     let nobody = "no source says when a tool began and ended";

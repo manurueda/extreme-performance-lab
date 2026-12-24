@@ -25,6 +25,7 @@ use rustix::fs::{FlockOperation, flock};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 /// With less room than this on the disk, what a run says is about the disk.
@@ -58,6 +59,10 @@ const ALWAYS: usize = 5;
 const TASK: &str = "task.txt";
 /// Why a run does not count that ended well next to one that we stopped.
 const TOGETHER: &str = "it ran at once with others that we stopped, so all of them have to run again";
+/// A program that ends before this is not looked at while it runs: looking would be a large part of it.
+const LONG_ENOUGH: Duration = Duration::from_secs(1);
+/// And then the machine is looked at this often.
+const EACH: Duration = Duration::from_millis(500);
 /// The number that says that a climb is over, and with how many at once.
 const CLIMB_ENDED: &str = "climb_ended_at_copies";
 
@@ -407,7 +412,8 @@ fn slot_ends(
             found.outcome = match ready {
                 Ok(()) => {
                     let words = fill(command, &arm.vars);
-                    let (outcome, measure) = command::once(&words, *expect, &place, &going.folder, limit, here.stop)?;
+                    let once = || command::once(&words, *expect, &place, &going.folder, limit, here.stop);
+                    let (outcome, measure) = watched(here.lab.root(), &mut found, once)?;
                     numbers(&mut found, &[measure], &going)?;
                     found.cost_usd = what_it_cost(&words, &going);
                     outcome
@@ -426,7 +432,8 @@ fn slot_ends(
             found.outcome = match ready {
                 Ok(()) => {
                     let words = fill(command, &arm.vars);
-                    let (outcome, measures) = command::probe(&words, &place, &going.folder, limit, here.stop)?;
+                    let once = || command::probe(&words, &place, &going.folder, limit, here.stop);
+                    let (outcome, measures) = watched(here.lab.root(), &mut found, once)?;
                     numbers(&mut found, &measures, &going)?;
                     // The numbers are only of the tries that went well.
                     if let Some(ratio) = command::failed_ratio(&measures) {
@@ -486,6 +493,44 @@ fn slot_ends(
         }
     }
     Ok(Ends { outcomes })
+}
+
+/// Does it while somebody looks at the whole machine, and writes down how it was: how busy the processors and the graphics
+/// processor were, and the most memory. Whatever else ran is in there too, and in each arm the same. If it is over soon,
+/// nobody looked.
+fn watched<T>(disk: &Path, found: &mut Found, work: impl FnOnce() -> T) -> T {
+    let (over, wait) = channel::<()>();
+    let (did, samples) = std::thread::scope(|scope| {
+        let looks = scope.spawn(move || {
+            let mut samples: Vec<HostSample> = Vec::new();
+            if wait.recv_timeout(LONG_ENOUGH) == Err(RecvTimeoutError::Timeout) {
+                let mut sampler = Sampler::new(disk);
+                while wait.recv_timeout(EACH) == Err(RecvTimeoutError::Timeout) {
+                    samples.push(sampler.sample());
+                }
+            }
+            samples
+        });
+        let did = work();
+        drop(over);
+        (did, looks.join().unwrap_or_default())
+    });
+    let mean = |of: fn(&HostSample) -> Option<f64>| {
+        let all: Vec<f64> = samples.iter().filter_map(of).collect();
+        (!all.is_empty()).then(|| lab_stats::describe::mean(&all))
+    };
+    let most = |of: fn(&HostSample) -> Option<u64>| samples.iter().filter_map(of).max().map(|bytes| bytes as f64);
+    for (name, value) in [
+        ("cpu_ratio", mean(|one| one.cpu)),
+        ("gpu_ratio", mean(|one| one.gpu)),
+        ("memory_used_bytes", most(|one| one.memory_used_bytes)),
+        ("swap_used_bytes", most(|one| one.swap_used_bytes)),
+    ] {
+        if let Some(value) = value {
+            found.metric(name, value);
+        }
+    }
+    did
 }
 
 /// What a program that starts Claude Code by itself says that it cost.

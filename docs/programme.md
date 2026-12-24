@@ -35,7 +35,7 @@ Each line has its questions in [`experiments/`](../experiments). The order is ho
 | `observability` | What we measure with, and the quality of the work |
 | `prompts`, `configuration`, `tools` | Instructions, settings, and the tools that Claude has |
 
-**Finished when** each line has its baseline, and an answer for the questions that could matter. An answer can be that there is nothing to win. `cc-report` gives it, with the interval, the runs that failed and the limit of what is left.
+**Finished when** each line has its baseline, and an answer for the questions that could matter. An answer can be that there is nothing to win. `cc-report` gives it, with the interval, the runs that failed and about how many blocks are missing if it is not sure, and `cc-report limits` says the most that is left in each phase.
 
 ## Phase 2: build what is missing
 

@@ -281,3 +281,19 @@ fn a_command_that_starts_claude_code_costs_money_too() {
     assert!(said.contains("nobody can hold the limit"), "{said}");
     assert_eq!(asked(), 4);
 }
+
+#[test]
+fn whoever_takes_long_says_how_the_machine_was_meanwhile() {
+    let lab = Lab::new();
+    let text = TWO_ARMS.replace("sleep 0.05", "sleep 3").replace("blocks = 3", "blocks = 1").replace("warmup = 1", "");
+    experiment(&lab, "EXP-0008", &text);
+    assert_eq!(lab.bench(&["run", "EXP-0008"]).0, Some(0));
+    for record in lab.records() {
+        let long = record.arm == "waits";
+        for name in ["cpu_ratio", "memory_used_bytes"] {
+            assert_eq!(record.metrics.contains_key(name), long, "{name} of {}", record.arm);
+        }
+        let busy = record.metrics.get("cpu_ratio").and_then(|ratio| ratio.measured().copied());
+        assert!(busy.is_none_or(|busy| (0.0..=1.0).contains(&busy)), "{busy:?}");
+    }
+}

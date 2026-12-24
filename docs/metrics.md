@@ -66,6 +66,7 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 | Name | What it is |
 |---|---|
 | `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took. Those that launch an agent are not in it |
+| `skills_used` | How many times Claude loaded a skill by itself. Not which one: its name can be private |
 
 ## Service
 

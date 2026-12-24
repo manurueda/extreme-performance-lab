@@ -51,7 +51,7 @@ Ethernet with Wi-Fi, with a VPN or without it, one resolver or another, one city
 
 ## If the line is not the problem
 
-It often is not. `cc-report` works out [what is the most that a task could gain](../crates/lab-stats) if everything that is of the network took no time. If that is 2%, no change of network is worth trying first.
+It often is not. [`cc-report limits`](../crates/cc-report) works out the most that a task could gain if a phase took no time. For the network that is less than what it says of `waiting`, because the queue and the reading of the prompt are in there too. If that is 2%, no change of network is worth trying first.
 
 ## Official documents
 

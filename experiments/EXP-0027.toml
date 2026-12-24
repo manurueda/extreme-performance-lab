@@ -28,7 +28,7 @@ command = [
 
 [metrics]
 primary = "drain_ms"
-secondary = ["start_ms", "cpu_ms", "memory_after_bytes", "throughput_bytes_per_s"]
+secondary = ["start_ms", "cpu_ms", "memory_after_bytes", "throughput_bytes_per_s", "gpu_ratio"]
 
 [schedule]
 blocks = 10

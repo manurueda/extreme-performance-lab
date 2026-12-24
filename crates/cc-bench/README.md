@@ -51,6 +51,10 @@ An experiment is a TOML file in `experiments/` ([its fields](../lab-core/src/exp
 
 Each run has a folder, `data/runs/<run>/`. `run.json` is written last, so a folder without one is of a run that nobody finished. Runs that fail, that do not end in time and that somebody stops are written down too.
 
+**A command can cost money too.** If one starts `claude` by itself, as in `sh -c "claude -p …"`, it also wants `--spend` and `--limit-usd`. It has to print JSON (`--output-format json` or `stream-json`), because that is where Claude Code says what it cost, and if a run does not say it, the experiment ends there. Fast mode is off for it too.
+
+Only the files right in `experiments/` are experiments. What is in folders inside is of one of them.
+
 It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it could not begin, and 130 after Ctrl-C. It ends early if:
 
 - so many runs in a row fail for something that is not their work (`schedule.stop_after_failures`);
@@ -61,8 +65,8 @@ It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it coul
 
 | Workload | What is measured |
 |---|---|
-| `command` | A program, from outside: `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes`, `page_faults`, and `energy_mj` on a Mac. `start_ms` is what it costs to start a program that does nothing, and `own_ms` is `wall_ms` without that |
-| `probe` | A program that prints [measures](../lab-core/src/measure.rs). The number of a run is the median of the samples. If several measures have the same metric, what tells them apart is in its name: `wall_ms{shell=zsh}` |
+| `command` | A program, from outside: `wall_ms`, `user_ms`, `system_ms`, `max_rss_bytes`, `page_faults`, and `energy_mj` on a Mac. `start_ms` is what it costs to start a program that does nothing, and `own_ms` is `wall_ms` without that. If it takes longer than a second, also `cpu_ratio`, `gpu_ratio`, `memory_used_bytes` and `swap_used_bytes` of the whole machine meanwhile |
+| `probe` | A program that prints [measures](../lab-core/src/measure.rs). The number of a run is the median of the samples. If several measures have the same metric, what tells them apart is in its name: `wall_ms{shell=zsh}`. The machine is looked at as with `command` |
 | `load` | More and more copies of a program at once: `runs_per_s`, `failed_ratio`, `cpu_ratio` and the ones of `command`. It ends when two levels in a row do not get 5% more done, when they fail, or when the machine is full, and the next level is written down as stopped, with the reason. It says nothing about the agents of Claude Code |
 | `claude` | Claude Code with a task |
 
@@ -81,6 +85,7 @@ t0 is when it gets the prompt, and t1 is when the last check has passed. Both ar
 - **Nobody tells it where the lab is.** The hidden checks and the records are there. If its settings have the hook of `cc-profiler`, that writes next to the copy, and we take it from there.
 - **If the money ends in the middle of a run**, that run does not count and the experiment ends there. With less and less for each run, only the cheap ones would be left. Whatever ran at once with a run that we stopped runs again with it.
 - **A task that changes is another task.** Its fingerprint is in each record, and `--resume` does not go on with another one.
+- **Critical checks.** Each record has the checks that its task calls `critical`, and they decide in every experiment, also in one whose `decision.critical_checks` does not name them.
 - **What was said before** the task goes in `session = { before = ["a.md"], then = "resume" }`, or `compact`, or `fresh`. With `facts = 20`, so many facts that nobody could guess are planted there, and `facts_right_ratio` says how many came back after the work.
 
 A real run uses the login that you have, as Claude Code finds it by itself. We never read it. A simulated run, and a cold one, have a folder of configuration of their own. In there is no login, so a cold real run needs one in a variable, such as `CLAUDE_CODE_OAUTH_TOKEN`.

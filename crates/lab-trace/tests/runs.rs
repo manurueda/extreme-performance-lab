@@ -666,11 +666,12 @@ fn the_busiest_minute_is_what_a_limit_would_see() {
 
 #[test]
 fn how_long_tools_take_does_not_count_agents() {
-    let mut events = vec![prompt(), tool("toolu_a", "Agent", (0, 90_000))];
+    let mut events = vec![prompt(), tool("toolu_a", "Agent", (0, 90_000)), tool("toolu_s", "Skill", (95_000, 95_105))];
     events.extend((0..20).map(|n| tool(&format!("toolu_{n}"), "Read", (n * 1000, n * 1000 + 10 * (n + 1)))));
     events.push(accepted(100_000));
     let trace = Trace::of(&events);
     measured(&trace, "tool_ms_p50", 105.0);
+    measured(&trace, "skills_used", 1.0);
     let p95 = *trace.metrics["tool_ms_p95"].measured().unwrap();
     assert!((190.0..=200.0).contains(&p95), "{p95}");
     // With twenty there is nothing beyond it.

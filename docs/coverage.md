@@ -1,0 +1,216 @@
+# What was asked of this lab, and where it is
+
+The plan of the lab asks for many things. This is the list, by theme, with where each one is and how sure we are of it. It was made by reading the code, and not what the code says of itself.
+
+| It says | It means |
+|---|---|
+| **works** | There is code, and the test that is named would fail if it did not do it. Tests run on GitHub, on Linux |
+| **unseen** | There is code, and it has not been seen where it counts: on a Mac, or with the real provider |
+| **to measure** | The tool is there. The answer needs somebody to start it, with time, a machine or money |
+| **missing** | There is no code for it, and the reason is next to it |
+
+A lab without results is only a lab. Nearly everything that somebody would want to know is still **to measure**.
+
+## The aim and the rules
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Time from the prompt until independent checks pass, with everything inside | [`cc-bench`](../crates/cc-bench/src/claude/mod.rs), `tvc_ms` | **works**: `work_that_is_right_has_a_time_and_work_that_is_wrong_has_none` |
+| First delivery and validation, each apart | `first_delivery_ms`, `validation_ms` | **works**: the same, and `one_agent` in `lab-trace` |
+| A limit of time that is fixed before, and failures that are never left out | `timeout_s`, [`RunRecord::restricted`](../crates/lab-core/src/run.rs) | **works**: `whatever_goes_wrong_is_written_down`, `a_failure_is_never_a_fast_run` |
+| Rate of success next to every time, and a restricted mean time with one horizon | [`lab_stats::compare`](../crates/lab-stats/src/compare.rs) | **works**: `the_restricted_mean_is_correct_with_censoring`, `failing_fast_does_not_help` |
+| Fast mode always off | `cc-bench`, and commands that start `claude` too | **works**: `fast_mode_is_off_whatever_somebody_says`, `nobody_turns_fast_mode_on`, `a_command_that_starts_claude_code_costs_money_too` |
+| The same model and effort in every arm | [`Experiment::problems`](../crates/lab-core/src/experiment.rs), and what was really seen | **works**: `a_task_for_claude_has_to_say_model_and_effort`, `another_model_effort_version_or_speed_is_a_problem` |
+| Claude decides agents and plan, and we only count | No program has an option for it | **works**: `it_writes_a_file_runs_a_command_and_launches_three_agents`, with the real Claude Code and our provider |
+| No credential read, no TLS opened | `cc-net`, `cc-sim` | **works**: `a_credential_does_not_even_get_in`, `a_key_that_looks_real_is_refused_and_written_nowhere` |
+| Limits of the service respected, and a stop when failures go on | `schedule.stop_after_failures`, `--limit-usd` | **works**: `whoever_fails_is_written_down_and_what_never_starts_ends_it`, `whoever_needs_more_money_than_there_is_ends_it` |
+| Accept by thresholds written before, with whole intervals | [`decide`](../crates/lab-stats/src/decide.rs) | **works**: `what_is_faster_and_as_good_is_adopted` and the ones around it |
+| A security or integrity check that fails blocks, however fast the arm is | `critical` in a task, `critical_checks` in an experiment | **works**: `what_a_task_calls_critical_is_critical_though_the_experiment_forgets_it`, `one_critical_failure_is_enough` |
+
+## Terminal, shell and runtime
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Shells: zsh with and without configuration, bash, dash, fish, nushell | `cc-term probe shells`, [EXP-0028](../experiments/EXP-0028.toml) | **works**: `all_take_turns_and_those_that_are_not_there_are_said` |
+| Recordings that are replayed the same in each terminal, and can be shared | `cc-term record`, `sanitize`, `synth`, `replay` | **works**: `a_replay_ends_when_the_terminal_has_read_it`, `nothing_that_it_said_is_left_and_everything_looks_the_same` |
+| Rio, both Terns, Ghostty, Alacritty and the Terminal of Apple with the same output | `cc-term probe terminals --open-windows`, [EXP-0027](../experiments/EXP-0027.toml) | **unseen**: it has never opened a window on a Mac |
+| Processor, memory and graphics of a terminal | The same. The graphics are those of the whole machine, in `gpu_ratio` | **unseen**, for the same reason |
+| Latency of a terminal | `cc-term probe latency` | **works**: `round_trips_are_measured_from_inside`. From a key to the screen nobody can see it from inside |
+| Without a multiplexer, tmux, Zellij, seen and hidden | `cc-term probe mux` | **works** with tmux: `a_multiplexer_is_compared_with_nothing`. Zellij is young there: see [its README](../crates/cc-term/README.md) |
+| From 1 to 100 sessions and more, until it is too much | `cc-term probe scale` | **works**: `more_and_more_terminals_until_somebody_says` |
+| A light renderer of ours | `cc-term render` | **works**: `a_real_terminal_ends_the_same_with_us_and_without_us` |
+| Cold and warm start of Claude Code | [B01](../suites/B01.toml), [B02](../suites/B02.toml) | **to measure**. Cold is about caches: the program can still be in memory |
+| Interactive against headless | `mode`, [EXP-0021](../experiments/EXP-0021.toml) | **works** with our provider: `headless`, `interactive`. **To measure** with the real one |
+| Hooks that Claude waits for, or not | `cc-audit hooks`, [EXP-0015](../experiments/EXP-0015.toml) | **works** as an audit: `events_say_what_hooks_cost`. **To measure** in tasks |
+| Which terminal or shell makes a task faster | [EXP-0022](../experiments/EXP-0022.toml) | **to measure** |
+
+## The Mac
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Processors by kind, memory, pressure, swap, heat, energy, disks | [`cc-host`](../crates/cc-host) | **unseen** since it was corrected after a run on a Mac. On Linux it works: `how_the_machine_is` |
+| Processes with all that they start | `cc-host watch`, `TreeSampler` | **works**: `nothing_is_lost_and_nothing_is_counted_twice` |
+| Sustained speed, and the power modes | `cc-host probe sustained` | **unseen**. A person changes the mode |
+| Priorities | `cc-host probe qos`, [EXP-0024](../experiments/EXP-0024.toml) | **unseen** on Apple silicon |
+| Memory until it hurts, and not more | `cc-host probe memory` | **works**: `memory_until_the_limit` |
+| Internal and external disks | `cc-disk probe io` | **works**: `reading_and_writing_are_measured_and_nothing_stays`. **Unseen** with the cache of a Mac turned off |
+| Clones, worktrees, sparse ones, and the room that they really take | `cc-disk probe clone`, `probe worktree`, `space` | **works** on Linux: `ways_to_copy_are_compared_and_the_repository_stays_as_it_was`. **Unseen** on APFS |
+| What Spotlight does | `cc-disk probe search`, [EXP-0025](../experiments/EXP-0025.toml) | **unseen** |
+| Known profilers, such as samply and Instruments | `cc-host probe deep` | **unseen** with the ones of a Mac |
+| Metal for tools of ours | `cc-host probe gpu` | **unseen**: the machines that ran it had no graphics processor to ask |
+| The Neural Engine for tools of ours | | **missing**: no tool of ours has an operation that fits there. First somebody has to find one on the critical path |
+
+## Network
+
+| What is asked | Where | How it is |
+|---|---|---|
+| DNS, TCP, TLS, HTTP, connections that are used again | `cc-net probe` | **works**: `a_connection_is_used_again_only_where_it_says_so`, `a_handshake_with_a_ticket_is_told_from_a_whole_one` |
+| Distance, jitter, losses, stability | `cc-net probe path`, `cc-net watch` | **works**: `round_trips_have_a_distance_and_a_loss` |
+| Cable, Wi-Fi, VPN, resolvers, taking turns | `cc-net compare`, [EXP-0031](../experiments/EXP-0031.toml), [EXP-0032](../experiments/EXP-0032.toml) | **unseen** on a Mac with several ways out, and then **to measure** |
+| Two cities | `site` in `lab.toml`, and `varies` | **to measure**: it needs somebody in each one |
+| Writing, sending and reading an answer in pieces | `cc-net probe stream`, `probe upload` | **works**: `every_event_of_a_stream_is_seen_and_gathering_shows` |
+| Time to the first event, gaps, and how sure they are | `ttft_ms_*`, `chunk_gap_ms_*` | **works**: `three_sources_of_one_run_are_one_run` |
+| 429, tries and waits | `throttled`, `retries`, `backoff_ms` | **works**: `it_tries_again_after_what_fails`, with the real Claude Code |
+| Requests and tokens in a minute, and how much of a limit is used | `rpm_peak`, `itpm_peak`, `otpm_peak`, `limit_used_ratio` | **works**: `the_busiest_minute_is_what_a_limit_would_see`. The notices of a real account are **unseen** |
+| The queue of the provider apart from the reading of the prompt | | **missing**, and it will be: nobody can see it from here. [network.md](network.md) says why |
+
+## Tokens, context and tools
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Tokens of each kind, counted once, with those of the cache | [`lab-trace`](../crates/lab-trace) | **works**: `one_agent`, `a_session_that_goes_on_says_its_total_each_time` |
+| Reasoning apart from what is seen | `thinking_tokens` | **works**: `reasoning_is_counted_apart_only_if_somebody_does`. **Unseen** with real reasoning |
+| Prefixes that stay the same, and what breaks them | `cc-prompt prefix` | **works**: `a_time_at_the_top_costs_everything_below` |
+| Requests that lost what they had in the cache | `cache_lost` in `lab-trace` | **works**: `a_summary_that_three_saw_is_one_and_explains_the_cache` |
+| Cold and warm context | [B04](../suites/B04.toml) | **to measure** |
+| Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works** with a stand-in: `a_session_with_something_before`. **Unseen** with a real summary |
+| A new session, one that goes on, and one that was summarised | `session` in an experiment | The same. No experiment has a conversation to go on from: a person has to write one |
+| Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody` |
+| rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed, and **to measure** in tasks |
+| Read, Grep and Glob against the shell | [EXP-0012](../experiments/EXP-0012.toml) | **to measure** |
+| Short outputs that hide no failure, with the whole one at hand | `cc-resources digest` | **works**: `a_real_cargo_in_short`, `what_is_said_and_what_is_kept` |
+
+## Builds, tests and what is shared
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Turns for builds, by processors, memory, heat and disk | [`cc-resources`](../crates/cc-resources) | **works**: `many_at_once_never_more_than_there_is`, `the_machine_decides_too` |
+| One jobserver for all | The same | **works** with real Cargos on Linux |
+| What the queue is worth | `cc-resources probe contention`, [EXP-0018](../experiments/EXP-0018.toml) | **works** as a probe: `with_the_queue_and_without_it`. **To measure** on the Mac |
+| Results by their content, that are never old | [`cc-cache`](../crates/cc-cache) | **works**: `any_change_is_another_key_and_it_says_which`, `a_damaged_result_is_a_miss_and_changes_nothing` |
+| sccache, incremental builds, fewer jobs | [EXP-0004](../experiments/EXP-0004.toml), [EXP-0026](../experiments/EXP-0026.toml) | **to measure** |
+| Tests chosen by what changed, and all of them before the end | `cc-resources affected`, [EXP-0003](../experiments/EXP-0003.toml) | **works**: `whoever_uses_it_too`. **To measure** in tasks |
+| Worktrees that begin warm and do not share `target/` | `cc-disk worktree add --warm` | **works**: `a_worktree_is_warm_and_shares_nothing_that_changes` |
+| Services that are shared, and end when nobody needs them | `cc-resources services` | **works**: `a_service_is_one_for_all_and_ends_with_the_last` |
+| Tools on other machines, and from when it is worth it | [`cc-remote`](../crates/cc-remote) | **works**: `it_goes_and_comes_back_whole`, `a_real_server`. **Unseen** between two Macs |
+| A build spread over several machines at once | | **missing**: one command goes to one machine. It is worth it only if a build is on the critical path, which nobody has measured |
+
+## What is configured
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Versions, settings, who wins, instructions, skills, agents, hooks, plugins, permissions | `cc-audit claude` | **works**: `every_level_has_its_place_and_the_highest_one_wins` and the ones around it. The profile of an organisation on a Mac is **unseen** |
+| No secret in what is exported | `cc-audit export` | **works**: `no_secret_gets_out_of_any_surface` |
+| Repeated, contradictory and old instructions | `cc-audit instructions`, `cc-prompt lint` | **works**: `instructions_are_compared_with_each_other_and_with_what_is_there`. It looks at words and not at meaning |
+| What is in front of the model from the start | `cc-audit context` | **works**, as an estimate: `the_context_is_counted_from_the_largest` |
+| How often a skill is used | `skills_used` | **works**: `how_long_tools_take_does_not_count_agents`. Which one it was is not written down |
+| The machine: start-up files, tools, disks, network, resolvers, what else runs | `cc-host inventory`, `cc-audit machine` | **works**: `this_machine_can_be_told` |
+| Whether the installed version has the options that we use | `cc-profiler env --check` | **works**: `it_knows_every_name_that_we_use` |
+| Drafts of experiments, by what they could give | `cc-audit backlog` | **works**: `the_backlog_can_be_read_as_experiments` |
+
+## MCP
+
+| What is asked | Where | How it is |
+|---|---|---|
+| A catalogue: schemas, transport, what each tool may do, size, start | `cc-mcp catalog` | **works**: `a_catalog_starts_only_what_it_may` |
+| Use, failures and size of answers of each tool | `cc-mcp audit --usage` | **works**: `each_use_counts_once` |
+| Origin, limits of time, text that gives orders to the model, and what to do with each server | `cc-mcp audit` | **works**: `an_audit_finds_what_lies`, `proposals_have_their_reasons` |
+| Latencies with load, with p99 only if there are enough | `cc-mcp load`, `probe start` | **works**: `a_load_uses_only_what_it_may`, `percentiles_need_samples` |
+| Servers that stay and are shared, without mixing identities | `cc-mcp proxy` | **works**: `the_same_identity_shares_and_another_does_not` |
+| A cache only for what somebody names, and no write that is tried again blindly | The same | **works**: `only_what_somebody_says_is_kept`, `a_server_that_dies_comes_back` |
+| Whether one server can take the place of another | `cc-mcp compare` | **works**: `one_in_place_of_another` |
+| A server in Rust that stays | `cc-mcp serve` | **works**: `our_own_server_says_which_revision_it_is_about` |
+| Tools on demand, or all from the beginning | [EXP-0005](../experiments/EXP-0005.toml) | **to measure** |
+| The servers that somebody has, one by one | `cc-mcp audit --start NAME` | **to measure**: their owner has to do it. Those with OAuth say 401 to us |
+
+## Prompts
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Taking out or moving one instruction for each arm | `cc-prompt ablate`, and `cc-bench` runs what it writes | **works**: `the_experiment_can_run_and_points_to_the_variants` |
+| Goals and criteria without a number of agents | [EXP-0002](../experiments/EXP-0002.toml) | **to measure** |
+| Reviews without knowing whose the work is | `cc-prompt review collect`, `make`, `open` | **works**: `what_both_delivered_is_there_and_the_rest_is_said`, `nothing_that_the_reviewer_gets_says_whose_it_is`. A person has to look |
+| Tasks to develop with, and tasks kept apart | `cc-prompt split`, `split` in a task | **works**: `each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict` |
+| Versions, changes and the way back | `cc-prompt version`, `cc-lab rollback` | **works**: `a_version_goes_there_and_back`, `from_an_idea_to_its_place_and_back` |
+
+## Agents
+
+| What is asked | Where | How it is |
+|---|---|---|
+| How many, how many at once, how long each one lives, what it waits for | `agents*`, `parent_wait_ms`, and each agent in `lab-trace` | **works**: `three_agents_at_once`, `an_agent_inside_of_an_agent` |
+| From launching to the first event, and the time to put it together | `agent_first_event_ms_p50`, `consolidation_ms` | **works**: the same |
+| Work that is done twice | `duplicate_tools` | **works**: `the_same_question_by_two_agents` |
+| Unknown is said, and not made up | `Observed` | **works**: `nothing_at_all_is_not_a_run_of_zeros` |
+| Agents apart from processes and from machines | A process is never an agent | **works**: `a_process_is_not_an_agent` |
+| Teams of agents, and the SDK | | **missing**: there is no mode for them in an experiment. `arguments` and `settings` can turn on what Claude Code has, and nobody has tried |
+
+## Seeing it
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Stream, hooks, telemetry and machine in one file | [`cc-profiler`](../crates/cc-profiler) | **works**: `every_source_sees_what_really_happened`, with the real Claude Code and our provider |
+| No prompts and no results | [A list](../crates/cc-profiler/src/otlp/allow.rs) of what may stay | **works**: `nothing_private_of_the_real_one_stays` |
+| Timeline by agent, and a critical path that does not add up what overlaps | `cc-report run` | **works**: `the_phases_add_up_and_the_path_has_no_holes` |
+| Permissions, MCP servers and nested agents, as a real session tells them | `cc-profiler` | **unseen**: only from recordings that we made |
+| What measuring costs | `cc-profiler probe overhead`, [EXP-0020](../experiments/EXP-0020.toml) | **works** as a probe: `what_measuring_costs_is_a_measure`. **To measure** |
+| Latency of tools, p50, p95 and p99 | `tool_ms_*` | **works**: `how_long_tools_take_does_not_count_agents` |
+| Collector, Jaeger, Prometheus and Grafana | [`deploy/`](../deploy) | **works**: [`check.py`](../deploy/check.py) asks every panel, on GitHub |
+| A dashboard with agents, tokens, machine, builds, tasks for each hour and cost | `cc-report dashboard` | **works**: `it_opens_by_itself_fits_and_can_be_read`, `it_follows_a_run_while_it_goes_on` |
+| SQLite, JSON lines, and tables for others | [`lab-store`](../crates/lab-store) | **works**: `the_database_can_be_made_again`, `whatever_is_in_a_cell_comes_back`. There is no Parquet: the plan asked for one or the other |
+| Encrypted results, and an end for what is kept | `cc-report archive`, `prune` | **works**: `what_is_put_away_can_be_opened_by_its_owners` |
+
+## Numbers
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Blocks, an order that is drawn, cold and warm apart | [`design`](../crates/lab-stats/src/design.rs) | **works**: `every_arm_runs_once_with_every_task_in_every_block` |
+| Medians, p95 and p99 only with enough, intervals, geometric mean of the tasks | `lab-stats`, `cc-report experiment` | **works**: `a_percentile_with_too_few_samples_is_unknown`, `the_mean_of_the_tasks_is_the_geometric_one` |
+| How many blocks are needed, from how much they differ | In each verdict that is not sure | **works**: `a_result_that_is_not_sure_says_how_many_blocks_would_be` |
+| Factors, and what they do together | `cc-report factorial`, [EXP-0017](../experiments/EXP-0017.toml) | **works**: `a_factorial_finds_what_each_factor_does`. It has four factors, and MCP is not one of them |
+| The most that a part could give (Amdahl) | `cc-report limits` | **works**: `each_part_of_a_task_has_a_limit` |
+| A model of calls, and which limit of an account binds | `cc-report capacity` | **works**: `an_account_has_room_for_so_many_agents` |
+| Accepted tasks for each hour, by how many run at once | `cc-report experiment` | **works**: `more_at_once_is_only_better_while_more_gets_done` |
+| What got worse after a version, and what nobody has measured since | `cc-report regressions`, `cc-lab stale` | **works**: `what_got_worse_is_told_apart_from_noise`, `a_new_version_makes_a_baseline_old` |
+| Invented numbers that nobody takes for real | `cc-report demo` | **works**: `the_demo_says_that_it_is_invented_wherever_it_is` |
+
+## Tasks and suites
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Fresh copies, hidden checks, a beginning that fails and a reference that passes | `cc-bench check` | **works**: `a_good_task_fails_before_and_passes_after`, `what_is_hidden_is_not_shown` |
+| B01 to B12 | [`suites/`](../suites) | **to measure**. That each one can run is a test: `every_one_can_run_as_it_is_written` |
+| EP-01 to EP-03: a feature, a refactoring, several bugs | `fixtures/` | Being joined. They count as **works** when `cc-bench check` has passed on GitHub |
+| EP-04 and EP-05: an application, and a decision with its sources | `fixtures/` | Being written |
+| EP-06 to EP-10: MCP, speed, several repositories, hours, tens of parts | `fixtures/` | Being joined, as the first ones |
+| Tasks of real repositories, with a commit that does not move | [`task.toml`](../crates/lab-core/src/task.rs), `private_fixtures` | **works**: `a_commit_comes_once_and_leaves_no_history`. One is of a public repository. Those of private ones are for whoever has them |
+| 1, 2, 4… 128 programs or runs at once, until something is full | `load`, `copies` | **works**: `load_grows_until_programs_fail`, `several_at_once_and_the_money_that_there_is`. **To measure** |
+| Sessions of 8 to 24 hours | [B11](../suites/B11.toml) | **missing** in part: its task has four hours at most. Longer ones are for when that one has been seen to end |
+
+## Deciding
+
+| What is asked | Where | How it is |
+|---|---|---|
+| Hypothesis, baseline, variant, thresholds, risks and way back, before measuring | [`experiments/`](../experiments), `cc-lab propose` | **works**: `a_threshold_that_changes_after_measuring_is_noticed` |
+| Somebody else gets the same | `cc-lab reproduced` | **works** as a step: `to_reproduce_is_for_somebody_else_with_other_runs`. **To measure**: it takes another person |
+| A person approves, and no program does | `cc-lab approve` | **works**: `an_agent_does_not_approve` |
+| Putting it in place, and going back | `cc-lab adopt`, `rollback` | **works**: `there_and_back`, `somebody_pulled_the_plug_halfway` |
+| What did not work stays | `cc-lab experiments list --state rejected` | **works**: `a_bad_answer_is_kept_and_cannot_be_approved` |
+| The phases, and what each one lacks | [programme.md](programme.md), `cc-lab status` | **works**: `an_empty_lab_has_everything_to_do` |
+| The risks, and what stands in between | [risks.md](risks.md) | Written. What it names has its tests above |
+
+## What nobody has seen yet
+
+All of these are ready, and only somebody with the right thing in front can say that they are right:
+
+- **On a Mac:** terminals, priorities, power modes, Spotlight, clones of APFS, Metal, the profile of an organisation, and what is left when a program is ended with `SIGKILL`.
+- **With the real provider:** any run at all. Every test with the real Claude Code uses [our own provider](../crates/cc-sim), so real summaries, notices of limits, reasoning, and what a run costs have only been seen in recordings or in a script.

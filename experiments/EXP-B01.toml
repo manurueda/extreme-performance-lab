@@ -1,5 +1,6 @@
 # Cost: 20 runs of the command, of at most 2 min each. Each run is one short request.
-# Synthetic: nothing. But it is one request and no work.
+# Synthetic: nothing. But it is one request and no work. Cold means caches of programs that are its own and empty. The
+# program itself can still be in memory: emptying that takes root, or starting the machine again.
 id = "EXP-B01"
 title = "Starting for the first time"
 line = "runtime"
@@ -18,6 +19,8 @@ command = [
   "claude-opus-5-6",
   "--effort",
   "medium",
+  "--output-format",
+  "json",
   "--settings",
   '{"fastMode":false}',
   "--setting-sources",
