@@ -362,6 +362,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-prompt"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "lab-core",
+ "lab-stats",
+ "proptest",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "cc-sim"
 version = "0.1.0"
 dependencies = [
