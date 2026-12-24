@@ -286,17 +286,6 @@ for question, expected in asked.items():
         for note in one.get("notes", []):
             if "tokens are" not in note and "first question" not in note:
                 print("        ", note)
-print("\nwhat Git takes, which is nearly all that a question takes:")
-for when in ("as it is", "after a git status"):
-    for args in (["rev-parse", "--show-toplevel"], ["ls-files", "-z"], ["ls-files", "-zo", "--exclude-standard"],
-                 ["status", "--porcelain=v2", "-z", "--untracked-files=all"], ["status", "--porcelain=v2", "-z", "-uno"]):
-        times = []
-        for _ in range(7):
-            started = time.monotonic()
-            subprocess.run(["git", "--no-optional-locks", *args], cwd=code, capture_output=True, check=True)
-            times.append((time.monotonic() - started) * 1000)
-        print(f"      {when}: git {' '.join(args)}: {sorted(times)[3]:.1f} ms")
-    subprocess.run(["git", "status"], cwd=code, capture_output=True, check=True)
 report = run("verify", "cc-index", "--json", "verify", "--sample", 60)
 print("     ", report)
 
