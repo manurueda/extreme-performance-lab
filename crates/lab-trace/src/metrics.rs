@@ -255,7 +255,18 @@ fn subagents(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     put("duplicate_tools", duplicates(built));
 }
 
-/// How long the uses of tools took, apart from those that launch an agent, and how often one loaded a skill.
+/// How many of the tools that were called failed. One that was denied did.
+fn failed(calls: &[&Piece]) -> Observed<f64> {
+    let failed = calls.iter().filter(|call| call.ok == Some(false)).count() as f64;
+    match calls.iter().filter(|call| call.ok.is_none()).count() {
+        0 => Observed::Known(failed),
+        silent if silent == calls.len() => Observed::unknown("no source says how the calls ended"),
+        silent => Observed::estimated(failed, format!("nobody says how {silent} of {} calls ended", calls.len())),
+    }
+}
+
+/// How many times tools were called, how many of those failed, how long they took, apart from those that launch an agent,
+/// and how often one loaded a skill.
 fn tools(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let timeline = &parts.built.timeline;
     let tells = [Source::Cli, Source::Hook, Source::Otel, Source::Transcript];
@@ -264,7 +275,11 @@ fn tools(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let messages = timeline.of(Kind::Tool).filter(|(_, piece)| piece.name == "SendMessage").count() as f64;
     put("team_messages", Observed::from_option(told.then_some(messages), "no source tells of tools"));
     put("skills_used", Observed::from_option(told.then_some(skills), "no source tells of tools"));
-    let uses = timeline.of(Kind::Tool).map(|(_, piece)| piece).filter(|piece| !timeline.launches(piece));
+    // Those that launch an agent too, as in `Agent::tools`.
+    let calls: Vec<&Piece> = timeline.of(Kind::Tool).map(|(_, piece)| piece).collect();
+    put("tool_calls", Observed::from_option(told.then_some(calls.len() as f64), "no source tells of tools"));
+    put("tool_errors", if told { failed(&calls) } else { Observed::unknown("no source tells of tools") });
+    let uses = calls.into_iter().filter(|piece| !timeline.launches(piece));
     let took: Vec<f64> = uses.filter(|piece| piece.sure()).map(|piece| ms(piece.end_ns - piece.begin_ns)).collect();
     let nobody = "no source says when a tool began and ended";
     for (name, share) in [("tool_ms_p50", 0.5), ("tool_ms_p95", 0.95), ("tool_ms_p99", 0.99)] {
@@ -374,6 +389,23 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let nobody = "nobody measured the processes of Claude Code";
     let peak = claude.iter().flat_map(|samples| samples.iter()).filter_map(|(_, s)| s.rss_bytes).max();
     put("max_rss_bytes", Observed::from_option(peak.map(|b| b as f64), nobody));
+    // The last look is after its end, when nobody has taken note of it yet and the system still has its time and that of
+    // all it waited for. If somebody was still there, what came after that look is missing.
+    let over = claude.iter().all(|samples| samples.last().is_some_and(|(_, sample)| sample.processes == 0));
+    let silent = claude.iter().any(|samples| samples.iter().all(|(_, sample)| sample.cpu_ms.is_none()));
+    put(
+        "claude_cpu_ms",
+        match sum(&|s| s.cpu_ms) {
+            None => Observed::unknown(nobody),
+            Some(_) if silent => Observed::unknown("nobody saw how much processor one of its processes used"),
+            Some(time) => known_or(
+                time,
+                (!over).then_some(
+                    "some of its processes were still there at the last look, and what came after is missing",
+                ),
+            ),
+        },
+    );
     let draw: Vec<(u64, f64)> = host.iter().filter_map(|(at, s)| Some((*at, s.power_w?))).collect();
     put(
         "energy_mj",

@@ -38,6 +38,7 @@ secondary = [
   "first_request_ms",
   "phase_hooks_ms",
   "phase_runtime_ms",
+  "skills_used",
 ]
 
 [decision]

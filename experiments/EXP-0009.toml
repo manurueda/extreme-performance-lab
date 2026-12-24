@@ -34,6 +34,7 @@ secondary = [
   "tokens_per_accepted",
   "agents_peak",
   "input_tokens",
+  "skills_used",
 ]
 
 [decision]

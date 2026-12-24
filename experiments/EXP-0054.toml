@@ -39,6 +39,7 @@ secondary = [
   "phase_mcp_ms",
   "phase_tools_ms",
   "offered_uses",
+  "tool_calls",
 ]
 
 [decision]

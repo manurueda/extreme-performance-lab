@@ -49,7 +49,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 
 ## The agents of a run
 
-`cc-report run last` has a row for each one: who launched it, whether it is a native agent or a process of its own, how long it lived, worked with tools, waited and wrote, its tokens, and its tokens for each second of writing. The main one goes first, and then the longest lives. A terminal shows 20, `--json` has 100, and the page shows 12 until somebody asks for more. All of them say how many are left.
+`cc-report run last` has a row for each one: who launched it, whether it is a native agent or a process of its own, how long it lived, how many times it called a tool, how long it worked with tools, waited and wrote, its tokens, and its tokens for each second of writing. The main one goes first, and then the longest lives. A terminal shows 20, `--json` has 100, and the page shows 12 until somebody asks for more. All of them say how many are left.
 
 ## Incidents
 

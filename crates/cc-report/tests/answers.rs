@@ -7,6 +7,7 @@ use lab_core::event::{Body, Event, RequestFinished, Source};
 use lab_core::jsonl::Writer;
 use lab_core::run::{Dataset, Outcome};
 use lab_core::{Clock, Observed, SystemClock, clock::ManualClock};
+use serde_json::json;
 use std::time::Duration;
 
 /// Eight blocks where C takes half the time of A.
@@ -616,6 +617,64 @@ fn each_agent_has_its_figures_and_the_longest_ones_go_first() {
     let text = said(&lab, &["run", "r-live"], 0);
     assert!(text.contains("Explore agent-119"), "{text}");
     assert!(text.contains("101 agents that lived less are not shown"), "{text}");
+}
+
+#[test]
+fn each_agent_has_its_calls_or_why_nobody_knows_them() {
+    let (_folder, lab) = lab();
+    let start = SystemClock.now();
+    let write = |run: &str, events: Vec<(Source, Option<&str>, Option<&str>, Body)>| {
+        let folder = lab.run(&run.into());
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut out = Writer::open(folder.join("events.jsonl")).unwrap();
+        out.write(&Event::new(start, Source::Harness, Body::PromptSent)).unwrap();
+        for (n, (source, agent, call, body)) in events.into_iter().enumerate() {
+            let mut event = Event::new(start.plus(Duration::from_millis(10 * (n as u64 + 1))), source, body);
+            event.agent_id = agent.map(Into::into);
+            event.tool_call_id = call.map(Into::into);
+            out.write(&event).unwrap();
+        }
+    };
+    let begins = |tool: &str| Body::ToolStarted { tool: tool.into(), mcp_server: None, input: None };
+    let ends = |tool: &str| Body::ToolFinished {
+        tool: tool.into(),
+        ok: Some(true),
+        duration_ms: None,
+        output: None,
+        exit_code: None,
+    };
+    let launched = || {
+        vec![
+            (Source::Cli, None, Some("t-1"), begins("Agent")),
+            (Source::Hook, Some("one"), None, Body::AgentStarted { agent_type: None, background: None }),
+            // Two saw this one.
+            (Source::Cli, Some("one"), Some("t-2"), begins("Read")),
+            (Source::Hook, Some("one"), Some("t-2"), begins("Read")),
+            (Source::Hook, Some("one"), Some("t-2"), ends("Read")),
+            (Source::Cli, Some("one"), Some("t-3"), begins("Bash")),
+            (Source::Cli, Some("one"), Some("t-3"), ends("Bash")),
+        ]
+    };
+    let calls = |run: &str| {
+        let rows = lines(&lab, &["run", run], 0)[0]["agents"]["rows"].clone();
+        rows.as_array().unwrap().iter().map(|row| row["tool_calls"].clone()).collect::<Vec<_>>()
+    };
+    write("r-seen", launched());
+    assert_eq!(calls("r-seen"), [json!({"known": 1.0}), json!({"known": 2.0})]);
+    let text = said(&lab, &["run", "r-seen"], 0);
+    assert!(text.contains("tool calls"), "{text}");
+
+    // The telemetry does not say whose this one was, so any of them can have one more.
+    let mut more = launched();
+    more.push((Source::Otel, None, Some("t-4"), ends("Bash")));
+    write("r-unsaid", more);
+    let method = "calls of the run of which nobody says whose they are: 1";
+    let about = |value: f64| json!({"estimated": {"value": value, "method": method}});
+    assert_eq!(calls("r-unsaid"), [about(1.0), about(2.0)]);
+
+    // The provider sees no tools, and that is not a zero.
+    write("r-silent", vec![(Source::Sim, None, None, Body::RequestStarted { model: None })]);
+    assert_eq!(calls("r-silent"), [json!({"unknown": "no source tells of tools"})]);
 }
 
 #[test]

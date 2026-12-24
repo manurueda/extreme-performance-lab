@@ -82,6 +82,8 @@ Only of an experiment that kills Claude Code in the middle of a task (`cuts` in 
 
 | Name | What it is |
 |---|---|
+| `tool_calls` | How many times all the agents called a tool, whatever tool it was. Those that launch an agent are in it, and those that were denied too. What several sources saw is one call. `cc-report run` has it for each agent |
+| `tool_errors` | How many of those calls failed or were denied. An estimate if nobody says how some of them ended |
 | `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took, with the wait for its permission. Those that launch an agent are not in it, and those that were denied are |
 | `skills_used` | How many times Claude loaded a skill by itself. Not which one: its name can be private |
 
@@ -97,7 +99,7 @@ Of a session that gets one piece of work after another. Each number is of the wh
 | `drift_tvc_ratio`, `drift_cost_ratio`, `drift_requests_ratio` | How many times more the second half of the pieces of a task has than the first half, over all the tasks. 1 is that nothing changed. A task that comes back can also be easier, for whoever remembers it |
 | `accepted_first_ratio`, `accepted_second_ratio` | The rate of accepted pieces in each half of the session |
 | `memory_each_hour_bytes`, `piece_rss_bytes` | How much more memory Claude Code has after each hour, in one process, and the most that it had. Both are of the moment after a piece, with what it keeps running and without builds |
-| `claude_cpu_ms` | The time of the processor of every process of Claude Code of the session, and of what those started. Unknown if one of them ended without anybody seeing it |
+| `claude_cpu_ms` | [As in any other run](#programs-and-machine), of every process of Claude Code that the session had. Here it is unknown if one of them ended without anybody seeing it |
 | `context_tokens` | The most tokens that there were in front of the model at the end of a piece |
 | `cache_share_first`, `cache_share_second` | `cache_share` of each half of the session |
 | `facts_right_first_ratio` | `facts_right_ratio` the first time that somebody asked, after the first cut. The other one is of the end |
@@ -145,7 +147,8 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `start_ms`, `own_ms` | What it costs to start a program that does nothing, and `wall_ms` without that |
 | `page_faults` | How many times a program wanted a page of memory that was not there for it yet. It adds those that had to be read from the disk and those that did not, and nearly all are of the second kind |
 | `max_rss_bytes` | The most memory that a program had |
-| `cpu_ratio`, `gpu_ratio` | How busy, from 0 to 1 |
+| `cpu_ratio`, `gpu_ratio` | How busy the whole machine was, from 0 to 1 |
+| `claude_cpu_ms` | The time of the processor that Claude Code used with all that it started, builds too, from its start to its end. Two processors at work for a second are two seconds. An estimate if some of it was still there at the last look, because what came after is missing. What ended between two looks without anybody waiting for it is never in it |
 | `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
 | `memory_pressure_worst` | How short of memory the system said that it was, at worst: 0 `normal`, 1 `warning`, 2 `critical` |
 | `memory_pressure_ratio` | For what share of the time it was more than `normal`. What somebody saw holds until the next look |

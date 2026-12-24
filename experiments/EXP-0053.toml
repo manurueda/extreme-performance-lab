@@ -38,6 +38,7 @@ secondary = [
   "compactions",
   "duplicate_tools",
   "offered_uses",
+  "tool_calls",
 ]
 
 [decision]

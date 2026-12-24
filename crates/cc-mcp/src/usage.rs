@@ -2,6 +2,7 @@
 
 use crate::load::percentile;
 use anyhow::{Context, Result, bail};
+use cc_index::estimated_tokens;
 use lab_core::event::{Body, Event, Source};
 use lab_core::run::Dataset;
 use lab_core::{Observed, SessionId, Stamp, ToolCallId};
@@ -52,6 +53,10 @@ pub struct ToolUse {
     pub answer_bytes_p50: Observed<u64>,
     /// The largest one.
     pub answer_bytes_max: Observed<u64>,
+    /// The size of its answer in tokens, more or less: half of them are not larger.
+    pub answer_tokens_p50: Observed<u64>,
+    /// The largest one, in tokens too.
+    pub answer_tokens_max: Observed<u64>,
     /// How long a use took: half of them were not slower.
     pub took_ms_p50: Observed<f64>,
     /// The same for 95 of each 100. It needs 20 of them.
@@ -203,15 +208,31 @@ impl Uses {
             }
             if method.is_empty() { Observed::Known(value) } else { Observed::estimated(value, method.join("; ")) }
         };
+        let p50 = bytes(self.answer_bytes.get(self.answer_bytes.len().saturating_sub(1) / 2).copied());
+        let max = bytes(self.answer_bytes.last().copied());
         ToolUse {
             tool: tool.to_owned(),
             times: self.times,
             failed,
-            answer_bytes_p50: bytes(self.answer_bytes.get(self.answer_bytes.len().saturating_sub(1) / 2).copied()),
-            answer_bytes_max: bytes(self.answer_bytes.last().copied()),
+            answer_tokens_p50: in_tokens(&p50),
+            answer_tokens_max: in_tokens(&max),
+            answer_bytes_p50: p50,
+            answer_bytes_max: max,
             took_ms_p50: took(50.0),
             took_ms_p95: took(95.0),
         }
+    }
+}
+
+/// A size in tokens, worked out as for the schemas. Only the provider knows how many they are.
+fn in_tokens(bytes: &Observed<u64>) -> Observed<u64> {
+    const HOW: &str = "one for every 3.5 bytes";
+    match bytes {
+        Observed::Known(bytes) => Observed::estimated(estimated_tokens(*bytes), HOW),
+        Observed::Estimated { value, method } => {
+            Observed::estimated(estimated_tokens(*value), format!("{HOW}; {method}"))
+        }
+        Observed::Unknown(why) => Observed::Unknown(why.clone()),
     }
 }
 
@@ -339,6 +360,8 @@ mod tests {
         assert_eq!((search.tool.as_str(), search.times, &search.failed), ("search", 20, &Observed::Known(1)));
         assert_eq!(search.answer_bytes_p50, Observed::Known(1000));
         assert_eq!(search.answer_bytes_max, Observed::Known(2000));
+        let tokens = |count| Observed::estimated(count, "one for every 3.5 bytes");
+        assert_eq!((&search.answer_tokens_p50, &search.answer_tokens_max), (&tokens(286), &tokens(572)));
         assert_eq!((&search.took_ms_p50, &search.took_ms_p95), (&Observed::Known(10.0), &Observed::Known(19.0)));
 
         // Of this one we only saw when it began and when it ended, and never how it went.
@@ -346,6 +369,11 @@ mod tests {
         assert_eq!(get.took_ms_p95, Observed::unknown("it needs 20 uses with a time, and there are 2"));
         assert_eq!(get.failed, Observed::unknown("no source says how its uses went"));
         assert!(matches!(get.answer_bytes_max, Observed::Unknown(_)));
+        // What has no size has no tokens, and not zero of them.
+        assert_eq!(get.answer_tokens_max, get.answer_bytes_max);
+        let some = Uses { times: 2, answer_bytes: vec![7], ..Uses::default() }.summary("some");
+        let how = "one for every 3.5 bytes; the size is known of 1 of its 2 uses";
+        assert_eq!(some.answer_tokens_p50, Observed::estimated(2, how));
         // And this one is there and nobody used it.
         assert_eq!((list.tool.as_str(), list.times), ("list", 0));
         assert_eq!(list.took_ms_p50, Observed::unknown("nobody used it"));

@@ -32,6 +32,7 @@ secondary = [
   "ttft_ms_p50",
   "phase_mcp_ms",
   "requests",
+  "tool_calls",
 ]
 
 [decision]
