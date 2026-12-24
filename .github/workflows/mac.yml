@@ -4,6 +4,10 @@ name: mac
 # does, before a release.
 on:
   workflow_dispatch:
+    inputs:
+      packages:
+        description: What to test, as Cargo takes it (-p cc-host -p cc-term)
+        default: --workspace
 
 permissions:
   contents: read
@@ -14,6 +18,8 @@ concurrency:
 
 jobs:
   tests:
+    env:
+      PACKAGES: ${{ inputs.packages }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -27,6 +33,6 @@ jobs:
         with:
           tool: nextest@0.9.154
       - name: Lints
-        run: cargo --config .github/cargo.toml clippy --workspace --all-targets --locked -- -D warnings
+        run: cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked -- -D warnings
       - name: Tests
-        run: cargo --config .github/cargo.toml nextest run --workspace --locked --no-fail-fast --profile ci
+        run: cargo --config .github/cargo.toml nextest run $PACKAGES --locked --no-fail-fast --profile ci
