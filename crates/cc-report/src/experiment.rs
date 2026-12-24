@@ -5,7 +5,7 @@ use crate::say;
 use anyhow::Result;
 use cc_prompt::done::{self, Done};
 use jiff::Timestamp;
-use lab_core::experiment::{Decision, Experiment, Metrics, Role};
+use lab_core::experiment::{Arm, Decision, Experiment, Metrics, Role};
 use lab_core::incident::{self, Incident, Touch};
 use lab_core::run::{Dataset, Outcome, RunRecord};
 use lab_core::task::Split;
@@ -586,6 +586,7 @@ pub fn report(
     if runs.is_empty() {
         notes.push("nothing has run yet".to_owned());
     }
+    notes.extend(definition.into_iter().flat_map(|one| offered(one, &runs)));
     let incidents = in_incidents(&names, &runs, &judged.incidents);
     if !incidents.is_empty() {
         let all: BTreeSet<&RunId> = incidents.iter().flat_map(|one| one.runs.iter().chain(&one.perhaps)).collect();
@@ -625,6 +626,32 @@ pub fn report(
         results: runs.iter().map(|run| RunRow::of(run, &more)).collect(),
         notes,
     }
+}
+
+/// Whether what an arm only offers was used at all. If nobody took it, its numbers are not about it.
+fn offered(definition: &Experiment, runs: &[RunRecord]) -> Vec<String> {
+    let arms = lab_stats::design::arms(definition).unwrap_or_default();
+    let look = |arm: &Arm| {
+        let here: Vec<_> = runs.iter().filter(|run| run.arm == arm.name && run.valid()).collect();
+        if arm.offers.is_empty() || here.is_empty() {
+            return None;
+        }
+        let uses: Vec<f64> = here.iter().filter_map(|run| run.metrics.get("offered_uses")?.value().copied()).collect();
+        let used = uses.iter().filter(|times| **times > 0.0).count();
+        let (name, what) = (&arm.name, arm.offers.join(", "));
+        Some(match (uses.len(), used) {
+            (0, _) => format!("nobody knows whether {name} used what it was offered ({what})"),
+            (known, 0) => format!(
+                "{name} was offered {what}, and none of the {} where that is known used it: what is different in its \
+                 numbers is what the offer costs, and says nothing about {what}",
+                say::many(known, "run")
+            ),
+            (known, used) => {
+                format!("{name} used what it was offered ({what}) in {used} of {}", say::many(known, "run"))
+            }
+        })
+    };
+    arms.iter().filter_map(|one| look(&one.arm)).collect()
 }
 
 /// How far the reviews are that an experiment wants. None if it wants none, or if nothing has run.

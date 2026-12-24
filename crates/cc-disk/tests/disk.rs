@@ -264,6 +264,62 @@ fn a_worktree_is_warm_and_shares_nothing_that_changes() {
     assert_eq!((list[1]["branch"].as_str(), list[1]["not_committed"].as_u64()), (Some("work"), Some(0)));
 }
 
+/// What Claude Code gets from its hook, and what the hook wrote down of it.
+fn hook(repository: &Repository, asked: &Value, more: &[&str], ends: i32) -> (String, Vec<lab_core::Event>) {
+    let events = repository.root.join("events.jsonl");
+    let _ = std::fs::remove_file(&events);
+    let mut command = command(&[&["worktree", "hook"], more].concat());
+    command.env("CC_LAB_EVENTS", &events).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().unwrap();
+    std::io::Write::write_all(&mut child.stdin.take().unwrap(), asked.to_string().as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(ends), "{asked}: {}", String::from_utf8_lossy(&output.stderr));
+    let seen = lab_core::jsonl::read_all(&events).map(|(all, _)| all).unwrap_or_default();
+    (String::from_utf8(output.stdout).unwrap(), seen)
+}
+
+#[test]
+fn claude_code_gets_its_worktrees_warm() {
+    use lab_core::event::Body;
+    let repository = repository();
+    let create = |name: &str| serde_json::json!({"hook_event_name": "WorktreeCreate", "session_id": "s", "cwd": repository.path.join("small"), "name": name});
+    let used = |events: &[lab_core::Event]| match &events.last().unwrap().body {
+        Body::HookFinished { hook_event, name, ok, .. } => (hook_event.clone(), name.clone().unwrap(), ok.unwrap()),
+        other => panic!("{other:?}"),
+    };
+    let warm = ["--warm", "made", "--or-copy"];
+
+    let (said, events) = hook(&repository, &create("agent-1"), &warm, 0);
+    let path = repository.root.join("repo.worktrees/agent-1");
+    assert_eq!(said, format!("{}\n", path.display()), "only the path");
+    assert!(path.join("made/deep/result.o").is_file() && path.join("small/one.txt").is_file());
+    assert_eq!(git(&path, &["branch", "--show-current"]), "worktree-agent-1");
+    assert_eq!(used(&events), ("WorktreeCreate".to_owned(), "cc-disk".to_owned(), true));
+    // The same name again is the same worktree, with what is in it.
+    write(&path.join("work.txt"), "mine\n");
+    assert_eq!(hook(&repository, &create("agent-1"), &warm, 0).0, said);
+
+    // What cannot be warm is there all the same, and it is written down that it is cold and why.
+    let (said, events) = hook(&repository, &create("agent-2"), &["--warm", "lost", "--in", "trees"], 0);
+    let other = repository.path.join("trees/agent-2");
+    assert_eq!(said, format!("{}\n", other.display()));
+    assert_eq!(used(&events).1, "cc-disk, cold");
+    assert!(matches!(&events[0].body, Body::Note { text } if text.contains("lost was not brought")), "{events:?}");
+
+    // One with work inside stays, and one without goes with its branch.
+    let remove =
+        |path: &Path| serde_json::json!({"hook_event_name": "WorktreeRemove", "cwd": "/", "worktree_path": path});
+    hook(&repository, &remove(&path), &[], 1);
+    assert!(path.join("work.txt").is_file());
+    let (said, events) = hook(&repository, &remove(&other), &[], 0);
+    assert!(said.is_empty() && !other.exists());
+    assert_eq!(used(&events).0, "WorktreeRemove");
+    assert_eq!(git(&repository.path, &["branch", "--format=%(refname:short)"]), "main\nworktree-agent-1");
+
+    hook(&repository, &create("../out"), &[], 2);
+    hook(&repository, &serde_json::json!({"hook_event_name": "Stop"}), &[], 2);
+}
+
 #[test]
 fn a_folder_is_not_brought_when_what_made_it_may_be_another() {
     let repository = repository();

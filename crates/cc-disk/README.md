@@ -66,8 +66,29 @@ It does not know about variables that were set when the folder was made. Cargo l
 
 `remove` refuses, and ends with 1, if there are files that are not committed (also new ones), commits that are on no branch, a merge or a rebase halfway, files that Git was told not to look at, or a lock. There is no way to force it: that is what Git is for. Files that Git ignores go with the worktree, and are named.
 
+### For Claude Code
+
+An agent with `isolation: worktree`, and `claude --worktree NAME`, get a worktree without anything that Git ignores, so their first build begins from nothing. With these hooks Claude Code asks us for it:
+
+```json
+{
+  "hooks": {
+    "WorktreeCreate": [{ "hooks": [{ "type": "command", "command": "cc-disk", "args": ["worktree", "hook", "--warm", "target"] }] }],
+    "WorktreeRemove": [{ "hooks": [{ "type": "command", "command": "cc-disk", "args": ["worktree", "hook"] }] }]
+  }
+}
+```
+
+It takes `--warm`, `--same` and `--or-copy` as `add` does. If a folder cannot be brought, the worktree is there without it and the reason is on standard error. If there can be no worktree, it ends with 2 and Claude Code says so.
+
+- **Where.** In `project.worktrees/`, next to `project`, or `--in FOLDER`, from the root of the repository. Claude Code puts its own into `.claude/worktrees/`. There the configuration of the project counts twice, as its own and as that of a folder above, and then nothing is brought.
+- **From what.** From the commit where Claude Code works. By itself it begins at the main branch of the remote, if there is one.
+- **When it goes.** As with `remove`: not if there is work inside. Its branch, `worktree-NAME`, goes only if its commits are also somewhere else.
+
+If `CC_LAB_EVENTS` is there, as in a run of `cc-bench`, it writes down each time that it was used, how long it took, and why something was not brought. [EXP-0055](../../experiments/EXP-0055.toml) is about what this is worth.
+
 ## As a library
 
-`cc_disk::tree::copy`, `cc_disk::space::report`, `cc_disk::worktree::{add, list, remove}` and `cc_disk::scratch::Scratch`. Whoever uses it and wants Ctrl-C to clean up calls `cc_disk::stop::listen` first.
+`cc_disk::tree::copy`, `cc_disk::space::report`, `cc_disk::worktree::{add, list, remove}`, `cc_disk::hook::answer` and `cc_disk::scratch::Scratch`. Whoever uses it and wants Ctrl-C to clean up calls `cc_disk::stop::listen` first.
 
 It ends with 0 if it did what it was asked, 1 if a worktree stays or nothing could be measured, 2 if it could not, and 130 after Ctrl-C.

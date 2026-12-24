@@ -300,7 +300,8 @@ fn run_alone(
     consent(loaded, &plan, options)?;
     if experiment.workload.claude().is_some() {
         let cold = experiment.schedule.cache.contains(&Cache::Cold);
-        (0..loaded.arms.len()).try_for_each(|arm| claude::preflight(&loaded.claude(arm), cold))?;
+        (0..loaded.arms.len())
+            .try_for_each(|arm| claude::preflight(&loaded.arms[arm].arm, &loaded.claude(arm), cold))?;
     }
     if !lab.config.encrypt_to.is_empty() {
         lab_store::away::ready(lab)?;

@@ -61,7 +61,7 @@ Nobody uses what is not in the last column, apart from `lab-core`, which everybo
 
 | What | Type | Who writes it | Who reads it |
 |---|---|---|---|
-| An event | [`Event`](../crates/lab-core/src/event.rs), a line of `events.jsonl` | `cc-profiler`, `cc-bench`, `cc-sim`, `cc-resources` | `lab-trace` |
+| An event | [`Event`](../crates/lab-core/src/event.rs), a line of `events.jsonl` | `cc-profiler`, `cc-bench`, `cc-sim`, `cc-resources`, the hook of `cc-disk` | `lab-trace` |
 | A measure | [`Measure`](../crates/lab-core/src/measure.rs), a line on standard output | Every `probe` command | `cc-bench` |
 | An experiment | [`Experiment`](../crates/lab-core/src/experiment.rs), a TOML file | People | `cc-bench`, `cc-report`, `cc-lab` |
 | A task | [`Task`](../crates/lab-core/src/task.rs), a folder with `task.toml` | People | `cc-bench` |

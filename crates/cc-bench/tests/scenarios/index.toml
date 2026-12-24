@@ -1,0 +1,31 @@
+# Asks the index where the word is, if there is one, and goes on only if it answers with the right file.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", after_tool = "Bash", tool_result = 'finished', tool_failed = false }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "the index knows"
+when = { agent = "main", after_tool = "mcp__code__symbols", tool_result = 'src/lib\.rs', tool_failed = false }
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "ask the index"
+when = { agent = "main", turn = 1, has_tool = "mcp__code__symbols" }
+answer = [{ tool = "mcp__code__symbols", input = { name = "word" } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "there is none"
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Bash", input = { command = '''grep -rn word src && sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }

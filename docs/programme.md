@@ -43,6 +43,8 @@ Only where phase 1 shows that a part is on the critical path, and that nothing t
 
 **Finished when** the piece is compared with what it replaces, answers the same in every case that its tests have, and makes **whole tasks** faster. A piece that only wins on its own bench stays as an experiment.
 
+[EXP-0019](../experiments/EXP-0019.toml) and [EXP-0052](../experiments/EXP-0052.toml) to [EXP-0055](../experiments/EXP-0055.toml) ask that of our own pieces: results that are shared, turns for builds, less to read, an index and warm worktrees. The first two are also about what several sessions do to each other on one machine.
+
 ## Phase 3: put it together
 
 | Finished when | It is shown by |

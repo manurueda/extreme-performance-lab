@@ -455,13 +455,18 @@ pub struct Worktree {
 /// All the worktrees of a repository, the main one first.
 pub fn list(repository: &Path) -> anyhow::Result<Vec<Worktree>> {
     let git = Git::at(repository);
-    let mut all = parse(&git.ask(["worktree", "list", "--porcelain", "-z"])?.out);
+    let mut all = known(repository)?;
     for one in &mut all {
         if !one.gone && one.commit.is_some() {
             one.not_committed = changes(&git.there(&one.path)).ok().map(|changes| changes.len());
         }
     }
     Ok(all)
+}
+
+/// The same without looking into them: nobody knows how many files are not committed.
+pub(crate) fn known(repository: &Path) -> anyhow::Result<Vec<Worktree>> {
+    Ok(parse(&Git::at(repository).ask(["worktree", "list", "--porcelain", "-z"])?.out))
 }
 
 fn parse(bytes: &[u8]) -> Vec<Worktree> {

@@ -1,0 +1,25 @@
+# Compiles through `cc-resources run` only if somebody has told it to, as the paragraph of the experiment does.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", after_tool = "Bash", tool_result = 'finished', tool_failed = false }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "with a turn"
+when = { agent = "main", turn = 1, prompt = 'cc-resources run -- cargo test' }
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cc-resources run -- cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "without one"
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }

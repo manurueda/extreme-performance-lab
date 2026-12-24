@@ -43,6 +43,7 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `facts_right_ratio`, `before_cost_usd` | Of the facts that were planted before the task, how many came back after it, as they were at the end if they had changed. What the turns before the task cost |
 | `facts_stale_ratio` | Of the facts that changed before the task, for how many the old value came back. Only there if some changed |
 | `facts_wrong_ratio`, `facts_missing_ratio` | Of all the facts that were planted, how many came back with a value that they never had, or with two, and how many did not come back |
+| `offered_uses` | How many times something that the arm `offers` was used: a command that starts the program, a call to a tool of the server, or a worktree that a hook gave with all that it was to have. Only there if the arm offers something, and unknown in a terminal. With 0 in all the runs of an arm, its numbers say nothing about what was offered |
 | `team_members` | Members of a team that did some work. Teams are only there in the mode `interactive`, so the others do not have it |
 | `team_messages` | How many times an agent wrote to another one. Not what it said, and not how long the other one took to read it |
 | `duplicate_tools` | Uses of a tool with exactly the same input as an earlier one by another agent |

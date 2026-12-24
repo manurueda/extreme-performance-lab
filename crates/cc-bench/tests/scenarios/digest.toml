@@ -1,0 +1,57 @@
+# The main agent and the one that it launches use `cc-resources digest`, only if somebody has told them to.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", after_tool = "Bash", tool_result = 'finished', tool_failed = false }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "the agent has looked"
+expected = true
+when = { agent = "sub", after_tool = "Bash" }
+answer = [{ text = "I have looked." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "the agent looks, and reads less"
+when = { agent = "sub", prompt = 'cc-resources digest -- cargo test' }
+answer = [{ tool = "Bash", input = { command = '''cc-resources digest -- cargo --version''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "the agent looks"
+when = { agent = "sub" }
+answer = [{ tool = "Bash", input = { command = '''cargo --version''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "launch an agent"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Agent", input = { description = "Look", prompt = "Look at the tool.", subagent_type = "general-purpose" } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "work, and read less"
+when = { agent = "main", turn = 2, prompt = 'cc-resources digest -- cargo test' }
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cc-resources digest -- cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "work"
+when = { agent = "main", turn = 2 }
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "it waits"
+when = { agent = "main", turn_from = 3 }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }
