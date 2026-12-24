@@ -2,6 +2,7 @@
 //!
 //! - [`dns`], [`tcp`], [`tls`], [`http`]: each step of a request, new and used again.
 //! - [`path`]: how far a server is, and how steady the way to it.
+//! - [`route`]: which hops are in between, and whether the way is still the same.
 //! - [`stream`] and [`sse`]: what it costs to write, carry and read the events of an answer, on this computer alone.
 //! - [`upload`]: what it costs to write, compress and send a request.
 //! - [`plan`]: takes turns in a drawn order, so that no one is measured always at the good moment.
@@ -20,6 +21,7 @@ pub mod icmp;
 pub mod path;
 pub mod plan;
 pub mod reach;
+pub mod route;
 pub mod sse;
 pub mod stream;
 pub mod target;

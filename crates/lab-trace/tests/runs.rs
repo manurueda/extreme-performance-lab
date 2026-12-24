@@ -674,6 +674,56 @@ fn a_process_is_not_an_agent() {
 }
 
 #[test]
+fn a_moment_of_pressure_or_heat_is_seen_and_has_its_share_of_the_time() {
+    use lab_core::event::{Pressure, Thermal};
+    let machine = |at, memory_pressure, thermal, temperature_c| {
+        let sample = HostSample { memory_pressure, thermal, temperature_c, ..Default::default() };
+        saw(at, Source::Host, Body::HostSample(sample))
+    };
+    let (normal, critical) = (Some(Pressure::Normal), Some(Pressure::Critical));
+    let trace = Trace::of(&[
+        prompt(),
+        machine(100, normal, None, Some(50.0)),
+        machine(200, critical, None, Some(91.5)),
+        machine(250, normal, Some(Thermal::Fair), Some(70.0)),
+        machine(400, normal, Some(Thermal::Nominal), None),
+        accepted(500),
+    ]);
+    // 50 ms of the 400 in which somebody looked, and 150 ms of the 250 in which somebody said how hot it was.
+    measured(&trace, "memory_pressure_worst", 2.0);
+    measured(&trace, "memory_pressure_ratio", 0.125);
+    measured(&trace, "thermal_worst", 1.0);
+    measured(&trace, "thermal_ratio", 0.6);
+    measured(&trace, "temperature_c", 91.5);
+    // Both are in the same step of the series, and the good one does not hide the bad one.
+    let step = &trace.series.host[1];
+    assert_eq!((step.at_ms, step.memory_pressure, step.temperature_c), (250.0, critical, Some(70.0)));
+
+    let silent = Trace::of(&[prompt(), machine(100, None, None, None), accepted(500)]);
+    for name in ["memory_pressure_worst", "memory_pressure_ratio", "thermal_worst", "thermal_ratio", "temperature_c"] {
+        assert!(format!("{:?}", silent.metrics[name]).contains("this machine does not"), "{:?}", silent.metrics[name]);
+        unknown(&Trace::of(&[prompt(), accepted(500)]), name);
+    }
+}
+
+#[test]
+fn a_native_agent_works_in_the_session_of_another_one() {
+    use lab_trace::Runs;
+    let native = [agent_started(100, "in"), started(150, Source::Hook, "toolu_i", "Read").agent("in")];
+    let apart = [agent_started(100, "out"), started(150, Source::Hook, "toolu_o", "Read").agent("out")];
+    let mut events = vec![prompt(), started(50, Source::Hook, "toolu_m", "Bash").session("lead")];
+    events.extend(native.into_iter().map(|event| event.session("lead")));
+    events.extend(apart.into_iter().map(|event| event.session("other")));
+    events.push(accepted(1000));
+    let trace = Trace::of(&events);
+    let runs: Vec<_> = trace.agents.iter().map(|agent| (agent.who.clone(), agent.runs)).collect();
+    assert_eq!(runs.len(), 3);
+    for expected in [(Who::Main, Runs::Process), (is("in"), Runs::Native), (is("out"), Runs::Process)] {
+        assert!(runs.contains(&expected), "{expected:?} is not in {runs:?}");
+    }
+}
+
+#[test]
 fn nothing_at_all_is_not_a_run_of_zeros() {
     let trace = Trace::of(&[]);
     whole(&trace);

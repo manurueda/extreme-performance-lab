@@ -17,6 +17,7 @@ cc-net probe tcp api.anthropic.com
 cc-net probe tls api.anthropic.com                        # whole, and with a ticket
 cc-net probe http https://api.anthropic.com/              # new and used again, HTTP/1.1 and 2
 cc-net probe path api.anthropic.com --rounds 300 --every 200ms
+cc-net probe route api.anthropic.com                      # every hop, and where they stop answering
 cc-net probe stream --events 500 --bytes 4,16,40 --gap 5ms --gather 50ms
 cc-net probe upload --sizes 10k,100k,1m                   # to this computer, or give it a server
 cc-net compare --what tcp example.com --interface en0 --interface en7 --rounds 50
@@ -32,6 +33,8 @@ When there are several servers, resolvers, interfaces or families, each round tr
 | `net.tls` | `handshake_ms`, by `handshake`: `full` or `resumed`. With labels for the version (`tls`), the exchange of keys (`group`) and the HTTP that they agreed on (`alpn`) |
 | `net.http` | `connect_ms`, `handshake_ms`, `ttfb_ms` (from sending the request to the beginning of the answer), `total_ms` (with the connection, if it is new) and `answer_bytes` |
 | `net.path` | `rtt_ms`, `jitter_ms`, `loss_ratio`, and `stable_ratio`: the part of all tries that came back in no more than 1.5 times the median, or 1 ms more than it |
+| `net.route` | `rtt_ms` and `hops` if the server answers, `last_hop`, `silent_hops`, `other_way_ratio`. Its label `route` is the fingerprint of the way, and `reached` says whether the server answers |
+| `net.hop` | `hop_ms` of each hop, with its number in `hop`, whether its address is `private`, and the fingerprint of it in `address` |
 | `net.stream` | `serialise_ms` and `parse_ms` for each event, `delivery_ms` (from the server to the client), `sent_gap_ms`, `event_gap_ms`, `chunk_gap_ms`, `events_per_chunk`, `first_event_ms` |
 | `net.upload` | `serialise_ms`, `gzip_ms`, `connect_ms`, `handshake_ms`, `upload_ms` (from sending to the beginning of the answer), `body_bytes`, `wire_bytes`, and `total_ms`, which has no connection in it |
 | `net.compare` | `difference_ms` with the first line, round by round |
@@ -43,6 +46,10 @@ It ends with 0 if something could be measured, 1 if nothing could, 2 if it was a
 
 - **The resolver of the system remembers**, and does not say when it does. A server given with `--resolver` is asked each time.
 - **Echoes (`ping`) without root** work on a Mac, and on a Linux where `net.ipv4.ping_group_range` lets them. If they do not work, or the server does not answer them, `probe path` opens connections instead, and `with` says which one it was. A connection whose first packet is lost would try again after one second and look slow, so after 950 ms it counts as lost.
+- **A way** (`probe route`) is the same if its label `route` is the same, in another moment or by another `--interface` or `--family`: `cc-net compare --what route example.com --interface en0 --interface en7` puts two next to each other. The fingerprint is made with the key of this lab, so those of two labs cannot be compared, and nobody can find the address from it. A hop that answers in one walk and never in another changes it, so use more `--rounds` if a way has silent hops.
+- **The hops are about where you are.** `--addresses` shows them on the screen, and only there: if standard error is not a terminal, it shows none.
+- **How the hops are asked** is not the same everywhere, and `with` says it. Linux sends packets of UDP and reads what comes back with `IP_RECVERR`, without root. They always go between the same two ports, because routers may choose by them; if another program has ours, another one is used. A Mac only lets root hear the hops, so there it runs `/usr/sbin/traceroute` or `traceroute6` of the system, with echoes and fixed arguments. `traceroute6` cannot be told which interface, and then it fails and says so.
+- **Many servers do not answer** what `probe route` sends, although they are there. After five silent hops in a row it stops.
 - **Jitter** is the one of RFC 3550, but of the way there and back, because the clock at the other side is not ours.
 - **Our TLS is not that of Claude Code.** It offers the same kinds of keys as a browser, and its own handshake may cost a little more or less. Certificates are always checked, against those that this computer trusts and the ones of `--ca`.
 - **HTTP/2 without TLS is not tried**, redirections are not followed, and a proxy in the environment is not used, which is said.

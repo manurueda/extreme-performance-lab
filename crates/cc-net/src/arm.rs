@@ -5,12 +5,14 @@ use crate::failure::{Failure, within};
 use crate::http::{self, Ask, Reply, Session, Version};
 use crate::path::{self, Way};
 use crate::reach::{self, Interface};
+use crate::route::{self, Seen};
 use crate::target::Target;
 use crate::units::ms;
 use crate::upload::Load;
 use crate::{tcp, tls};
 use lab_core::Observed;
 use lab_core::measure::{Measure, Unit};
+use lab_core::private::Sealer;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
 
@@ -82,6 +84,15 @@ pub enum Step {
         /// How.
         way: Way,
     },
+    /// Asks every hop in between.
+    Route {
+        /// Until where.
+        place: Place,
+        /// What came back each time.
+        seen: Seen,
+        /// Who turns the addresses of the hops into fingerprints.
+        sealer: Sealer,
+    },
 }
 
 /// One thing that is measured many times, with what has been seen of it.
@@ -145,6 +156,7 @@ impl Step {
             Self::Http { .. } => "net.http",
             Self::Upload { .. } => "net.upload",
             Self::Path { .. } => "net.path",
+            Self::Route { .. } => "net.route",
         }
     }
 
@@ -155,7 +167,7 @@ impl Step {
             Self::Tcp(_) => "connect_ms",
             Self::Tls { .. } => "handshake_ms",
             Self::Http { .. } | Self::Upload { .. } => "total_ms",
-            Self::Path { .. } => "rtt_ms",
+            Self::Path { .. } | Self::Route { .. } => "rtt_ms",
         }
     }
 }
@@ -191,6 +203,13 @@ impl Arm {
                 .label("size", load.size.to_string())
                 .label("encoding", if load.gzip { "gzip" } else { "identity" }),
             Step::Path { place, way } => site.place(step.probe(), place).label("with", way.as_str()),
+            Step::Route { place, .. } => {
+                let mut measure = site.place(step.probe(), place).label("with", route::WITH);
+                // No packet goes to that port.
+                measure.labels.remove("port");
+                measure.notes.push(route::HOW.to_owned());
+                measure
+            }
         };
         Self { measure, step }
     }
@@ -208,8 +227,10 @@ impl Arm {
 
     /// Works out what only all the tries together say.
     pub fn finish(&mut self) {
-        if matches!(self.step, Step::Path { .. }) {
-            path::finish(&mut self.measure);
+        match &self.step {
+            Step::Path { .. } => path::finish(&mut self.measure),
+            Step::Route { seen, sealer, .. } => route::finish(&mut self.measure, seen, sealer),
+            _ => {}
         }
     }
 
@@ -283,6 +304,12 @@ impl Arm {
                 ms(body.serialising + body.compressing + reply.first_byte)
             }
             Step::Path { place, way } => ms(way.once(place).await?),
+            Step::Route { place, seen, .. } => {
+                let walk = route::walk(place).await?;
+                let took = walk.record(measure);
+                seen.walks.push(walk);
+                ms(took?)
+            }
         };
         measure.sample(main, Unit::Ms, value);
         Ok(value)

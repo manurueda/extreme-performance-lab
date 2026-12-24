@@ -100,6 +100,10 @@ tbody th { color: var(--ink); font-size: 13px; white-space: normal; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.long { min-width: 220px; overflow-wrap: anywhere; }
 tr.on > * { background: color-mix(in srgb, var(--one) 9%, transparent); }
+.pin tbody th { position: sticky; left: 0; background: var(--surface); }
+.people { margin-bottom: 16px; }
+.people .scroll { margin-top: 8px; }
+.people button { margin-top: 8px; }
 .soft { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
 details { margin-top: 8px; }
 summary { cursor: pointer; color: var(--ink-2); padding: 4px 0; }
@@ -134,6 +138,11 @@ svg text.in { fill: #ffffff; pointer-events: none; }
 #tip b { display: block; font-size: 14px; }
 #tip span { display: block; color: var(--ink-2); }
 
+/* A table with many columns takes the room from their names, and not from what each row is about. */
+@media (min-width: 721px) {
+  .stack thead th { white-space: normal; }
+  .stack tbody th { min-width: 150px; }
+}
 @media (max-width: 720px) {
   body { padding: 0 12px 32px; }
   .banner { margin: 0 -12px; padding: 10px 12px; font-size: 12px; }
@@ -149,6 +158,7 @@ svg text.in { fill: #ffffff; pointer-events: none; }
   .stack th, .stack td, .stack td.n { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 8px; border: 0;
     padding: 2px 0; text-align: left; white-space: normal; min-width: 0; }
   .stack th::before, .stack td::before { content: attr(data-name); color: var(--ink-2); font-weight: 400; font-size: 12px; }
+  .pin tbody th > div { width: 118px; }
   .stack .soft { white-space: normal; }
   .stack td:has(> div:empty) { display: none; }
   .stack th > div { max-width: none; }

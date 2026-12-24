@@ -309,6 +309,22 @@ fn mean(samples: &[(u64, HostSample)], of: impl Fn(&HostSample) -> Option<f64>) 
     (!found.is_empty()).then(|| found.iter().sum::<f64>() / found.len() as f64)
 }
 
+/// The worst level that there was, and for what share of the time it was over the normal one. What somebody saw holds
+/// until the next time that somebody looked, or until the end.
+fn strain(samples: &[(u64, HostSample)], end: u64, of: impl Fn(&HostSample) -> Option<u8>) -> Option<(f64, f64)> {
+    let worst = samples.iter().filter_map(|(_, s)| of(s)).max()?;
+    let (mut over, mut all) = (0, 0);
+    for (place, (at, sample)) in samples.iter().enumerate() {
+        let Some(level) = of(sample) else { continue };
+        let long = samples.get(place + 1).map_or(end, |next| next.0).saturating_sub(*at);
+        all += long;
+        over += if level > 0 { long } else { 0 };
+    }
+    // If the only one is of the last instant, there is no time to share.
+    let share = if all > 0 { over as f64 / all as f64 } else { f64::from(u8::from(worst > 0)) };
+    Some((f64::from(worst), share))
+}
+
 fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let (all, timeline) = (parts.all, &parts.built.timeline);
     let (from, to) = (timeline.begin_ns, timeline.end_ns);
@@ -321,6 +337,18 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     };
     put("memory_used_bytes", most(|s| s.memory_used_bytes));
     put("swap_used_bytes", most(|s| s.swap_used_bytes));
+    // The levels are in the order of the system, and the first one of each is the normal one.
+    let pressure = strain(&host, to, |s| s.memory_pressure.map(|level| level as u8));
+    let heat = strain(&host, to, |s| s.thermal.map(|level| level as u8));
+    let silent = |what: &'static str| if host.is_empty() { nobody } else { what };
+    let why = silent("this machine does not say how short of memory it is");
+    put("memory_pressure_worst", Observed::from_option(pressure.map(|found| found.0), why));
+    put("memory_pressure_ratio", Observed::from_option(pressure.map(|found| found.1), why));
+    let why = silent("this machine does not say whether it is hot");
+    put("thermal_worst", Observed::from_option(heat.map(|found| found.0), why));
+    put("thermal_ratio", Observed::from_option(heat.map(|found| found.1), why));
+    let degrees = host.iter().filter_map(|(_, s)| s.temperature_c).filter(|c| c.is_finite()).max_by(f64::total_cmp);
+    put("temperature_c", Observed::from_option(degrees, silent("this machine does not give a temperature")));
 
     // Claude Code with all that it has started. If it was started several times, all of them.
     let claude: Vec<&Vec<(u64, ProcessSample)>> =

@@ -255,6 +255,8 @@ pub(crate) struct Built {
     pub(crate) first_seen: BTreeMap<AgentId, u64>,
     /// Which sources told of requests.
     pub(crate) requests_from: BTreeSet<Source>,
+    /// Agents that are a program of their own.
+    pub(crate) apart: BTreeSet<AgentId>,
 }
 
 /// A piece on its way, with the thing that it comes from.
@@ -715,6 +717,19 @@ impl Maker<'_> {
         }
     }
 
+    /// The agents that have a session where nobody else works. A native one works in the session of whoever launched it.
+    fn apart(&self) -> BTreeSet<AgentId> {
+        let mut alone: BTreeMap<AgentId, bool> = BTreeMap::new();
+        for workers in self.all.workers.values() {
+            let of = |id: &String| self.names.get(id).cloned().unwrap_or_else(|| AgentId::from(id.as_str()));
+            let workers: BTreeSet<Option<AgentId>> = workers.iter().map(|one| one.as_ref().map(of)).collect();
+            for agent in workers.iter().flatten() {
+                *alone.entry(agent.clone()).or_insert(true) &= workers.len() == 1;
+            }
+        }
+        alone.into_iter().filter(|(_, alone)| *alone).map(|(agent, _)| agent).collect()
+    }
+
     fn finish(self) -> Built {
         let mut order: Vec<usize> = (1..self.drafts.len()).collect();
         // By when they begin, and what is around goes before what is inside.
@@ -739,6 +754,7 @@ impl Maker<'_> {
             launched: BTreeMap::new(),
             first_seen: self.seen.iter().map(|(id, span)| (id.clone(), span.0)).collect(),
             requests_from: BTreeSet::new(),
+            apart: self.apart(),
         };
         for (new, &old) in order.iter().enumerate() {
             let draft = &self.drafts[old];

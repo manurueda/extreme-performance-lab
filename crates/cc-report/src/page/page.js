@@ -56,6 +56,13 @@
   const percent = (share) => (share * 100).toFixed(1).replace(/\.0$/, "") + "%";
   const times = (value) => value.toFixed(2) + "x";
   const usd = (value) => "$" + value.toFixed(value === 0 || Math.abs(value) >= 1 ? 2 : 4);
+  const PRESSURE = ["normal", "warning", "critical"], HEAT = ["nominal", "fair", "serious", "critical"];
+  const isLevel = (metric) => /^(memory_pressure|thermal)_(worst|level)$/.test(metric);
+  function level(words, value) {
+    const [low, high] = [words[Math.floor(value)], words[Math.ceil(value)]];
+    if (!low || !high) return count(value);
+    return low === high ? low : `${low} to ${high}`;
+  }
   function number(metric, value) {
     if (value === undefined || value === null || !Number.isFinite(value)) return UNKNOWN;
     const words = metric.split("_");
@@ -67,6 +74,9 @@
     if (has("usd")) return usd(value);
     if (has("mj")) return count(value / 1000) + " J";
     if (has("ratio") || has("share") || has("rate")) return percent(value);
+    if (metric.startsWith("memory_pressure")) return level(PRESSURE, value);
+    if (metric.startsWith("thermal")) return level(HEAT, value);
+    if (metric.endsWith("_c")) return digits(value) + " °C";
     return count(value);
   }
   // A value is {known}, {estimated: {value, method}} or {unknown: why}.
@@ -130,7 +140,7 @@
         class: [column.n && "n", column.long && "long"].filter(Boolean).join(" ") || null,
       }, h("div", {}, value));
     return h("div", { class: "scroll", tabindex: "0", role: "group", "aria-label": options.label || "Table" },
-      h("table", { role: "table", class: options.stack ? "stack" : null },
+      h("table", { role: "table", class: options.stack ? "stack" : options.pin ? "pin" : null },
         h("thead", { role: "rowgroup" }, h("tr", { role: "row" }, columns.map((column) =>
           h("th", { role: "columnheader", scope: "col", class: column.n ? "n" : null, text: column.name })))),
         h("tbody", { role: "rowgroup" }, rows.map((row) =>
@@ -231,6 +241,8 @@
     let steps;
     if (metric.split("_").includes("ms") && span > 5000) {
       steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400].map((n) => n * 1000);
+    } else if (isLevel(metric)) {
+      steps = [1];
     } else if (metric.includes("bytes")) {
       steps = Array.from({ length: 50 }, (_, n) => 2 ** n);
     } else {
@@ -277,6 +289,7 @@
           row.role === "baseline" ? "the baseline"
             : row.speedup ? [times(row.speedup.estimate), " ", h("span", { class: "soft", text: range(row.speedup, times) })] : UNKNOWN,
           number("agents", row.agents_peak), number("tps", row.tps_task),
+          number("cpu_ratio", row.cpu_ratio), number("memory_used_bytes", row.memory_used_bytes),
           observed("cost_usd", row.cost_per_accepted_usd),
           verdict ? h("span", { class: "verdict " + verdict[1], text: verdict[0] }) : "",
         ],
@@ -286,6 +299,7 @@
       ...heading("h2", "Scoreboard", "Every arm of every experiment. Medians are of accepted runs, and next to each is how many were accepted, of how many."),
       rows.length ? table([{ name: "Arm" }, { name: "Accepted", n: true }, { name: "Success" }, { name: "Repetitions", n: true },
         { name: "Median" }, { name: "Times better" }, { name: "Agents, peak", n: true }, { name: "Tokens/s, all", n: true },
+        { name: "Processors", n: true }, { name: "Memory, most", n: true },
         { name: "Cost/accepted", n: true }, { name: "Answer" }], rows, { stack: true, label: "Scoreboard" })
         : h("p", { class: "card", text: "No experiment has runs yet." }),
       here.scoreboard.alone > 0 && h("p", { class: "quiet", text: `Of no experiment, and only in the list of runs: ${here.scoreboard.alone}.` }),
@@ -409,8 +423,23 @@
     }));
     figure.append(armLegend(report, failed.length > 0 && h("span", {}, s("svg", { width: 12, height: 12 }, cross(6, 6)), `failed, or does not count: ${failed.length}`)));
     figure.append(details("arms", "The arms as a table", () => armsTable(report)));
+    if (report.arms.some((arm) => arm.memory_pressure || arm.heat || "cpu_ratio" in arm.medians || "memory_used_bytes" in arm.medians)) {
+      figure.append(details("machine", "How the machine was", () => machineTable(report)));
+    }
     if (report.at_once.length) figure.append(details("at-once", "By how many ran at once", () => atOnceTable(report)));
     return [figure];
+  }
+
+  // What the machine went through for each arm. Of the pressure and the heat, the worst of all the runs that count.
+  function machineTable(report) {
+    const of = (arm, metric) => number(metric, arm.medians[metric]?.[0]);
+    const strain = (one, metric) => (!one ? UNKNOWN : one.over === 0 ? `${number(metric, one.worst)} in all ${one.runs}`
+      : `${number(metric, one.worst)}: over normal in ${one.over} of ${one.runs}${one.share === null ? "" : `, up to ${percent(one.share)} of the time`}`);
+    return table([{ name: "Arm" }, { name: "Processors, median", n: true }, { name: "Memory, median of the most", n: true }, { name: "Swap, median of the most", n: true },
+      { name: "Memory pressure, the worst", long: true }, { name: "Heat, the worst", long: true }, { name: "Temperature, the most", n: true }],
+    report.arms.filter((arm) => arm.side.runs > 0).map((arm) => [arm.name, of(arm, "cpu_ratio"), of(arm, "memory_used_bytes"), of(arm, "swap_used_bytes"),
+      strain(arm.memory_pressure, "memory_pressure_worst"), strain(arm.heat, "thermal_worst"), number("temperature_c", arm.temperature_c)]),
+    { stack: true, label: "How the machine was" });
   }
 
   function atOnceTable(report) {
@@ -646,6 +675,25 @@
   }
   const owner = (view, one) => { const lane = view.lanes.find((lane) => who(lane.who) === who(one)); return lane ? laneName(lane) : who(one); };
 
+  // What each agent did, the main one first and then the longest lives. Beyond some, only for who asks.
+  function agents(run) {
+    const found = run.agents;
+    if (!found || !found.rows.length) return [];
+    const some = 12, all = chosen.agents === "all", rows = all ? found.rows : found.rows.slice(0, some);
+    const cell = (metric, value) => h("span", { title: how(value), text: observed(metric, value) });
+    const more = found.rows.length + found.left_out - rows.length;
+    return h("div", { class: "people" },
+      heading("h3", "What each agent did", "The main one, and then the longest lives. What an agent does can go on at once, so its times do not add up to its life."),
+      table([{ name: "Agent" }, { name: "Launched by" }, { name: "Runs as" }, { name: "Lived", n: true }, { name: "Tools", n: true }, { name: "Waiting", n: true },
+        { name: "Generating", n: true }, { name: "Tokens written", n: true }, { name: "Tokens/s, writing", n: true }],
+      rows.map((one) => [one.name, one.parent || "", one.runs === "process" ? "own process" : "native agent", cell("life_ms", one.life_ms), cell("tools_ms", one.tools_ms),
+        cell("waiting_ms", one.waiting_ms), cell("generating_ms", one.generating_ms), cell("output_tokens", one.output_tokens), cell("tps_active", one.tps_active)]),
+      { pin: true, label: "What each agent did" }),
+      more > 0 && h("p", { class: "quiet", text: `${more} that lived less ${more === 1 ? "is" : "are"} not here.` }),
+      found.rows.length > some && h("button", { type: "button", id: "agents", onclick: () => choose({ agents: all ? "" : "all" }),
+        text: all ? "Show fewer" : `Show ${found.rows.length} agents` }));
+  }
+
   function phases(run) {
     const found = run.phases;
     if (!found || !found.parts.length) return [];
@@ -699,11 +747,14 @@
     const view = run.view;
     if (!view || view.length_ms <= 0) return [];
     const found = view.series, length = view.length_ms, step = (list) => list.map((value, n) => [Math.min((n + 0.5) * found.step_ms, length), value]);
+    const words = (field, all) => found.host.filter((point) => all.includes(point[field])).map((point) => [point.at_ms, all.indexOf(point[field])]);
     const host = (field) => found.host.filter((point) => point[field] !== null && point[field] !== undefined).map((point) => [point.at_ms, point[field]]);
     const all = [
       ["agents", "Subagents alive", "agents", step(found.agents)], ["tokens", "Tokens written, all agents", "tps", valueOf(found.tokens_per_s) ? step(valueOf(found.tokens_per_s)) : []],
       ["cpu", "Processors busy", "cpu_ratio", host("cpu"), 1], ["gpu", "Graphics processor busy", "gpu_ratio", host("gpu"), 1],
       ["memory", "Memory used", "memory_used_bytes", host("memory_used_bytes")], ["swap", "Swap used", "swap_used_bytes", host("swap_used_bytes")],
+      ["pressure", "Memory pressure", "memory_pressure_worst", words("memory_pressure", PRESSURE), 2], ["heat", "Heat", "thermal_worst", words("thermal", HEAT), 3],
+      ["temperature", "Temperature of the processor", "temperature_c", host("temperature_c")],
       ["builds", "Builds that run", "builds", run.builds ? step(run.builds.active) : []], ["queue", "Builds that wait for their turn", "builds", run.builds ? step(run.builds.waiting) : []],
     ];
     const known = all.filter((one) => one[3].length > 1), nobody = all.filter((one) => one[3].length <= 1).map((one) => one[1].toLowerCase());
@@ -718,6 +769,8 @@
     const of = (metric) => run.metrics[metric], last = (list) => (list && list.length ? list.at(-1) : undefined);
     const host = last(run.view?.series.host), known = (value) => (value === undefined || value === null ? undefined : { known: value });
     const live = run.goes_on;
+    const level = (words, word) => known(words.includes(word) ? words.indexOf(word) : undefined);
+    const overNormal = (metric) => valueOf(of(metric)) !== undefined && "over normal for " + observed(metric, of(metric)) + " of the time";
     const outcome = run.ended ? run.ended.outcome + (run.ended.why ? ": " + run.ended.why : "") : "it goes on";
     const tile = (name, metric, value, more) => h("div", {}, h("dt", { text: name }),
       h("dd", { class: valueOf(value) === undefined ? "none" : null, title: how(value), text: observed(metric, value) }), more && h("dd", { text: more }));
@@ -735,6 +788,10 @@
       tile("Requests", "requests", of("requests"), observed("requests", of("requests_failed")) + " failed, " + observed("requests", of("throttled")) + " over a limit"),
       tile("Processors", "cpu_ratio", live ? known(host?.cpu) : of("cpu_ratio")), tile("Graphics processor", "gpu_ratio", live ? known(host?.gpu) : of("gpu_ratio")),
       tile("Memory", "memory_used_bytes", live ? known(host?.memory_used_bytes) : of("memory_used_bytes")), tile("Swap", "swap_used_bytes", live ? known(host?.swap_used_bytes) : of("swap_used_bytes")),
+      live ? tile("Memory pressure", "memory_pressure_worst", level(PRESSURE, host?.memory_pressure), "at worst " + observed("memory_pressure_worst", of("memory_pressure_worst")))
+        : tile("Memory pressure, worst", "memory_pressure_worst", of("memory_pressure_worst"), overNormal("memory_pressure_ratio")),
+      live ? tile("Heat", "thermal_worst", level(HEAT, host?.thermal), "at worst " + observed("thermal_worst", of("thermal_worst")))
+        : tile("Heat, worst", "thermal_worst", of("thermal_worst"), overNormal("thermal_ratio")),
       tile(live ? "Builds now" : "Builds at once", "builds", known(live ? last(run.builds?.active) : run.builds?.peak), "waited " + observed("queue_ms", of("queue_ms"))),
       tile("Cost", "cost_usd", of("cost_usd")));
   }
@@ -787,7 +844,7 @@
     if (run.missing) return [...title, h("p", { class: "card", text: `The server could not read it: ${run.missing}` })];
     const about = [run.experiment, run.arm, run.task, when(run.started), run.environment?.os, run.environment?.claude?.version && "Claude Code " + run.environment.claude.version,
       run.environment?.claude?.model].filter(Boolean).join(" · ");
-    return [...title, h("p", { class: "quiet", text: about }), tiles(run), timeline(run), phases(run), series(run),
+    return [...title, h("p", { class: "quiet", text: about }), tiles(run), timeline(run), agents(run), phases(run), series(run),
       run.notes.length > 0 && h("ul", { class: "notes" }, run.notes.map((text) => h("li", { text }))), metricsTables(run)];
   }
 
@@ -851,7 +908,7 @@
     $("empty")?.remove();
     drawn.delete("empty");
     const live = data.now.some((run) => run.run_id === id);
-    const run = () => paint("run", [id, look, chosen.lanes, data.now.find((one) => one.run_id === id), reports.has(id), here?.dataset], theRun);
+    const run = () => paint("run", [id, look, chosen.lanes, chosen.agents, data.now.find((one) => one.run_id === id), reports.has(id), here?.dataset], theRun);
     if (here) {
       paint("answer", [report, chosen.arm, here.dataset], () => (report ? answer(report) : []));
       paint("scores", [here.scoreboard, report?.id], () => scoreboard(here));

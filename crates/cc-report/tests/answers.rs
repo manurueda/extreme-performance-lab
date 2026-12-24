@@ -407,6 +407,84 @@ fn a_run_that_goes_on_can_be_looked_at() {
 }
 
 #[test]
+fn each_agent_has_its_figures_and_the_longest_ones_go_first() {
+    let (_folder, lab) = lab();
+    let folder = lab.run(&"r-live".into());
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut out = Writer::open(folder.join("events.jsonl")).unwrap();
+    let start = SystemClock.now();
+    let mut write = |ms: u64, agent: Option<usize>, body: Body| {
+        let mut event = Event::new(start.plus(Duration::from_millis(ms)), Source::Hook, body);
+        event.session_id = Some("the-session".into());
+        event.agent_id = agent.map(|n| format!("agent-{n:03}-of-many").into());
+        out.write(&event).unwrap();
+    };
+    write(0, None, Body::PromptSent);
+    for n in 0..120 {
+        write(10, Some(n), Body::AgentStarted { agent_type: Some("Explore".into()), background: None });
+    }
+    for n in 0..120 {
+        let ends =
+            Body::AgentFinished { agent_type: None, ok: Some(true), duration_ms: None, tool_uses: None, tokens: None };
+        write(1000 + 10 * n as u64, Some(n), ends);
+    }
+
+    let agents = &lines(&lab, &["run", "r-live"], 0)[0]["agents"];
+    let rows = agents["rows"].as_array().unwrap();
+    assert_eq!((rows.len(), agents["left_out"].as_u64()), (100, Some(21)));
+    assert_eq!((rows[0]["name"].as_str(), rows[0]["runs"].as_str()), (Some("main"), Some("process")));
+    // As short as it can be told from the others, and with its whole name next to it.
+    assert_eq!(rows[1]["name"], "Explore agent-119");
+    assert_eq!(rows[1]["who"]["agent"], "agent-119-of-many");
+    assert_eq!((rows[1]["parent"].as_str(), rows[1]["runs"].as_str()), (Some("main"), Some("native")));
+    let life = |row: &serde_json::Value| row["life_ms"]["known"].as_f64().unwrap();
+    assert!((life(&rows[1]) - 2180.0).abs() < 1e-6, "{}", rows[1]);
+    assert!(rows[1..].windows(2).all(|two| life(&two[0]) >= life(&two[1])));
+
+    let text = said(&lab, &["run", "r-live"], 0);
+    assert!(text.contains("Explore agent-119"), "{text}");
+    assert!(text.contains("101 agents that lived less are not shown"), "{text}");
+}
+
+#[test]
+fn one_run_that_was_hot_or_short_of_memory_is_not_hidden_by_the_others() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    for one in runs.iter_mut().filter(|one| one.arm == "C") {
+        let hot = one.block == 3;
+        for (name, value) in [
+            ("cpu_ratio", 0.5),
+            ("memory_used_bytes", 8.0 * 1024.0 * 1024.0 * 1024.0),
+            ("memory_pressure_worst", 0.0),
+            ("memory_pressure_ratio", 0.0),
+            ("thermal_worst", if hot { 2.0 } else { 0.0 }),
+            ("thermal_ratio", if hot { 0.25 } else { 0.0 }),
+            ("temperature_c", if hot { 101.0 } else { 60.0 }),
+        ] {
+            one.metrics.insert(name.into(), lab_core::Observed::Known(value));
+        }
+    }
+    write(&lab, &runs);
+    let answer = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let arms = answer["arms"].as_array().unwrap();
+    let arm = |name: &str| arms.iter().find(|arm| arm["name"] == name).unwrap();
+    assert_eq!(arm("C")["heat"], serde_json::json!({ "worst": 2.0, "over": 1, "runs": 8, "share": 0.25 }));
+    assert_eq!(arm("C")["temperature_c"], 101.0);
+    assert!(arm("A")["heat"].is_null() && arm("A")["temperature_c"].is_null());
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("serious: over normal in 1 of 8, up to 25"), "{text}");
+    assert!(text.contains("normal in all 8") && text.contains("101 °C"), "{text}");
+
+    let board = lines(&lab, &["scoreboard"], 0);
+    let rows = board[0]["rows"].as_array().unwrap();
+    let row = |name: &str| rows.iter().find(|row| row["arm"] == name).unwrap();
+    assert_eq!((row("C")["cpu_ratio"].as_f64(), row("A")["cpu_ratio"].as_f64()), (Some(0.5), None));
+    let board = said(&lab, &["scoreboard"], 0);
+    assert!(board.contains("processors") && board.contains("memory, the most"), "{board}");
+}
+
+#[test]
 fn a_run_says_why_it_does_not_know() {
     let (_folder, lab) = lab();
     let mut late = run("r-1", "EXP-0009", "A", 0, 5.0);

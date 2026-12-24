@@ -8,7 +8,8 @@ use anyhow::{Context, Result, bail};
 use lab_core::clock::Stamp;
 use lab_core::environment::{ClaudeSetup, Environment};
 use lab_core::event::{
-    Body, ChunkOf, Event, HostSample, RequestFinished, RunStarted, SessionFinished, SessionStarted, Source, Usage,
+    Body, ChunkOf, Event, HostSample, Pressure, RequestFinished, RunStarted, SessionFinished, SessionStarted, Source,
+    Thermal, Usage,
 };
 use lab_core::experiment::Experiment;
 use lab_core::jsonl::Writer;
@@ -174,11 +175,13 @@ fn one(arm: &str, block: u32, order: u32, tvc: Option<f64>, with_events: bool) -
     for name in ["tvc_ms", "first_delivery_ms", "validation_ms", "cost_usd"] {
         metrics.remove(name);
     }
+    // The page has it for each agent too, and both have to say the same.
+    let writing = metrics.remove("tps_active");
     for (name, value) in [
         ("agents", agents),
         ("agents_peak", agents),
         ("tps_task", tps),
-        ("tps_active", near(71.0, 0.06)),
+        ("tps_active", near(112.0, 0.06)),
         ("ttft_ms_p50", near(1_400.0, 0.1)),
         ("ttft_ms_p95", near(3_900.0, 0.1)),
         ("cache_share", usage.cache_share().unwrap_or(0.0)),
@@ -192,6 +195,20 @@ fn one(arm: &str, block: u32, order: u32, tvc: Option<f64>, with_events: bool) -
         ("queue_ms", near(if candidate { 38_000.0 } else { 9_000.0 }, 0.2)),
     ] {
         metrics.insert(name.to_owned(), Observed::Known(value));
+    }
+    metrics.extend(writing.map(|writing| ("tps_active".to_owned(), writing)));
+    // Many agents leave the machine short of memory in some of their runs, and hot in more of them.
+    let (short, hot) = (candidate && block % 3 == 2, candidate && block % 3 != 1);
+    let level = |over: bool| f64::from(u8::from(over));
+    for (name, value) in [
+        ("memory_pressure_worst", level(short)),
+        ("memory_pressure_ratio", 0.21 * level(short)),
+        ("thermal_worst", level(hot)),
+        ("thermal_ratio", 0.55 * level(hot)),
+        ("temperature_c", if hot { 84.0 } else { 64.0 } + f64::from(block)),
+    ] {
+        // Those that have events say it themselves.
+        metrics.entry(name.to_owned()).or_insert(Observed::Known(value));
     }
     let record = RunRecord {
         v: run::VERSION,
@@ -261,8 +278,16 @@ impl Script {
             let when = at + waits + writes * f64::from(piece) / 4.0 - 1.0;
             self.say(when, agent, Source::Cli, chunk).request_id = Some(id.clone());
         }
-        let finished = RequestFinished { model: model(), usage, ttft_ms: Some(waits), ..RequestFinished::default() };
-        self.say(end, agent, Source::Cli, Body::RequestFinished(finished)).request_id = Some(id);
+        let asked = if agent.is_some() { "agent" } else { "main" };
+        let finished = RequestFinished {
+            model: model(),
+            usage,
+            ttft_ms: Some(waits),
+            query_source: Some(asked.to_owned()),
+            ..RequestFinished::default()
+        };
+        // The telemetry is what counts the tokens of each request.
+        self.say(end, agent, Source::Otel, Body::RequestFinished(finished)).request_id = Some(id);
         end
     }
 
@@ -471,6 +496,13 @@ fn many_agents(run: &RunId, arm: &str, block: u32, begins: f64, tvc: f64, agents
             memory_used_bytes: Some(((14.0 + 30.0 * if middle { busy } else { 0.1 }) * 1_073_741_824.0) as u64),
             swap_used_bytes: Some(0),
             power_w: Some(12.0 + 40.0 * load),
+            memory_pressure: Some(if middle && busy > 0.5 && (0.5..0.75).contains(&(look / tvc)) {
+                Pressure::Warning
+            } else {
+                Pressure::Normal
+            }),
+            thermal: Some(if middle && busy > 0.5 && look / tvc > 0.3 { Thermal::Fair } else { Thermal::Nominal }),
+            temperature_c: Some(48.0 + 60.0 * load * (look / tvc).min(0.8)),
             ..HostSample::default()
         };
         script.say(look, None, Source::Host, Body::HostSample(sample));

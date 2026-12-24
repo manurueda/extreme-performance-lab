@@ -13,7 +13,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | Command | What it does |
 |---|---|
 | `cc-report import` | Reads what has changed in the folders of the runs. The others do it too. `--rebuild` makes the database again |
-| `cc-report run last` | One run: the timeline by agent with the critical path in capitals, the phases with their sum, every metric, and what is unknown and why. It also takes a run that goes on |
+| `cc-report run last` | One run: the timeline by agent with the critical path in capitals, what each agent did, the phases with their sum, every metric, and what is unknown and why. It also takes a run that goes on |
 | `cc-report experiment EXP-0001` | Each arm, the verdict with its reasons, task by task, and every run. With `--gate` it ends with 1 if there is nothing to adopt |
 | `cc-report compare RUN RUN` | Two runs, metric by metric, and what was not the same where they ran |
 | `cc-report compare EXP-0001/A EXP-0002/C` | Two arms, by the thresholds of the first experiment |
@@ -42,6 +42,12 @@ Every command answers for a terminal, with `--json` as one object for each line,
 - If it is not sure yet, the verdict says about how many blocks would be, from how much these ones differ. More blocks than were written down are another experiment.
 - If more than one number of runs went at once, there is a table by that: accepted work for each hour, and what tells that the service or the machine is full.
 - If the file of the experiment is not in `experiments/` any more, the one of the runs is used. If they do not have it either, there are numbers and no verdict.
+
+- How the machine was during each arm is in a table: processors, memory, its pressure and the heat. Of these two it has the worst of all the runs that count, failures too, and in how many it was over normal, because a median hides the one run that was hot.
+
+## The agents of a run
+
+`cc-report run last` has a row for each one: who launched it, whether it is a native agent or a process of its own, how long it lived, worked with tools, waited and wrote, its tokens, and its tokens for each second of writing. The main one goes first, and then the longest lives. A terminal shows 20, `--json` has 100, and the page shows 12 until somebody asks for more. All of them say how many are left.
 
 ## Regressions
 

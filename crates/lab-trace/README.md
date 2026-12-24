@@ -37,6 +37,8 @@ trace.view(5_000);                         // for a dashboard: milliseconds from
 - `max_rss_bytes`, `energy_mj` and the `io_*` are of the processes with the label `claude`. Without them, energy and disks are estimated from the whole machine.
 - `backoff_ms`, `compaction_ms` and `queue_ms` do not count twice what happens at the same time.
 - The wait of a build for its turn is in `phase_tools_ms`, because no compiler runs yet.
+- `memory_pressure_worst` and `thermal_worst` are levels, in the order of the system, and 0 is the normal one. `memory_pressure_ratio` and `thermal_ratio` are the share of the time over it: what somebody saw holds until the next look. In the points of the series there is the worst of each step.
+- An agent is `native` if it works in the session of whoever launched it, and a `process` if it has a session where nobody else works. If no source says the session, it counts as native, which is what Claude Code does unless it is told otherwise.
 - A `p95` needs 20 samples.
 
 ## What it cannot know

@@ -7,6 +7,7 @@ use crate::http::Version;
 use crate::path::{Way, With};
 use crate::plan::{self, Outcome, Plan};
 use crate::reach::{self, Interface};
+use crate::route::{self, Seen};
 use crate::stream::{self, Script};
 use crate::target::{self, Target};
 use crate::tls::{Client, Trust};
@@ -15,9 +16,12 @@ use crate::upload::{Load, Sink};
 use crate::watch;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use lab_core::Observed;
+use lab_core::lab::Lab;
 use lab_core::measure::Measure;
+use lab_core::private::Sealer;
+use std::io::IsTerminal;
 use std::net::{IpAddr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -61,6 +65,9 @@ enum Probe {
     Http(Network),
     /// Many small round trips over time: distance, jitter, loss and stability
     Path(PathArgs),
+    /// Every hop to a server: how long each one takes, where they stop answering, and a fingerprint of the way
+    #[command(mut_arg("rounds", |arg| arg.default_value("3")))]
+    Route(RouteArgs),
     /// Events like those of an answer, from a server on this computer: writing, reading, gathering and gaps
     Stream(StreamArgs),
     /// Sending requests of several sizes, compressed and not, to a server on this computer or to yours
@@ -129,6 +136,15 @@ struct PathArgs {
 }
 
 #[derive(Debug, Args)]
+struct RouteArgs {
+    /// Show the addresses of the hops on the screen. They say where this computer is, and no record has them
+    #[arg(long)]
+    addresses: bool,
+    #[command(flatten)]
+    network: Network,
+}
+
+#[derive(Debug, Args)]
 struct StreamArgs {
     /// How many pieces of text in each answer
     #[arg(long, default_value_t = 200, value_parser = clap::value_parser!(u32).range(1..=1_000_000))]
@@ -190,6 +206,7 @@ enum What {
     Tls,
     Http,
     Path,
+    Route,
 }
 
 #[derive(Debug, Args)]
@@ -225,6 +242,15 @@ struct Watch {
     way: Route,
 }
 
+/// What is done with what was measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Then {
+    Show,
+    /// With the addresses of the hops, on the screen alone.
+    ShowAddresses,
+    Compare,
+}
+
 type Stop = Pin<Box<dyn Future<Output = ()>>>;
 
 /// Does what was asked, and says how the program ends.
@@ -251,15 +277,27 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 }
 
 async fn command(cli: Cli, stop: &mut Stop) -> anyhow::Result<ExitCode> {
-    let site = |said: Option<String>| watch::site(said, cli.lab.as_deref());
+    let lab = cli.lab.as_deref();
+    let site = |said: Option<String>| watch::site(said, lab);
     match cli.command {
         Command::How => how(cli.json),
-        Command::Probe(Probe::Dns(network)) => probe(What::Dns, With::Auto, network, false, site, stop).await,
-        Command::Probe(Probe::Tcp(network)) => probe(What::Tcp, With::Auto, network, false, site, stop).await,
-        Command::Probe(Probe::Tls(network)) => probe(What::Tls, With::Auto, network, false, site, stop).await,
-        Command::Probe(Probe::Http(network)) => probe(What::Http, With::Auto, network, false, site, stop).await,
-        Command::Probe(Probe::Path(path)) => probe(What::Path, path.with, path.network, false, site, stop).await,
-        Command::Compare(compare) => probe(compare.what, With::Auto, compare.network, true, site, stop).await,
+        Command::Probe(Probe::Dns(network)) => probe(What::Dns, With::Auto, network, Then::Show, lab, stop).await,
+        Command::Probe(Probe::Tcp(network)) => probe(What::Tcp, With::Auto, network, Then::Show, lab, stop).await,
+        Command::Probe(Probe::Tls(network)) => probe(What::Tls, With::Auto, network, Then::Show, lab, stop).await,
+        Command::Probe(Probe::Http(network)) => probe(What::Http, With::Auto, network, Then::Show, lab, stop).await,
+        Command::Probe(Probe::Path(path)) => probe(What::Path, path.with, path.network, Then::Show, lab, stop).await,
+        Command::Probe(Probe::Route(args)) => {
+            // Whatever is not a screen may be a file that somebody keeps.
+            let screen = std::io::stderr().is_terminal();
+            if args.addresses && !screen {
+                eprintln!(
+                    "The addresses of the hops are only for a screen, and this is none: here are their fingerprints."
+                );
+            }
+            let then = if args.addresses && screen { Then::ShowAddresses } else { Then::Show };
+            probe(What::Route, With::Auto, args.network, then, lab, stop).await
+        }
+        Command::Compare(compare) => probe(compare.what, With::Auto, compare.network, Then::Compare, lab, stop).await,
         Command::Probe(Probe::Stream(args)) => {
             anyhow::ensure!(args.bytes.iter().all(|size| *size <= 1 << 20), "an event of more than 1 MiB is too much");
             let script = |gather| Script {
@@ -405,16 +443,18 @@ async fn probe(
     what: What,
     with: With,
     network: Network,
-    compares: bool,
-    site: impl Fn(Option<String>) -> Result<Site, lab_core::Error>,
+    then: Then,
+    lab: Option<&Path>,
     stop: &mut Stop,
 ) -> anyhow::Result<ExitCode> {
-    let site = site(network.way.site.clone())?;
+    let site = watch::site(network.way.site.clone(), lab)?;
+    let compares = then == Then::Compare;
+    let sealer = if what == What::Route { Some(Lab::find(lab)?.sealer()?) } else { None };
     let targets = network.targets.clone();
     let work = async {
         match what {
             What::Dns => names(&targets, &network.way, &site),
-            _ => arms(what, with, &targets, &network.way, compares, &site).await,
+            _ => arms(what, with, &targets, &network.way, compares, &site, sealer).await,
         }
     };
     let (mut arms, lost) = tokio::select! {
@@ -432,18 +472,31 @@ async fn probe(
     let seed = network.seed.unwrap_or_else(Dice::any_seed);
     eprintln!("seed {seed}");
     let outcome = plan::run(&mut arms, Plan { rounds: network.rounds, every: network.every, seed }, stop).await;
-    Ok(finish(&arms, lost, &outcome, compares)?)
+    Ok(finish(&arms, lost, &outcome, then)?)
 }
 
 /// Prints everything, and says how the program ends.
-fn finish(arms: &[Arm], lost: Vec<Measure>, outcome: &Outcome, compares: bool) -> std::io::Result<ExitCode> {
+fn finish(arms: &[Arm], lost: Vec<Measure>, outcome: &Outcome, then: Then) -> std::io::Result<ExitCode> {
     let main = arms.first().map_or("", |arm| arm.step.main_metric());
     let mut measures: Vec<_> = arms.iter().map(|arm| arm.measure.clone()).collect();
     measures.extend(lost);
     show(&measures, main)?;
-    if compares {
+    if then == Then::Compare {
         show(&plan::differences(arms, outcome), "difference_ms")?;
         eprintln!("Differences are with the first line, round by round. Whether one is real is for cc-report to say.");
+    } else {
+        for arm in arms {
+            let Step::Route { seen, sealer, .. } = &arm.step else { continue };
+            let hops = route::hops(&arm.measure, seen, sealer);
+            for line in &hops {
+                line.print()?;
+            }
+            // With several, each one says whose it is.
+            eprintln!("The hops to {}, {}:", arm.measure.labels["host"], arm.measure.labels["family"]);
+            for line in route::drawing(&hops, seen, then == Then::ShowAddresses) {
+                eprintln!("    {line}");
+            }
+        }
     }
     Ok(ending(&measures, outcome.stopped))
 }
@@ -479,6 +532,7 @@ async fn arms(
     way: &Route,
     compares: bool,
     site: &Site,
+    sealer: Option<Sealer>,
 ) -> anyhow::Result<(Vec<Arm>, Vec<Measure>)> {
     let name = match what {
         What::Dns => "net.dns",
@@ -486,6 +540,7 @@ async fn arms(
         What::Tls => "net.tls",
         What::Http => "net.http",
         What::Path => "net.path",
+        What::Route => "net.route",
     };
     let secure = targets.iter().any(|target| target.secure);
     let trust = match what {
@@ -523,6 +578,10 @@ async fn arms(
                         arms.push(Arm::new(Step::Http { place, client, version, reuse, open: None }, site));
                     }
                 }
+            }
+            What::Route => {
+                let sealer = sealer.clone().expect("it is opened for this");
+                arms.push(Arm::new(Step::Route { place, seen: Seen::default(), sealer }, site));
             }
             What::Path => match Way::choose(with, &place).await {
                 Ok((way, why)) => {
@@ -578,7 +637,7 @@ async fn upload(args: UploadArgs, site: &Site, stop: &mut Stop) -> anyhow::Resul
     let seed = args.seed.unwrap_or_else(Dice::any_seed);
     eprintln!("seed {seed}");
     let outcome = plan::run(&mut arms, Plan { rounds: args.rounds, every: args.every, seed }, stop).await;
-    Ok(finish(&arms, lost, &outcome, false)?)
+    Ok(finish(&arms, lost, &outcome, Then::Show)?)
 }
 
 async fn watch_all(args: Watch, site: &Site, stop: &mut Stop) -> anyhow::Result<ExitCode> {

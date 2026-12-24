@@ -587,6 +587,134 @@ fn whoever_stops_it_gets_what_there_was() {
     assert!(lines[0].notes.iter().any(|note| note.contains("stopped")), "{lines:?}");
 }
 
+/// Whether this computer can say what the hops of its way are, or why not.
+fn walks() -> bool {
+    let program = std::path::Path::new("/usr/sbin/traceroute");
+    let can = cfg!(target_os = "linux") || program.exists();
+    if !can {
+        eprintln!("skipped: there is no traceroute here");
+    }
+    can
+}
+
+#[test]
+fn the_way_to_this_computer_is_one_hop() {
+    if !walks() {
+        return;
+    }
+    let arguments = ["probe", "route", "127.0.0.1", "--addresses", "--rounds", "2", "--every", "1ms"];
+    let output = command(&arguments).output().unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{errors}");
+    let found = lines(&output);
+    let [whole, hop] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((whole.probe.as_str(), hop.probe.as_str()), ("net.route", "net.hop"));
+    assert_eq!((samples(whole, "hops"), samples(whole, "last_hop")), (&[1.0, 1.0][..], &[1.0, 1.0][..]));
+    assert_eq!((samples(whole, "rtt_ms").len(), samples(hop, "hop_ms").len()), (2, 2));
+    assert_eq!((whole.labels["reached"].as_str(), whole.labels["route"].len()), ("yes", 16));
+    assert_eq!((hop.labels["hop"].as_str(), hop.labels["private"].as_str()), ("1", "yes"));
+    assert_eq!(hop.labels["address"].len(), 12);
+    // Nobody looks at a pipe.
+    assert!(errors.contains("only for a screen"), "{errors}");
+    assert!(!errors.lines().any(|line| line.contains("hop  1") && line.contains("127.0.0.1")), "{errors}");
+
+    // Another moment, the same way.
+    let again = run(&["probe", "route", "127.0.0.1", "--rounds", "1"], 0);
+    assert_eq!(again[0].labels["route"], whole.labels["route"]);
+}
+
+#[test]
+fn two_ways_are_compared_without_their_hops() {
+    if !walks() {
+        return;
+    }
+    let arguments = ["compare", "--what", "route", "127.0.0.1", "127.0.0.1", "--rounds", "2", "--every", "1ms"];
+    let found = run(&arguments, 0);
+    let probes: Vec<_> = found.iter().map(|line| line.probe.as_str()).collect();
+    assert_eq!(probes, ["net.route", "net.route", "net.compare"]);
+    assert!(!found[2].labels.contains_key("this.route"), "the same way is no difference: {:?}", found[2]);
+}
+
+/// Two networks of its own with a router in the middle: `here` 10.77.1.2, the router 10.77.1.1 and 10.77.2.1, and the
+/// server 10.77.2.2. All of it goes away with the shell.
+#[cfg(target_os = "linux")]
+const ROUTER: &str = r#"
+set -e
+# Each network lives while its `sleep` does, and no longer than this shell.
+trap 'kill $router $server 2>/dev/null || true' EXIT
+unshare --net sleep 60 & router=$!
+unshare --net sleep 60 & server=$!
+mine=$(readlink /proc/self/ns/net)
+for one in $router $server; do
+  tries=0
+  while [ "$(readlink /proc/$one/ns/net)" = "$mine" ]; do
+    tries=$((tries + 1)); [ $tries -lt 500 ] || { echo "no network of its own" >&2; exit 77; }
+    sleep 0.01
+  done
+done
+in_router="nsenter --net=/proc/$router/ns/net"
+in_server="nsenter --net=/proc/$server/ns/net"
+ip link add a0 type veth peer name a1 netns $router || exit 77
+$in_router ip link add b0 type veth peer name b1 netns $server
+ip addr add 10.77.1.2/24 dev a0; ip link set a0 up; ip link set lo up
+$in_router ip addr add 10.77.1.1/24 dev a1; $in_router ip link set a1 up
+$in_router ip addr add 10.77.2.1/24 dev b0; $in_router ip link set b0 up
+$in_router sh -c 'echo 1 > /proc/sys/net/ipv4/ip_forward'
+$in_server ip addr add 10.77.2.2/24 dev b1; $in_server ip link set b1 up
+$in_server ip route add default via 10.77.2.1
+ip route add default via 10.77.1.1
+"$@"
+"#;
+
+/// Leaves a test out and says why. Not on GitHub, whose machines let us: there nobody would see that it stopped running.
+#[cfg(target_os = "linux")]
+fn leave_out(why: &str) {
+    assert!(std::env::var_os("GITHUB_ACTIONS").is_none(), "it has to run here: {why}");
+    eprintln!("skipped: {why}");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_router_in_the_middle_is_a_hop() {
+    let inside = ["--user", "--map-root-user", "--net", "--mount-proc", "--pid", "--fork"];
+    let can = Command::new("unshare").args(inside).args(["ip", "link"]).output();
+    match can {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            let why = String::from_utf8_lossy(&output.stderr).into_owned();
+            return leave_out(&format!("no network of its own without root here: {why}"));
+        }
+        Err(why) => return leave_out(&format!("no unshare here: {why}")),
+    }
+    let ask = |server: &str| {
+        let mut command = Command::new("unshare");
+        command.args(inside).args(["sh", "-c", ROUTER, "sh", env!("CARGO_BIN_EXE_cc-net")]);
+        command.args(["probe", "route", server, "--rounds", "2", "--every", "300ms", "--timeout", "500ms"]);
+        let output = command.env("CC_LAB_HOME", lab()).stdin(Stdio::null()).output().unwrap();
+        (output.status.code(), lines(&output), String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let (ends, found, errors) = ask("10.77.2.2");
+    if ends == Some(77) {
+        return leave_out(&format!("no pair of interfaces here: {errors}"));
+    }
+    assert_eq!(ends, Some(0), "{errors}");
+    assert_eq!(samples(&found[0], "hops"), [2.0, 2.0], "{errors}");
+    assert_eq!(found[0].labels["reached"], "yes");
+    let hops = &found[1..];
+    assert_eq!(hops.iter().map(|hop| hop.labels["hop"].as_str()).collect::<Vec<_>>(), ["1", "2"]);
+    assert!(hops.iter().all(|hop| hop.labels["private"] == "yes" && samples(hop, "hop_ms").len() == 2));
+    // The router is in no line, and nobody asked for its address.
+    let all = format!("{}{errors}", serde_json::to_string(&found).unwrap());
+    assert!(!all.contains("10.77.1.1"), "{all}");
+
+    // Nobody is there, and the router says so in the end or says nothing. Either way it is where the way stops.
+    let (ends, found, errors) = ask("10.77.2.9");
+    assert_eq!(ends, Some(0), "{errors}");
+    assert_eq!(found[0].labels["reached"], "no");
+    assert_eq!((samples(&found[0], "rtt_ms"), samples(&found[0], "hops")), (&[][..], &[][..]));
+    assert_eq!(found[1].labels["address"], hops[0].labels["address"]);
+}
+
 #[test]
 fn it_says_how_it_reaches_the_network() {
     let output = command(&["how", "--json"]).output().unwrap();

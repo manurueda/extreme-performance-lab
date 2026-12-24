@@ -8,7 +8,18 @@ use lab_core::Observed;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// An agent of Claude Code. It is a conversation with the model, and not a process.
+/// Where an agent runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Runs {
+    /// Inside of the program of whoever launched it, as the native agents of Claude Code do.
+    #[default]
+    Native,
+    /// In a program of its own, with a session of its own. The main agent always does.
+    Process,
+}
+
+/// An agent of Claude Code. It is a conversation with the model, and hardly ever a process.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Agent {
     /// Which one.
@@ -21,6 +32,9 @@ pub struct Agent {
     pub depth: usize,
     /// Whether who launched it went on meanwhile, if somebody says so.
     pub background: Option<bool>,
+    /// Whether it is a native agent or a process of its own.
+    #[serde(default)]
+    pub runs: Runs,
     /// Its piece in the timeline.
     pub piece: usize,
     /// From when until when it lived, on the monotonic clock.
@@ -182,6 +196,10 @@ fn one(
         background: match who {
             Who::Agent(id) => built.background.get(id).copied(),
             _ => None,
+        },
+        runs: match who {
+            Who::Agent(id) if !built.apart.contains(id) => Runs::Native,
+            _ => Runs::Process,
         },
         piece: place,
         life_ns: life,

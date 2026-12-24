@@ -286,7 +286,19 @@ fn it_opens_by_itself_fits_and_can_be_read() {
                 let shown = shown.as_str().unwrap();
                 assert_eq!(shown.contains("DEMO: these numbers are invented"), dataset == "demo", "{name}");
                 let parts: &[&str] = if dataset == "demo" {
-                    &["2.45x", "9 of 10", "10 of 10", "10 repetitions", "Timeline by agent", "Where the time went"]
+                    &[
+                        "2.45x",
+                        "9 of 10",
+                        "10 of 10",
+                        "10 repetitions",
+                        "Timeline by agent",
+                        "Where the time went",
+                        "What each agent did",
+                        "own process",
+                        "native agent",
+                        "Heat, worst",
+                        "Memory, most",
+                    ]
                 } else {
                     &["12 of 14", "Every run, by tvc_ms", "task by task", "After each change", "<b onmouseover="]
                 };
@@ -304,6 +316,13 @@ fn it_opens_by_itself_fits_and_can_be_read() {
     // Every table opened, on a narrow screen.
     browser.run("document.querySelectorAll('details').forEach((one) => { one.open = true; })");
     browser.until("[...document.querySelectorAll('details')].every((one) => one.childElementCount > 1)");
+    assert_eq!(browser.run(STICKS_OUT), json!([]));
+
+    // All the agents, for who asks.
+    let rows = "document.querySelectorAll('.people tbody tr').length";
+    assert_eq!(browser.run(rows), 12);
+    browser.run("document.getElementById('agents').click()");
+    browser.until(&format!("{rows} === 49"));
     assert_eq!(browser.run(STICKS_OUT), json!([]));
 
     // The keyboard gets everywhere that the pointer does.

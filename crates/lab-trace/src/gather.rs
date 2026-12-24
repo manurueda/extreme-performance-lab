@@ -86,6 +86,8 @@ pub(crate) struct Gathered {
     /// The first and the last time that each agent was seen doing something.
     pub(crate) agent_seen: BTreeMap<String, (u64, u64)>,
     pub(crate) sessions: BTreeMap<Channel, BTreeMap<String, SessionTotal>>,
+    /// Who asked the model or used a tool in each session. Nothing is the main agent, or nobody says who.
+    pub(crate) workers: BTreeMap<String, BTreeSet<Option<String>>>,
     pub(crate) session_ends: Vec<u64>,
     /// When a session last said what it had spent.
     pub(crate) last_word: Option<u64>,
@@ -252,6 +254,22 @@ impl Gathered {
                     Body::Span(span) => text(span, "tool_name").is_some_and(|tool| launches(&tool)),
                     _ => false,
                 };
+            let works = matches!(
+                &event.body,
+                Body::RequestStarted { .. }
+                    | Body::RequestFinished(_)
+                    | Body::ToolStarted { .. }
+                    | Body::ToolFinished { .. }
+                    | Body::AgentStarted { .. }
+                    | Body::AgentFinished { .. }
+            ) || matches!(
+                // The other spans do not say whose they are.
+                &event.body,
+                Body::Span(span) if ["claude_code.llm_request", "claude_code.tool"].contains(&span.name.as_str())
+            );
+            if let (true, Some(session)) = (works, &event.session_id) {
+                all.workers.entry(session.as_str().to_owned()).or_default().insert(agent_of(event));
+            }
             if let Body::Span(span) = &event.body {
                 spans.insert(
                     &span.span_id,
