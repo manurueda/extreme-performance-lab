@@ -25,7 +25,7 @@ use lab_stats::design::Slot;
 use rustix::fs::{FlockOperation, flock};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
@@ -80,6 +80,9 @@ pub struct Options {
     pub without_permissions: bool,
     /// How much at most, in all the runs of this time.
     pub limit_usd: Option<f64>,
+    /// In the place of the moments at which the experiment cuts a long session: a cut comes when this file is there, and
+    /// the file goes. For tests, that want a cut at one exact moment and cannot wait for a clock. No command has it.
+    pub cut_when: Option<PathBuf>,
 }
 
 /// What happened with an experiment.
@@ -108,6 +111,8 @@ pub struct Summary {
 /// What everybody who runs something needs.
 #[derive(Debug)]
 pub(crate) struct Here<'a> {
+    /// See [`Options::cut_when`].
+    pub cut_when: Option<&'a Path>,
     pub lab: &'a Lab,
     pub loaded: &'a Loaded,
     pub places: &'a Places,
@@ -279,7 +284,8 @@ pub fn run(
     }
     let done: Vec<&RunRecord> = records.iter().map(|(_, record)| record).filter(|one| is_done(one)).collect();
 
-    let here = Here { lab, loaded, places, stop, dataset: plan.dataset, tools: tools(loaded), tasks: prints };
+    let cut_when = options.cut_when.as_deref();
+    let here = Here { cut_when, lab, loaded, places, stop, dataset: plan.dataset, tools: tools(loaded), tasks: prints };
     let mut purse = Purse { limit: options.limit_usd.filter(|_| plan.costs), spent: 0.0, dearest: 0.0, unknown: 0 };
     let mut summary = Summary {
         experiment: experiment.id.clone(),
