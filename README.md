@@ -80,6 +80,7 @@ Whole tasks run Claude Code with everything allowed. Each run has a copy of its 
 | [docs/metrics.md](docs/metrics.md) | What each number means |
 | [docs/programme.md](docs/programme.md) | In which order we look for speed, and who decides |
 | [experiments/](experiments) | What we want to know, written before measuring |
+| [results/](results) | What came out, with each run, and what it is not good for |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How to add a probe, an experiment, a task or a result |
 
 ## How it is made
