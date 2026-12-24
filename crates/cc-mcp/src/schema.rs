@@ -258,6 +258,10 @@ impl Check<'_> {
             ("maxProperties", false),
         ] {
             let Some(limit) = number(wide, word) else { continue };
+            // Beyond this JSON has no whole numbers that everybody reads alike, so nobody sends them. Many write it anyway.
+            if limit.abs() >= 9_007_199_254_740_991.0 && (limit < 0.0) == least {
+                continue;
+            }
             // To be at least nothing is no limit.
             if least && limit <= 0.0 && word != "minimum" && word != "exclusiveMinimum" {
                 continue;
@@ -446,6 +450,7 @@ mod tests {
             (json!({"type": "string", "enum": ["x"]}), Effect::Breaks),
             (json!({"type": "string", "pattern": "^x"}), Effect::Breaks),
             (json!({}), Effect::Harmless),
+            (json!({"type": "string", "maxLength": 9_007_199_254_740_991_u64}), Effect::Harmless),
             (json!({"anyOf": [{"type": "integer"}, {"type": "string"}]}), Effect::Harmless),
             (json!({"anyOf": [{"type": "integer"}, {"type": "null"}]}), Effect::Unclear),
             (json!({"type": "string", "not": {"const": "x"}}), Effect::Unclear),

@@ -464,10 +464,11 @@ async fn loaded(
     let mut client = Client::connect(server, options).await.with_context(|| format!("the server {}", server.name))?;
     let (mut chosen, left) = load::choose(&client.tools().await?.tools, cases);
     if only_cases {
-        chosen.truncate(cases.cases.len());
+        chosen.retain(|(tool, _)| cases.cases.iter().any(|case| case.tool == tool.name));
     }
-    for why in left {
-        eprintln!("not used: {}", readable(&why));
+    // With only those of the file, why the others are not used is no news.
+    for why in left.iter().filter(|why| !only_cases || why.ends_with("there is no such tool")) {
+        eprintln!("not used: {}", readable(why));
     }
     if chosen.is_empty() {
         bail!("there is no tool that can be used: write some with their arguments in a file for `--cases`");

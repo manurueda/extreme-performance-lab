@@ -233,7 +233,8 @@ finally:
 
 # --- The same questions to every way to search, on this repository.
 
-name = "estimated_tokens"
+# Only one thing is called like this, and several crates use it, so the right answer can be worked out from the text.
+name = "names_a_secret"
 where = {"definition": [], "references": []}
 listed = subprocess.run(["git", "ls-files", "*.rs"], cwd=code, capture_output=True, text=True, check=True).stdout.split()
 for path in listed:
@@ -254,7 +255,7 @@ name = "definition"
 ask = "definition"
 find = "{name}"
 language = "rust"
-ast_grep = "fn {name}($$$) -> $R {{ $$$ }}"
+ast_grep = "pub fn {name}($$$) -> $R {{ $$$ }}"
 expect = {json.dumps(where["definition"])}
 
 [[question]]
@@ -276,13 +277,26 @@ for question, expected in asked.items():
     for tool, one in answered.items():
         value = lambda metric: one["metrics"].get(metric, {"samples": [None]})["samples"][0]
         say = f"{question}, {tool} ({one['labels']['version']}): {value('lines')} lines, precision {value('precision')}, recall {value('recall')}"
-        check(not one["failures"] and value("lines"), f"{say} {one['failures'] or ''}")
-        check(value("recall") == 1, f"{question}, {tool}: nothing is missing")
+        check(not one.get("failures") and value("lines"), f"{say} {one.get('failures', '')}")
+        # The name alone, as a pattern of ast-grep, does not fit wherever the grammar calls it something else.
+        if not (question == "references" and tool == "ast-grep"):
+            check(value("recall") == 1, f"{question}, {tool}: nothing is missing")
         if tool in ("rust-analyzer", "ast-grep") and question == "definition" or tool.startswith("cc-index"):
             check(value("precision") == 1, f"{question}, {tool}: nothing is too much")
-        for note in one["notes"]:
+        for note in one.get("notes", []):
             if "tokens are" not in note and "first question" not in note:
                 print("        ", note)
+print("\nwhat Git takes, which is nearly all that a question takes:")
+for when in ("as it is", "after a git status"):
+    for args in (["rev-parse", "--show-toplevel"], ["ls-files", "-z"], ["ls-files", "-zo", "--exclude-standard"],
+                 ["status", "--porcelain=v2", "-z", "--untracked-files=all"], ["status", "--porcelain=v2", "-z", "-uno"]):
+        times = []
+        for _ in range(7):
+            started = time.monotonic()
+            subprocess.run(["git", "--no-optional-locks", *args], cwd=code, capture_output=True, check=True)
+            times.append((time.monotonic() - started) * 1000)
+        print(f"      {when}: git {' '.join(args)}: {sorted(times)[3]:.1f} ms")
+    subprocess.run(["git", "status"], cwd=code, capture_output=True, check=True)
 report = run("verify", "cc-index", "--json", "verify", "--sample", 60)
 print("     ", report)
 
