@@ -69,7 +69,7 @@ experiments/EXP-0001/        in Git, or private/changes/EXP-0001/ with --private
 - It shows what changes and asks. Secrets are hidden and have a number, so one sees that one has changed. A file with something that looks like a secret does not get into the change set without `--private`.
 - Every file has to be the one that the change was made for. If not, nothing begins.
 - What there was is kept in `private/adopted/`, only for its owner. New files are written next to their place first, and then they change their names one by one. If one fails, all go back.
-- If the computer goes off halfway, `rollback` knows what was there.
+- If the computer goes off halfway, `rollback` knows what was there. A file called `.cc-lab-…` or an empty folder can be left, and you can delete them.
 - `rollback` refuses if somebody has changed the files since. With `--force` it keeps a copy of what they had.
 - No link inside of the target is followed. If a file is one, say the folder where it really is.
 - Files keep their permissions. They do not keep other attributes, such as access lists or labels of the Finder, because it is a new file with the old name.
