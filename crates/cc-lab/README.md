@@ -82,6 +82,6 @@ cc-lab stale                 # which baselines to repeat. Ends with 1 if there i
 cc-lab record EXP-0001       # everything about one, in Markdown
 ```
 
-`status` goes by what there is: inventories in `private/` (JSON, by what they say and not by their name), runs, tasks and decisions. For what the profiler costs, it looks for an experiment of the line `observability` that names `cc-profiler` in an arm.
+`status` goes by what there is: inventories in `private/` (JSON, by what they say and not by their name), runs, tasks and decisions. For what the profiler costs, it looks for a real run with what `cc-profiler probe overhead` prints, or for an experiment of the line `observability` that names `cc-profiler` in an arm.
 
 `stale` asks `cc-host` for the system, the tools and Claude Code of today, and takes the model and the effort from the experiment. It does not look at the network, the place or the energy mode. It knows nothing about a baseline of another computer, and says so. It cannot know either whether the provider has changed something behind the same name of a model.
