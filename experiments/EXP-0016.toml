@@ -1,5 +1,5 @@
-# Cost: 200 runs of Claude Code, of at most 1 h each. The money is these runs times `cost_usd` of the same tasks in
-# EXP-0001.
+# Cost: 200 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001.
 # Synthetic: that four runs begin at once. The tasks and the service are real.
 id = "EXP-0016"
 title = "What changes from one folder to another, out of the system prompt"

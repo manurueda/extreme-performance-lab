@@ -8,26 +8,32 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// Each file of a folder, in order, with its text and what it says.
-fn all(folder: &str) -> Vec<(PathBuf, String, Experiment)> {
+/// The files of a folder that are TOML, in order, with their text.
+fn files(folder: &str) -> Vec<(PathBuf, String)> {
     let mut paths: Vec<_> = std::fs::read_dir(root().join(folder))
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|ending| ending == "toml"))
         .collect();
     paths.sort();
-    let read = |path: PathBuf| {
-        let text = std::fs::read_to_string(&path).unwrap();
+    paths.into_iter().map(|path| (path.clone(), std::fs::read_to_string(path).unwrap())).collect()
+}
+
+fn name(path: &Path) -> &str {
+    path.file_stem().unwrap().to_str().unwrap()
+}
+
+/// Each experiment, with its file and its text. First the backlog, and then those of the suites.
+fn everything() -> Vec<(PathBuf, String, Experiment)> {
+    let read = |(path, text): (PathBuf, String)| {
         let experiment = toml::from_str(&text).unwrap_or_else(|problem| panic!("{}: {problem}", path.display()));
         (path, text, experiment)
     };
-    paths.into_iter().map(read).collect()
+    files("experiments").into_iter().map(read).collect()
 }
 
-fn everything() -> Vec<(PathBuf, String, Experiment)> {
-    let mut found = all("experiments");
-    found.extend(all("suites"));
-    found
+fn backlog() -> Vec<(PathBuf, String, Experiment)> {
+    everything().into_iter().filter(|(path, ..)| name(path).starts_with("EXP-0")).collect()
 }
 
 /// The arms, or the levels of the factors that make them.
@@ -46,23 +52,41 @@ fn every_one_can_run_as_it_is_written() {
 
 #[test]
 fn a_file_is_called_as_what_it_has_inside_and_no_number_is_missing() {
-    for (number, (path, _, experiment)) in (1..).zip(all("experiments")) {
-        assert_eq!(path.file_stem().unwrap().to_str().unwrap(), experiment.id.as_str());
-        assert_eq!(experiment.id.as_str(), format!("EXP-{number:04}"));
+    for (path, _, experiment) in everything() {
+        assert_eq!(name(&path), experiment.id.as_str());
     }
-    let suites = all("suites");
+    for (number, (path, ..)) in (1..).zip(backlog()) {
+        assert_eq!(name(&path), format!("EXP-{number:04}"));
+    }
+}
+
+#[test]
+fn the_suites_are_twelve_and_name_experiments_that_are_there() {
+    let ids: BTreeSet<_> = everything().iter().map(|(_, _, experiment)| experiment.id.to_string()).collect();
+    let mut named = BTreeSet::new();
+    let suites = files("suites");
     assert_eq!(suites.len(), 12);
-    for (number, (path, _, suite)) in (1..).zip(suites) {
-        assert_eq!(path.file_stem().unwrap().to_str().unwrap(), format!("B{number:02}"));
-        assert_eq!(suite.id.as_str(), format!("EXP-B{number:02}"));
+    for (number, (path, text)) in (1..).zip(suites) {
+        let suite: toml::Table = toml::from_str(&text).unwrap();
+        assert_eq!(name(&path), format!("B{number:02}"));
+        assert_eq!(suite["id"].as_str(), Some(name(&path)));
+        assert!(suite["title"].as_str().is_some_and(|title| !title.is_empty()));
+        let wanted = suite["experiments"].as_array().unwrap();
+        assert!(!wanted.is_empty());
+        for id in wanted.iter().map(|id| id.as_str().unwrap()) {
+            assert!(ids.contains(id), "{} wants {id}", path.display());
+            named.insert(id.to_owned());
+        }
     }
+    let forgotten: Vec<_> = ids.iter().filter(|id| id.starts_with("EXP-B") && !named.contains(*id)).collect();
+    assert!(forgotten.is_empty(), "no suite has {forgotten:?}");
 }
 
 #[test]
 fn the_backlog_goes_by_impact_and_its_table_says_the_same() {
     let table = std::fs::read_to_string(root().join("experiments/README.md")).unwrap();
     let mut before = Level::High;
-    for (_, _, experiment) in all("experiments") {
+    for (_, _, experiment) in backlog() {
         assert!(experiment.impact <= before, "{} is after one that matters less", experiment.id);
         before = experiment.impact;
         let id = &experiment.id;
@@ -100,7 +124,7 @@ fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
     let tasks: BTreeSet<_> = (1..=10).map(|number| format!("EP-{number:02}")).collect();
     for (path, _, experiment) in everything() {
         let Workload::Claude { tasks: wanted, claude, .. } = &experiment.workload else { continue };
-        let name = path.display();
+        let name = name(&path);
         assert_eq!(claude.model.as_deref(), Some("claude-opus-5-6"), "{name}");
         assert_eq!(claude.effort.as_deref(), Some("medium"), "{name}");
         assert!(arms(&experiment).all(|arm| arm.claude.model.is_none() && arm.claude.effort.is_none()), "{name}");

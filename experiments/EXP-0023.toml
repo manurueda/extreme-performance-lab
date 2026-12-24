@@ -1,42 +1,41 @@
-# Cost: 30 runs of the command, of at most 30 min each. Only on a Mac, plugged in, from the root of this repository
-# after `cargo fetch`. No tokens.
+# Cost: 80 runs of the command, of at most 10 min each. Run it in the repository that you want to know about. Only on
+# a Mac: `cp -c` is of APFS. No tokens. The time of deleting is inside.
 # Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
 id = "EXP-0023"
-title = "A build with less priority"
-line = "hardware"
-hypothesis = "On Apple silicon, what runs with a low quality of service goes to the efficiency cores. A build there leaves the others for what somebody waits for, and takes longer. This says how much longer."
+title = "A copy of a repository: a clone of files, a copy, or a worktree"
+line = "filesystem"
+hypothesis = "Each task and many agents need a folder of their own. In APFS, a clone takes no time for the data, only for each file. A worktree writes the files again but has what Git needs."
 impact = "low"
 owner = "manurueda"
-risks = ["macOS decides the cores, and promises none"]
+risks = ["A clone has `target` inside and a worktree has not, so they are not the same thing"]
 rollback = "Nothing to undo: it only measures."
 
 [workload]
 kind = "command"
-command = [
-  "sh",
-  "-c",
-  'd=$(mktemp -d) && {with} cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
-]
+command = ["sh", "-c", "{how}"]
 
 [metrics]
 primary = "wall_ms"
-secondary = ["user_ms", "system_ms", "energy_mj"]
+secondary = ["user_ms", "system_ms", "io_write_bytes"]
 
 [schedule]
-blocks = 10
-warmup = 1
-rest_s = 20.0
-timeout_s = 1800.0
+blocks = 20
+warmup = 2
+timeout_s = 600.0
 
 [[arm]]
-name = "usual"
+name = "copy"
 role = "baseline"
-vars = { with = "" }
+vars = { how = 'd=$(mktemp -d) && cp -R . "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }
 
 [[arm]]
-name = "utility"
-vars = { with = "taskpolicy -c utility" }
+name = "clone of APFS"
+vars = { how = 'd=$(mktemp -d) && cp -cR . "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }
 
 [[arm]]
-name = "background"
-vars = { with = "taskpolicy -b" }
+name = "worktree"
+vars = { how = 'd=$(mktemp -d) && git worktree add --quiet --detach "$d/copy" && git worktree remove --force "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }
+
+[[arm]]
+name = "git clone, shared"
+vars = { how = 'd=$(mktemp -d) && git clone --quiet --shared . "$d/copy"; s=$?; rm -rf "${d:?}"; exit $s' }

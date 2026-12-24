@@ -1,34 +1,41 @@
-# Cost: 30 runs of the probe, of at most 5 min each. No credential and no tokens.
-# Synthetic: nothing of the network. But no model takes part.
+# Cost: 200 runs of the command, of at most 1 min each. Seconds, and no tokens. Run it in the repository that you want
+# to know about, with ripgrep and ast-grep installed.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
 id = "EXP-0029"
-title = "Who turns names into addresses"
-line = "network"
-hypothesis = "Each new connection begins with a name. A near resolver answers in milliseconds, and the system remembers what it was told, so in a whole task it should not be noticed."
+title = "Looking for text in a repository"
+line = "tools"
+hypothesis = "ripgrep looks with all the processors and leaves out what Git leaves out. For a repository that fits in memory all of them end in milliseconds, and a round of the model takes seconds."
 impact = "low"
 owner = "manurueda"
-risks = ["The address that another resolver gives can be further away"]
-rollback = "Put the resolver of before back in the settings of the network. Changing it needs an approval."
+risks = ["ast-grep understands the code and finds something else, so it is not only faster or slower"]
+rollback = "Nothing to undo: it only measures."
 
 [workload]
-kind = "probe"
-command = ["cc-net", "probe", "dns", "api.anthropic.com", "--resolver", "{resolver}", "--rounds", "20"]
+kind = "command"
+command = ["sh", "-c", "{how} > /dev/null"]
 
 [metrics]
-primary = "resolve_ms"
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms"]
 
 [schedule]
-blocks = 10
-timeout_s = 300.0
+blocks = 50
+warmup = 5
+timeout_s = 60.0
 
 [[arm]]
-name = "that of the system"
+name = "grep"
 role = "baseline"
-vars = { resolver = "system" }
+vars = { how = "grep -rn --exclude-dir=target --exclude-dir=.git 'fn main' ." }
 
 [[arm]]
-name = "Cloudflare"
-vars = { resolver = "1.1.1.1" }
+name = "git grep"
+vars = { how = "git grep -n 'fn main'" }
 
 [[arm]]
-name = "Quad9"
-vars = { resolver = "9.9.9.9" }
+name = "ripgrep"
+vars = { how = "rg -n 'fn main' ." }
+
+[[arm]]
+name = "ast-grep"
+vars = { how = "ast-grep run --lang rust --pattern 'fn main() { $$$ }' ." }

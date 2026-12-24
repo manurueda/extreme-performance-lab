@@ -15,13 +15,13 @@ kind = "load"
 command = [
   "sh",
   "-c",
-  'd=$(mktemp -d) && cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+  'd=$(mktemp -d) && cargo build --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
 ]
 copies = [1, 2, 4, 8]
 
 [metrics]
-primary = "wall_ms"
-secondary = ["max_rss_bytes", "swap_used_bytes", "cpu_ratio"]
+primary = "runs_per_s"
+secondary = ["wall_ms", "max_rss_bytes", "swap_used_bytes", "cpu_ratio"]
 
 [schedule]
 blocks = 10

@@ -1,5 +1,5 @@
-# Cost: 60 runs of Claude Code, of at most 1 h each. The money is these runs times `cost_usd` of the same tasks in
-# EXP-0001.
+# Cost: 60 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0014"
 title = "Who gives the permissions"

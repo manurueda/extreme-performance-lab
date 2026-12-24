@@ -1,32 +1,33 @@
-# Cost: 20 runs of the probe, of at most 5 min each. No credential and no tokens. `cc-net how` says what your
-# interfaces are called: write them here. For a VPN, or another city, do the same.
-# Synthetic: nothing of the network. But no model takes part.
+# Cost: 60 runs of the command, of at most 30 s each. No credential and no tokens. `cc-net probe http` says the same
+# step by step, and has no second start of a program inside.
+# Synthetic: nothing of the network, which is the real one. But no model answers, and the connections are ours and not
+# those of Claude Code.
 id = "EXP-0030"
-title = "The way out: cable or Wi-Fi"
+title = "A connection that is used again"
 line = "network"
-hypothesis = "A cable has less jitter and loses less than Wi-Fi. A request is small, so what counts is the distance and the bad moments. It is the tail that should get better, and not the median."
+hypothesis = "Opening a connection takes several trips: TCP and TLS. Used again, only the one of the request is left. Claude Code decides whether it uses them again, so this says how much there is to win and not how to win it."
 impact = "low"
 owner = "manurueda"
-rollback = "Pull out the cable."
-varies = ["network"]
+rollback = "Nothing to undo: it only measures."
 
 [workload]
-kind = "probe"
-command = ["cc-net", "probe", "path", "api.anthropic.com", "--interface", "{interface}", "--rounds", "100"]
+kind = "command"
+command = ["sh", "-c", "{how}"]
 
 [metrics]
-primary = "rtt_ms"
-secondary = ["jitter_ms", "loss_ratio", "stable_ratio"]
+primary = "wall_ms"
 
 [schedule]
-blocks = 10
-timeout_s = 300.0
+blocks = 30
+warmup = 2
+timeout_s = 30.0
+rest_s = 1.0
 
 [[arm]]
-name = "Wi-Fi"
+name = "two connections"
 role = "baseline"
-vars = { interface = "en0" }
+vars = { how = "curl --silent --show-error --output /dev/null https://api.anthropic.com/ && curl --silent --show-error --output /dev/null https://api.anthropic.com/" }
 
 [[arm]]
-name = "cable"
-vars = { interface = "en7" }
+name = "the same one twice"
+vars = { how = "curl --silent --show-error --output /dev/null https://api.anthropic.com/ --output /dev/null https://api.anthropic.com/" }

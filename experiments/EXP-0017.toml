@@ -1,5 +1,5 @@
-# Cost: 160 runs of Claude Code, of at most 2 h each. The money is these runs times `cost_usd` of the same tasks in
-# EXP-0001. Run it after the ones that change one thing, with the levels that won there.
+# Cost: 160 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001. Run it after the ones that change one thing, with the levels that won there.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0017"
 title = "One variable at a time is not enough: context, tools and builds together"
@@ -34,7 +34,6 @@ secondary = [
 
 [schedule]
 blocks = 5
-timeout_s = 7200.0
 
 [[factor]]
 name = "output"

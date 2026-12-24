@@ -1,41 +1,38 @@
-# Cost: 60 runs of the command, of at most 30 min each. From the root of this repository after `cargo fetch`, with
-# sccache installed. No tokens.
+# Cost: 20 runs of the command, of at most 30 min each. Only on a Mac, from the root of this repository after `cargo
+# fetch`. It makes a folder in your home, and deletes it. No tokens.
 # Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
 id = "EXP-0025"
-title = "The compiler, with and without what others compiled"
-line = "build"
-hypothesis = "sccache asks for each crate whether somebody has already compiled the same. With an empty cache that is only more work. With a full one, most of a build is reading files."
+title = "A folder that Spotlight does not read"
+line = "filesystem"
+hypothesis = "A build writes thousands of files, and Spotlight looks at each one. A folder with `.metadata_never_index` is left alone, so a build should take a little less."
 impact = "low"
 owner = "manurueda"
-risks = ["What it saves here is only of the dependencies"]
-rollback = "Take RUSTC_WRAPPER out of the environment, and delete the folder of sccache."
+risks = ["Nothing in that folder can be found from Spotlight"]
+rollback = "Delete the file `.metadata_never_index`."
 
 [workload]
 kind = "command"
 command = [
   "sh",
   "-c",
-  'd=$(mktemp -d) && cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+  'd=$(mktemp -d "$HOME/lab-spotlight.XXXXXX") && {mark} && cargo build --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
 ]
 
 [metrics]
 primary = "wall_ms"
-secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+secondary = ["user_ms", "system_ms"]
 
 [schedule]
 blocks = 10
-cache = ["cold", "warm"]
-rest_s = 5.0
+warmup = 1
+rest_s = 20.0
 timeout_s = 1800.0
 
 [[arm]]
-name = "cargo"
+name = "it is read"
 role = "baseline"
+vars = { mark = "true" }
 
 [[arm]]
-name = "sccache"
-env = { RUSTC_WRAPPER = "sccache" }
-
-[[arm]]
-name = "not incremental"
-env = { CARGO_INCREMENTAL = "0" }
+name = "it is not"
+vars = { mark = 'touch "$d/.metadata_never_index"' }

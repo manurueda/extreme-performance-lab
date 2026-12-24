@@ -1,5 +1,5 @@
-# Cost: 180 runs of Claude Code, of at most 2 h each. The money is these runs times `cost_usd` of the same tasks in
-# EXP-0001. It needs sccache installed.
+# Cost: 180 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001. It needs sccache installed.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0004"
 title = "Results of the compiler that are shared between copies, in whole tasks"
@@ -35,7 +35,6 @@ secondary = [
 [schedule]
 blocks = 10
 cache = ["cold", "warm"]
-timeout_s = 7200.0
 
 [[arm]]
 name = "cargo"

@@ -1,0 +1,1 @@
+Run what takes long and only depends on the files of this repository through `cc-cache`, so that nobody does it twice: `cc-cache run --any-text --input 'src/**' --input 'tests/**' --input 'crates/**' --input Cargo.toml -- cargo test`. If a file that it reads is not in one of those patterns, add another `--input`. Before you finish, run everything once without it.

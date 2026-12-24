@@ -1,5 +1,5 @@
-# Cost: 90 runs of Claude Code, of at most 1 h each. The money is these runs times `cost_usd` of the same tasks in
-# EXP-0001.
+# Cost: 90 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# tasks in EXP-0001.
 # Synthetic: the instructions, which we wrote for this. The tasks and the service are real. For your own CLAUDE.md,
 # copy this file and change the two paths.
 id = "EXP-0008"

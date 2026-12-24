@@ -15,7 +15,7 @@ Nothing is improved until there are numbers that can be compared.
 | Each task fails without the work and passes with its reference | `cc-bench check` |
 | The arithmetic is right where the answer is known | The tests against [`cc-sim`](../crates/cc-sim), on GitHub |
 | There is a baseline of the standard installation, and of the one of today | [EXP-0001](../experiments/EXP-0001.toml) |
-| We know what measuring costs | [EXP-0019](../experiments/EXP-0019.toml) |
+| We know what measuring costs | [EXP-0020](../experiments/EXP-0020.toml) |
 
 ## Phase 1: look for it, in every line at once
 

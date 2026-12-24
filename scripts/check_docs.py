@@ -94,7 +94,8 @@ def announced(root):
     """The parts that docs/architecture.md says that there are or will be."""
     path = root / "docs/architecture.md"
     text = path.read_text(encoding="utf-8") if path.exists() else ""
-    return {root / "crates" / name for name in re.findall(r"^\| \[`([a-z-]+)`\]", text, re.MULTILINE)}
+    names = re.findall(r"^\| \[`([a-z-]+)`\]", text, re.MULTILINE)
+    return {root / "fixtures", *(root / "crates" / name for name in names)}
 
 
 def check(root, files, building=False):

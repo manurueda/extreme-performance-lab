@@ -1,26 +1,26 @@
-# Cost: 20 runs of the command, of at most 30 min each. Only on a Mac, from the root of this repository after `cargo
-# fetch`. It makes a folder in your home, and deletes it. No tokens.
+# Cost: 30 runs of the command, of at most 30 min each. Only on a Mac, plugged in, from the root of this repository
+# after `cargo fetch`. No tokens.
 # Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
 id = "EXP-0024"
-title = "A folder that Spotlight does not read"
-line = "filesystem"
-hypothesis = "A build writes thousands of files, and Spotlight looks at each one. A folder with `.metadata_never_index` is left alone, so a build should take a little less."
+title = "A build with less priority"
+line = "hardware"
+hypothesis = "On Apple silicon, what runs with a low quality of service goes to the efficiency cores. A build there leaves the others for what somebody waits for, and takes longer. This says how much longer."
 impact = "low"
 owner = "manurueda"
-risks = ["Nothing in that folder can be found from Spotlight"]
-rollback = "Delete the file `.metadata_never_index`."
+risks = ["macOS decides the cores, and promises none"]
+rollback = "Nothing to undo: it only measures."
 
 [workload]
 kind = "command"
 command = [
   "sh",
   "-c",
-  'd=$(mktemp -d "$HOME/lab-spotlight.XXXXXX") && {mark} && cargo build --offline --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
+  'd=$(mktemp -d) && {with} cargo build --locked -p lab-core --target-dir "$d"; s=$?; rm -rf "${d:?}"; exit $s',
 ]
 
 [metrics]
 primary = "wall_ms"
-secondary = ["user_ms", "system_ms"]
+secondary = ["user_ms", "system_ms", "energy_mj"]
 
 [schedule]
 blocks = 10
@@ -29,10 +29,14 @@ rest_s = 20.0
 timeout_s = 1800.0
 
 [[arm]]
-name = "it is read"
+name = "usual"
 role = "baseline"
-vars = { mark = "true" }
+vars = { with = "" }
 
 [[arm]]
-name = "it is not"
-vars = { mark = 'touch "$d/.metadata_never_index"' }
+name = "utility"
+vars = { with = "taskpolicy -c utility" }
+
+[[arm]]
+name = "background"
+vars = { with = "taskpolicy -b" }

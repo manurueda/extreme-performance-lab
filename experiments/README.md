@@ -25,20 +25,22 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 | [EXP-0015](EXP-0015.toml) | A hook that Claude waits for, or not | runtime | medium | `tvc_ms` |
 | [EXP-0016](EXP-0016.toml) | What changes from one folder to another, out of the system prompt | tokens | medium | `ttft_ms_p50` |
 | [EXP-0017](EXP-0017.toml) | One variable at a time is not enough: context, tools and builds together | observability | medium | `tvc_ms` |
-| [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `wall_ms` |
-| [EXP-0019](EXP-0019.toml) | Telemetry, on and off | observability | medium | `tvc_ms` |
-| [EXP-0020](EXP-0020.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
-| [EXP-0021](EXP-0021.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
-| [EXP-0022](EXP-0022.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
-| [EXP-0023](EXP-0023.toml) | A build with less priority | hardware | low | `wall_ms` |
-| [EXP-0024](EXP-0024.toml) | A folder that Spotlight does not read | filesystem | low | `wall_ms` |
-| [EXP-0025](EXP-0025.toml) | The compiler, with and without what others compiled | build | low | `wall_ms` |
-| [EXP-0026](EXP-0026.toml) | What a shell takes to begin | terminal | low | `wall_ms` |
-| [EXP-0027](EXP-0027.toml) | Looking for text in a repository | tools | low | `wall_ms` |
-| [EXP-0028](EXP-0028.toml) | A connection that is used again | network | low | `wall_ms` |
-| [EXP-0029](EXP-0029.toml) | Who turns names into addresses | network | low | `resolve_ms` |
-| [EXP-0030](EXP-0030.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
-| [EXP-0031](EXP-0031.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
+| [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `runs_per_s` |
+| [EXP-0019](EXP-0019.toml) | Results of builds and tests that agents share | build | medium | `tvc_ms` |
+| [EXP-0020](EXP-0020.toml) | Telemetry, on and off | observability | medium | `tvc_ms` |
+| [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
+| [EXP-0022](EXP-0022.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
+| [EXP-0023](EXP-0023.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
+| [EXP-0024](EXP-0024.toml) | A build with less priority | hardware | low | `wall_ms` |
+| [EXP-0025](EXP-0025.toml) | A folder that Spotlight does not read | filesystem | low | `wall_ms` |
+| [EXP-0026](EXP-0026.toml) | The compiler, with and without what others compiled | build | low | `wall_ms` |
+| [EXP-0027](EXP-0027.toml) | Which terminal reads fastest | terminal | low | `drain_ms` |
+| [EXP-0028](EXP-0028.toml) | What a shell takes to begin | terminal | low | `wall_ms` |
+| [EXP-0029](EXP-0029.toml) | Looking for text in a repository | tools | low | `wall_ms` |
+| [EXP-0030](EXP-0030.toml) | A connection that is used again | network | low | `wall_ms` |
+| [EXP-0031](EXP-0031.toml) | Who turns names into addresses | network | low | `resolve_ms` |
+| [EXP-0032](EXP-0032.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
+| [EXP-0033](EXP-0033.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
 
 ## Before running one
 
@@ -59,6 +61,8 @@ These are in the programme, and have no file because something does not fit in o
 | One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
 
+Some programs compare several things by themselves, in one go and taking turns, so they need no file: `cc-term probe mux` for multiplexers, `cc-term probe scale` for more and more terminals, `cc-term probe render` for the light renderer, `cc-disk probe io` for disks, `cc-net probe http` for connections and `cc-net compare` for ways out.
+
 ## Suites
 
-[`suites/`](../suites) has the benchmarks B01 to B12. They are experiments too, always with the same two arms where it makes sense: a standard installation, and things as they are today. They are what is run again after each update, to see whether something got worse.
+[`suites/`](../suites) has the benchmarks B01 to B12. Each one names what it runs, that is here with the others: `EXP-B01.toml` to `EXP-B12.toml`. They have the same two arms where it makes sense, a standard installation and things as they are today, and they are what is run again after each update, to see whether something got worse.

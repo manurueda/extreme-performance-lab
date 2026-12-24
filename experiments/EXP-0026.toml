@@ -1,53 +1,46 @@
-# Cost: 700 runs of the command, of at most 10 s each. Seconds, and no tokens. Take out the shells that you do not
-# have.
+# Cost: 40 runs of the command, of at most 30 min each. From the root of this repository after `cargo fetch`, with
+# sccache installed. No tokens. The first round, that does not count, fills the cache.
 # Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
 id = "EXP-0026"
-title = "What a shell takes to begin"
-line = "terminal"
-hypothesis = "A shell that reads no configuration begins in a small part of the time. Whoever starts hundreds of shells in a task would save that each time. It does not change which shell Claude Code uses."
+title = "The compiler, with and without what others compiled"
+line = "build"
+hypothesis = "sccache asks for each crate whether somebody has already compiled the same. With an empty cache that is only more work. With a full one, most of a build is reading files."
 impact = "low"
 owner = "manurueda"
-risks = ["fish and nushell do not understand the same commands"]
-rollback = "Nothing to undo: it only measures."
+risks = ["What it saves here is only of the dependencies"]
+rollback = "Take RUSTC_WRAPPER out of the environment, and delete the folder of sccache."
 
 [workload]
 kind = "command"
-command = ["{shell}", "{flag}", "true"]
+command = [
+  "sh",
+  "-c",
+  'd=$(mktemp -d) && {before} cargo build --locked -p lab-core --target-dir "$d/target"; s=$?; {after}; rm -rf "${d:?}"; exit $s',
+]
 
 [metrics]
 primary = "wall_ms"
 secondary = ["user_ms", "system_ms", "max_rss_bytes"]
 
 [schedule]
-blocks = 100
-warmup = 10
-timeout_s = 10.0
+blocks = 10
+warmup = 1
+rest_s = 5.0
+timeout_s = 1800.0
 
 [[arm]]
-name = "zsh"
+name = "cargo"
 role = "baseline"
-vars = { shell = "zsh", flag = "-c" }
+vars = { before = "", after = "true" }
 
 [[arm]]
-name = "zsh -f"
-vars = { shell = "zsh", flag = "-fc" }
+name = "not incremental"
+vars = { before = "CARGO_INCREMENTAL=0", after = "true" }
 
 [[arm]]
-name = "bash"
-vars = { shell = "bash", flag = "-c" }
+name = "sccache, empty"
+vars = { before = 'export RUSTC_WRAPPER=sccache SCCACHE_DIR="$d/cache" SCCACHE_SERVER_PORT=4299 &&', after = "sccache --stop-server > /dev/null" }
 
 [[arm]]
-name = "dash"
-vars = { shell = "dash", flag = "-c" }
-
-[[arm]]
-name = "fish"
-vars = { shell = "fish", flag = "-c" }
-
-[[arm]]
-name = "nushell"
-vars = { shell = "nu", flag = "-c" }
-
-[[arm]]
-name = "the program itself"
-vars = { shell = "env", flag = "--" }
+name = "sccache, full"
+vars = { before = "RUSTC_WRAPPER=sccache", after = "true" }
