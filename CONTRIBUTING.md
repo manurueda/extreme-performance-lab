@@ -39,7 +39,7 @@ A test needs nothing from outside of the machine: no network, no account, no roo
 - If somebody who uses it would notice, a line in [CHANGELOG.md](CHANGELOG.md).
 - A new dependency needs a reason, and [a licence that we can take](deny.toml).
 
-`python3 scripts/check_docs.py` says whether the links of the documents lead somewhere and the metrics are on the list.
+`python3 scripts/check_docs.py` says whether the links of the documents lead somewhere and the metrics are on the list. GitHub also types [the first five minutes](scripts/first_minutes.py) of the README, and asks the programs whether they understand [every command](scripts/check_commands.py) that a document or an experiment shows.
 
 ## Adding a probe
 
