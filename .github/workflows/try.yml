@@ -44,6 +44,11 @@ jobs:
       - name: Examples in the comments
         if: ${{ !cancelled() }}
         run: cargo --config .github/cargo.toml test $PACKAGES --locked --doc
+      - name: Links in the comments
+        if: ${{ !cancelled() }}
+        env:
+          RUSTDOCFLAGS: -D warnings -A rustdoc::private-intra-doc-links
+        run: cargo --config .github/cargo.toml doc $PACKAGES --no-deps --document-private-items --locked
 
   macos:
     if: contains(github.ref_name, '+mac')

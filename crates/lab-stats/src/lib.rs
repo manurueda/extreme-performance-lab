@@ -4,8 +4,8 @@
 //! - [`rng`]: what is drawn, from a seed.
 //! - [`describe`]: what some samples look like.
 //! - [`interval`]: how sure we are of a number.
-//! - [`compare`]: one arm against another, task by task.
-//! - [`decide`]: whether to adopt, to reject, or to go on measuring, by what was written before measuring.
+//! - [`mod@compare`]: one arm against another, task by task.
+//! - [`mod@decide`]: whether to adopt, to reject, or to go on measuring, by what was written before measuring.
 //! - [`design`]: what runs and in which order, the arms of a factorial, and how many blocks are needed.
 //! - [`effects`]: what each factor does, and what they do together.
 //! - [`model`]: the most that an improvement can give, and the most that a service lets through.
