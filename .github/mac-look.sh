@@ -49,6 +49,7 @@ ask space 60 cc-disk space "$repository" "$HOME/look/clone"
 # The network, that here is the one of a data centre.
 ask path 180 cc-net probe path github.com --rounds 100 --every 100ms
 ask tls 120 cc-net probe tls github.com
+ask tls-crates 120 cc-net probe tls index.crates.io
 
 # Shells, multiplexers and terminals.
 ask shells 300 cc-term probe shells

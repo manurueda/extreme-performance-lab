@@ -6,7 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use lab_core::event::{Body, Event, Source};
 use lab_core::jsonl::Writer;
 use lab_core::lab::Lab;
-use lab_core::{Clock, RunId, SystemClock, measure};
+use lab_core::{Clock, RunId, SystemClock, say};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -160,13 +160,11 @@ fn lines(out: &mut impl Write, name: &str, value: &serde_json::Value) -> io::Res
 /// A number as people read it, for the name that it has. With `--json` it is as it was measured.
 fn number(name: &str, value: &serde_json::Number) -> String {
     let field = name.rsplit('.').next().unwrap_or(name);
-    match value.as_f64() {
-        Some(size) if field.ends_with("bytes") => measure::bytes(size),
-        Some(share) if ["cpu", "cpu_performance", "cpu_efficiency", "gpu"].contains(&field) => {
-            format!("{}%", measure::digits(share * 100.0))
-        }
-        Some(other) if value.is_f64() => measure::digits(other),
-        _ => value.to_string(),
+    match (field, value.as_f64()) {
+        // How busy it is, from 0 to 1.
+        ("cpu" | "cpu_performance" | "cpu_efficiency" | "gpu", Some(share)) => say::percent(share),
+        (_, Some(number)) => say::number(field, number),
+        (_, None) => value.to_string(),
     }
 }
 

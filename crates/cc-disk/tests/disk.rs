@@ -418,7 +418,8 @@ fn many_files_are_made_looked_at_and_removed() {
     for metric in ["create_ms", "indexer_before_ms", "indexer_during_ms", "indexer_after_ms", "settle_ms"] {
         assert_eq!(samples(&all[0], metric).len(), 1, "{metric}");
     }
-    assert!(["on", "off", "unknown"].contains(&all[0].labels["indexing"].as_str()));
+    let known: &[&str] = if cfg!(target_os = "macos") { &["on", "off"] } else { &["unknown"] };
+    assert!(known.contains(&all[0].labels["indexing"].as_str()), "{:?}", all[0].labels);
     assert!(names(folder.path()).is_empty());
 }
 

@@ -30,6 +30,7 @@ pub mod measure;
 pub mod observed;
 pub mod private;
 pub mod run;
+pub mod say;
 pub mod task;
 
 pub use clock::{Clock, Stamp, SystemClock};

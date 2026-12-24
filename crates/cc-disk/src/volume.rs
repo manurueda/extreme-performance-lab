@@ -55,6 +55,15 @@ impl Volume {
     }
 }
 
+/// Where the volume of this path begins.
+#[cfg(target_os = "macos")]
+pub fn beginning(path: &Path) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let name = rustix::fs::statfs(path).ok()?.f_mntonname;
+    let bytes = name.iter().map(|byte| *byte as u8).take_while(|byte| *byte != 0).collect();
+    Some(std::ffi::OsString::from_vec(bytes).into())
+}
+
 #[cfg(target_os = "macos")]
 fn filesystem(path: &Path) -> rustix::io::Result<String> {
     let name = rustix::fs::statfs(path)?.f_fstypename;

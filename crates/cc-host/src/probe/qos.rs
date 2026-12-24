@@ -23,6 +23,10 @@ pub struct Options {
     /// Only while the machine does nothing else, and not again while every processor is busy.
     #[arg(long)]
     only_idle: bool,
+    /// The longest that the work may take once, in seconds. A priority that needs more is not asked again with the machine
+    /// like that: while every processor is busy, the lowest ones may wait for minutes.
+    #[arg(long, default_value_t = 30, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    longest_s: u64,
 }
 
 /// The work, once.
@@ -68,6 +72,7 @@ fn under(options: &Options, busy: bool) -> Result<Vec<Measure>> {
         .map(|(class, _)| state(Measure::new("host.qos")).label("class", *class).label("load", load))
         .collect();
     let over = AtomicBool::new(false);
+    let mut waits = [false; CLASSES.len()];
     std::thread::scope(|scope| {
         for _ in 0..if busy { threads() } else { 0 } {
             scope.spawn(|| {
@@ -78,19 +83,26 @@ fn under(options: &Options, busy: bool) -> Result<Vec<Measure>> {
             });
         }
         let done = (0..options.repeat as usize).try_for_each(|round| {
-            (0..CLASSES.len()).try_for_each(|turn| {
+            (0..CLASSES.len()).try_for_each(|turn| -> Result<()> {
                 // Each round begins with another one.
                 let at = (round + turn) % CLASSES.len();
-                once(options.units, at, &mut all[at])
+                if !waits[at] {
+                    waits[at] = !once(options, at, &mut all[at])?;
+                }
+                Ok(())
             })
         });
         over.store(true, Ordering::Relaxed);
         done
     })?;
+    for (measure, _) in all.iter_mut().zip(waits).filter(|(_, waits)| *waits) {
+        measure.notes.push(format!("once it took more than {} s, and nobody asked again", options.longest_s));
+    }
     Ok(all)
 }
 
-fn once(units: u64, at: usize, to: &mut Measure) -> Result<()> {
+/// Does the work once with this priority. It says whether that took a time that somebody can wait for.
+fn once(options: &Options, at: usize, to: &mut Measure) -> Result<bool> {
     let (class, with) = CLASSES[at];
     let ours = std::env::current_exe().context("where this program is")?;
     let mut command = match with {
@@ -101,17 +113,18 @@ fn once(units: u64, at: usize, to: &mut Measure) -> Result<()> {
             command
         }
     };
-    command.args(["probe", "work", "--units", &units.to_string(), "--class", class]);
+    command.args(["probe", "work", "--units", &options.units.to_string(), "--class", class]);
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let finished = measure(command, Some(Duration::from_secs(600))).with_context(|| format!("work as {class}"))?;
+    let longest = Duration::from_secs(options.longest_s);
+    let finished = measure(command, Some(longest)).with_context(|| format!("work as {class}"))?;
     if let Some(problem) = finished.problem() {
         to.failed(problem);
-        return Ok(());
+        return Ok(!finished.timed_out);
     }
     let said = String::from_utf8_lossy(&finished.stdout);
     let Ok(took) = said.trim().parse::<f64>() else {
         to.failed("said something else");
-        return Ok(());
+        return Ok(true);
     };
     to.sample("work_ms", Unit::Ms, took);
     to.sample("user_ms", Unit::Ms, crate::child::ms(finished.user));
@@ -123,7 +136,7 @@ fn once(units: u64, at: usize, to: &mut Measure) -> Result<()> {
             to.sample("performance_core_ratio", Unit::Ratio, share);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Does the work, and prints how long it took in milliseconds.

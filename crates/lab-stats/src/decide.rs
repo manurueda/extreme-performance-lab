@@ -14,8 +14,8 @@ use crate::design::Pilot;
 use crate::interval::{Bootstrap, Interval, newcombe};
 use crate::{Error, input};
 use lab_core::experiment::{Decision, Metrics};
-use lab_core::measure::time;
 use lab_core::run::{Dataset, Outcome, RunRecord};
+use lab_core::say::time;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

@@ -120,12 +120,14 @@ pub fn machine(machine: &Value) -> Vec<Section> {
     let mut single = Vec::new();
     for (name, value) in machine.as_object().into_iter().flatten() {
         let rows: Vec<Vec<String>> = match value {
-            Value::Object(fields) => fields.iter().map(|(field, value)| vec![field.clone(), flat(value)]).collect(),
+            Value::Object(fields) => {
+                fields.iter().map(|(field, value)| vec![field.clone(), flat(field, value)]).collect()
+            }
             Value::Array(all) => {
-                all.iter().enumerate().map(|(at, one)| vec![(at + 1).to_string(), flat(one)]).collect()
+                all.iter().enumerate().map(|(at, one)| vec![(at + 1).to_string(), flat(name, one)]).collect()
             }
             value => {
-                single.push(vec![name.replace('_', " "), flat(value)]);
+                single.push(vec![name.replace('_', " "), flat(name, value)]);
                 continue;
             }
         };
@@ -137,14 +139,18 @@ pub fn machine(machine: &Value) -> Vec<Section> {
     sections
 }
 
-/// A value on one line.
-fn flat(value: &Value) -> String {
+/// A value on one line. What a number counts is in its name.
+fn flat(name: &str, value: &Value) -> String {
     match value {
         Value::Null => "unknown".to_owned(),
         Value::String(text) => text.clone(),
-        Value::Array(all) => all.iter().map(flat).collect::<Vec<_>>().join(", "),
+        Value::Array(all) if all.is_empty() => "none".to_owned(),
+        Value::Array(all) => all.iter().map(|one| flat(name, one)).collect::<Vec<_>>().join(", "),
         Value::Object(fields) => {
-            fields.iter().map(|(name, value)| format!("{name}: {}", flat(value))).collect::<Vec<_>>().join(", ")
+            fields.iter().map(|(name, value)| format!("{name}: {}", flat(name, value))).collect::<Vec<_>>().join(", ")
+        }
+        Value::Number(number) => {
+            number.as_f64().map_or_else(|| number.to_string(), |value| lab_core::say::number(name, value))
         }
         other => other.to_string(),
     }

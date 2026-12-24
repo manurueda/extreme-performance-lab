@@ -691,7 +691,10 @@ fn the_machine_is_the_one_of_cc_host() {
     assert!(output.status.success(), "{}", text(&output.stderr));
     let machine: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(machine["environment"]["memory_bytes"].as_u64().unwrap() > 1 << 20, "{machine}");
-    assert!(text(&world.run(&["machine"], &[]).stdout).starts_with("Before measuring here"));
+    let said = text(&world.run(&["machine"], &[]).stdout);
+    assert!(said.starts_with("Before measuring here"));
+    let memory = said.lines().find(|line| line.contains("memory available bytes")).unwrap();
+    assert!(memory.ends_with("iB"), "{memory}");
 
     let mut one = world.audit().inventory;
     one.machine = Some(machine.clone());

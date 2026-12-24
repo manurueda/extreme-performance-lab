@@ -162,16 +162,21 @@ fn fill(folder: &Path, options: &Options) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether Spotlight indexes the volume, as `mdutil` says.
+/// Whether Spotlight indexes the volume, as `mdutil` says. Of a folder inside it says that it does not know.
+#[cfg(target_os = "macos")]
 fn indexing(folder: &Path) -> &'static str {
-    if cfg!(not(target_os = "macos")) {
-        return "unknown";
-    }
-    match run(Command::new("/usr/bin/mdutil").arg("-s").arg(folder), LIMIT) {
+    let Some(volume) = crate::volume::beginning(folder) else { return "unknown" };
+    match run(Command::new("/usr/bin/mdutil").arg("-s").arg(volume), LIMIT) {
         Ok(ended) if ended.text().contains("Indexing enabled") => "on",
         Ok(ended) if ended.text().contains("ndexing disabled") => "off",
         _ => "unknown",
     }
+}
+
+/// Here there is nobody to ask.
+#[cfg(not(target_os = "macos"))]
+fn indexing(_: &Path) -> &'static str {
+    "unknown"
 }
 
 fn found(folder: &Path) -> anyhow::Result<f64> {

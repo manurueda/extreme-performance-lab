@@ -248,6 +248,9 @@ fn shell() -> Shell {
     Shell { version: login.as_deref().and_then(version), login, startup_files }
 }
 
+/// Where macOS and Xcode have volumes that are only for them. They share the disk with the others, or nobody writes there.
+const OF_THE_SYSTEM: [&str; 3] = ["/System/", "/private/var/run/", "/Library/Developer/CoreSimulator/"];
+
 /// What `df -Pkl` says of what is on a disk. How somebody calls a disk of theirs is not said.
 fn volumes(text: &str) -> Vec<Volume> {
     let one = |line: &str| {
@@ -259,6 +262,9 @@ fn volumes(text: &str) -> Vec<Volume> {
         }
         let kib = |at: usize| words.get(at)?.parse::<u64>().ok().map(|kib| kib * 1024);
         let at = words.get(percent + 1..)?.join(" ");
+        if at != "/System/Volumes/Data" && OF_THE_SYSTEM.iter().any(|start| at.starts_with(start)) {
+            return None;
+        }
         let named = ["/Volumes/", "/media/", "/run/media/", "/mnt/"].into_iter().find(|start| at.starts_with(start));
         Some(Volume {
             at: named.map_or(at, |start| format!("{start}…")),
@@ -399,12 +405,14 @@ mod tests {
         let text = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
                     /dev/disk3s1 1000 400 600 40% /\n\
                     /dev/disk5s1 10 1 9 10% /Volumes/Ada's Photos\n\
+                    /dev/disk3s6 1000 9 600 2% /System/Volumes/VM\n\
+                    /dev/disk3s5 1000 300 600 34% /System/Volumes/Data\n\
+                    /dev/disk9s1 99 98 1 99% /Library/Developer/CoreSimulator/Volumes/iOS_1\n\
                     devfs 1 1 0 100% /dev\n\
                     /dev/loop3 5 5 0 100% /snap/x\n";
         let found = volumes(text);
         assert_eq!(found[0], Volume { at: "/".into(), total_bytes: 1_024_000, free_bytes: 614_400 });
-        assert_eq!(found[1].at, "/Volumes/…");
-        assert_eq!(found.len(), 2);
+        assert_eq!(found.iter().map(|one| &one.at).collect::<Vec<_>>(), ["/", "/Volumes/…", "/System/Volumes/Data"]);
     }
 
     #[test]

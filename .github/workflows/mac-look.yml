@@ -42,11 +42,22 @@ jobs:
       # Whatever is the newest: what they say goes with their version. One that is not there is said, and that is all.
       - name: Terminals, shells and multiplexers
         env:
+          GH_TOKEN: ${{ github.token }}
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          for one in ghostty rio alacritty; do brew install --quiet --cask "$one" || echo "::warning::no $one"; done
+          for one in ghostty rio stencil-tern; do brew install --quiet --cask "$one" || echo "::warning::no $one"; done
           brew install --quiet tmux zellij fish nushell || echo "::warning::not all the shells"
+          # Homebrew has not got these two. One is another terminal called Tern, so it goes to another folder.
+          mkdir -p ~/Applications
+          image() { # REPOSITORY
+            local at="$RUNNER_TEMP/images/$1"
+            mkdir -p "$at/disk"
+            gh release download --repo "$1" --pattern '*.dmg' --dir "$at" &&
+              hdiutil attach -quiet -nobrowse -readonly -mountpoint "$at/disk" "$at"/*.dmg &&
+              cp -R "$at/disk"/*.app ~/Applications/ && hdiutil detach -quiet "$at/disk"
+          }
+          for one in alacritty/alacritty kaiwencui/tern; do image "$one" || echo "::warning::no $one"; done
       - name: What they say
         run: .github/mac-look.sh "$RUNNER_TEMP/look"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

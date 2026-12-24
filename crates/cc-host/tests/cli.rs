@@ -91,6 +91,12 @@ fn work_for_a_while_and_with_each_priority() {
         assert_eq!(one.metrics["work_ms"].samples.len(), 2, "{one:?}");
         assert!(one.failures.is_empty(), "{one:?}");
     }
+    // Nobody waits again for what has already taken too long.
+    let slow = ["--repeat", "3", "--units", "10000000", "--only-idle", "--longest-s", "1"];
+    for one in measures(lab.path(), &[&["probe", "qos"][..], &slow].concat()) {
+        assert_eq!((one.metrics.len(), one.failures.get("timed out")), (0, Some(&1)), "{one:?}");
+        assert!(one.notes.iter().any(|note| note.contains("more than 1 s")), "{one:?}");
+    }
 }
 
 #[test]
