@@ -8,19 +8,23 @@
 
 use crate::Size;
 use crate::inside::{self, Job, Report, Whose};
-use crate::probe::{as_if_alone, be_its_terminal, installed, ourselves, put, short_folder};
+use crate::probe::{as_if_alone, installed, ourselves, put, short_folder};
 use crate::pty::Session;
 use crate::recording::Recording;
 use crate::rng::Rng;
+use crate::screen::Screen;
 use crate::signals;
 use lab_core::measure::{Measure, Unit};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::process::Command;
+use std::time::{Duration, Instant};
 
-/// How long one of them can take with everything.
-const LIMIT: Duration = Duration::from_secs(120);
+/// How long a multiplexer has to end when it is asked to.
+const STOP: Duration = Duration::from_secs(3);
+
+/// How long we read what is on its way when it is over.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 
 /// What to do.
 #[derive(Debug, Clone, Copy)]
@@ -31,6 +35,9 @@ pub struct Options {
     pub times: u32,
     /// Round trips of each kind after that.
     pub round_trips: u32,
+    /// How long each start can take with everything. One that takes longer is ended and counted as a failure. If a case
+    /// has only failed, it is not started again.
+    pub limit: Duration,
     /// For the order.
     pub seed: u64,
 }
@@ -155,14 +162,58 @@ struct Running<'a> {
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        let _ = self.stop.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-        // If it did not listen.
-        self.whose.end(Duration::from_secs(2));
+        // Asking can hang too. Whoever does not listen is ended by its number.
+        if let Ok(mut session) = Session::start(&mut self.stop, Size::USUAL) {
+            let _ = session.wait_within(STOP);
+            let _ = session.kill();
+        }
+        self.whose.end(Duration::from_secs(1));
     }
 }
 
+/// Runs a command in a terminal of ours until it ends, `is_enough` says so, or this moment comes. It says whether it was
+/// one of the first two, how many bytes came out, and what its screen has. Then nobody of its session is left.
+///
+/// It does not wait until its output is closed: a server that it leaves behind can keep that open for ever.
+fn run_until(
+    command: &mut Command,
+    size: Size,
+    end: Instant,
+    mut is_enough: impl FnMut() -> bool,
+) -> io::Result<(bool, u64, String)> {
+    let mut session = Session::start(command, size)?;
+    let mut screen = Screen::new(size);
+    let mut piece = vec![0; 1 << 16];
+    let (mut bytes, mut last) = (0, None);
+    while Instant::now() < end && signals::stopped().is_none() {
+        let count = session.read_within(&mut piece, Duration::from_millis(10))?;
+        if let Some(count) = count {
+            bytes += count as u64;
+            screen.feed(&piece[..count]);
+            let answers = screen.take_answers();
+            if !answers.is_empty() {
+                // It may have ended, and nobody reads it any more.
+                let _ = session.write_all(&answers);
+            }
+        }
+        // What is on its way when it is over still comes, but not for long.
+        if last.is_none() && (is_enough() || session.try_wait()?.is_some()) {
+            last = Some(Instant::now());
+        }
+        if last.is_some_and(|last| count == Some(0) || last.elapsed() > LAST_WORDS) {
+            break;
+        }
+        if count == Some(0) {
+            // Nobody has the terminal open, and the program has not ended.
+            signals::pause(Duration::from_millis(5));
+        }
+    }
+    session.kill()?;
+    Ok((last.is_some(), bytes, screen.text()))
+}
+
 fn run(
-    case: &Case,
+    case: &mut Case,
     folder: &Path,
     recording: &Path,
     size: Size,
@@ -216,14 +267,14 @@ fn run(
             stop = Some(kill);
         }
         Mux::Zellij => {
-            let (config, layout) = (folder.join("config.kdl"), folder.join("layout.kdl"));
-            put(&config, ZELLIJ_CONFIG.as_bytes())?;
+            // Without `--config`: with it, Zellij 0.46.2 takes a folder without anything of it for a first time, shows its
+            // welcome and does not open the layout, so our program never starts.
+            let layout = folder.join("layout.kdl");
             // JSON writes text between quotes as KDL does.
             let (us, path) = (serde_json::to_string(&us)?, serde_json::to_string(&path)?);
             let pane =
                 format!("layout {{\n  pane command={us} close_on_exit=true {{\n    args \"inside\" {path}\n  }}\n}}\n");
             put(&layout, pane.as_bytes())?;
-            command.arg("--config").arg(&config);
             if case.seen {
                 command.args(["--session", "cc-term"]).arg("--new-session-with-layout").arg(&layout);
             } else {
@@ -237,31 +288,41 @@ fn run(
     }
 
     let running = stop.map(|stop| Running { stop, whose: &whose });
-    let result = if case.seen {
-        let mut session = Session::start(&mut command, size)?;
-        let (bytes, screen) = be_its_terminal(&session, size, LIMIT)?;
-        let report = inside::wait_report(&job.report, Duration::from_secs(1))?;
-        session.kill()?;
-        match report {
-            Some(report) => Ok((report, Some(bytes))),
-            None => Err(did_not_answer(&screen.text())),
-        }
+    let end = Instant::now() + options.limit;
+    let has_report = || job.report.exists();
+    let (in_time, bytes, said) = if case.seen {
+        run_until(&mut command, size, end, has_report)?
     } else {
-        let output = command.stdin(Stdio::null()).output()?;
-        match inside::wait_report(&job.report, LIMIT)? {
-            Some(report) => Ok((report, None)),
-            None => Err(did_not_answer(&String::from_utf8_lossy(&output.stderr))),
-        }
+        // It leaves the session behind and ends. The report comes from there.
+        run_until(&mut command, size, end, || false)?
     };
+    // Whoever is seen has ended with its program, so there is nothing more to wait for.
+    let wait = match (in_time, case.seen) {
+        (false, _) => Duration::ZERO,
+        (true, true) => LAST_WORDS.min(end.saturating_duration_since(Instant::now())),
+        (true, false) => end.saturating_duration_since(Instant::now()),
+    };
+    let report = inside::wait_report(&job.report, wait)?;
+    let is_late = Instant::now() >= end;
     drop(running);
-    result
+    match report {
+        Some(report) => Ok((report, case.seen.then_some(bytes))),
+        None if is_late => {
+            if !said.trim().is_empty() {
+                case.measure.notes.push(format!("When it was ended it said: {:?}", some_of(&said)));
+            }
+            Err(io::Error::new(io::ErrorKind::TimedOut, format!("it did not end in {} s", options.limit.as_secs_f64())))
+        }
+        None => Err(did_not_answer(&said)),
+    }
 }
 
 fn did_not_answer(said: &str) -> io::Error {
-    let said: String = lab_core::private::scrub(said.lines().find(|line| !line.trim().is_empty()).unwrap_or_default());
-    let said: String = said.chars().filter(|letter| !letter.is_control()).take(200).collect();
-    io::Error::other(format!("what was inside of it did not answer: {said:?}"))
+    io::Error::other(format!("what was inside of it did not answer: {:?}", some_of(said)))
 }
 
-const ZELLIJ_CONFIG: &str = "pane_frames false\nsimplified_ui true\nshow_startup_tips false\nshow_release_notes false\n\
-session_serialization false\nmouse_mode false\nscroll_buffer_size 10000\n";
+/// The first lines of a screen that say something, without anything private.
+fn some_of(said: &str) -> String {
+    let lines: Vec<&str> = said.lines().map(str::trim).filter(|line| !line.is_empty()).take(3).collect();
+    lab_core::private::scrub(&lines.join(" / ")).chars().filter(|letter| !letter.is_control()).take(300).collect()
+}

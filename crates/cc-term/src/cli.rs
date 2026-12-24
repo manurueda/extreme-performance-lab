@@ -205,6 +205,9 @@ enum Probe {
         /// How many questions of each kind
         #[arg(long, default_value_t = 50)]
         round_trips: u32,
+        /// How long each start can take, in seconds. After that it is ended, and it is a failure
+        #[arg(long, default_value_t = 60.0)]
+        limit_seconds: f64,
         #[command(flatten)]
         source: Source,
     },
@@ -625,9 +628,10 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
             show_all(&measures, json)?;
             Ok(answer(&measures))
         }
-        Probe::Mux { rounds, times, round_trips, source } => {
+        Probe::Mux { rounds, times, round_trips, limit_seconds, source } => {
+            let limit = Duration::try_from_secs_f64(limit_seconds).context("that is not a time")?;
             let seed = source.seed();
-            let options = mux::Options { rounds, times, round_trips, seed };
+            let options = mux::Options { rounds, times, round_trips, limit, seed };
             let (measures, missing) = mux::measure(&source.recording(seed)?, &options)?;
             tell_missing(&missing);
             show_all(&measures, json)?;
