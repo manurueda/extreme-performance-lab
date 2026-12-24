@@ -104,6 +104,27 @@ It runs the copies at once, on their own and with a queue, taking turns, and pri
 all have ended, `cpu_all_ms`, `copy_wall_ms` and `queue_ms` of each copy, `memory_pressure_worst` (0 to 2) and
 `swap_used_bytes`.
 
+## What builds and agents take from each other
+
+```sh
+cc-resources probe beside --builds 2 --agents 4 --agent 'grep -r "fn main" crates > /dev/null' --prepare 'rm -rf target-{copy}' -- cargo build --target-dir target-{copy}
+```
+
+Builds alone, agents alone and both at once, with turns for the builds and without them. An agent is any command: a script,
+or Claude Code with a provider that is not the real one, as [EXP-P19](../../pieces/experiments/EXP-P19.toml) does. It prints
+a measure for each way, `what` is there (`builds`, `agents` or `both`) and with which `queue`, with `wall_ms` until all
+have ended, `build_wall_ms`, `agent_wall_ms`, `queue_ms`, and what the machine was like as above. In `both` there is also
+what each one takes alone and which share more it took: `build_lost_ratio` and `agent_lost_ratio`.
+
+Inside of the builds it tells the compilers from the linkers: `rustc_ms` and `linker_ms` of each one, `rustc_busy_ms` and
+`linker_busy_ms` while there was any, `rustc_linker_ms` while there were both, and `rustc_peak` and `linker_peak`.
+[The list](../../docs/metrics.md#builds-beside-agents) says what each one is. For that, this program goes in the place of
+rustc, as its `RUSTC_WRAPPER`, and of the linker that rustc would start, and starts the real ones with the same
+arguments. What is built is the same, and it works with the stable Rust. What it does not see: a linker with a
+`linker-flavor` that is not called through `cc`, such as `rust-lld`, a build script, which is time of the build and of nobody here, and what
+another `RUSTC_WRAPPER` would do, because it is not used. The notes are in a temporary folder that goes at the end, and a round where
+something failed is not in any number.
+
 ## As a library
 
 ```rust,no_run

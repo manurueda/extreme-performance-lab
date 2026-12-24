@@ -563,6 +563,7 @@ fn slot_ends(
                         outcome = Outcome::Failed { why };
                     }
                     numbers(&mut found, &measures, &going)?;
+                    through(&mut found, &measures);
                     // The numbers are only of the tries that went well.
                     if let Some(ratio) = command::failed_ratio(&measures) {
                         found.metrics.entry("failed_ratio".to_owned()).or_insert(Observed::Known(ratio));
@@ -691,6 +692,15 @@ fn has_what_decides(found: &mut Found, primary: &str) {
             None => format!("it did not say `{primary}`, which decides"),
         },
     };
+}
+
+/// A probe of the network can go out another way than the rest of this computer, and then who gives that connection is
+/// what the probe says. If it went by several, or by one without a name, nobody knows.
+fn through(found: &mut Found, measures: &[lab_core::measure::Measure]) {
+    let said: BTreeSet<&String> = measures.iter().filter_map(|measure| measure.labels.get("isp")).collect();
+    if let Some(one) = said.first() {
+        found.environment.isp = Some((*one).clone()).filter(|one| said.len() == 1 && one != "unknown");
+    }
 }
 
 /// Labels with what an arm says in them.

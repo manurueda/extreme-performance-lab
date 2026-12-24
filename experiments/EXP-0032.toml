@@ -8,7 +8,7 @@ hypothesis = "A cable has less jitter and loses less than Wi-Fi. A request is sm
 impact = "low"
 owner = "manurueda"
 rollback = "Pull out the cable."
-varies = ["network"]
+varies = ["network", "isp"]
 
 [workload]
 kind = "probe"

@@ -170,7 +170,8 @@ pub fn waits(
         }
     }
     let mut notes = Vec::new();
-    let sites: BTreeSet<_> = runs.iter().map(|run| (&run.environment.site, &run.environment.network)).collect();
+    let sites: BTreeSet<_> =
+        runs.iter().map(|run| (&run.environment.site, &run.environment.network, &run.environment.isp)).collect();
     if sites.len() > 1 {
         notes.push(format!(
             "The runs are of {} places or networks, and the round trip was not the same in all of them",

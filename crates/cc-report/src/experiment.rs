@@ -1,6 +1,7 @@
 //! What an experiment says: each arm, each arm against the baseline, and every single run.
 
 use crate::doc::{Doc, Table};
+use crate::levels::{self, AtOnce, Requests};
 use crate::say;
 use anyhow::Result;
 use cc_prompt::done::{self, Done};
@@ -168,71 +169,6 @@ impl Strain {
         let share = self.share.map_or_else(String::new, |share| format!(", up to {} of the time", say::percent(share)));
         format!("{worst}: over normal in {} of {}{share}", self.over, self.runs)
     }
-}
-
-/// What an arm did with so many runs at once. It says when the machine or the service has no more to give.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct AtOnce {
-    /// The arm.
-    pub arm: String,
-    /// How many ran at once.
-    pub copies: u32,
-    /// Runs that count.
-    pub runs: usize,
-    /// Those that were accepted.
-    pub accepted: usize,
-    /// Accepted runs for each hour that they took.
-    pub goodput_per_h: Observed<f64>,
-    /// The median of the metric that decides, in accepted runs.
-    pub median: Option<f64>,
-    /// The median of others, over all the runs that count and say it, failures too.
-    pub others: BTreeMap<String, f64>,
-}
-
-/// What tells who has no more to give: the service or the machine.
-const FULL: [&str; 7] = [
-    "throttled",
-    "backoff_ms",
-    "cpu_ratio",
-    "memory_used_bytes",
-    "swap_used_bytes",
-    "memory_pressure_worst",
-    "thermal_worst",
-];
-
-/// Each arm by how many ran at once. Nothing if it was always the same number.
-fn at_once(names: &[(String, Option<Role>)], runs: &[RunRecord], metric: &str) -> Vec<AtOnce> {
-    let levels: BTreeSet<u32> = runs.iter().filter(|run| run.valid()).map(|run| run.copies).collect();
-    if levels.len() < 2 {
-        return Vec::new();
-    }
-    let mut found = Vec::new();
-    for (arm, _) in names {
-        for copies in &levels {
-            let here: Vec<&RunRecord> =
-                runs.iter().filter(|run| run.valid() && run.arm == *arm && run.copies == *copies).collect();
-            if here.is_empty() {
-                continue;
-            }
-            let values = |metric: &str, all: bool| {
-                let of = here.iter().filter(|run| all || run.outcome.accepted());
-                lab_stats::median(
-                    &of.filter_map(|run| compare::value(run, metric).value().copied()).collect::<Vec<_>>(),
-                )
-            };
-            let others = FULL.iter().filter_map(|name| Some(((*name).to_owned(), values(name, true)?)));
-            found.push(AtOnce {
-                arm: arm.clone(),
-                copies: *copies,
-                runs: here.len(),
-                accepted: here.iter().filter(|run| run.outcome.accepted()).count(),
-                goodput_per_h: goodput(&here),
-                median: values(metric, false),
-                others: others.collect(),
-            });
-        }
-    }
-    found
 }
 
 /// One arm against the baseline.
@@ -512,7 +448,8 @@ pub fn of_runs(
              not the verdict of the experiment"
         ));
     }
-    Ok(report(&judged, id, dataset, runs, metric, bootstrap))
+    let requests = levels::requests(store, &runs)?;
+    Ok(report(&judged, id, dataset, runs, &requests, metric, bootstrap))
 }
 
 /// The metric that decides, when no experiment says which one: the time to verified completion if some run has it, and
@@ -522,12 +459,13 @@ fn usual_metric(runs: &[RunRecord]) -> &'static str {
     if !has("tvc_ms") && has("wall_ms") { "wall_ms" } else { "tvc_ms" }
 }
 
-/// Works out the report from the runs, which are all of this dataset.
+/// Works out the report from the runs, which are all of this dataset, and from what [`levels::requests`] says of them.
 pub fn report(
     judged: &Judged,
     id: &ExperimentId,
     dataset: Dataset,
     mut runs: Vec<RunRecord>,
+    requests: &BTreeMap<RunId, Requests>,
     metric: Option<&str>,
     bootstrap: &Bootstrap,
 ) -> ExperimentReport {
@@ -615,7 +553,7 @@ pub fn report(
         warning: say::warning(dataset),
         title: definition.map(|one| one.title.clone()),
         hypothesis: definition.map(|one| one.hypothesis.clone()),
-        at_once: at_once(&names, &runs, &metric),
+        at_once: levels::at_once(&names, &runs, requests, &metric),
         metric,
         more_is_better,
         arms,
@@ -791,7 +729,7 @@ fn tokens_per_accepted(valid: &[&RunRecord]) -> Observed<f64> {
 
 /// Accepted runs for each hour of those that the runs took. The time of a run that failed is in no record, so there it
 /// is what we know of it, or all that it had.
-fn goodput(valid: &[&RunRecord]) -> Observed<f64> {
+pub(crate) fn goodput(valid: &[&RunRecord]) -> Observed<f64> {
     if valid.is_empty() {
         return Observed::unknown("no run counts");
     }
@@ -943,7 +881,7 @@ impl ExperimentReport {
             }
         }
         doc.table(&self.heading("How the machine was"), self.machine_table());
-        doc.table(&self.heading("By how many ran at once"), self.at_once_table());
+        doc.table(&self.heading("By how many ran at once"), levels::table(&self.at_once, &self.metric));
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
         doc.table(&self.heading("Runs in an incident"), self.incidents_table());
         doc.table(&self.heading("Every run"), self.results_table());
@@ -1071,26 +1009,6 @@ impl ExperimentReport {
             cells.push(arm.memory_pressure.map_or_else(unknown, |one| one.say("memory_pressure_worst")));
             cells.push(arm.heat.map_or_else(unknown, |one| one.say("thermal_worst")));
             cells.push(arm.temperature_c.map_or_else(unknown, |value| say::number("temperature_c", value)));
-            table.row(cells);
-        }
-        table
-    }
-
-    fn at_once_table(&self) -> Table {
-        let mut table = Table::new(&["arm", ">at once", ">accepted", ">accepted/hour", ">median"]);
-        table.columns.extend(FULL.map(|name| (name.to_owned(), true)));
-        for one in &self.at_once {
-            let number = |metric: &str, value: Option<f64>| {
-                value.map_or_else(|| say::UNKNOWN.to_owned(), |value| say::number(metric, value))
-            };
-            let mut cells = vec![
-                one.arm.clone(),
-                one.copies.to_string(),
-                format!("{} of {}", one.accepted, one.runs),
-                say::observed("goodput_per_h", &one.goodput_per_h),
-                number(&self.metric, one.median),
-            ];
-            cells.extend(FULL.map(|name| number(name, one.others.get(name).copied())));
             table.row(cells);
         }
         table

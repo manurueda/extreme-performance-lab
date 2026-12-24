@@ -143,7 +143,8 @@ impl Builder {
             match self.reports.get(&key) {
                 Some((same, found)) if *same == made_of => experiments.push(found.clone()),
                 _ => {
-                    let found = report(&judged, &id, dataset, runs, None, &self.bootstrap);
+                    let requests = crate::levels::requests(&self.store, &runs)?;
+                    let found = report(&judged, &id, dataset, runs, &requests, None, &self.bootstrap);
                     self.reports.insert(key, (made_of, found.clone()));
                     experiments.push(found);
                 }

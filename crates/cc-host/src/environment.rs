@@ -21,6 +21,9 @@ pub fn environment(lab: &Lab, tools: &[&str]) -> Environment {
         let all: Vec<_> = tools.iter().map(|tool| (*tool, scope.spawn(|| version(tool)))).collect();
         all.into_iter().filter_map(|(tool, asked)| Some((name(tool), asked.join().ok()??))).collect()
     });
+    let way = sys::default_interface();
+    let network = way.as_deref().and_then(sys::interface_kind);
+    let isp = way.as_deref().and_then(|name| lab.config.isp.of(name, network.unwrap_or_default()));
     Environment {
         lab: env!("CARGO_PKG_VERSION").to_owned(),
         host: identity::host_id(),
@@ -36,7 +39,8 @@ pub fn environment(lab: &Lab, tools: &[&str]) -> Environment {
         memory_pressure: memory.pressure,
         load_1m: sampler::load_1m(),
         site: lab.config.site.clone(),
-        network: network(),
+        network: network.map(str::to_owned),
+        isp: isp.map(str::to_owned),
         claude: None,
         // Whoever measures one says it.
         program: None,
@@ -131,7 +135,8 @@ mod tests {
     #[test]
     fn where_we_are() {
         let folder = tempfile::tempdir().unwrap();
-        std::fs::write(folder.path().join("lab.toml"), "site = \"here\"").unwrap();
+        let text = "site = \"here\"\nisp = { wifi = \"wifi\", ethernet = \"ethernet\", vpn = \"vpn\" }";
+        std::fs::write(folder.path().join("lab.toml"), text).unwrap();
         let lab = Lab::open(folder.path()).unwrap();
         let angry = folder.path().join("angry");
         std::fs::write(&angry, "#!/bin/sh\necho 1.2.3\nexit 1\n").unwrap();
@@ -140,6 +145,9 @@ mod tests {
         let angry = angry.to_string_lossy().into_owned();
         let found = environment(&lab, &["cargo", "no-such-tool", &angry]);
         assert_eq!(found.site.as_deref(), Some("here"));
+        // Each one is called here as what it is, so whoever gives the connection has the name of the way out.
+        let named = found.network.clone().filter(|kind| ["wifi", "ethernet", "vpn"].contains(&kind.as_str()));
+        assert_eq!(found.isp, named);
         assert_eq!(found.tools.keys().collect::<Vec<_>>(), ["cargo"]);
         assert!(found.os.is_some() && found.memory_bytes.unwrap() > 1 << 28, "{found:?}");
         assert!(found.performance_cores.unwrap() > 0, "{found:?}");

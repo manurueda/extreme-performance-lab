@@ -63,13 +63,14 @@ Two things about the limits matter when many agents run. Tokens that are read fr
 
 ## How to compare two networks
 
-Ethernet with Wi-Fi, with a VPN or without it, one resolver or another, one city or another:
+Ethernet with Wi-Fi, with a VPN or without it, one provider of the connection or another, one resolver or another, one city or another:
 
 1. Take turns. The provider is not the same at nine and at noon, so A and B go one after another in the same block, in an order that is drawn. A computer has one way out for everything, so [`cc-net tunnel`](../crates/cc-net) carries each run of Claude Code through the interface of its arm.
 2. Measure the trip and the task. `cc-net` says whether the line got better, and a task says whether anybody notices. The second one decides.
 3. Keep what failed. A line that loses packets shows it in the slowest tries and in the errors, not in the median.
-4. Say the place. Two cities are two environments, and an experiment has to say that `network` is what [varies](../crates/lab-core/src/experiment.rs).
-5. With a cache that is as warm in one as in the other. If not, that is what is being measured: see [caching.md](caching.md).
+4. Say who gives the connection. The lab does not ask anybody outside about your address, so `isp` in [`lab.toml`](../lab.toml) has a name of yours for each interface. It goes into every run, and two runs with another one are of two environments unless the experiment says that `isp` [varies](../crates/lab-core/src/experiment.rs), as [EXP-0049](../experiments/EXP-0049.toml) does.
+5. Say the place. Two cities are two environments, and an experiment has to say that `network` is what [varies](../crates/lab-core/src/experiment.rs).
+6. With a cache that is as warm in one as in the other. If not, that is what is being measured: see [caching.md](caching.md).
 
 ## If the line is not the problem
 

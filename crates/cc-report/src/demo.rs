@@ -615,7 +615,7 @@ mod tests {
         assert!(runs.iter().all(|run| run.dataset == Dataset::Demo && run.run_id.as_str().starts_with(PREFIX)));
         let quick = Bootstrap { resamples: 500, ..Bootstrap::default() };
         let judged = Judged { experiment: Some(experiment.clone()), ..Judged::default() };
-        let report = report(&judged, &experiment.id, Dataset::Demo, runs, None, &quick);
+        let report = report(&judged, &experiment.id, Dataset::Demo, runs, &BTreeMap::new(), None, &quick);
         let median = |arm: usize| report.arms[arm].side.summary.as_ref().unwrap().median;
         assert_eq!((median(0), median(1)), (BASELINE_MS, CANDIDATE_MS));
         assert_eq!((report.arms[0].side.accepted, report.arms[0].side.runs), (9, 10));

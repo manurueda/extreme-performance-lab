@@ -321,7 +321,7 @@
       `${number(report.metric, one.summary?.median)}, ${one.accepted} of ${one.runs} accepted, ${reps} repetitions`);
     const arm = (name) => report.arms.find((one) => one.name === name);
     const baseline = report.arms.find((one) => one.role === "baseline");
-    const notes = h("ul", { class: "notes" }, [...(against?.verdict?.notes || []), ...report.notes].map((text) => h("li", {}, coded(text))));
+    const notes = h("ul", { class: "notes" }, [...(against?.verdict?.notes || []).slice(against?.verdict?.plans?.differ ? 1 : 0), ...report.notes].map((text) => h("li", {}, coded(text))));
     const title = heading("h2", `${report.id}${report.title ? ": " + report.title : ""}`, report.hypothesis && "Expected: " + report.hypothesis);
     if (!against?.verdict) {
       return [...title, h("div", { class: "card" },
@@ -346,7 +346,9 @@
       h("div", {},
         h("p", { class: "verdict " + words[2] }, h("span", { "aria-hidden": "true", text: words[0] }), words[1]),
         h("ul", { class: "reasons" }, verdict.reasons.map((one) =>
-          h("li", {}, h("span", { class: "verdict " + holds[one.holds][1], text: holds[one.holds][0] }), h("span", {}, coded(one.why))))),
+          h("li", {}, h("span", { class: "verdict " + holds[one.holds][1], text: holds[one.holds][0] }), h("span", {}, coded(one.why)))),
+        // The first of the notes. It decides nothing, and whoever decides has to read it.
+        verdict.plans?.differ && h("li", {}, h("span", { class: "verdict unsure", text: "! read" }), h("span", {}, coded(verdict.notes[0])))),
         notes))];
   }
 
@@ -444,10 +446,15 @@
 
   function atOnceTable(report) {
     const others = [...new Set(report.at_once.flatMap((one) => Object.keys(one.others)))];
+    const far = (metric, one) => ("unknown" in one.p95 && one.samples > 0 ? `${one.samples} of 20 requests` : observed(metric, one.p95));
+    // What only Claude Code has is not there if no level says it.
+    const model = report.at_once.some((one) => valueOf(one.tps_together) !== undefined || one.request_ms.samples > 0 || one.ttft_ms.samples > 0);
     return table([{ name: "Arm" }, { name: "At once", n: true }, { name: "Accepted", n: true }, { name: "Accepted/hour", n: true },
-      { name: "Median", n: true }, ...others.map((name) => ({ name, n: true }))],
+      { name: "Median", n: true }, ...(model ? ["Tokens/s, all together", "Request, median", "Request, p95", "First event, median", "First event, p95"] : [])
+        .map((name) => ({ name, n: true })), ...others.map((name) => ({ name, n: true }))],
     report.at_once.map((one) => [one.arm, one.copies, `${one.accepted} of ${one.runs}`, observed("goodput_per_h", one.goodput_per_h),
-      number(report.metric, one.median), ...others.map((name) => number(name, one.others[name]))]), { label: "By how many ran at once" });
+      number(report.metric, one.median), ...(model ? [observed("tps_together", one.tps_together), observed("request_ms", one.request_ms.p50), far("request_ms", one.request_ms),
+        observed("ttft_ms", one.ttft_ms.p50), far("ttft_ms", one.ttft_ms)] : []), ...others.map((name) => number(name, one.others[name]))]), { label: "By how many ran at once" });
   }
 
   function armsTable(report) {

@@ -19,6 +19,7 @@ use crate::private::Sealer;
 use crate::{Error, RunId};
 use rustix::fs::{FlockOperation, flock};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
@@ -31,6 +32,8 @@ pub const VARIABLE: &str = "CC_LAB_HOME";
 pub struct Config {
     /// What to call this place in the reports, such as `Madrid`. Nothing: it is not said.
     pub site: Option<String>,
+    /// Who gives the connection, by the interface that it comes through. Nothing: it is not said.
+    pub isp: Isp,
     /// Who may approve what changes the configuration, security or the network of somebody.
     pub approvers: Vec<String>,
     /// More folders with tasks, that stay on this computer: those of private projects.
@@ -39,6 +42,25 @@ pub struct Config {
     pub keep: Keep,
     /// Who can open what is put away encrypted: `age1…`.
     pub encrypt_to: Vec<String>,
+}
+
+/// Who gives the connection of each interface, as the owner of the lab calls them. Nobody finds this out: whoever wants
+/// to know would have to ask somebody outside about an address.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Isp(BTreeMap<String, String>);
+
+impl Isp {
+    /// Whether nobody says anything.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The one of this interface: by its name, such as `en0`, and if not by what it is, such as `vpn`. The name of a
+    /// tunnel is another one each day.
+    pub fn of(&self, name: &str, kind: &str) -> Option<&str> {
+        self.0.get(name).or_else(|| self.0.get(kind)).map(|label| label.trim()).filter(|label| !label.is_empty())
+    }
 }
 
 /// How long things are kept.
@@ -232,6 +254,15 @@ mod tests {
         }
         assert_eq!(Lab::open(".").unwrap().root(), here);
         assert_ne!(Lab::open(".").unwrap().sockets(), whole.sockets());
+    }
+
+    #[test]
+    fn who_gives_the_connection_goes_by_name_and_then_by_kind() {
+        let config: Config = toml::from_str("isp = { en0 = \"home\", vpn = \"work\", en9 = \" \" }").unwrap();
+        let of = |name, kind| config.isp.of(name, kind);
+        assert_eq!((of("en0", "wifi"), of("utun7", "vpn")), (Some("home"), Some("work")));
+        assert_eq!((of("en7", "ethernet"), of("en9", "ethernet")), (None, None));
+        assert!(!config.isp.is_empty() && Config::default().isp.is_empty());
     }
 
     #[test]

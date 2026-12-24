@@ -16,8 +16,8 @@ use std::time::Duration;
 
 /// What does not make a baseline old by itself. Where one is and how one reaches the network can change every day, and
 /// the configuration is what the experiments are about.
-const NOT_ASKED: [&str; 7] =
-    ["lab", "site", "network", "power_mode", "claude.mode", "claude.permission_mode", "claude.configuration"];
+const NOT_ASKED: [&str; 8] =
+    ["lab", "site", "network", "isp", "power_mode", "claude.mode", "claude.permission_mode", "claude.configuration"];
 
 /// How a baseline is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

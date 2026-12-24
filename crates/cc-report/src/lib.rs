@@ -6,6 +6,7 @@
 //!
 //! - [`mod@run`]: one run, or one that goes on.
 //! - [`mod@experiment`]: the arms of an experiment, and the verdict.
+//! - [`levels`]: the same, by how many ran at once.
 //! - [`mod@compare`]: two runs or two arms.
 //! - [`mod@scoreboard`]: every arm of every experiment.
 //! - [`mod@regressions`]: a metric over time, by version.
@@ -23,6 +24,7 @@ pub mod demo;
 pub mod doc;
 pub mod experiment;
 pub mod factorial;
+pub mod levels;
 pub mod limits;
 pub mod page;
 pub mod prometheus;

@@ -137,6 +137,8 @@ enum Services {
 enum Probe {
     /// The same commands at once, with the queue and without it.
     Contention(crate::contention::Options),
+    /// Builds and agents, alone and at once, and what the compilers and the linkers did.
+    Beside(crate::beside::Options),
 }
 
 /// A size such as `512M`, `6G` or `1048576`.
@@ -159,6 +161,9 @@ pub(crate) fn bytes(text: &str) -> Result<u64, String> {
 /// Does what the arguments say. `run`, `digest` and `services with` end as their command does. The others with 0 if they
 /// did it, 1 if they did and the answer is no, and 2 if they could not.
 pub fn main() -> ExitCode {
+    if let Some(code) = crate::stopwatch::instead() {
+        return code;
+    }
     let cli = Cli::parse();
     match cc_host::guard::install().context("the signals").and_then(|()| run(cli)) {
         Ok(code) => code,
@@ -228,6 +233,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Action::Probe(Probe::Contention(options)) => crate::contention::run(&options, &lab).map(answer),
+        Action::Probe(Probe::Beside(options)) => crate::beside::run(&options, &lab).map(answer),
     }
 }
 

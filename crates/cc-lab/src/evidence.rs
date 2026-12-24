@@ -283,6 +283,11 @@ fn evidence(
     let mut environment = valid.first().map(|run| run.environment.clone()).unwrap_or_default();
     (environment.thermal, environment.memory_pressure, environment.load_1m, environment.power) =
         (None, None, None, None);
+    // This goes into Git, and who gives somebody their connection is theirs. The same one has the same fingerprint.
+    if let Some(isp) = &environment.isp {
+        let print = lab.sealer()?.fingerprint(isp.as_bytes());
+        environment.isp = Some(format!("sealed {}", &print[..16]));
+    }
     let blocks: BTreeSet<_> = valid.iter().map(|run| run.block).collect();
     let hosts: BTreeSet<HostId> = valid.iter().filter_map(|run| run.environment.host.clone()).collect();
     Ok(Evidence { dataset, hosts, environment, runs: marks, blocks: blocks.len(), notes })

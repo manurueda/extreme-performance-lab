@@ -213,14 +213,14 @@ fn whoever_fails_is_written_down_and_what_never_starts_ends_it() {
 #[test]
 fn a_probe_says_its_own_numbers() {
     let lab = Lab::new();
-    let line = r#"{"v":1,"probe":"net.tls","metrics":{"tls_ms":{"unit":"ms","samples":[NUMBER,9,1]}}}"#;
+    let line = r#"{"v":1,"probe":"net.tls","metrics":{"handshake_ms":{"unit":"ms","samples":[NUMBER,9,1]}}}"#;
     lab.write("probe.sh", &format!("echo '{}' | sed s/NUMBER/$1/\n", line));
     experiment(
         &lab,
         "EXP-0004",
         r#"
         workload = { kind = "probe", command = ["sh", "probe.sh", "{number}"] }
-        metrics = { primary = "tls_ms" }
+        metrics = { primary = "handshake_ms" }
         schedule = { blocks = 1 }
         [[arm]]
         name = "a"
@@ -233,11 +233,48 @@ fn a_probe_says_its_own_numbers() {
     );
     assert_eq!(lab.bench(&["run", "EXP-0004"]).0, Some(0));
     let mut said: Vec<_> =
-        lab.records().iter().map(|one| (one.arm.clone(), *one.metrics["tls_ms"].measured().unwrap())).collect();
+        lab.records().iter().map(|one| (one.arm.clone(), *one.metrics["handshake_ms"].measured().unwrap())).collect();
     said.sort_by(|one, other| one.0.cmp(&other.0));
     assert_eq!(said, [("a".to_owned(), 3.0), ("b".to_owned(), 5.0)]);
     let measures = fs::read_to_string(lab.folder_of(&lab.records()[0]).join("measures.jsonl")).unwrap();
     assert_eq!(measures.lines().count(), 1);
+}
+
+#[test]
+fn a_probe_that_goes_out_another_way_says_who_gives_that_connection() {
+    let line = r#"{"v":1,"probe":"net.path","labels":{"isp":"WHO"},"metrics":{"rtt_ms":{"unit":"ms","samples":[3]}}}"#;
+    for (varies, valid) in [("varies = [\"isp\"]", 4), ("", 2)] {
+        let lab = Lab::new();
+        lab.write("probe.sh", &format!("echo '{line}' | sed s/WHO/$1/\n"));
+        experiment(
+            &lab,
+            "EXP-0006",
+            &format!(
+                r#"
+                {varies}
+                workload = {{ kind = "probe", command = ["sh", "probe.sh", "{{who}}"] }}
+                metrics = {{ primary = "rtt_ms" }}
+                schedule = {{ blocks = 2 }}
+                [[arm]]
+                name = "one"
+                role = "baseline"
+                vars = {{ who = "home" }}
+                [[arm]]
+                name = "unnamed"
+                vars = {{ who = "unknown" }}
+                "#
+            ),
+        );
+        lab.bench(&["run", "EXP-0006"]);
+        let records = lab.records();
+        assert_eq!(records.len(), 4);
+        for record in &records {
+            let isp = (record.arm == "one").then_some("home");
+            assert_eq!(record.environment.isp.as_deref(), isp, "{record:?}");
+        }
+        // If nobody wrote that it changes, two providers are two places.
+        assert_eq!(records.iter().filter(|record| record.valid()).count(), valid, "{records:#?}");
+    }
 }
 
 #[test]

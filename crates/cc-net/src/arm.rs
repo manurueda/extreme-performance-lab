@@ -11,6 +11,7 @@ use crate::units::ms;
 use crate::upload::Load;
 use crate::{tcp, tls};
 use lab_core::Observed;
+use lab_core::lab::Isp;
 use lab_core::measure::{Measure, Unit};
 use lab_core::private::Sealer;
 use std::net::{IpAddr, SocketAddr};
@@ -105,7 +106,12 @@ pub struct Arm {
 
 /// Where the lab is, and what is said of it in every measure.
 #[derive(Debug, Clone, Default)]
-pub struct Site(pub Option<String>);
+pub struct Site {
+    /// What its owner calls the place.
+    pub name: Option<String>,
+    /// Who gives the connection of each interface, as its owner calls them.
+    pub isp: Isp,
+}
 
 impl Site {
     /// A measure with what all of them say: with whom, from where, through what, and which kind of address.
@@ -119,7 +125,7 @@ impl Site {
     ) -> Measure {
         let mut measure = Measure::new(probe)
             .label("host", host)
-            .label("site", self.0.as_deref().unwrap_or("unknown"))
+            .label("site", self.name.as_deref().unwrap_or("unknown"))
             .label("family", family);
         let way = match (via, to) {
             (Some(interface), _) => Observed::Known(interface.clone()),
@@ -128,6 +134,10 @@ impl Site {
         };
         match way {
             Observed::Known(way) | Observed::Estimated { value: way, .. } => {
+                if !self.isp.is_empty() {
+                    let isp = self.isp.of(&way.name, way.kind.as_str()).unwrap_or("unknown");
+                    measure = measure.label("isp", isp);
+                }
                 measure = measure.label("network", way.kind.as_str()).label("interface", way.name);
             }
             Observed::Unknown(why) => {

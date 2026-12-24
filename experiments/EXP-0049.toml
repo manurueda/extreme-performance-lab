@@ -1,0 +1,44 @@
+# Cost: 20 runs of the probe, of at most 5 min each. No credential and no tokens. It needs two ways out at the same time
+# with two providers, such as the cable of a house and a phone that shares its connection: `cc-net how` says what your
+# interfaces are called, and they go here. Who is who goes in `isp` of lab.toml, with any names that you like, and stays out
+# of this file: `isp = { en0 = "one", en7 = "the other" }`. Each run says which one it went through.
+# For a VPN, the first arm is the interface that carries it and the second one is the tunnel, such as `utun4`, with
+# `isp = { vpn = "of the office" }` because its name changes. A VPN that lets nothing go around it leaves only one way out,
+# so its two arms cannot take turns: `cc-net probe path api.anthropic.com --rounds 100`, by hand, with it and without it,
+# several times, is what is left.
+# For the first token through each one, write the two interfaces in EXP-0042, that already says that `isp` varies.
+# Synthetic: nothing of the network. But no model takes part. If one is a cable and the other one is not, that is in the
+# difference too.
+id = "EXP-0049"
+title = "Two ways out with two providers"
+line = "network"
+hypothesis = "Each provider of the Internet has its own way to the door of the service, so one of them should be some milliseconds nearer. That is little of a request that takes seconds: what could be noticed are the bad moments, when one is full and the other is not."
+impact = "low"
+owner = "manurueda"
+risks = ["The second line can cost money for each gigabyte. This sends some hundred kilobytes"]
+rollback = "Nothing to undo: it only measures."
+varies = ["isp", "network"]
+
+[workload]
+kind = "probe"
+command = ["cc-net", "probe", "path", "api.anthropic.com", "--interface", "{interface}", "--rounds", "100"]
+
+[metrics]
+primary = "rtt_ms"
+secondary = ["jitter_ms", "loss_ratio", "stable_ratio"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "one provider"
+role = "baseline"
+vars = { interface = "en0" }
+
+[[arm]]
+name = "the other one"
+vars = { interface = "en7" }

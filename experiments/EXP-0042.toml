@@ -12,7 +12,7 @@ impact = "low"
 owner = "manurueda"
 risks = ["Nobody knows from here where the model runs: to be nearer the door of the provider is not to be nearer the model"]
 rollback = "Nothing to undo: it only measures."
-varies = ["site", "network"]
+varies = ["site", "network", "isp"]
 
 [workload]
 kind = "command"
