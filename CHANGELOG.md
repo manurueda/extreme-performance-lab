@@ -8,6 +8,12 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- **Each run has an empty lab of its own**, with its cache and its services. Those that run at once share only the turns for builds, and `queue_ms` is known when a build asks for one.
+- `cc-report run` has a table with what each agent took, asked and wrote, and another with the commands that failed and their return codes. It says for how long the machine was hot or short of memory.
+- `cc-report experiment` says the tokens per second of all that run at once, and the slowest requests, at each level. It warns when two arms did not have the same plan.
+- `cc-net probe route` says the way to a server, hop by hop, with the `traceroute` of the system.
+- `isp` in `lab.toml` says who gives each connection, and two of them can be compared ([EXP-0049](experiments/EXP-0049.toml)).
+- `cc-resources probe beside` measures what builds and agents take from each other, and tells rustc from the linker ([EXP-P19](pieces/experiments/EXP-P19.toml)).
 - `cc-net tunnel` takes a program out through the interface that somebody says, without opening what it says. With it, the first token of Claude Code can be compared between ways out ([EXP-0042](experiments/EXP-0042.toml)).
 - A command that starts Claude Code, as in B01 to B04, says its tokens, `cache_share`, and with only one request also `ttft_ms_p50` and `tps_active`, and not only its cost.
 - `cc-host` says the temperature of the hottest core of a Mac and what the whole machine draws, without root. Nobody has seen it on a real one yet.
@@ -36,6 +42,9 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Fixed
 
+- `cc-report` said zero builds where nobody had looked. Now it says that it is unknown, and why.
+- `cc-term probe terminals` with several windows failed on a Mac with Alacritty 0.17, which sometimes hangs up on whoever asks for one more. Now it asks again.
+- The same with the Terminal of Apple, where several copies at once ended with an error. Now all the windows are of one copy.
 - `cc-bench check` and an arm with `mcp_config` did not find their files if `--lab` was a relative path, and two labs that were both said as `.` shared their sockets.
 - `cc-disk worktree add` failed if somebody was making another worktree at that moment, and could leave its branch behind.
 - `cc-bench` measured for hours with a program that did not say the number that decides. Now that is a failure.

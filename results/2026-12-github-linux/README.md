@@ -16,7 +16,10 @@ The words of the verdicts are those of `cc-report`. *Reject* means that somethin
 - **Being sure that something is written cost nothing in the median**, 0.99x [0.98x to 1.01x], and 0.145 ms in place of 0.082 ms in the slowest 5 %. This disk is virtual, and we do not know what it promises. Do not take that to another machine.
 - **A worktree of Git** was ready 3.49x [3.44x to 3.55x] as fast as a copy on ext4. On Btrfs, 1.05x [1.03x to 1.08x], and with only one folder of it 1.65x [1.59x to 1.67x]. A clone of files there took 8.1 MiB of new space, and a copy 30.7 MiB.
 - **Eight worktrees at once** are all ready after 3.17 s, and one alone after 431 ms: about the same for each. Making them at once gains little.
-- **A server of MCP that is there already** answers after 3.77 ms, and one that has to start after 175 ms. With Claude Code and eight sessions at once, a shared server costs less than one for each: 0.89x and 0.81x of having none.
+- **A server of MCP that is there already** answers after 3.77 ms, and one that has to start after 175 ms.
+- **Sharing a server gave most of what writing it again gave.** A round with the original in Python took 28.1 ms with a process for each session, and 6 ms through our proxy. Written again in Rust, 4.2 ms.
+- **HTTP was not faster than stdio** for a server that starts at once: 5.68 ms and 5.72 ms for a new session. With eight new ones at once it took twice as long, 25.1 ms and 12.5 ms, because by stdio each session has a process, and by HTTP all of them wait for the same one. In sessions that are kept there is no difference. With four processes behind the proxy, eight at once took 6 ms and not 16.4 ms.
+- **To find a file by its name**, `git ls-files` took 3.05 ms, ripgrep 8.51 ms, fd 8.71 ms and `find` 9.63 ms, in this repository. That is little next to a round of the model with any of them.
 - **The new protocol of MCP** took 0.201 ms for a call and the old one 0.128 ms. Each is the reference server of its age, so this is of those servers as much as of the protocol.
 
 And with Claude Code itself, when our provider answers at once:
@@ -24,6 +27,8 @@ And with Claude Code itself, when our provider answers at once:
 - **It starts in 443 ms** [424 ms to 456 ms], and in 1.07 s [1 s to 1.22 s] if its file is not in memory.
 - **`cc-profiler` was not shown to be free**: 0.97x [0.92x to 1.00x], and 0.93x [0.90x to 0.94x] with hooks, of about a second. Those are tens of milliseconds in a session, and a real one is much longer, but that is an argument and not a measure.
 - **Twenty rounds** of Bash take 1.58 s, and all twenty in one answer 1.02 s: 1.55x [1.46x to 1.58x]. A real model takes much longer for each round than ours does, and that is not in here.
+- **Four sessions at once did the most in an hour**, on four processors: 8,078 tasks. With one it was 2,890, with eight 7,890, and with 32 only 4,412. A real model leaves the processors free while it answers, so there the best number is higher, and only `cc-bench` with the real one says which.
+- **A server of MCP for each session costs more the more there are**: 0.85x of having none with two at once, and 0.69x with 32. A shared one costs 0.98x and 0.88x.
 - **Two agents take as long as one**, 1.01x [0.94x to 1.03x], and eight take 0.58x [0.55x to 0.60x], each doing the same as the one: more work and more tokens, on four processors.
 - **A hook of one second that Claude waits for** costs the ten seconds that it says. In the background, 0.73x [0.63x to 0.85x], and it was 0.86x in an earlier run. A hook that does nothing was not told apart from none.
 - **In a terminal, 0.59x [0.57x to 0.61x], and part of that is ours.** We wait up to 650 ms at the end for its last words. The first delivery comes after 2.08 s, and with `claude -p` after 1.43 s: that difference has nothing of this wait.
@@ -57,6 +62,11 @@ And with Claude Code itself, when our provider answers at once:
 | [EXP-0033](EXP-0033.md) What it costs to read an answer as it comes, `parse_ms` | 16 bytes in each event | 10 of 10 | 0.006 ms [0.005 ms to 0.006 ms] |  | the baseline |
 |  | 4 bytes | 10 of 10 | 0.005 ms [0.005 ms to 0.006 ms] | 1.10x [1.01x to 1.18x], at 97.5% | not enough to tell |
 |  | 40 bytes | 10 of 10 | 0.007 ms [0.006 ms to 0.007 ms] | 0.90x [0.84x to 0.97x], at 97.5% | reject |
+| [EXP-0038](EXP-0038.md) Finding a file by its name, `wall_ms` | find | 50 of 50 | 9.63 ms [9 ms to 10.3 ms] |  | the baseline |
+|  | git ls-files | 50 of 50 | 3.05 ms [3.01 ms to 3.12 ms] | 3.16x [2.88x to 3.42x], at 98.8% | not enough to tell |
+|  | git ls-files, new ones too | 50 of 50 | 6.29 ms [6.26 ms to 6.36 ms] | 1.53x [1.41x to 1.65x], at 98.8% | not enough to tell |
+|  | ripgrep | 50 of 50 | 8.51 ms [8.36 ms to 8.61 ms] | 1.13x [1.04x to 1.23x], at 98.8% | not enough to tell |
+|  | fd | 50 of 50 | 8.71 ms [8.62 ms to 8.84 ms] | 1.11x [1.02x to 1.19x], at 98.8% | not enough to tell |
 | [EXP-B08](EXP-B08.md) Compiling Rust, `wall_ms` | as many as processors | 10 of 10 | 10.8 s [10.6 s to 10.9 s] |  | the baseline |
 |  | 4 jobs | 10 of 10 | 10.7 s [10.6 s to 10.8 s] | 1.01x [1.00x to 1.02x], at 95.0% | reject |
 | [EXP-P01](EXP-P01.md) The same output without a multiplexer, in tmux and in Zellij, `drain_ms` | without one | 8 of 8 | 55.4 ms [55.3 ms to 55.6 ms] |  | the baseline |
@@ -94,6 +104,19 @@ And with Claude Code itself, when our provider answers at once:
 |  | the new one, eight at once | 20 of 20 | 0.874 ms [0.869 ms to 0.89 ms] | 0.15x [0.14x to 0.15x], at 98.3% | reject |
 | [EXP-P09](EXP-P09.md) Four builds at once, each on its own or with turns, `wall_ms` | each on its own | 8 of 8 | 40.2 s [39.3 s to 40.7 s] |  | the baseline |
 |  | with turns and one jobserver | 8 of 8 | 35.6 s [35.3 s to 36.1 s] | 1.13x [1.10x to 1.15x], at 95.0% | not enough to tell |
+| [EXP-P17](EXP-P17.md) One server of MCP by stdio, by HTTP, and with several processes behind the proxy, `round_ms` | by stdio, new, one | 20 of 20 | 5.72 ms [5.68 ms to 5.77 ms] |  | the baseline |
+|  | by stdio, new, eight at once | 20 of 20 | 12.5 ms [12.3 ms to 12.7 ms] | 0.46x [0.45x to 0.47x], at 99.4% | reject |
+|  | by stdio, kept, one | 20 of 20 | 2.2 ms [2.2 ms to 2.2 ms] | 2.60x [2.56x to 2.63x], at 99.4% | not enough to tell |
+|  | by stdio, kept, eight at once | 20 of 20 | 16.4 ms [16.4 ms to 16.4 ms] | 0.35x [0.34x to 0.35x], at 99.4% | reject |
+|  | by HTTP, new, one | 20 of 20 | 5.68 ms [5.66 ms to 5.71 ms] | 1.01x [0.99x to 1.02x], at 99.4% | reject |
+|  | by HTTP, new, eight at once | 20 of 20 | 25.1 ms [24.8 ms to 25.6 ms] | 0.23x [0.22x to 0.23x], at 99.4% | reject |
+|  | by HTTP, kept, one | 20 of 20 | 2.25 ms [2.24 ms to 2.26 ms] | 2.55x [2.51x to 2.57x], at 99.4% | not enough to tell |
+|  | by HTTP, kept, eight at once | 20 of 20 | 16.4 ms [16.4 ms to 16.4 ms] | 0.35x [0.34x to 0.35x], at 99.4% | reject |
+|  | the proxy, one process, eight at once | 20 of 20 | 16.4 ms [16.4 ms to 16.5 ms] | 0.35x [0.34x to 0.35x], at 99.4% | reject |
+|  | the proxy, four processes, eight at once | 20 of 20 | 6 ms [5.75 ms to 6.3 ms] | 0.95x [0.89x to 1.02x], at 99.4% | reject |
+| [EXP-P18](EXP-P18.md) A server of MCP as it is, the same one well configured, and one written again in Rust, `round_ms` | the original, for each session | 20 of 20 | 28.1 ms [28 ms to 28.5 ms] |  | the baseline |
+|  | the original, shared through the proxy | 20 of 20 | 6 ms [5.94 ms to 6.12 ms] | 4.68x [4.60x to 4.73x], at 97.5% | not enough to tell |
+|  | written again in Rust, for each session | 20 of 20 | 4.2 ms [4.15 ms to 4.29 ms] | 6.69x [6.56x to 6.81x], at 97.5% | not enough to tell |
 
 `clone of APFS` needs a Mac.
 
@@ -118,9 +141,9 @@ These are never to be put in the table above. The provider answers at once with 
 |  | 2 agents | 15 of 15 | 1.01 s [994 ms to 1.04 s] | 1.01x [0.94x to 1.03x], at 98.3% | reject |
 |  | 4 agents | 15 of 15 | 1.3 s [1.29 s to 1.31 s] | 0.78x [0.75x to 0.80x], at 98.3% | reject |
 |  | 8 agents | 15 of 15 | 1.74 s [1.72 s to 1.78 s] | 0.58x [0.55x to 0.60x], at 98.3% | reject |
-| [EXP-P14](EXP-P14.md) Several sessions at once, each with a server of MCP, or with one that they share, `tvc_ms` | no server | 104 of 104 | 5.45 s [5.42 s to 5.51 s] |  | the baseline |
-|  | a server for each | 104 of 104 | 7.19 s [7.1 s to 7.32 s] | 0.81x [0.80x to 0.83x], at 97.5% | reject |
-|  | a shared server | 104 of 104 | 6.14 s [6.06 s to 6.2 s] | 0.89x [0.88x to 0.90x], at 97.5% | reject |
+| [EXP-P14](EXP-P14.md) Several sessions at once, each with a server of MCP, or with one that they share, `tvc_ms` | no server | 504 of 504 | 24.7 s [24.5 s to 25.1 s] |  | the baseline |
+|  | a server for each | 504 of 504 | 36.2 s [35.4 s to 36.7 s] | 0.79x [0.78x to 0.80x], at 97.5% | reject |
+|  | a shared server | 504 of 504 | 27.8 s [26.8 s to 28.2 s] | 0.96x [0.95x to 0.97x], at 97.5% | reject |
 | [EXP-P15](EXP-P15.md) Ten files written, with a hook that Claude waits for, or not, `tvc_ms` | no hook | 10 of 10 | 859 ms [831 ms to 898 ms] |  | the baseline |
 |  | a hook that does nothing | 10 of 10 | 971 ms [881 ms to 1.05 s] | 0.88x [0.79x to 1.01x], at 98.3% | reject |
 |  | a second, and it waits | 10 of 10 | 10.9 s [10.9 s to 11 s] | 0.08x [0.08x to 0.08x], at 98.3% | reject |
@@ -134,14 +157,16 @@ These are never to be put in the table above. The provider answers at once with 
 | Group | Experiments | Processor | Commit | Run |
 |---|---|---|---|---|
 | pieces | EXP-0023, 0028, 0029, 0033, P01, P02, P04 to P08 | AMD EPYC 9V74 | `745d470` | [51655087031](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) |
-| claude | EXP-P10 to P16 | AMD EPYC 9V74 | `745d470` | the same |
+| claude | EXP-P10 to P13, P15 and P16 | AMD EPYC 9V74 | `745d470` | the same |
 | builds | EXP-B08, 0026, P09 | AMD EPYC 9V74 | `745d470` | the same |
+| pieces, later | EXP-0038, P17, P18 | AMD EPYC 7763 | `cfb7728` | [51679705480](https://github.com/manurueda/extreme-performance-lab/actions/runs/51679705480) |
+| claude, later | EXP-P14 | Intel Xeon 6973P-C | `cfb7728` | the same |
 | scale | EXP-P03 | AMD EPYC 7763 | `840ad9b` | [51666073788](https://github.com/manurueda/extreme-performance-lab/actions/runs/51666073788) |
 | load | EXP-0018 | Intel Xeon 6973P-C | `681685a` | [51646580574](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) |
 
 Those commits are of a branch of work, and it may not be there any more. What they measured came to `main` with this folder.
 
-All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0.0-1024-azure, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, ast-grep 0.51.4. The rest is in `machine-*.txt`. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
+All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0.0-1024-azure, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, fd 10.5.2, ast-grep 0.51.4. The rest is in `machine-*.txt`. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
 
 ## What did not run, and why
 
@@ -165,6 +190,6 @@ There was a first round of everything at `681685a`, and only EXP-0018 is publish
 
 ## What is in here
 
-For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line, and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
+For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line (that of EXP-P14 is compressed), and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
 
 To do it again, start [`measure.yml`](../../.github/workflows/measure.yml) by hand, or push to a branch `try/NAME+measure`. It takes about two hours.
