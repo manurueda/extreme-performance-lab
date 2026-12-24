@@ -17,9 +17,6 @@ pub const HOST: &str = "CC_LAB_HOST_ID";
 /// The file with the key for fingerprints. The path, and never the key.
 pub const KEY: &str = "CC_LAB_SEAL_KEY";
 
-/// Variables with any value, also `0`, that make Claude Code send no telemetry at all.
-pub const SILENCERS: [&str; 2] = ["DISABLE_TELEMETRY", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"];
-
 /// The variables that make Claude Code send its telemetry to this receiver. None of them lets it say what anybody asked
 /// or answered.
 pub fn telemetry(endpoint: &str) -> Vec<(&'static str, String)> {
@@ -80,14 +77,12 @@ pub struct Check {
     pub version: String,
     /// Variables and hooks whose names are not in the program, so it cannot know them.
     pub missing: Vec<String>,
-    /// Variables that are set now and stop the telemetry.
-    pub silenced_by: Vec<String>,
 }
 
 impl Check {
     /// Whether everything that we ask for works there.
     pub fn good(&self) -> bool {
-        self.missing.is_empty() && self.silenced_by.is_empty()
+        self.missing.is_empty()
     }
 }
 
@@ -106,13 +101,7 @@ pub fn check(program: &OsStr) -> anyhow::Result<Check> {
     let names: Vec<&str> = variables.chain(hook::EVENTS.iter().map(|(name, _)| *name)).collect();
     let file = std::fs::File::open(&path).with_context(|| path.display().to_string())?;
     let missing = absent(file, &names).with_context(|| path.display().to_string())?;
-    let silenced = SILENCERS.iter().filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
-    Ok(Check {
-        program: path,
-        version,
-        missing: missing.into_iter().map(str::to_owned).collect(),
-        silenced_by: silenced.map(|name| (*name).to_owned()).collect(),
-    })
+    Ok(Check { program: path, version, missing: missing.into_iter().map(str::to_owned).collect() })
 }
 
 /// Which of these names are nowhere in this.

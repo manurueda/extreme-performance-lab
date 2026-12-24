@@ -236,7 +236,6 @@ async fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {
             }
             // Then it has its task from the beginning.
             what.has_task = rest.iter().any(|one| one == "-p" || one == "--print");
-            warn_if_silenced(&what);
             let started = SystemClock.now();
             let boot = cc_host::boot_id();
             let begins = RunStarted { experiment: None, arm: None, task: None, block: None, boot };
@@ -372,14 +371,6 @@ fn told_to_stop(always: bool) -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
-fn warn_if_silenced(what: &Launch) {
-    for name in setup::SILENCERS {
-        if what.telemetry && std::env::var_os(name).is_some_and(|value| !value.is_empty()) {
-            eprintln!("cc-profiler: {name} is set, and with it Claude Code may send no telemetry");
-        }
-    }
-}
-
 fn check(claude: &OsStr, json: bool) -> anyhow::Result<ExitCode> {
     let check = setup::check(claude)?;
     if json {
@@ -388,9 +379,6 @@ fn check(claude: &OsStr, json: bool) -> anyhow::Result<ExitCode> {
         println!("{} ({})", check.version, check.program.display());
         for name in &check.missing {
             println!("it does not know {name}");
-        }
-        for name in &check.silenced_by {
-            println!("{name} is set, and with it there is no telemetry");
         }
         if check.good() {
             println!("it knows everything that we use");
