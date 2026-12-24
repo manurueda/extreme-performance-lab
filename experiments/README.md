@@ -27,7 +27,7 @@ No result is here yet. A hypothesis is what we expect, and not what we found.
 | [EXP-0017](EXP-0017.toml) | One variable at a time is not enough: context, tools and builds together | observability | medium | `tvc_ms` |
 | [EXP-0018](EXP-0018.toml) | Several builds at once, with all the processors or with a part of them | build | medium | `runs_per_s` |
 | [EXP-0019](EXP-0019.toml) | Results of builds and tests that agents share | build | medium | `tvc_ms` |
-| [EXP-0020](EXP-0020.toml) | What measuring costs: telemetry, on and off | observability | medium | `tvc_ms` |
+| [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
 | [EXP-0021](EXP-0021.toml) | A person in front, or nobody | runtime | low | `tvc_ms` |
 | [EXP-0022](EXP-0022.toml) | The shell that Claude Code is told to use | terminal | low | `tvc_ms` |
 | [EXP-0023](EXP-0023.toml) | A copy of a repository: a clone of files, a copy, or a worktree | filesystem | low | `wall_ms` |
@@ -55,13 +55,13 @@ These are in the programme, and have no file because something does not fit in o
 
 | What | Why |
 |---|---|
-| Resuming a session, against a new one | A run is one prompt. It needs tasks with several |
+| Resuming a session, against a new one | It needs a conversation to go on from, that somebody has to write: `cc-bench` takes it in `session` |
 | The energy mode of the Mac | Changing it needs root, so a person does it between two rounds. The mode is in the record of each run |
 | Another city, or another machine | The two arms are not in the same place, so they cannot take turns. Run the same experiment in both, and compare with `varies` |
 | One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
 
-Some programs compare several things by themselves, in one go and taking turns, so they need no file: `cc-term probe mux` for multiplexers, `cc-term probe scale` for more and more terminals, `cc-term probe render` for the light renderer, `cc-disk probe io` for disks, `cc-net probe http` for connections and `cc-net compare` for ways out.
+Some programs compare several things by themselves, in one go and taking turns, so they need no file: `cc-term probe mux` for multiplexers, `cc-term probe scale` for more and more terminals, `cc-term probe render` for the light renderer, `cc-disk probe io` for disks, `cc-mcp probe start` for servers alone and shared, `cc-index compare` for ways to search, `cc-resources probe contention` for turns, `cc-net probe http` for connections and `cc-net compare` for ways out.
 
 ## Suites
 

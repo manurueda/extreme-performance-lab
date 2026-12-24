@@ -1,5 +1,6 @@
 # Cost: 180 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001. It needs sccache installed.
+# tasks in EXP-0001. It needs sccache installed. A cold run has no login of its own, so it needs one in a variable,
+# such as CLAUDE_CODE_OAUTH_TOKEN.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0004"
 title = "Results of the compiler that are shared between copies, in whole tasks"

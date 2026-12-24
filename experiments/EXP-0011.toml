@@ -1,5 +1,6 @@
 # Cost: 120 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001. It needs rust-analyzer installed.
+# tasks in EXP-0001. It needs rust-analyzer installed. A cold run has no login of its own, so it needs one in a
+# variable, such as CLAUDE_CODE_OAUTH_TOKEN.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0011"
 title = "Symbols from rust-analyzer, or text"
