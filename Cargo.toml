@@ -75,6 +75,16 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 age = "0.13.0"
 
+# How code is read: the syntax of a regular expression, to know which files cannot match, and the grammars of tree-sitter.
+regex-syntax = "0.8.12"
+streaming-iterator = "0.1.9"
+tree-sitter = "0.27.3"
+tree-sitter-go = "0.25.0"
+tree-sitter-javascript = "0.25.0"
+tree-sitter-python = "0.25.0"
+tree-sitter-rust = "0.24.2"
+tree-sitter-typescript = "0.23.2"
+
 # Tests.
 proptest = "1.12.0"
 rcgen = "0.14.12"
