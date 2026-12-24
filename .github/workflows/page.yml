@@ -1,0 +1,45 @@
+name: page
+
+# The dashboard in a real browser, with pictures of it in light and dark, wide and narrow, for a person to look at. That it
+# works is tested with everything else too: this is where the pictures are.
+on:
+  pull_request:
+    paths: ["crates/cc-report/**", ".github/workflows/page.yml"]
+  push:
+    branches: [main, "try/report*"]
+    paths: ["crates/cc-report/**", ".github/workflows/page.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - name: The page in Chrome
+        env:
+          CC_REPORT_PICTURES: ${{ runner.temp }}/pictures
+        run: |
+          google-chrome --version
+          cargo --config .github/cargo.toml test -p cc-report --locked --test page
+      - name: Pictures
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: page
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: error
+          retention-days: 14

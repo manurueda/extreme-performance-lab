@@ -1,0 +1,77 @@
+# cc-report
+
+Answers: what a run did, what an experiment says, what got worse, and all of it as a page. It reads what `cc-bench` leaves in `data/runs/` and changes nothing there.
+
+Three things hold in every answer:
+
+- Real, simulated and demo numbers are never in the same table. Each kind gets an answer of its own, and those that are not real say it on top and in the name of every table.
+- Next to a time there is always how many runs were accepted, of how many. What failed is listed.
+- What nobody knows is said with its reason. It is never a zero, and an estimate begins with `~`.
+
+Every command answers for a terminal, with `--json` as one object for each line, or with `--markdown` for a pull request. In Markdown and in a terminal, names that somebody else wrote are only text: no links, no HTML, no `@name`, no control characters.
+
+| Command | What it does |
+|---|---|
+| `cc-report import` | Reads what has changed in the folders of the runs. The others do it too. `--rebuild` makes the database again |
+| `cc-report run last` | One run: the timeline by agent with the critical path in capitals, the phases with their sum, every metric, and what is unknown and why. It also takes a run that goes on |
+| `cc-report experiment EXP-0001` | Each arm, the verdict with its reasons, task by task, and every run. With `--gate` it ends with 1 if there is nothing to adopt |
+| `cc-report compare RUN RUN` | Two runs, metric by metric, and what was not the same where they ran |
+| `cc-report compare EXP-0001/A EXP-0002/C` | Two arms, by the thresholds of the first experiment |
+| `cc-report scoreboard` | Every arm of every experiment |
+| `cc-report regressions --metric tvc_ms` | What got worse when a version changed, and what nobody has measured since. It ends with 1 if something got worse |
+| `cc-report factorial EXP-0007` | What each factor does, and what two of them do together that each alone does not |
+| `cc-report dashboard serve` | The page on `http://127.0.0.1:8787/`, live while runs go on |
+| `cc-report dashboard export page.html` | The same page as one file that opens by itself |
+| `cc-report demo` | Writes invented runs into the lab, to see what all of this looks like. `demo --remove --yes` takes them out |
+| `cc-report metrics` | The latest results for Prometheus |
+| `cc-report prune` | Says what is older than `keep` in `lab.toml`. With `--yes` it deletes it |
+| `cc-report archive --older-than 7` | Says which raw results would be encrypted for `encrypt_to`. With `--yes` it does it |
+
+## An experiment
+
+- The arms are compared by [`lab_stats::decide`](../lab-stats), with the thresholds that were written before measuring.
+- A run made somewhere else, or with other versions than most, is left out and listed with what was different. What the experiment changes on purpose goes in its `varies`.
+- With several candidates, each one has to be surer, so that all of them together are as sure as was asked (Bonferroni). It is said in the notes.
+- `accepted/hour` counts the time of the runs and not the rests between them. A failure whose time is in no record counts as all the time that it had, so it is an estimate.
+- If the file of the experiment is not in `experiments/`, there are numbers and no verdict.
+
+## Regressions
+
+The runs of one arm are put in groups with the same versions of Claude Code, the system, the model and the tools (`--by` chooses others), and each group is compared with the one before, task by task. To say that something got worse, the whole interval has to be beyond `--margin` (5%), with five blocks on each side, and with a confidence shared among all the comparisons. A rate of accepted work that surely fell counts too.
+
+`--now claude.version=2.1.360` says what there is now, and what was last measured with something else is listed.
+
+What was measured before a change was measured on other days. If the service was slower that week, this cannot tell: an experiment with both versions at once can.
+
+## The dashboard
+
+One page without anything from outside: no fonts, no libraries, no requests but to its own server. It has a light and a dark side, works with the keyboard (the arrows go from value to value in each chart), and every chart has its numbers as a table. No meaning is only in a colour, and `Patterns` adds a drawing to each one.
+
+- The server listens on 127.0.0.1, only answers `GET` and `HEAD`, and only to who calls it `127.0.0.1` or `localhost`, so a page of somebody else cannot reach it through a name of its own.
+- Its Content-Security-Policy lets only its own script and style run, by their SHA-256. Whatever comes with the data is text.
+- It looks for something new each second and says it with server-sent events. If working it out takes long, it rests longer.
+- A file has the timelines of the newest 30 runs of each kind (`--timelines`), and says which ones it does not have. It has the names and numbers of your experiments: look at it before you give it to anybody.
+
+## Prometheus
+
+`cc-report metrics --out FILE` writes a file for the textfile collector of `node_exporter`. It is of one dataset, the real one unless you say another, because whoever adds them up would mix them.
+
+| Name | What it is |
+|---|---|
+| `cc_lab_tasks_total` | Tasks that ended, by `outcome`: what the dashboards of `deploy/` ask for |
+| `cc_lab_tasks_cost_usd_total` | What they cost, failures too |
+| `cc_lab_tasks_without_cost` | Tasks that do not say what they cost, and are not in the sum |
+| `cc_lab_result_runs`, `cc_lab_result_accepted`, `cc_lab_result_left_out` | Of each arm, by `experiment` and `arm` |
+| `cc_lab_result_success_ratio`, `cc_lab_result_speedup_ratio` | With `bound`: `estimate`, `low` and `high` |
+| `cc_lab_result_median_tvc_seconds` | The median of what decides, by its name, with the same `bound` |
+| `cc_lab_result_rmst_seconds`, `cc_lab_result_cost_per_accepted_usd`, `cc_lab_result_tokens_per_accepted` | Of each arm, failures inside |
+| `cc_lab_result_answer` | 1 for the `answer`: `adopt`, `reject` or `not_enough` |
+| `cc_lab_result_last_run_timestamp_seconds` | When its last run began |
+
+The totals are of the runs that the lab still has, so they go down when `prune` deletes some, and Prometheus takes that for a start from zero. If something else already sends `cc_lab_tasks_total` to the same Prometheus, use only one of them.
+
+## What it cannot know
+
+- What a real run spent on the network or in the terminal. From outside, the network is part of waiting for the model and the terminal is part of Claude Code. Only the demo tells them apart, because somebody made it up.
+- Whether a run that goes on is real, until it ends, unless the simulated provider takes part in it.
+- Whether what was measured is a good task. That is in the fixtures.
