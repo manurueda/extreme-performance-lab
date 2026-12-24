@@ -428,6 +428,9 @@ pub struct SessionFinished {
     pub cost_usd: Option<f64>,
     /// How many times a tool was not allowed.
     pub denials: Option<u64>,
+    /// Whether nobody had asked for this turn: Claude Code told itself that something of the background had ended.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub by_itself: bool,
 }
 
 /// What a complete answer of the model brings.

@@ -460,6 +460,7 @@ impl Parser {
             thinking_tokens: thinking(&line["modelUsage"]),
             cost_usd: line["total_cost_usd"].as_f64(),
             denials: count(&line["permission_denials"]),
+            by_itself: line["origin"]["kind"] == "task-notification",
         });
         out.push(self.names().event(at, Source::Cli, body));
     }

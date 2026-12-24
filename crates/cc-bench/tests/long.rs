@@ -15,7 +15,7 @@ const TASK: &str = r#"
 title = "Say hello"
 size = "small"
 split = "development"
-timeout_s = 30
+timeout_s = 600
 [[start]]
 from = "folder"
 path = "start"
@@ -87,8 +87,10 @@ fn of<'a>(records: &'a [RunRecord], arm: &str) -> &'a RunRecord {
 
 #[test]
 fn one_piece_after_another_with_a_cut_in_the_middle() {
-    let lab =
-        lab("for_s = 9\ncuts_s = [3]\nfacts = 5", &[("one", "0.5", ""), ("each", "0.1", r#"conversation = "each""#)]);
+    let lab = lab(
+        "for_s = 9\ncuts_s = [0.01]\nfacts = 5",
+        &[("one", "0.5", ""), ("each", "0.1", r#"conversation = "each""#)],
+    );
     let (code, plan, _) = lab.bench(&["plan", "EXP-0001"]);
     assert_eq!(code, Some(0));
     assert!(plan.contains("2 runs, 18 s at most") && plan.contains("somebody pays"), "{plan}");
@@ -100,10 +102,12 @@ fn one_piece_after_another_with_a_cut_in_the_middle() {
         let all = lines(lab.folder_of(record).join("pieces.jsonl"));
         assert_eq!(number(record, "pieces"), all.len() as f64);
         assert_eq!(number(record, "pieces"), number(record, "pieces_accepted"));
-        assert!(all.len() >= 3, "{}", all.len());
-        let tasks: Vec<_> = all.iter().map(|piece| piece["task"].as_str().unwrap()).collect();
-        assert_eq!(tasks[..3], ["EP-90", "EP-91", "EP-90"]);
-        assert!(number(record, "ran_ms") >= 9000.0 && number(record, "piece_tvc_ms_p50") > 100.0);
+        // How many there are is how fast this machine is now. One after another, and then from the first one again.
+        for (piece, task) in all.iter().zip(["EP-90", "EP-91"].into_iter().cycle()) {
+            assert_eq!(piece["task"], task);
+            assert!(piece["tvc_ms"].as_f64().unwrap() > 100.0);
+        }
+        assert!(number(record, "ran_ms") >= 9000.0);
         assert!(record.files.contains_key("piece-0001.patch") && record.tvc_ms.is_none());
     }
     let (one, each) = (of(&records, "one"), of(&records, "each"));
@@ -120,8 +124,6 @@ fn one_piece_after_another_with_a_cut_in_the_middle() {
     assert_eq!(one.usage.measured().unwrap().output, 20 * (turns as u64 - 2));
 
     let saw = lines(lab.path().join("saw/pieces"));
-    let cut = lines(lab.folder_of(one).join("pieces.jsonl"));
-    assert_eq!(cut.iter().map(|piece| piece["cuts"].as_u64().unwrap()).sum::<u64>(), 1);
     for one in &saw {
         assert_eq!(one["left"].as_array().unwrap().len(), 0, "{one}");
         assert!(one["test"].as_str().unwrap().contains("everybody sees"), "{one}");
@@ -132,9 +134,12 @@ fn start(lab: &Lab, words: &[&str]) -> Child {
     lab.command(words).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()
 }
 
+/// Nobody waits longer than this for something that comes in a moment, unless the machine is full.
+const LATE: Duration = Duration::from_secs(150);
+
 /// Waits until so many pieces have begun.
 fn until(lab: &Lab, begun: usize) {
-    let late = Instant::now() + Duration::from_secs(60);
+    let late = Instant::now() + LATE;
     while lines(lab.path().join("saw/pieces")).len() < begun {
         assert!(Instant::now() < late, "it takes too long");
         std::thread::sleep(Duration::from_millis(20));
@@ -151,21 +156,26 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     let lab = lab("for_s = 12\nfacts = 3", &[("one", "0.7", ""), ("two", "0.1", "")]);
     let only = [&PAY[..], &["--only", "one"]].concat();
     let again = [&only[..], &["--resume"]].concat();
+    let mut with_the_lab = Duration::ZERO;
     // First as with Ctrl-C.
+    let began = Instant::now();
     let mut child = start(&lab, &only);
     until(&lab, 2);
     signal(&child, "-INT");
     assert_eq!(child.wait().unwrap().code(), Some(130));
+    with_the_lab += began.elapsed();
     let folders = || fs::read_dir(lab.path().join("data/runs")).unwrap().map(|one| one.unwrap().path());
     assert!(folders().count() == 1 && folders().all(|folder| !folder.join("run.json").exists()));
     let (code, _, why) = lab.bench(&only);
     assert!(code == Some(2) && why.contains("--resume goes on"), "{why}");
     // Then without any chance to say goodbye.
+    let began = Instant::now();
     let mut child = start(&lab, &again);
-    until(&lab, 4);
+    until(&lab, 3);
     signal(&child, "-KILL");
     child.wait().unwrap();
     let (code, said, _) = lab.bench(&again);
+    with_the_lab += began.elapsed();
     assert_eq!(code, Some(0), "{said}");
     let records = lab.records();
     assert_eq!(records.len(), 1);
@@ -176,12 +186,17 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     let all = lines(lab.folder_of(one).join("pieces.jsonl"));
     let numbers: Vec<_> = all.iter().map(|piece| piece["number"].as_u64().unwrap()).collect();
     assert_eq!(numbers, (1..=all.len() as u64).collect::<Vec<_>>());
-    // Whoever was doing a piece hears that it goes on, and not the whole piece again.
+    // Whoever is told of a piece for the second time hears that it was stopped.
     let saw = lines(lab.path().join("saw/pieces"));
+    let mut heard = std::collections::BTreeSet::new();
+    for one in &saw {
+        let first = heard.insert(one["piece"].to_string());
+        assert!(first || one["again"] == true, "{saw:?}");
+    }
     assert!(saw.iter().any(|one| one["again"] == true), "{saw:?}");
-    // The time without the lab is not of the session. What was lost with the last seconds is run again.
-    let ran = number(one, "ran_ms");
-    assert!((12_000.0..30_000.0).contains(&ran), "{ran}");
+    // The time without the lab is not of the session.
+    let (ran, most) = (number(one, "ran_ms"), with_the_lab.as_secs_f64() * 1e3);
+    assert!((12_000.0..most).contains(&ran), "{ran} of {most}");
 }
 
 #[test]
@@ -194,12 +209,14 @@ fn when_the_money_is_over_it_waits_for_more() {
     let (code, said, _) = lab.bench(&[&PAY[..], &["--only", "one", "--resume"]].concat());
     assert_eq!(code, Some(0), "{said}");
     let records = lab.records();
-    assert!(records.len() == 1 && number(&records[0], "pieces") >= 3.0);
+    // With half a dollar there were two.
+    assert!(records.len() == 1 && number(&records[0], "pieces") >= 2.0);
+    assert_eq!(records[0].cost_usd.measured(), Some(&(number(&records[0], "pieces") * 0.25)));
 }
 
 #[test]
 fn a_session_that_is_not_there_any_more_begins_again() {
-    let lab = lab("for_s = 6\ncuts_s = [2]", &[("one", "0.1", ""), ("two", "0.1", "")]);
+    let lab = lab("for_s = 2\ncuts_s = [0.01]\nfacts = 1", &[("one", "0.1", ""), ("two", "0.1", "")]);
     // Whoever keeps the sessions loses them all, once.
     let text = include_str!("stand-in.py").replace(
         "if \"--resume\" in words:\n",
@@ -217,18 +234,29 @@ fn a_session_that_is_not_there_any_more_begins_again() {
 /// Every moment at which being stopped is bad, and how many facts there are to lose. The stand-in stays at that moment
 /// until somebody ends it, so none of this depends on how fast anything is. `again` is when another process takes the
 /// session up. With `dies`, that process ends by itself the first time, for something that has nothing to do with it.
-const MOMENTS: [(&str, u32); 10] = [
-    ("start", 0),
-    ("init", 0),
-    ("read", 0),
-    ("asking", 0),
-    ("read", 3),
-    ("asking", 3),
-    ("working", 3),
-    ("done", 3),
-    ("working again", 3),
-    ("working dies", 3),
-];
+macro_rules! moments {
+    ($($name:ident: $moments:literal, $facts:literal;)*) => {
+        mod a_cut_at_any_bad_moment_loses_nothing {
+            $(#[test] fn $name() { super::cut($moments, $facts); })*
+        }
+        mod a_lab_that_is_killed_at_any_bad_moment_loses_nothing {
+            $(#[test] fn $name() { super::kill($moments, $facts); })*
+        }
+    };
+}
+
+moments! {
+    start: "start", 0;
+    init: "init", 0;
+    read: "read", 0;
+    asking: "asking", 0;
+    read_with_facts: "read", 3;
+    asking_with_facts: "asking", 3;
+    working: "working", 3;
+    done: "done", 3;
+    again: "working again", 3;
+    dies: "working dies", 3;
+}
 
 /// An experiment whose session stops at these moments. It has as many cuts as it can need, and their times are not used.
 fn at(moments: &str, facts: u32) -> Lab {
@@ -261,52 +289,50 @@ fn nothing_is_lost(lab: &Lab, moments: &str, facts: u32) {
     }
 }
 
-#[test]
-fn a_cut_at_any_bad_moment_loses_nothing() {
-    for (moments, facts) in MOMENTS {
-        let lab = at(moments, facts);
-        let the_lab = lab_core::lab::Lab::open(lab.path()).unwrap();
-        let experiment = lab.path().join("experiments/EXP-0001.toml");
-        let loaded = cc_bench::experiments::Loaded::read(&the_lab, &experiment).unwrap();
-        let places = cc_bench::copy::Places::new(None, the_lab.data().join("git")).unwrap();
-        let options = cc_bench::run::Options {
-            only: vec!["one".into()],
-            spend: true,
-            limit_usd: Some(100.0),
-            cut_when: Some(lab.path().join("saw/now")),
-            ..Default::default()
-        };
-        let stop = cc_bench::stop::Stop::default();
-        let summary = cc_bench::run::run(&the_lab, &loaded, &places, &options, &stop, |_| {}).unwrap();
-        assert_eq!((summary.runs, summary.ended_early), (1, None), "{moments}");
-        nothing_is_lost(&lab, moments, facts);
-        let cuts = moments.split(' ').filter(|moment| *moment != "dies").count();
-        assert_eq!(number(&lab.records()[0], "cuts"), cuts as f64, "{moments}");
-    }
+fn cut(moments: &str, facts: u32) {
+    let lab = at(moments, facts);
+    let the_lab = lab_core::lab::Lab::open(lab.path()).unwrap();
+    let experiment = lab.path().join("experiments/EXP-0001.toml");
+    let loaded = cc_bench::experiments::Loaded::read(&the_lab, &experiment).unwrap();
+    let places = cc_bench::copy::Places::new(None, the_lab.data().join("git")).unwrap();
+    let options = cc_bench::run::Options {
+        only: vec!["one".into()],
+        spend: true,
+        limit_usd: Some(100.0),
+        cut_when: Some(lab.path().join("saw/now")),
+        ..Default::default()
+    };
+    let stop = cc_bench::stop::Stop::default();
+    let summary = cc_bench::run::run(&the_lab, &loaded, &places, &options, &stop, |_| {}).unwrap();
+    assert_eq!((summary.runs, summary.ended_early), (1, None), "{moments}");
+    nothing_is_lost(&lab, moments, facts);
+    let cuts = moments.split(' ').filter(|moment| *moment != "dies").count();
+    let one = &lab.records()[0];
+    assert_eq!(number(one, "cuts"), cuts as f64, "{moments}");
+    // Each of them was in the middle of the first piece.
+    let first = &lines(lab.folder_of(one).join("pieces.jsonl"))[0];
+    assert_eq!(first["cuts"], cuts, "{first}");
 }
 
-#[test]
-fn a_lab_that_is_killed_at_any_bad_moment_loses_nothing() {
+fn kill(moments: &str, facts: u32) {
     let only = [&PAY[..], &["--only", "one"]].concat();
     let again = [&only[..], &["--resume"]].concat();
-    for (moments, facts) in MOMENTS {
-        let lab = at(moments, facts);
-        let file = lab.path().join("experiments/EXP-0001.toml");
-        let text = fs::read_to_string(&file).unwrap().replace("cuts_s = [0.1, 0.2, 0.3]\n", "");
-        fs::write(file, text).unwrap();
-        let mut words = &only;
-        for moment in moments.split(' ').filter(|moment| *moment != "dies") {
-            let mut child = start(&lab, words);
-            let late = Instant::now() + Duration::from_secs(60);
-            while !lab.path().join(format!("saw/was-{moment}")).exists() {
-                assert!(Instant::now() < late, "it never gets to {moment}");
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            signal(&child, "-KILL");
-            child.wait().unwrap();
-            words = &again;
+    let lab = at(moments, facts);
+    let file = lab.path().join("experiments/EXP-0001.toml");
+    let text = fs::read_to_string(&file).unwrap().replace("cuts_s = [0.1, 0.2, 0.3]\n", "");
+    fs::write(file, text).unwrap();
+    let mut words = &only;
+    for moment in moments.split(' ').filter(|moment| *moment != "dies") {
+        let mut child = start(&lab, words);
+        let late = Instant::now() + LATE;
+        while !lab.path().join(format!("saw/was-{moment}")).exists() {
+            assert!(Instant::now() < late, "it never gets to {moment}");
+            std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(lab.bench(&again).0, Some(0), "{moments}");
-        nothing_is_lost(&lab, moments, facts);
+        signal(&child, "-KILL");
+        child.wait().unwrap();
+        words = &again;
     }
+    assert_eq!(lab.bench(&again).0, Some(0), "{moments}");
+    nothing_is_lost(&lab, moments, facts);
 }

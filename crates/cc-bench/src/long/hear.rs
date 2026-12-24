@@ -19,6 +19,8 @@ pub struct End {
     pub ok: bool,
     /// Why not.
     pub reason: Option<String>,
+    /// Whether it is of what somebody asked, and not of something that Claude Code told itself.
+    pub is_ours: bool,
 }
 
 /// What was heard since somebody last asked for something.
@@ -101,7 +103,7 @@ impl Heard {
                 // A turn that ended with a request on its way has given it up.
                 self.asking = false;
                 let ok = session.ok.unwrap_or(false);
-                self.ends.push(End { at: event.at, ok, reason: session.reason.clone() });
+                self.ends.push(End { at: event.at, ok, reason: session.reason.clone(), is_ours: !session.by_itself });
                 let name = event.session_id.as_ref().map(|id| id.as_str().to_owned()).unwrap_or_default();
                 let before = self.said.entry(name).or_default();
                 // It says all that the session has used. One that says less has forgotten what there was.
@@ -118,17 +120,18 @@ impl Heard {
 
     /// Whether it has ended a turn, nothing seems to go on, and only the silence is missing to be sure.
     pub fn may_have_delivered(&self) -> bool {
-        !self.asking && self.agents.is_empty() && !self.ends.is_empty()
+        !self.asking && self.agents.is_empty() && self.last_end().is_some()
     }
 
-    /// The end of the last turn, whatever goes on.
+    /// The end of the last turn, whatever goes on. Nothing until there was one for what somebody asked: a turn that
+    /// Claude Code began by itself after the piece before can end late, on a machine that is full.
     pub fn last_end(&self) -> Option<&End> {
-        self.ends.last()
+        self.ends.last().filter(|_| self.ends.iter().any(|end| end.is_ours))
     }
 
     /// The end of the last turn, once nothing goes on any more.
     pub fn delivered(&self) -> Option<&End> {
-        self.ends.last().filter(|_| self.may_have_delivered() && self.last.elapsed() >= QUIET)
+        self.last_end().filter(|_| self.may_have_delivered() && self.last.elapsed() >= QUIET)
     }
 }
 
@@ -137,6 +140,22 @@ mod tests {
     use super::*;
     use lab_core::clock::{Clock, ManualClock};
     use lab_core::event::SessionFinished;
+
+    #[test]
+    fn what_ends_late_of_the_piece_before_is_not_the_end_of_this_one() {
+        let end = |by_itself| {
+            let session = SessionFinished { ok: Some(true), by_itself, ..SessionFinished::default() };
+            Event::new(ManualClock::new().now(), Source::Cli, Body::SessionFinished(session))
+        };
+        let mut heard = Heard::default();
+        heard.hear(&end(true));
+        heard.last -= QUIET;
+        assert_eq!((heard.delivered(), heard.last_end()), (None, None));
+        heard.hear(&end(false));
+        heard.hear(&end(true));
+        heard.last -= QUIET;
+        assert!(heard.delivered().is_some_and(|end| !end.is_ours));
+    }
 
     #[test]
     fn it_has_delivered_when_nothing_goes_on() {

@@ -33,7 +33,7 @@ pub struct State {
     pub place: PathBuf,
     /// The session of Claude Code.
     pub session: String,
-    /// Whether that session has begun, and so may be there for another process.
+    /// Whether some process was started with that session, and so it may be there. Only Claude Code knows whether it is.
     pub begun: bool,
     /// Whether it had a whole turn, and so there is something to lose.
     #[serde(default)]
@@ -83,11 +83,9 @@ pub struct Current {
     pub spent_ms: f64,
     /// How many times it was cut.
     pub cuts: u32,
-    /// Whether its beginning is in the events.
+    /// Whether some process has been told of it.
     #[serde(default)]
     pub announced: bool,
-    /// Whether Claude Code has given a sign of having heard of it.
-    pub asked: bool,
     /// All that the session had used when it began.
     pub used: Used,
     /// How many summaries, requests there had been in it, before the last cut.
