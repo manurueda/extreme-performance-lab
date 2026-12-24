@@ -1,19 +1,20 @@
 # December 2026, virtual Macs of GitHub
 
-On 24 December 2026 we asked each program of the lab what only a Mac can answer, and read what it said. **These are virtual machines, with three processors of an M1 that they share with others.** They show that a program works on a Mac, and say little about how fast a real one is. From one machine to the next the same thing took up to twice as long, so compare only what is of the same one, in the same column.
+On 24 December 2026 we asked each program of the lab what only a Mac can answer, three times, on three machines, and read what it said. **These are virtual machines, with three processors of an M1 that they share with others.** They show that a program works on a Mac, and say little about how fast a real one is. From one machine to the next the same thing took up to twice as long, so compare only what is of the same one, in the same column.
 
 No model took part in any of this, and **nothing here is an "adopt"**.
 
 ## What it says
 
 - **A clone of files on APFS takes no room.** A repository of 1,332 files was there again with 0 bytes more. A copy took 24.1 MiB, a worktree of Git 18.1 MiB, and one with a single folder 4.2 MiB.
-- **The lowest priorities wait even when nobody else works.** What took 176 ms with the default one took from 160 ms to 2.36 s with `background`, and up to 9.14 s with `taskpolicy -b`. With all the processors busy it was not done after 30 s, and we stopped asking. So a build that is sent there so that it does not disturb may not end for a long time.
+- **The lowest priorities wait even when nobody else works.** What took 176 ms with the default one took from 160 ms to 2.36 s with `background`, and up to 9.14 s with `taskpolicy -b`. With all the processors busy it was not done after 30 s on either machine where we asked, and we stopped there. So a build that is sent there so that it does not disturb may not end for a long time.
 - **Being sure that something is written costs more than `fsync` says.** On a Mac it hands the data to the disk, and only `F_FULLFSYNC` makes the disk write what it still has in its own memory. That took from 8 to 13 times as long as writing without either, and `fsync` twice.
-- **tmux takes the same output six or seven times slower** than no multiplexer, and Zellij 1.5 times. On Linux it was eight times, and Zellij nothing.
-- **Our own light renderer loses with a whole session**, as on Linux: 74 ms in place of 44, and 104 in place of 81. With a long diff it takes three or four times as long. Of what we tried, only an animation was ready sooner through it on each machine.
+- **tmux takes the same output about six times slower** than no multiplexer, and Zellij 1.5 times. On Linux it was eight times, and Zellij nothing.
+- **Our own light renderer is only worth it in front of a slow terminal.** The Terminal of Apple read the same in 163 ms and not in 334, and the processors worked 0.59 s in all and not 1.22. Ghostty is faster without it: 94.9 ms, and 208 with it. In front of a terminal of ours that draws nothing it loses with a whole session, as on Linux, and with a long diff it takes three or four times as long.
 - **The graphics processor loses with a search of text**, against a single processor too, and moving the text there makes it three or four times slower. This one is virtual, so ask yours: `cc-host probe gpu`.
-- **Spotlight takes long to see new files.** After 20 seconds it had 1,284 and 2,530 of 3,000, and was still working.
-- **GitHub does not take back its own TLS tickets**: none of 20. `cc-net` says that, and does not call it a fast connection.
+- **Spotlight takes long to see new files.** After 20 seconds it had from 1,284 to 2,530 of 3,000, and was still working.
+- **GitHub does not take back its own TLS tickets**: none of 20 on each machine. `cc-net` says that, and does not call it a fast connection.
+- **A key comes to the program in 1 to 3 ms** in the three terminals that we asked, and in 6 to 21 ms while the terminal has a lot to read.
 
 ## The terminals
 
