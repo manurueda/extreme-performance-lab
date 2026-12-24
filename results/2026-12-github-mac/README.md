@@ -22,58 +22,90 @@ Each one in a window of its own, three times, in an order that is drawn. That it
 <!-- terminals -->
 | Terminal | 5 MB of output read | Until its window reads | Memory after that | A question answered |
 |---|---:|---:|---:|---:|
-| Rio 0.5.32 | 77.6 ms · 105 ms | 590 ms · 483 ms | 43 MiB · 43.3 MiB | 0.2 ms · 0.19 ms |
-| Ghostty 1.4.0 | 103 ms · 101 ms | 476 ms · 423 ms | 65.4 MiB · 71.3 MiB | 0.19 ms · 0.18 ms |
-| Alacritty 0.17.0 | – · 122 ms | – · 546 ms | – · 72.4 MiB | – · 0.28 ms |
-| Tern 0.0.1 | – · 68.7 ms | – · 162 ms | – · 43.4 MiB | – · 0.13 ms |
-| Terminal of Apple 2.15 | 193 ms · 287 ms | 3.42 s · 4.5 s | 80.9 MiB · 82.4 MiB | 0.26 ms · 0.39 ms |
+| Rio 0.5.32 | 77.6 ms · 105 ms · 125 ms | 590 ms · 483 ms · 631 ms | 43 MiB · 43.3 MiB · 44.8 MiB | 0.2 ms · 0.19 ms · 0.226 ms |
+| Ghostty 1.4.0 | 103 ms · 101 ms · 106 ms | 476 ms · 423 ms · 775 ms | 65.4 MiB · 71.3 MiB · 66.9 MiB | 0.19 ms · 0.18 ms · 0.198 ms |
+| Alacritty 0.17.0 | – · 122 ms · 132 ms | – · 546 ms · 890 ms | – · 72.4 MiB · 72 MiB | – · 0.28 ms · 1.58 ms |
+| Tern 0.0.1 | – · 68.7 ms · 68.8 ms | – · 162 ms · 208 ms | – · 43.4 MiB · 43.8 MiB | – · 0.13 ms · 0.129 ms |
+| Terminal of Apple 2.15 | 193 ms · 287 ms · 395 ms | 3.42 s · 4.5 s · 5.66 s | 80.9 MiB · 82.4 MiB · 83.6 MiB | 0.26 ms · 0.39 ms · 0.443 ms |
 <!-- /terminals -->
+
+Our light renderer draws 60 times a second at most, so the terminal has less to do:
+
+<!-- ways -->
+| Terminal | 5 MB as it comes | Through our renderer | Processor of the terminal, as it comes | Through our renderer | Processor of our renderer |
+|---|---:|---:|---:|---:|---:|
+| Ghostty | 94.9 ms | 208 ms | 482 ms | 221 ms | 486 ms |
+| Terminal of Apple | 334 ms | 163 ms | 1.22 s | 247 ms | 345 ms |
+<!-- /ways -->
+
+Several windows at once, all writing the same at the same moment. They lie on top of each other:
+
+<!-- windows -->
+| Terminal and windows | Until all are there | All together read, for each second | A question answered meanwhile | Memory of all | Processes |
+|---|---:|---:|---:|---:|---:|
+| Ghostty, 1 | 422 ms | 52.2 MiB/s | 0.186 ms | 69.3 MiB | 1 |
+| Ghostty, 5 | 3.23 s | 19.6 MiB/s | 0.185 ms | 277 MiB | 5 |
+| Alacritty, 1 | 587 ms | 43.8 MiB/s | 0.217 ms | 72.2 MiB | 1 |
+| Alacritty, 5 | it did not get there | it did not get there | it did not get there | it did not get there | it did not get there |
+| Terminal of Apple, 1 | 4.45 s | 16.8 MiB/s | 0.333 ms | 80.3 MiB | 1 |
+| Terminal of Apple, 5 | it did not get there | it did not get there | it did not get there | it did not get there | it did not get there |
+<!-- /windows -->
+
+A key, from when the system has it until our program has it. That is not yet a letter that somebody sees:
+
+<!-- keys -->
+| Terminal | A key, at rest | While it reads |
+|---|---:|---:|
+| Ghostty | 2.38 ms | 12 ms |
+| Alacritty | 1.32 ms | 6.34 ms |
+| Terminal of Apple | 1.52 ms | 20.8 ms |
+<!-- /keys -->
 
 ## The rest
 
 <!-- rest -->
-| What | First | Second |
-|---|---:|---:|
-| A clone of a repository on APFS | 146 ms | 213 ms |
-| A copy of it | 182 ms | 311 ms |
-| A worktree of Git | 189 ms | 291 ms |
-| A worktree with one folder | 128 ms | 189 ms |
-| 1 worktree with its first `git status` | 436 ms | 568 ms |
-| 2 worktrees at once | 510 ms | 762 ms |
-| 4 worktrees at once | 957 ms | 1.14 s |
-| 4 KiB written, without asking for more | 0.0635 ms | 0.116 ms |
-| The same with `fsync` | 0.115 ms | 0.211 ms |
-| The same with `F_FULLFSYNC` | 0.823 ms | 0.967 ms |
-| New files that Spotlight has after 20 s, of 3,000 | 1,284 | 2,530 |
-| The same work with the default priority, at rest | 137 ms | 176 ms |
-| With `background`, at rest | 1.11 s | 312 ms |
-| With `taskpolicy -b`, at rest | 1.42 s | 3.26 s |
-| With the default priority, all processors busy | not asked | 248 ms |
-| With `background`, all processors busy | not asked | timed out |
-| Speed that is left after 45 s of work | 79.4% | 102% |
-| 256 MiB searched by all processors | 42.2 GiB/s | 25.6 GiB/s |
-| By one | 22.4 GiB/s | 15.5 GiB/s |
-| By the graphics processor | 6.06 GiB/s | 6.01 GiB/s |
-| By the graphics processor, with the copy to it | 1.88 GiB/s | 1.44 GiB/s |
-| 5 MB of output without a multiplexer | 86.2 ms | 124 ms |
-| Through Zellij | 131 ms | 195 ms |
-| Through tmux | 595 ms | 714 ms |
-| An animation, as it comes | 68.3 ms | 106 ms |
-| An animation, through our renderer | 58.7 ms | 68.8 ms |
-| A whole session, as it comes | 44.1 ms | 81.2 ms |
-| A whole session, through our renderer | 74.1 ms | 104 ms |
-| A long diff, as it comes | 79.3 ms | 110 ms |
-| A long diff, through our renderer | 337 ms | 317 ms |
-| A program without a shell | 2.04 ms | 3.43 ms |
-| With dash | 2.38 ms | 4.1 ms |
-| With bash | 2.6 ms | 4.16 ms |
-| With zsh | 4.33 ms | 6.96 ms |
-| With fish | 7.15 ms | 10.5 ms |
-| With nushell | 12.4 ms | 17.5 ms |
-| 100 terminals of ours at once, until all are ready | 414 ms | 560 ms |
-| To github.com and back | 16.1 ms | 16.3 ms |
-| A new TLS connection to index.crates.io | not asked | 4.51 ms |
-| The same with a ticket of before | not asked | 2.58 ms |
+| What | First | Second | Third |
+|---|---:|---:|---:|
+| A clone of a repository on APFS | 146 ms | 213 ms | 240 ms |
+| A copy of it | 182 ms | 311 ms | 520 ms |
+| A worktree of Git | 189 ms | 291 ms | 343 ms |
+| A worktree with one folder | 128 ms | 189 ms | 146 ms |
+| 1 worktree with its first `git status` | 436 ms | 568 ms | 763 ms |
+| 2 worktrees at once | 510 ms | 762 ms | 867 ms |
+| 4 worktrees at once | 957 ms | 1.14 s | 1.41 s |
+| 4 KiB written, without asking for more | 0.0635 ms | 0.116 ms | 0.124 ms |
+| The same with `fsync` | 0.115 ms | 0.211 ms | 0.221 ms |
+| The same with `F_FULLFSYNC` | 0.823 ms | 0.967 ms | 1.14 ms |
+| New files that Spotlight has after 20 s, of 3,000 | 1,284 | 2,530 | 1,346 |
+| The same work with the default priority, at rest | 137 ms | 176 ms | 167 ms |
+| With `background`, at rest | 1.11 s | 312 ms | 427 ms |
+| With `taskpolicy -b`, at rest | 1.42 s | 3.26 s | 206 ms |
+| With the default priority, all processors busy | not asked | 248 ms | 181 ms |
+| With `background`, all processors busy | not asked | timed out | timed out |
+| Speed that is left after 45 s of work | 79.4% | 102% | 165% |
+| 256 MiB searched by all processors | 42.2 GiB/s | 25.6 GiB/s | 31 GiB/s |
+| By one | 22.4 GiB/s | 15.5 GiB/s | 20.1 GiB/s |
+| By the graphics processor | 6.06 GiB/s | 6.01 GiB/s | 6.04 GiB/s |
+| By the graphics processor, with the copy to it | 1.88 GiB/s | 1.44 GiB/s | 1.71 GiB/s |
+| 5 MB of output without a multiplexer | 86.2 ms | 124 ms | 123 ms |
+| Through Zellij | 131 ms | 195 ms | 178 ms |
+| Through tmux | 595 ms | 714 ms | 704 ms |
+| An animation, as it comes | 68.3 ms | 106 ms | 118 ms |
+| An animation, through our renderer | 58.7 ms | 68.8 ms | 92.4 ms |
+| A whole session, as it comes | 44.1 ms | 81.2 ms | 92.5 ms |
+| A whole session, through our renderer | 74.1 ms | 104 ms | 109 ms |
+| A long diff, as it comes | 79.3 ms | 110 ms | 125 ms |
+| A long diff, through our renderer | 337 ms | 317 ms | 342 ms |
+| A program without a shell | 2.04 ms | 3.43 ms | 2.29 ms |
+| With dash | 2.38 ms | 4.1 ms | 2.79 ms |
+| With bash | 2.6 ms | 4.16 ms | 2.77 ms |
+| With zsh | 4.33 ms | 6.96 ms | 5.06 ms |
+| With fish | 7.15 ms | 10.5 ms | 8.18 ms |
+| With nushell | 12.4 ms | 17.5 ms | 14.6 ms |
+| 100 terminals of ours at once, until all are ready | 414 ms | 560 ms | 541 ms |
+| To github.com and back | 16.1 ms | 16.3 ms | 16.7 ms |
+| A new TLS connection to index.crates.io | not asked | 4.51 ms | 4.65 ms |
+| The same with a ticket of before | not asked | 2.58 ms | 2.49 ms |
 <!-- /rest -->
 
 ## What it found wrong
