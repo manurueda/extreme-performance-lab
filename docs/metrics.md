@@ -1,0 +1,90 @@
+# Metrics
+
+Every number of the lab has one name and one meaning, and this is the list. In a record, each one is known, estimated with its method, or unknown with its reason. The unit is at the end of the name.
+
+## Whole task
+
+| Name | What it is |
+|---|---|
+| `tvc_ms` | From t0, when Claude Code gets the prompt, to t1, when every check has passed. It has everything inside: starting, permissions, thinking, tools, agents, builds, retries and the checks. Only for accepted work |
+| `first_delivery_ms` | From t0 until Claude Code first says that it has finished |
+| `validation_ms` | What the checks took |
+| `success_rate` | Accepted runs, of those that count. What we stopped ourselves does not count, and is shown apart |
+| `rmst_ms` | Restricted mean time to success: the mean of the time to an accepted result, where whatever was not accepted takes the whole horizon. The only fair way to compare two arms that fail a different number of times |
+| `goodput_per_h` | Accepted tasks for each hour of the clock, with failures and waits in that hour |
+| `cost_usd`, `cost_per_accepted_usd` | What it cost, as Claude Code estimates it. The second one divides all that was spent, failures too, by what was accepted |
+| `tokens_per_accepted` | All tokens, failures too, for each accepted task |
+
+## Tokens and streaming
+
+| Name | What it is |
+|---|---|
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | As the provider counts them. They do not overlap |
+| `cache_share` | Tokens read from the cache, of all that the model had in front |
+| `tps_active` | Tokens written, for each second in which that agent was generating. Of one agent |
+| `tps_task` | Tokens written by all the agents, divided by TVC |
+| `tps_peak_1s`, `tps_peak_10s` | The most that all agents wrote in a window of 1 and of 10 seconds. Only if the times of the pieces can be trusted |
+| `ttft_ms_p50`, `ttft_ms_p95` | From sending a request to its first event. If only the stream of the CLI says it, it is an estimate, observed by the CLI |
+| `chunk_gap_ms_p50`, `chunk_gap_ms_p95` | Between two pieces of an answer. A piece is not a token |
+| `input_tps` | Tokens in front of the model, divided by the time to the first event. It is not the speed of the network |
+
+## Agents
+
+| Name | What it is |
+|---|---|
+| `agents` | Different subagents that were seen. The main one is not counted |
+| `agents_peak` | The most that were alive at once. Unknown if nobody says when they begin and end |
+| `agents_mean` | How many were alive on average, while there was at least one |
+| `agent_first_event_ms_p50` | From launching a subagent to its first event |
+| `parent_wait_ms` | How long the main agent did nothing but wait for subagents |
+| `consolidation_ms` | From the end of the last subagent to the first delivery |
+| `duplicate_tools` | Uses of a tool with exactly the same input as an earlier one by another agent |
+
+## Where the time goes
+
+Each instant of the critical path belongs to one phase, so these add up to the whole.
+
+| Name | What it is |
+|---|---|
+| `phase_generation_ms` | The model writes |
+| `phase_waiting_ms` | A request has left and nothing has come back: network, queue and reading the prompt. From here nobody can tell them apart |
+| `phase_tools_ms` | A tool runs, that is none of the ones below |
+| `phase_build_ms` | A compiler or a test runs |
+| `phase_mcp_ms`, `phase_hooks_ms` | An MCP server or a hook works |
+| `phase_permission_ms` | Something waits for a permission |
+| `phase_backoff_ms` | Claude Code waits before trying again |
+| `phase_compaction_ms` | The conversation is being summarised |
+| `phase_runtime_ms` | Claude Code itself: starting, and what is between one thing and the next |
+| `phase_validation_ms` | The checks run |
+| `phase_unknown_ms` | Nobody can tell |
+
+## Service
+
+| Name | What it is |
+|---|---|
+| `requests`, `requests_failed` | Requests to the model, and those that failed for good |
+| `retries`, `throttled` | Times that a request was tried again, and those that were for a limit (429 or 529) |
+| `backoff_ms` | All the waiting before trying again |
+| `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took |
+
+## Programs and machine
+
+| Name | What it is |
+|---|---|
+| `wall_ms`, `user_ms`, `system_ms` | Time of a program by the clock, and of the processor |
+| `max_rss_bytes` | The most memory that a program had |
+| `cpu_ratio`, `gpu_ratio` | How busy, from 0 to 1 |
+| `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
+| `energy_mj` | Millijoules |
+| `io_read_bytes`, `io_write_bytes` | To and from the disk |
+| `queue_ms` | How long a build waited for its turn |
+
+A probe can have others, and its own documentation says what they are. They follow the same rules: a unit at the end, and every sample in the measure.
+
+## Rules for publishing
+
+- A percentile needs samples beyond it. We show p95 from 20 samples and p99 from 100, because with fewer it is only the largest one.
+- Every median comes with its interval, the number of runs, and how many failed.
+- A ratio between arms is worked out task by task, and then as a geometric mean.
+- Nobody adds the improvements of two experiments. Whoever wants both measures both together.
+- p50, p95 and the others are of accepted runs, and always next to the success rate.

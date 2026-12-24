@@ -132,6 +132,8 @@ static SECRETS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
     [
         // A private key, whole.
         (r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)", "<private key>"),
+        // A login inside of an address, before anything looks for a token in it.
+        (r"(?i)\b(https?|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?|amqps?)://[^\s/:@]+:[^\s/@]+@", "$1://<login>@"),
         // Tokens that say what they are.
         (r"\bsk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_\-]{16,}", "<key>"),
         (r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})", "<github token>"),
@@ -143,7 +145,6 @@ static SECRETS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
         (r"\bAGE-SECRET-KEY-1[A-Z0-9]+", "<age key>"),
         // Who comes before says it.
         (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9_\-.=+/~]{8,}", "$1 <token>"),
-        (r"(?i)\b(https?|postgres(?:ql)?|mysql|redis|mongodb(?:\+srv)?|amqps?)://[^\s/:@]+:[^\s/@]+@", "$1://<login>@"),
         (
             r#"(?i)\b([A-Z0-9_\-]*(?:api[_\-]?key|secret|token|passw(?:or)?d|credential|private[_\-]?key)[A-Z0-9_\-]*["']?\s*[=:]\s*["']?)[^\s"',;}<]{6,}"#,
             "$1<secret>",
