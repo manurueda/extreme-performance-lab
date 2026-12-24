@@ -303,6 +303,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-bench"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "lab-core",
+ "libc",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cc-host"
 version = "0.1.0"
 dependencies = [
