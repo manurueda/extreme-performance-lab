@@ -80,6 +80,21 @@ It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it coul
 
 A cold run gets caches of its own, that are empty. Nobody empties yours.
 
+Two more fields for a `command` or a `probe`:
+
+```toml
+[workload]
+kind = "probe"
+command = ["cc-term", "--json", "probe", "mux", "--rounds", "1"]
+select = { mux = "{mux}", session = "{session}" }   # of all that it compares, each arm is one thing
+simulate = "scenario.toml"                          # for one that starts `claude`: our provider answers, and nobody pays
+```
+
+- **`select`** keeps the measures that have these labels. A probe that compares several things by itself becomes an experiment with an arm for each one. Each run still measures all of them.
+- **`simulate`** starts [our provider](../cc-sim) for each run and gives its address to the program, with a key that is none and a folder of configuration that is not yours. The runs of an experiment share that folder, as yours would be, and a cold run has a new one. The results are `simulated`. If the program does not ask what the scenario expects, that is in the `problems` of the run.
+
+[`pieces/`](../../pieces) has experiments with both.
+
 ### Claude Code
 
 t0 is when it gets the prompt, and t1 is when the last check has passed. Both are in `events.jsonl`, with what the stream, the telemetry and the machine say, and the numbers come from [`lab-trace`](../lab-trace).

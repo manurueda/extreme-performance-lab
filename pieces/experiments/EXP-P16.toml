@@ -1,0 +1,44 @@
+# Cost: 45 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It needs Node 24 and the
+# Agent SDK, that `prepare.sh` puts there.
+# Synthetic: the provider, which is ours and answers at once. What is left is what the real Claude Code does by itself
+# on this computer: nothing here says how long a model takes. The terminal is ours too, and draws on no screen.
+id = "EXP-P16"
+title = "Without a person, in a terminal, or through the Agent SDK"
+line = "runtime"
+hypothesis = "All three are the same Claude Code. The SDK starts Node before, and in a terminal it draws what it does, so both should take somewhat longer than `claude -p`."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "claude"
+tasks = ["SIM-01"]
+
+[workload.claude]
+simulate = "../files/loop-bash.toml"
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = ["success_rate", "first_delivery_ms", "phase_runtime_ms"]
+
+[schedule]
+blocks = 15
+warmup = 1
+timeout_s = 120.0
+
+[[arm]]
+name = "claude -p"
+role = "baseline"
+
+[[arm]]
+name = "in a terminal"
+claude = { mode = "interactive" }
+
+[[arm]]
+name = "Agent SDK"
+claude = { mode = "sdk", sdk = { folder = "../private/sdk", version = "0.3.358" } }

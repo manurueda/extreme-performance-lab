@@ -174,15 +174,13 @@ impl Setup {
         }
         if own.provider.is_some() || own.cold {
             let folder = own.next_to_it.join("configuration");
-            new_configuration(&folder, own)?;
+            new_configuration(&folder, own.work, own.provider.is_some())?;
             give("CLAUDE_CONFIG_DIR", &folder);
         }
         if let Some(provider) = own.provider {
-            give("ANTHROPIC_BASE_URL", &provider);
-            give("ANTHROPIC_API_KEY", &cc_sim::key::DUMMY);
-            give("CLAUDE_CODE_GATEWAY_HINT_HEADERS", &"1");
-            give("DISABLE_ERROR_REPORTING", &"1");
-            give("CLAUDE_CODE_DISABLE_FEATURE_FLAGS", &"1");
+            for (name, value) in of_our_provider(provider) {
+                give(name, &value);
+            }
         }
         if session.is_none() {
             give("CLAUDE_CODE_SKIP_PROMPT_HISTORY", &"1");
@@ -213,6 +211,17 @@ impl Setup {
     }
 }
 
+/// The variables of a Claude Code that talks with our provider, which is at this address, and with nobody else.
+pub(crate) fn of_our_provider(url: &str) -> [(&'static str, String); 5] {
+    [
+        ("ANTHROPIC_BASE_URL", url.to_owned()),
+        ("ANTHROPIC_API_KEY", cc_sim::key::DUMMY.to_owned()),
+        ("CLAUDE_CODE_GATEWAY_HINT_HEADERS", "1".to_owned()),
+        ("DISABLE_ERROR_REPORTING", "1".to_owned()),
+        ("CLAUDE_CODE_DISABLE_FEATURE_FLAGS", "1".to_owned()),
+    ]
+}
+
 /// The settings of the experiment, those of ours, and fast mode off in both ways that settings have.
 fn settings(claude: &Claude, more: Option<&Value>) -> Value {
     let mut all = claude.settings.clone().unwrap_or_else(|| json!({}));
@@ -238,14 +247,14 @@ fn merge(into: &mut Value, from: &Value) {
 
 /// A folder of configuration that is as after the first time that somebody used Claude Code: it asks nothing about
 /// colours, about this folder or about the key of our provider.
-fn new_configuration(folder: &Path, own: &Own<'_>) -> Result<()> {
+pub(crate) fn new_configuration(folder: &Path, work: &Path, ours: bool) -> Result<()> {
     std::fs::create_dir_all(folder).with_context(|| format!("{} cannot be made", folder.display()))?;
     let mut state = json!({
         "hasCompletedOnboarding": true,
         "theme": "dark",
-        "projects": { own.work.to_string_lossy().as_ref(): { "hasTrustDialogAccepted": true } },
+        "projects": { work.to_string_lossy().as_ref(): { "hasTrustDialogAccepted": true } },
     });
-    if own.provider.is_some() {
+    if ours {
         state["customApiKeyResponses"] = json!({ "approved": [cc_sim::key::DUMMY], "rejected": [] });
     }
     lab_core::jsonl::replace(&folder.join(".claude.json"), state.to_string().as_bytes())?;

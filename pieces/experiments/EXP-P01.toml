@@ -1,0 +1,59 @@
+# Cost: 40 runs of the probe, of at most 5 min each, and each one measures all the ways. No tokens. It needs tmux and
+# Zellij.
+# Synthetic: the output, which is invented and always the same, and the terminal outside, which is ours and draws
+# nothing.
+id = "EXP-P01"
+title = "The same output without a multiplexer, in tmux and in Zellij"
+line = "terminal"
+hypothesis = "A multiplexer reads everything, keeps a screen of its own and writes it again, so it should take longer than nothing. When nobody looks it has less to do."
+impact = "low"
+owner = "manurueda"
+risks = ["What the multiplexer has read is not yet on the screen of the terminal outside"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-term",
+  "--json",
+  "probe",
+  "mux",
+  "--rounds",
+  "1",
+  "--times",
+  "3",
+  "--round-trips",
+  "20",
+  "--seed",
+  "1",
+]
+select = { mux = "{mux}", session = "{session}" }
+
+[metrics]
+primary = "drain_ms"
+secondary = ["throughput_bytes_per_s", "mux_cpu_ms", "mux_memory_bytes", "outside_bytes"]
+
+[schedule]
+blocks = 8
+timeout_s = 300.0
+
+[[arm]]
+name = "without one"
+role = "baseline"
+vars = { mux = "none", session = "seen" }
+
+[[arm]]
+name = "tmux"
+vars = { mux = "tmux", session = "seen" }
+
+[[arm]]
+name = "tmux, hidden"
+vars = { mux = "tmux", session = "hidden" }
+
+[[arm]]
+name = "Zellij"
+vars = { mux = "zellij", session = "seen" }
+
+[[arm]]
+name = "Zellij, hidden"
+vars = { mux = "zellij", session = "hidden" }

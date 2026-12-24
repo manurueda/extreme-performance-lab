@@ -7,3 +7,5 @@ __pycache__/
 /data/
 /private/
 *.local.*
+/pieces/data/
+/pieces/private/

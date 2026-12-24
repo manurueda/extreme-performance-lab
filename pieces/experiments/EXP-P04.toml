@@ -1,0 +1,48 @@
+# Cost: 60 runs of the probe, of at most 5 min each, and each one measures all the ways. No tokens. It writes a file
+# of 128 MiB and deletes it.
+# Synthetic: everything: blocks of 4 KiB in random places, that no program of ours asks for like this.
+id = "EXP-P04"
+title = "Being sure that something is written, and doing several things at once on the disk"
+line = "filesystem"
+hypothesis = "To wait until the disk says that it has it should take many times longer than to write. With eight threads each one should wait longer, and all of them together should get more done."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = ["cc-disk", "probe", "io", "private", "--blocks", "4k", "--depths", "1,8", "--rounds", "2"]
+select = { does = "{does}", order = "random", sync = "{sync}", depth = "{depth}" }
+
+[metrics]
+primary = "latency_ms_p50"
+secondary = ["latency_ms_p95", "latency_ms_p99", "operations_per_s", "bytes_per_s"]
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "write"
+role = "baseline"
+vars = { does = "write", sync = "none", depth = "1" }
+
+[[arm]]
+name = "write and be sure"
+vars = { does = "write", sync = "fsync", depth = "1" }
+
+[[arm]]
+name = "write, eight at once"
+vars = { does = "write", sync = "none", depth = "8" }
+
+[[arm]]
+name = "write and be sure, eight at once"
+vars = { does = "write", sync = "fsync", depth = "8" }
+
+[[arm]]
+name = "read"
+vars = { does = "read", sync = "none", depth = "1" }
+
+[[arm]]
+name = "read, eight at once"
+vars = { does = "read", sync = "none", depth = "8" }

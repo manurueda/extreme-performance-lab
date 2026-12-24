@@ -1,0 +1,16 @@
+id = "SIM-01"
+title = "One word in a file. It is not about the work, but about what Claude Code does around it"
+size = "small"
+split = "development"
+reference = "reference.patch"
+timeout_s = 120
+confidence = "low"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "the word is there"
+command = ["sh", "tests/word.sh"]
+hidden = "hidden"

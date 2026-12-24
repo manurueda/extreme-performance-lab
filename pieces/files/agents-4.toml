@@ -1,0 +1,56 @@
+# 4 agents at once, each with three rounds of a command that keeps a processor busy, and then the work.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "launch"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Agent", input = { description = "Part 1", prompt = "PART-1", subagent_type = "general-purpose" } },
+  { tool = "Agent", input = { description = "Part 2", prompt = "PART-2", subagent_type = "general-purpose" } },
+  { tool = "Agent", input = { description = "Part 3", prompt = "PART-3", subagent_type = "general-purpose" } },
+  { tool = "Agent", input = { description = "Part 4", prompt = "PART-4", subagent_type = "general-purpose" } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "an agent answers"
+expected = true
+when = { agent = "sub", turn_from = 4 }
+answer = [
+  { tokens = 40 },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "an agent works"
+expected = true
+when = { agent = "sub" }
+answer = [
+  { tool = "Bash", input = { command = "head -c 200000000 /dev/zero | cksum", description = "One step" } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "the work"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Bash", input = { command = "echo done > work.txt", description = "One step" } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main" }
+answer = [
+  { text = "It is done." },
+]
+usage = { input = 100, cache_read = 5000 }

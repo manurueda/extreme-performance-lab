@@ -228,7 +228,7 @@ mod tests {
         // Each one waits until the four are there, so it only ends if they are there together.
         let script = "touch here-$$; while [ $(ls | grep -c here-) -lt 4 ]; do sleep 0.01; done; echo done";
         let words = ["sh", "-c", script].map(str::to_owned);
-        let place = Place { folder: folder.path(), env: &BTreeMap::new(), cold: None };
+        let place = Place { folder: folder.path(), env: &BTreeMap::new(), cold: None, simulated: None };
         let limit = Duration::from_secs(20);
         let level = level(&words, 4, &place, folder.path(), limit, &Stop::default()).unwrap();
         assert_eq!(level.outcome, Outcome::Accepted, "{:?}", level.measure);
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn programs_that_are_not_there_fail_once_each() {
         let folder = tempfile::tempdir().unwrap();
-        let place = Place { folder: folder.path(), env: &BTreeMap::new(), cold: None };
+        let place = Place { folder: folder.path(), env: &BTreeMap::new(), cold: None, simulated: None };
         let words = ["no-such-program".to_owned()];
         let level = level(&words, 3, &place, folder.path(), Duration::from_secs(5), &Stop::default()).unwrap();
         assert!(matches!(level.outcome, Outcome::Failed { .. }));

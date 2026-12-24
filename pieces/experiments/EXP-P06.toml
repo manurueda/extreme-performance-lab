@@ -1,0 +1,48 @@
+# Cost: 40 runs of the probe, of at most 10 min each. No tokens. `private/volume/repository` is the repository.
+# Synthetic: everything. No model takes part, so it says what a piece costs and not what a task gains.
+id = "EXP-P06"
+title = "Worktrees, one alone or several at once"
+line = "filesystem"
+hypothesis = "Several worktrees that are made at once share the disk and the locks of Git, so all of them should be there before they would be one after another, and each one later than alone."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-disk",
+  "probe",
+  "worktree",
+  "private/volume/repository",
+  "--at-once",
+  "{count}",
+  "--rounds",
+  "1",
+]
+
+[metrics]
+primary = "whole_ms"
+secondary = ["create_ms", "checkout_ms", "status_ms", "remove_ms"]
+
+[schedule]
+blocks = 10
+warmup = 1
+timeout_s = 600.0
+
+[[arm]]
+name = "one"
+role = "baseline"
+vars = { count = "1" }
+
+[[arm]]
+name = "two at once"
+vars = { count = "2" }
+
+[[arm]]
+name = "four at once"
+vars = { count = "4" }
+
+[[arm]]
+name = "eight at once"
+vars = { count = "8" }

@@ -6,6 +6,7 @@
 #   scripts/try.sh NAME+release   in its place, building and packing the programs
 #   scripts/try.sh NAME+e2e       in its place, the real Claude Code against the simulated provider
 #   scripts/try.sh NAME+real      in its place, cc-mcp and cc-index with real servers and real tools
+#   scripts/try.sh NAME+measure   in its place, everything that can be measured there for nothing. It takes hours
 #
 # It ends with 0 if everything passed. It pushes to the branch try/NAME, which is yours alone: whatever was there goes.
 set -euo pipefail
@@ -15,6 +16,7 @@ case "$name" in
   *+release) workflow=release.yml ;;
   *+e2e) workflow=e2e.yml ;;
   *+real) workflow=real-tools.yml ;;
+  *+measure) workflow=measure.yml ;;
   *) workflow=try.yml ;;
 esac
 sha="$(git rev-parse HEAD)"

@@ -4,10 +4,12 @@ use crate::claude;
 use crate::command::{self, Place};
 use crate::copy::Places;
 use crate::experiments::Loaded;
+use crate::files::Scratch;
 use crate::load::{self, Climb};
 use crate::long;
 use crate::plan::{Plan, ladder, slots};
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
+use crate::simulate::Played;
 use crate::stop::Stop;
 use crate::{permissions, spends};
 use anyhow::{Context, Result, bail};
@@ -121,6 +123,8 @@ pub(crate) struct Here<'a> {
     tools: Vec<&'static str>,
     /// The fingerprint of everything that each task has.
     tasks: BTreeMap<TaskId, String>,
+    /// Where the folder of configuration is of programs that start Claude Code with our provider.
+    configuration: Scratch,
 }
 
 impl Here<'_> {
@@ -285,7 +289,17 @@ pub fn run(
     let done: Vec<&RunRecord> = records.iter().map(|(_, record)| record).filter(|one| is_done(one)).collect();
 
     let cut_when = options.cut_when.as_deref();
-    let here = Here { cut_when, lab, loaded, places, stop, dataset: plan.dataset, tools: tools(loaded), tasks: prints };
+    let here = Here {
+        cut_when,
+        lab,
+        loaded,
+        places,
+        stop,
+        dataset: plan.dataset,
+        tools: tools(loaded),
+        tasks: prints,
+        configuration: places.scratch()?,
+    };
     let mut purse = Purse { limit: options.limit_usd.filter(|_| plan.costs), spent: 0.0, dearest: 0.0, unknown: 0 };
     let mut summary = Summary {
         experiment: experiment.id.clone(),
@@ -435,13 +449,24 @@ fn slot_ends(
         critical: task.map(critical).unwrap_or_default(),
     };
     let limit = Duration::from_secs_f64(loaded.horizon_s(task));
-    let place = Place { folder: here.lab.root(), env: &arm.env, cold };
+    let scenario = loaded.scenario();
+    // The first run finds a new folder of configuration, as a cold one always does, and the others what it left.
+    let configuration = match cold {
+        Some(cold) => cold.join("configuration"),
+        None => here.configuration.path().join("configuration"),
+    };
+    let play = |going: &Going| {
+        scenario.as_ref().map(|file| Played::start(file, here.lab.root(), &configuration, going)).transpose()
+    };
+    let place = Place { folder: here.lab.root(), env: &arm.env, cold, simulated: None };
     let (mut outcomes, mut spent_usd) = (Vec::new(), 0.0);
     match &loaded.experiment.workload {
-        Workload::Command { command, prepare, expect } => {
+        Workload::Command { command, prepare, expect, .. } => {
             let going = here.begin(&which(1, slot.block), warmup)?;
             let environment = here.environment();
             let log = going.folder.join("prepare.txt");
+            let played = play(&going)?;
+            let place = Place { simulated: played.as_ref().map(|played| &played.client), ..place };
             let ready = command::prepare(&fill(prepare, &arm.vars), &place, &log, limit, here.stop);
             let started = SystemClock.now();
             let mut found = Found::new(Outcome::Accepted, started, environment);
@@ -456,12 +481,17 @@ fn slot_ends(
                 }
                 Err(outcome) => outcome,
             };
+            if let Some(played) = played {
+                found.problems.extend(played.stop(&going)?);
+            }
             outcomes.push(finish(going, found)?);
         }
-        Workload::Probe { command, prepare } => {
+        Workload::Probe { command, prepare, select, .. } => {
             let going = here.begin(&which(1, slot.block), warmup)?;
             let environment = here.environment();
             let log = going.folder.join("prepare.txt");
+            let played = play(&going)?;
+            let place = Place { simulated: played.as_ref().map(|played| &played.client), ..place };
             let ready = command::prepare(&fill(prepare, &arm.vars), &place, &log, limit, here.stop);
             let started = SystemClock.now();
             let mut found = Found::new(Outcome::Accepted, started, environment);
@@ -469,7 +499,13 @@ fn slot_ends(
                 Ok(()) => {
                     let words = fill(command, &arm.vars);
                     let once = || command::probe(&words, &place, &going.folder, limit, here.stop);
-                    let (outcome, measures) = watched(here.lab.root(), &mut found, once)?;
+                    let (mut outcome, printed) = watched(here.lab.root(), &mut found, once)?;
+                    let labels = filled(select, arm);
+                    let measures = command::select(printed, &labels);
+                    if outcome.accepted() && measures.is_empty() {
+                        let why = format!("it printed no measure with {labels:?}");
+                        outcome = Outcome::Failed { why };
+                    }
                     numbers(&mut found, &measures, &going)?;
                     // The numbers are only of the tries that went well.
                     if let Some(ratio) = command::failed_ratio(&measures) {
@@ -480,6 +516,9 @@ fn slot_ends(
                 }
                 Err(outcome) => outcome,
             };
+            if let Some(played) = played {
+                found.problems.extend(played.stop(&going)?);
+            }
             outcomes.push(finish(going, found)?);
         }
         Workload::Load { command, .. } => {
@@ -577,6 +616,11 @@ fn watched<T>(disk: &Path, found: &mut Found, work: impl FnOnce() -> T) -> T {
         }
     }
     did
+}
+
+/// Labels with what an arm says in them.
+fn filled(labels: &BTreeMap<String, String>, arm: &Arm) -> BTreeMap<String, String> {
+    labels.iter().map(|(name, value)| (name.clone(), fill(std::slice::from_ref(value), &arm.vars).concat())).collect()
 }
 
 /// What a program that starts Claude Code by itself says that it cost.

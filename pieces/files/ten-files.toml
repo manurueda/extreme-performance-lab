@@ -1,0 +1,125 @@
+# Ten files, one after another, and then the work.
+seed = 1
+
+[defaults]
+first_event_ms = 5
+tokens_per_second = 100000
+
+[[rule]]
+name = "file 1"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-1.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 2"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-2.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 3"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-3.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 4"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-4.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 5"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-5.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 6"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-6.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 7"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-7.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 8"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-8.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 9"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-9.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "file 10"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Write", input = { file_path = "${dir}/file-10.txt", content = { "$tokens" = 200 } } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "the work"
+expected = true
+times = 1
+when = { agent = "main" }
+answer = [
+  { tool = "Bash", input = { command = "echo done > work.txt", description = "One step" } },
+]
+usage = { input = 100, cache_read = 5000 }
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main" }
+answer = [
+  { text = "It is done." },
+]
+usage = { input = 100, cache_read = 5000 }

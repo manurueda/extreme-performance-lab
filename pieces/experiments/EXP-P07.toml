@@ -1,0 +1,46 @@
+# Cost: 40 runs of the probe, of at most 5 min each, and each one measures both ways. No tokens. It needs Node 24 and
+# the reference servers of MCP, that `prepare.sh` puts there.
+# Synthetic: nothing of the server, which is the reference one of MCP. But no Claude Code takes part.
+id = "EXP-P07"
+title = "A server of MCP that starts for each session, or one that is there"
+line = "mcp"
+hypothesis = "Starting Node and its modules is most of what a session waits for. Through the proxy the server is there already, and what is left is the start of the shim."
+impact = "low"
+owner = "manurueda"
+risks = ["Two sessions share one server, and one that remembers things would mix them up"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-mcp",
+  "--json",
+  "probe",
+  "start",
+  "everything",
+  "--config",
+  "private/servers.json",
+  "--repeats",
+  "5",
+  "--proxy",
+  "--settings",
+  "private/mcp.toml",
+]
+select = { via = "{via}" }
+
+[metrics]
+primary = "start_ms"
+secondary = ["ready_ms", "list_ms"]
+
+[schedule]
+blocks = 20
+timeout_s = 300.0
+
+[[arm]]
+name = "it starts each time"
+role = "baseline"
+vars = { via = "alone" }
+
+[[arm]]
+name = "through the proxy"
+vars = { via = "proxy" }

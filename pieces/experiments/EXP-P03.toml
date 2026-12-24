@@ -1,0 +1,47 @@
+# Cost: 48 runs of the probe, of at most 5 min each. No tokens.
+# Synthetic: the sessions, which are recordings that we invented and not agents: they build nothing and wait for no
+# model.
+id = "EXP-P03"
+title = "More and more terminals at once"
+line = "terminal"
+hypothesis = "A session writes little, so a computer should have room for tens of them before what one writes comes late."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = ["cc-term", "--json", "probe", "scale", "--terminals", "{count}", "--seconds", "5"]
+
+[metrics]
+primary = "round_trip_ms_p50"
+secondary = ["late_ms_p95", "ready_ms", "start_ms", "programs_memory_bytes", "cpu_ratio"]
+
+[schedule]
+blocks = 8
+timeout_s = 300.0
+
+[[arm]]
+name = "one"
+role = "baseline"
+vars = { count = "1" }
+
+[[arm]]
+name = "10 at once"
+vars = { count = "10" }
+
+[[arm]]
+name = "50 at once"
+vars = { count = "50" }
+
+[[arm]]
+name = "100 at once"
+vars = { count = "100" }
+
+[[arm]]
+name = "250 at once"
+vars = { count = "250" }
+
+[[arm]]
+name = "500 at once"
+vars = { count = "500" }

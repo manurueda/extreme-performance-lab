@@ -32,6 +32,7 @@ pub mod plan;
 pub mod program;
 pub mod record;
 pub mod run;
+pub mod simulate;
 pub mod spends;
 pub mod stop;
 pub mod tasks;

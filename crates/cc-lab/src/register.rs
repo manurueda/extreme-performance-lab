@@ -159,6 +159,7 @@ fn setups(experiment: &Experiment) -> impl Iterator<Item = &Claude> {
 fn files(experiment: &Experiment) -> BTreeSet<PathBuf> {
     setups(experiment)
         .flat_map(|claude| claude.files.values().chain(&claude.mcp_config).chain(&claude.simulate).cloned())
+        .chain(experiment.workload.simulate().cloned())
         .collect()
 }
 
