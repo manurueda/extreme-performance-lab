@@ -62,11 +62,29 @@ what.stream = true;
 let finished = launch(what, Arc::new(recorder), stop).await?;
 ```
 
+## What was seen for real
+
+Everything here was written from the documents first, and then corrected with what Claude Code 2.1.358 does. [`tests/claude.rs`](tests/claude.rs) and [`tests/seen.rs`](tests/seen.rs) start the real one against [`cc-sim`](../cc-sim), which knows what happened, and compare. They run [on GitHub](../../.github/workflows/e2e.yml), and once a week with the newest version. Seen like that:
+
+- requests, tokens, tools, hooks, agents at once, agents inside of agents, one that fails and one that is stopped;
+- tries after a 429, a 529 and a cut, and the end when a 400, a 401, a 529 or a cut does not go away;
+- summaries that Claude Code makes by itself, because the window is nearly full or because the provider says that there is no room, those of `/compact`, and one that fails;
+- the limits of a subscription, near the end and used up, with headers that we wrote;
+- permissions that a rule denies, that nobody gives, and that a hook or a tool of MCP gives or denies after a while;
+- a model that refuses, with the other model that goes on in its place, and answers without room for their end.
+
+Not seen: anything of the real provider or of a real account, a person who answers in a terminal, and the hook `PermissionDenied`, which was not called for any of those denials: the documents have it for the mode `auto`.
+
 ## What it cannot know
 
 - **When a request of a subagent began**, if only the stream is there. It says what tools the subagent used, and when it began and ended.
 - **When the main agent finished**, if agents go on in the background: Claude Code holds its first result back until they have ended.
 - **Whose retry it was**, when several agents ask at once: the stream does not say.
+- **How much of the limits of a key is used.** The provider says it with each answer, and Claude Code tells nobody. Of a subscription it does, when that changes.
+- **That a 400 was sent again.** Claude Code does it up to three times, each time with less in the request, and tells of one.
+- **What an agent was asking when somebody stopped it.** No source tells of that request.
+- **How large a conversation was before `/compact`**, from its telemetry: that said 2,798 tokens where there were 30,050. The stream is right. For a summary that Claude Code makes by itself both are.
+- **When a hook that decides about a permission ended.** Its telemetry says that it began and nothing else, so for `lab-trace` it ends with the answer.
 - **When a retry left.** The stream says how long it is going to wait, and that is what we write.
 - What was still to be sent when Claude Code was ended by force. It sends every second.
 - Processes that began and ended between two looks at the machine.

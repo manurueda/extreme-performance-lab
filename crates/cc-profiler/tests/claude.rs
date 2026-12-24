@@ -3,131 +3,30 @@
 //! Only where `CC_E2E_CLAUDE` says which `claude` to start, as `.github/workflows/e2e.yml` does. `CC_E2E_OUT` is a folder
 //! to leave there what was seen.
 
-use cc_profiler::{Finished, Input, Launch, Output, Recorder, launch, setup};
-use cc_sim::{Options, Scenario, Server};
+mod common;
+
+use cc_profiler::setup;
+use common::{Play, Played, agents, count, known, usages};
+use lab_core::RequestId;
 use lab_core::event::{Body, Event, Source, Usage};
-use lab_core::{AgentId, RequestId};
-use lab_trace::{Kind, Trace, Who};
-use std::collections::{BTreeMap, BTreeSet};
+use lab_trace::{Kind, Who};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::Duration;
 
-struct Played {
-    finished: Finished,
-    /// What everybody saw, without the simulated provider.
-    events: Vec<Event>,
-    /// What the simulated provider knows.
-    truth: Vec<Event>,
-    trace: Trace,
-}
-
-/// Nothing if there is no Claude Code here.
-async fn play(name: &str, scenario: &str, more: &[&str], variables: &[(&str, &str)]) -> Option<Played> {
-    let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
-        eprintln!("skipped: CC_E2E_CLAUDE does not say where a Claude Code is");
-        return None;
-    };
-    let home = tempfile::tempdir().unwrap();
-    let work = tempfile::tempdir().unwrap();
-    let folder = work.path().canonicalize().unwrap();
-    let out = std::env::var_os("CC_E2E_OUT").map_or_else(|| home.path().join("out"), PathBuf::from);
-    let out = out.join(format!("profiler-{name}"));
-    std::fs::create_dir_all(&out).unwrap();
-    let values = [("dir".to_owned(), folder.to_str().unwrap().to_owned())].into();
-    let truth = out.join("truth.jsonl");
-    let options = Options { events: Some(truth.clone()), run_id: Some("r-e2e".into()), ..Default::default() };
-    let server = Server::start(Scenario::parse(scenario, &values).unwrap(), options).await.unwrap();
-
-    let settings = setup::hooks(Path::new(env!("CARGO_BIN_EXE_cc-profiler")), None).to_string();
-    let fixed = [
-        "-p",
-        "Do what the scenario says.",
-        "--model",
-        "claude-opus-5-6",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--permission-mode",
-        "bypassPermissions",
-        "--settings",
-        &settings,
-    ];
-    let mut what = Launch::new(claude, fixed.iter().chain(more));
-    what.clean = true;
-    what.folder = Some(folder);
-    what.input = Input::Nothing;
-    what.has_task = true;
-    what.stream = true;
-    what.own_group = true;
-    what.limit = Some(Duration::from_secs(120));
-    what.key = Some(home.path().join("seal.key"));
-    what.look_at_program = Some(Duration::from_millis(50));
-    what.stdout = Output::File(out.join("stdout.jsonl"));
-    what.stderr = Output::File(out.join("stderr.txt"));
-    let mut what = what
-        .variable("PATH", std::env::var_os("PATH").unwrap_or_default())
-        .variable("HOME", home.path())
-        .variable("ANTHROPIC_BASE_URL", server.url())
-        .variable("ANTHROPIC_API_KEY", cc_sim::key::DUMMY)
-        .variable("DISABLE_AUTOUPDATER", "1")
-        .variable("CLAUDE_CODE_DISABLE_FAST_MODE", "1")
-        .variable("CLAUDE_CODE_OTEL_DIAG_STDERR", "1");
-    for (name, value) in variables {
-        what = what.variable(name, value);
-    }
-    let path = out.join("events.jsonl");
-    let recorder = Recorder::open(&path, Some("r-e2e".into()), Some("h-e2e".into())).unwrap();
-    let finished = launch(what, Arc::new(recorder), std::future::pending()).await.unwrap();
-    let report = server.stop().await;
-    eprintln!("{finished:#?}\n{}", std::fs::read_to_string(out.join("stderr.txt")).unwrap());
-    let read = |path: &Path| {
-        let (events, broken) = lab_core::jsonl::read_all::<Event>(path).unwrap();
-        assert_eq!(broken, 0);
-        events
-    };
-    let events = read(&path);
-    let trace = Trace::of(&events);
-    std::fs::write(out.join("trace.json"), serde_json::to_vec_pretty(&trace).unwrap()).unwrap();
-    for (name, value) in &trace.metrics {
-        eprintln!("{name}: {value:?}");
-    }
-    eprintln!("notes: {:#?}", trace.notes);
-    assert!(report.good(), "{report:?}");
-    assert_eq!((finished.exit_code, finished.stopped), (Some(0), None));
-    Some(Played { finished, events, truth: read(&truth), trace })
-}
-
-/// The tokens of each request that ended, by its name.
-fn usages(events: &[Event], source: Source) -> BTreeMap<RequestId, Usage> {
-    events
-        .iter()
-        .filter(|event| event.source == source)
-        .filter_map(|event| match &event.body {
-            Body::RequestFinished(finished) => Some((event.request_id.clone()?, finished.usage)),
-            _ => None,
-        })
-        .collect()
-}
-
-fn agents(events: &[Event], source: Source) -> BTreeSet<AgentId> {
-    events.iter().filter(|event| event.source == source).filter_map(|event| event.agent_id.clone()).collect()
-}
-
-fn count(events: &[Event], source: Source, is: fn(&Body) -> bool) -> usize {
-    events.iter().filter(|event| event.source == source && is(&event.body)).count()
-}
-
-fn known(trace: &Trace, name: &str) -> f64 {
-    *trace.metrics[name].value().unwrap_or_else(|| panic!("{name}: {:?}", trace.metrics[name]))
+/// One that goes as its scenario says and ends well. Nothing if there is no Claude Code here.
+async fn play(name: &str, scenario: &str, variables: &[(&str, &str)]) -> Option<Played> {
+    let mut what = Play::new(name, scenario);
+    what.variables = variables.iter().map(|(name, value)| (*name, (*value).to_owned())).collect();
+    let played = common::play(what).await?;
+    assert!(played.report.good(), "{:?}", played.report);
+    assert_eq!((played.finished.exit_code, played.finished.stopped), (Some(0), None));
+    Some(played)
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_source_sees_what_really_happened() {
     let scenario = include_str!("../../cc-sim/scenarios/three-agents.toml");
-    let Some(Played { finished, events, truth, trace }) = play("agents", scenario, &[], &[]).await else { return };
+    let Some(Played { finished, events, truth, trace, .. }) = play("agents", scenario, &[]).await else { return };
 
     // The telemetry sees every request, with its tokens. The stream only those of the main agent, and with the right
     // tokens too.
@@ -212,7 +111,7 @@ async fn every_source_sees_what_really_happened() {
 #[tokio::test(flavor = "multi_thread")]
 async fn what_fails_is_counted_as_it_was() {
     let scenario = include_str!("../../cc-sim/scenarios/bad-day.toml");
-    let Some(Played { events, truth, trace, .. }) = play("retries", scenario, &[], &[]).await else { return };
+    let Some(Played { events, truth, trace, .. }) = play("retries", scenario, &[]).await else { return };
     let statuses = |events: &[Event], source: Source| -> Vec<Option<u16>> {
         let of_source = events.iter().filter(|event| event.source == source);
         of_source
@@ -279,7 +178,7 @@ answer = [{ text = "Done." }]
 async fn an_agent_that_somebody_waits_for_and_commands_of_all_kinds() {
     // As cc-bench has it: nothing that is not needed leaves the machine.
     let hermetic = [("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")];
-    let Some(Played { events, trace, .. }) = play("work", WORK, &[], &hermetic).await else { return };
+    let Some(Played { events, trace, .. }) = play("work", WORK, &hermetic).await else { return };
     for event in &events {
         if let Body::Span(span) = &event.body
             && span.name == "claude_code.tool"
@@ -303,7 +202,7 @@ async fn what_is_sent_to_us_does_not_depend_on_what_is_sent_to_others() {
     let scenario = "[[rule]]\nname = \"a\"\nanswer = [{ text = \"Hi.\" }]";
     for name in ["DISABLE_TELEMETRY", "DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] {
         let folder = format!("silent-{name}");
-        let Some(played) = play(&folder, scenario, &[], &[(name, "1")]).await else { return };
+        let Some(played) = play(&folder, scenario, &[(name, "1")]).await else { return };
         let taken = played.finished.telemetry.unwrap().taken;
         eprintln!("{name}: {taken} requests with telemetry");
         assert!(taken > 0, "{name} keeps it quiet");

@@ -56,6 +56,8 @@ usage = { input = 100, cache_read = 9000, cache_write = 200 }
 first_event_ms = 800           # and tokens_per_second, headers, stop_reason: only for this one
 ```
 
+An input can also have something that Claude Code has just said, such as the name of an agent: `{ "$find" = "agentId: (\\S+)" }` is the first group of that expression in the results of tools that come with the request, or in the last thing that somebody said. And for a `stop_reason` of `refusal` there is `stop_details = { type = "refusal", category = "cyber", explanation = "…" }`, without which Claude Code does not look for another model.
+
 `${dir}` is what `--set dir=…` says. Several tools in one answer are used at the same time, if Claude Code wants.
 
 `when` can have all of these, and all that it has must be true:

@@ -98,7 +98,7 @@ impl Heard {
                     self.agents.remove(agent.as_str());
                 }
             }
-            Body::CompactionFinished { .. } => self.compactions += 1,
+            Body::CompactionFinished { ok, .. } if *ok != Some(false) => self.compactions += 1,
             Body::SessionFinished(session) => {
                 // A turn that ended with a request on its way has given it up.
                 self.asking = false;

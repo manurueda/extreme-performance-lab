@@ -33,7 +33,7 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 
 | Name | What it is |
 |---|---|
-| `agents` | Different subagents that were seen. The main one is not counted |
+| `agents` | Different subagents that were seen. The main one is not counted, and neither is whoever writes a summary for Claude Code |
 | `agents_peak` | The most that were alive at once. Unknown if nobody says when they begin and end |
 | `agents_mean` | How many were alive on average, while there was at least one |
 | `agent_first_event_ms_p50` | From launching a subagent to its first event |
@@ -56,7 +56,7 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 | `phase_tools_ms` | A tool runs, that is none of the ones below |
 | `phase_build_ms` | A compiler or a test runs |
 | `phase_mcp_ms`, `phase_hooks_ms` | An MCP server or a hook works |
-| `phase_permission_ms` | Something waits for a permission |
+| `phase_permission_ms` | Something waits for a permission. Without anybody to ask, that is the few milliseconds that Claude Code takes to look at its rules |
 | `phase_backoff_ms` | Claude Code waits before trying again |
 | `phase_compaction_ms` | The conversation is being summarised |
 | `phase_runtime_ms` | Claude Code itself: starting, and what is between one thing and the next |
@@ -67,7 +67,7 @@ Each instant of the critical path belongs to one phase, so these add up to the w
 
 | Name | What it is |
 |---|---|
-| `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took. Those that launch an agent are not in it |
+| `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took, with the wait for its permission. Those that launch an agent are not in it, and those that were denied are |
 | `skills_used` | How many times Claude loaded a skill by itself. Not which one: its name can be private |
 
 ## Sessions of many hours
@@ -90,12 +90,12 @@ Of a session that gets one piece of work after another. Each number is of the wh
 
 | Name | What it is |
 |---|---|
-| `requests`, `requests_failed` | Requests to the model, and those that failed for good |
-| `retries`, `throttled` | Times that a request was tried again, and those that were for a limit (429 or 529) |
+| `requests`, `requests_failed` | Requests to the model, and those that failed for good. An answer that the model refused, or that had no room for its end, is no request that failed. A `400` Claude Code sends again up to three times, with less in it, and tells nobody: that is one here |
+| `retries`, `throttled` | Times that a request was tried again, and those that were for a limit (429 or 529). One that fails for good at the first 429, as with a subscription that is used up, is only in `requests_failed` |
 | `rpm_peak`, `itpm_peak`, `otpm_peak` | Requests with each of their tries, tokens in front of the model that did not come from the cache, and tokens written, in the busiest minute of the run. It is what the limits of a service are about, and it does not say how high those are |
-| `limit_used_ratio` | The most of a limit of the account that was used, as the provider said it. Of the subscription, if that is what there is |
+| `limit_used_ratio` | The most of a limit of the account that was used, as the provider said it. Only of a subscription: what the provider says of the limits of a key, Claude Code tells nobody |
 | `backoff_ms` | All the waiting before trying again |
-| `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took |
+| `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took. One that failed is not counted, and its time is |
 
 ## What a wait is made of
 

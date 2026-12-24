@@ -312,6 +312,7 @@ pub(crate) fn build(all: &mut Gathered) -> Built {
         join::unite(&mut all.things, kind);
     }
     join::attach_failures(&mut all.things);
+    join::forget_echoes(&mut all.things);
 
     let (begin, end) = bounds(all);
     let mut seen: BTreeMap<AgentId, Span> = BTreeMap::new();
@@ -530,6 +531,15 @@ impl Maker<'_> {
             end = work
                 .map(|at| (at, Edge::Estimated("when the tool began to work".into())))
                 .or(tool.and_then(Thing::ends).map(|at| (at, Edge::Open)));
+        }
+        if end.is_none() && kind == Kind::Hook && thing.name().as_deref() == Some("PermissionRequest") {
+            // If one of them decides, Claude Code goes on and never says that they are over.
+            let who = thing.who();
+            let asked = self.all.things.of(Kind::Permission).filter_map(|(_, t)| {
+                let same = who.is_none() || t.who().is_none() || t.who() == who;
+                Some((t.begins()?, t.ends()?)).filter(|(from, to)| same && (*from..=*to).contains(&begin.0))
+            });
+            end = asked.map(|(_, to)| to).min().map(|at| (at, Edge::Estimated("the answer that it gave".into())));
         }
         let end = end.unwrap_or((until.max(begin.0), Edge::Open));
         let phase = match kind {

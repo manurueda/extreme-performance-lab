@@ -548,8 +548,8 @@ impl Reader<'_> {
             Body::CompactionStarted { .. } => {
                 self.begin(Kind::Compaction, channel, &[], Sight { begin: Some(at), ..sight });
             }
-            Body::CompactionFinished { duration_ms, .. } => {
-                let sight = Sight { end: Some(at), lasted: duration_ms.and_then(ns), ..sight };
+            Body::CompactionFinished { duration_ms, ok, .. } => {
+                let sight = Sight { end: Some(at), lasted: duration_ms.and_then(ns), ok: *ok, ..sight };
                 self.end(Kind::Compaction, channel, &[], sight);
             }
             Body::McpConnection { server, status, duration_ms, .. } => {

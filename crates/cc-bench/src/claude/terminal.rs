@@ -61,6 +61,11 @@ pub struct Delivered {
 enum Heard {
     /// The main agent has nothing more to say.
     Stop(Delivered),
+    /// The turn of the main agent ended with an error, and nobody goes on by itself.
+    Fails {
+        /// What Claude Code calls it.
+        error: String,
+    },
     /// Claude Code has the prompt. From here on what is on the screen is not a question for us, whatever it says.
     Begins,
     /// Some agent begins to work.
@@ -76,7 +81,9 @@ enum Heard {
 }
 
 /// The moments of a session that say whether the work is delivered.
-const MOMENTS: [&str; 4] = ["Stop", "SubagentStart", "TeammateIdle", BEGINS];
+const MOMENTS: [&str; 5] = ["Stop", FAILS, "SubagentStart", "TeammateIdle", BEGINS];
+/// It comes in the place of `Stop` when the provider says no for good, the model refuses, or an answer has no room.
+const FAILS: &str = "StopFailure";
 /// The one of them for which nobody has to wait.
 const BEGINS: &str = "UserPromptSubmit";
 
@@ -104,6 +111,12 @@ pub fn delivered(file: &Path) -> Result<()> {
     let who = || input["agent_id"].as_str().or(input["teammate_name"].as_str()).unwrap_or_default().to_owned();
     let heard = match input["hook_event_name"].as_str().unwrap_or_default() {
         BEGINS => Heard::Begins,
+        // An agent that fails is something that the main one is told.
+        FAILS if !who().is_empty() => return Ok(()),
+        FAILS => {
+            let error = input["error"].as_str().unwrap_or("an error").chars().take(100).collect::<String>();
+            Heard::Fails { error: lab_core::private::scrub(&error) }
+        }
         "SubagentStart" => Heard::Works { who: who() },
         "TeammateIdle" => Heard::Rests { who: who() },
         _ => {
@@ -130,6 +143,15 @@ pub fn deliveries(file: &Path) -> Vec<Delivered> {
     stops.collect()
 }
 
+/// With which error the last turn ended, if it was with one.
+pub fn failure(file: &Path) -> Option<String> {
+    let last = heard(file).into_iter().rfind(|one| matches!(one, Heard::Stop(_) | Heard::Fails { .. } | Heard::Begins));
+    match last? {
+        Heard::Fails { error } => Some(error),
+        _ => None,
+    }
+}
+
 /// How many members of a team worked and rested. How many Claude launched is for Claude to decide.
 pub fn members(file: &Path) -> usize {
     let resting = heard(file).into_iter().filter_map(|one| match one {
@@ -150,6 +172,7 @@ fn has_ended(file: &Path) -> Option<Delivered> {
                 last = Some(delivered).filter(|one| one.background == 0 && one.members <= resting.len());
             }
             Heard::Begins => {}
+            Heard::Fails { .. } => last = None,
             // Whoever is not of a team is in the background, and `Stop` counts it.
             Heard::Works { who } => _ = resting.remove(&who),
             Heard::Rests { who } => {
@@ -161,7 +184,7 @@ fn has_ended(file: &Path) -> Option<Delivered> {
     last.filter(|one| one.members == 0 || SystemClock.now().since(one.at) >= TEAM_IS_QUIET)
 }
 
-/// Runs a program in a terminal until it delivers, and says what to end with. What it draws goes to `screen`.
+/// Runs a program in a terminal until it delivers or fails, and says what to end with. What it draws goes to `screen`.
 pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop: &Stop) -> Result<i32> {
     let (program, arguments) = words.split_first().context("there is nothing to run")?;
     let mut command = Command::new(program);
@@ -206,7 +229,8 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
             }
         }
         let has_ended = has_ended(delivered).is_some();
-        if has_ended || stop.asked() {
+        let failed = !has_ended && failure(delivered).is_some();
+        if has_ended || failed || stop.asked() {
             // What it had drawn by then is of the run too. A spinner never ends, so this does.
             let until = Instant::now() + LAST_WORDS;
             while Instant::now() < until && kept < MOST_SCREEN {
@@ -218,8 +242,12 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
                     _ => break,
                 }
             }
-            leave(&mut session, has_ended)?;
-            return Ok(if has_ended { 0 } else { 130 });
+            leave(&mut session, has_ended || failed)?;
+            return Ok(match (has_ended, failed) {
+                (true, _) => 0,
+                (_, true) => 1,
+                _ => 130,
+            });
         }
     }
 }
@@ -309,6 +337,31 @@ mod tests {
         say(&Heard::Works { who: "a1".to_owned() });
         say(&stop(1));
         assert!(has_ended(&file).is_some());
+    }
+
+    #[test]
+    fn a_turn_that_ends_with_an_error_delivers_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let (file, screen) = (folder.path().join("heard"), folder.path().join("screen"));
+        let say = |one: &Heard| jsonl::Writer::open(&file).unwrap().write(one).unwrap();
+        let stop = || Heard::Stop(Delivered { at: SystemClock.now(), background: 0, members: 0 });
+        let fails = || Heard::Fails { error: "rate_limit".to_owned() };
+        assert_eq!(failure(&file), None);
+        say(&stop());
+        say(&fails());
+        assert_eq!((failure(&file).as_deref(), has_ended(&file)), (Some("rate_limit"), None));
+        // Somebody said something more, and that one goes on.
+        say(&Heard::Begins);
+        assert_eq!(failure(&file), None);
+        say(&stop());
+        assert_eq!((failure(&file), has_ended(&file).is_some()), (None, true));
+
+        // It would wait for ever, and nobody waits for it.
+        std::fs::remove_file(&file).unwrap();
+        let line = serde_json::to_string(&fails()).unwrap();
+        let script = format!("echo '{line}' >> '{}'; read order; test \"$order\" = /exit", file.display());
+        let words = ["sh", "-c", &script].map(std::ffi::OsString::from);
+        assert_eq!(drive(&words, &file, &screen, &Stop::default()).unwrap(), 1);
     }
 
     /// Runs a script as if it was Claude Code, and says what it wrote in `typed`, a line for each thing that we typed.

@@ -315,6 +315,12 @@ impl Things {
         }
     }
 
+    /// It was nothing. Only for one without names, that nobody can ask for.
+    pub(crate) fn forget(&mut self, place: usize) {
+        let place = self.now(place);
+        self.list[place] = None;
+    }
+
     /// Forgets the part of an answer that came before a try broke off. Nobody used it.
     pub(crate) fn forget_answer(&mut self, place: usize) {
         let place = self.now(place);

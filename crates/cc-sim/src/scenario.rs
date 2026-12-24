@@ -85,6 +85,8 @@ pub struct Rule {
     pub answer: Vec<Block>,
     /// Why it stops. If it does not say: `tool_use` if there is a tool in the answer, and if not `end_turn`.
     pub stop_reason: Option<String>,
+    /// What the API says besides of why it stops, as it is: with `refusal`, a `type`, a `category` and an `explanation`.
+    pub stop_details: Option<serde_json::Value>,
     /// What goes wrong.
     pub fail: Option<Fail>,
     /// The tokens that it says that it counted.
@@ -169,7 +171,8 @@ pub struct Block {
     pub thinking: Option<u64>,
     /// The use of this tool.
     pub tool: Option<String>,
-    /// With this. Where a text of N tokens is wanted, `{ "$tokens" = N }`.
+    /// With this. Where a text of N tokens is wanted, `{ "$tokens" = N }`. Where something that a tool has just answered
+    /// is wanted, `{ "$find" = "a regular expression" }`: its first group, or all that it finds.
     pub input: Option<serde_json::Value>,
 }
 
@@ -311,6 +314,7 @@ impl Rule {
             if block.input.as_ref().is_some_and(|input| !input.is_object()) {
                 return Err("the input of a tool is a table".into());
             }
+            block.input.as_ref().map_or(Ok(()), good_patterns)?;
             let inside = block.input.as_ref().map_or(0, asked_tokens);
             tokens = [block.tokens.unwrap_or(0), block.thinking.unwrap_or(0), inside]
                 .into_iter()
@@ -332,6 +336,18 @@ fn asked_tokens(input: &serde_json::Value) -> u64 {
         },
         serde_json::Value::Array(all) => all.iter().map(asked_tokens).fold(0, u64::saturating_add),
         _ => 0,
+    }
+}
+
+/// Whether every `$find` in the input of a tool is a regular expression.
+fn good_patterns(input: &serde_json::Value) -> Result<(), String> {
+    match input {
+        serde_json::Value::Object(fields) => match fields.get("$find").and_then(serde_json::Value::as_str) {
+            Some(pattern) => Regex::new(pattern).map(drop).map_err(|problem| format!("$find: {problem}")),
+            None => fields.values().try_for_each(good_patterns),
+        },
+        serde_json::Value::Array(all) => all.iter().try_for_each(good_patterns),
+        _ => Ok(()),
     }
 }
 
@@ -398,6 +414,7 @@ mod tests {
             ("[[rule]]\nname = \"a\"\nanswer = [{ tokens = 3, input = {} }]", "only a tool"),
             ("[[rule]]\nname = \"a\"\nanswer = [{ tokens = 3000000 }]", "at most"),
             ("[[rule]]\nname = \"a\"\nwhen = { text = \"(\" }\nanswer = [{ tokens = 3 }]", "regex"),
+            ("[[rule]]\nname = \"a\"\nanswer = [{ tool = \"A\", input = { b = [{ \"$find\" = \"(\" }] } }]", "$find"),
             ("[[rule]]\nname = \"a\"\nwhen = { nobody = 1 }\nanswer = [{ tokens = 3 }]", "unknown field"),
             ("[[rule]]\nname = \"a\"\nfail = { http = { status = 200 } }", "not an error"),
             ("[[rule]]\nname = \"a\"\nfail = \"refuse\"\nanswer = [{ tokens = 3 }]", "nobody would see"),

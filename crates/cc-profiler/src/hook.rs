@@ -34,7 +34,7 @@ pub const EVENTS: [(&str, bool); 14] = [
 /// What this input of a hook says that happened at this moment. Nothing if it is about something that we do not keep.
 pub fn events(input: &Value, at: Stamp, sealer: Option<&Sealer>) -> Vec<Event> {
     let get = |field: &str| input[field].as_str().filter(|text| !text.is_empty()).map(str::to_owned);
-    let names = Names {
+    let mut names = Names {
         session: get("session_id"),
         agent: get("agent_id"),
         parent: get("parent_agent_id"),
@@ -49,7 +49,16 @@ pub fn events(input: &Value, at: Stamp, sealer: Option<&Sealer>) -> Vec<Event> {
         duration_ms: input["duration_ms"].as_f64(),
         output: Some(seal(sealer, output)),
     };
-    let body = match input["hook_event_name"].as_str().unwrap_or_default() {
+    let event = input["hook_event_name"].as_str().unwrap_or_default();
+    // Claude Code has helpers of its own, such as the one that writes a summary. Nobody launched them and nothing says
+    // that they begin. They have the name of an agent and no type, and what they do is of whoever they work for.
+    if matches!(event, "SubagentStop" | "StopFailure") && agent_type().is_none() {
+        names.agent = None;
+        if event == "SubagentStop" {
+            return Vec::new();
+        }
+    }
+    let body = match event {
         "SessionStart" => Body::SessionStarted(SessionStarted {
             model: name(&input["model"]),
             effort: name(&input["effort"]["level"]),
@@ -82,6 +91,8 @@ pub fn events(input: &Value, at: Stamp, sealer: Option<&Sealer>) -> Vec<Event> {
             tokens_before: None,
             tokens_after: None,
             duration_ms: None,
+            // Nobody calls it if there is no summary.
+            ok: Some(true),
         },
         "Stop" => {
             // The main agent has nothing more to say, but those of the background may go on.
@@ -140,6 +151,24 @@ mod tests {
         let Body::ToolStarted { mcp_server, input, .. } = event.body else { panic!() };
         assert_eq!(mcp_server.as_deref(), Some("files"));
         assert_eq!(input.unwrap(), Sealer::new([1; 32]).seal(r#"{"a":2,"b":1}"#));
+    }
+
+    #[test]
+    fn whoever_writes_a_summary_is_no_agent() {
+        // As the real one says it, when a summary ends well and when it does not.
+        let input = |event: &str| {
+            json!({
+                "hook_event_name": event, "session_id": "s", "agent_id": "a72e", "agent_type": "", "error": "unknown",
+                "stop_hook_active": false,
+            })
+        };
+        assert_eq!(events(&input("SubagentStop"), ManualClock::new().now(), None), []);
+        let failed = one(input("StopFailure"));
+        assert!(matches!(failed.body, Body::RequestFailed(RequestFailed { last: true, .. })));
+        assert_eq!(failed.agent_id, None);
+        let mut of_agent = input("StopFailure");
+        of_agent["agent_type"] = "general-purpose".into();
+        assert_eq!(one(of_agent).agent_id, Some("a72e".into()));
     }
 
     #[test]

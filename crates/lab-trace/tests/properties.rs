@@ -197,6 +197,7 @@ fn anything() -> impl Strategy<Value = Event> {
             tokens_before: None,
             tokens_after: None,
             duration_ms,
+            ok: None,
         }),
         Just(Body::CheckStarted { check: "c".into() }),
         Just(Body::CheckFinished { check: "c".into(), passed: true, exit_code: None }),

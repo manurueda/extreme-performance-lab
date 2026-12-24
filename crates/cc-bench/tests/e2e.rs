@@ -26,10 +26,12 @@ hidden = "hidden"
 
 /// Both arms run once in this mode. Nothing if there is no Claude Code here.
 fn play(mode: &str, more: &str) -> Option<Lab> {
-    play_with(mode, more, include_str!("scenarios/hello.toml"), mode)
+    let (lab, code) = play_with(mode, more, include_str!("scenarios/hello.toml"), mode)?;
+    assert_eq!(code, Some(0));
+    Some(lab)
 }
 
-fn play_with(mode: &str, more: &str, scenario: &str, name: &str) -> Option<Lab> {
+fn play_with(mode: &str, more: &str, scenario: &str, name: &str) -> Option<(Lab, Option<i32>)> {
     let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
         eprintln!("skipped: CC_E2E_CLAUDE does not say where a Claude Code is");
         return None;
@@ -87,8 +89,7 @@ fn play_with(mode: &str, more: &str, scenario: &str, name: &str) -> Option<Lab> 
     for record in lab.records() {
         eprintln!("{}", serde_json::to_string_pretty(&record).unwrap());
     }
-    assert_eq!(code, Some(0));
-    Some(lab)
+    Some((lab, code))
 }
 
 fn is_right(lab: &Lab, mode: &str) {
@@ -171,7 +172,9 @@ fn team() {
         "settings = {{ env = {{ CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS = \"1\" }}, hooks = {{ {} }} }}",
         hooks.join(", ")
     );
-    let Some(lab) = play_with("interactive", &more, include_str!("scenarios/team.toml"), "team") else { return };
+    let team = include_str!("scenarios/team.toml");
+    let Some((lab, code)) = play_with("interactive", &more, team, "team") else { return };
+    assert_eq!(code, Some(0));
     let records = lab.records();
     for record in &records {
         assert_eq!(record.problems, Vec::<String>::new());
@@ -179,6 +182,70 @@ fn team() {
         assert!(record.first_delivery_ms.unwrap() < 60_000.0);
     }
     assert_eq!(of(&records, "right").outcome, Outcome::Accepted);
+}
+
+/// The work is right in both arms, and then the provider does not let Claude Code say so.
+fn work_and_then(end: &str) -> String {
+    format!(
+        r#"
+[[rule]]
+name = "write the file"
+expected = true
+when = {{ agent = "main", turn = 1 }}
+answer = [{{ tool = "Bash", input = {{ command = "echo hello > hello.txt", description = "Write the file" }} }}]
+usage = {{ input = 100, cache_write = 5000 }}
+
+[[rule]]
+name = "and then"
+expected = true
+when = {{ agent = "main" }}
+{end}
+"#
+    )
+}
+
+const FEW_TRIES: &str = "settings = { env = { CLAUDE_CODE_MAX_RETRIES = \"2\" } }";
+
+/// The work was right in both arms, and all the same no run is accepted: the end of each one is a failure that says why.
+fn ends_with(mode: &str, name: &str, end: &str, why: &str) {
+    let name = format!("{name}-{mode}");
+    let Some((lab, code)) = play_with(mode, FEW_TRIES, &work_and_then(end), &name) else { return };
+    assert_eq!(code, Some(0));
+    let records = lab.records();
+    assert_eq!(records.len(), 2);
+    for record in &records {
+        assert_eq!(record.problems, Vec::<String>::new());
+        assert!(record.tvc_ms.is_none(), "{record:?}");
+        let Outcome::Failed { why: said } = &record.outcome else { panic!("{:?}", record.outcome) };
+        assert!(said.contains(why), "{said}");
+    }
+}
+
+macro_rules! ends {
+    ($($name:ident $end:literal $headless:literal $interactive:literal)*) => { $(
+        mod $name {
+            #[test]
+            fn headless() {
+                super::ends_with("headless", stringify!($name), $end, $headless);
+            }
+
+            #[test]
+            fn interactive() {
+                super::ends_with("interactive", stringify!($name), $end, $interactive);
+            }
+        }
+    )* };
+}
+
+// How it ends, and what each mode says of it.
+ends! {
+    a_request_that_is_wrong "fail = { http = { status = 400 } }" "`api_error: unknown (400)`" "`unknown`"
+    a_key_that_opens_nothing "fail = { http = { status = 401 } }"
+        "`api_error: authentication_failed (401)`" "`authentication_failed`"
+    a_provider_with_no_room "fail = { http = { status = 529 } }" "`api_error: server_error (529)`" "`server_error`"
+    a_model_that_refuses "answer = [{ tokens = 12 }]\nstop_reason = \"refusal\"" "`api_error: refusal`" "`invalid_request`"
+    an_answer_without_room "answer = [{ tokens = 50 }]\nstop_reason = \"max_tokens\""
+        "`api_error: max_output_tokens`" "`max_output_tokens`"
 }
 
 fn of<'a>(records: &'a [lab_core::run::RunRecord], arm: &str) -> &'a lab_core::run::RunRecord {

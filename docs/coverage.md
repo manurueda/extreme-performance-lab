@@ -71,8 +71,9 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Two cities | `site` in `lab.toml`, and `varies` | **to measure**: it needs somebody in each one |
 | Writing, sending and reading an answer in pieces | `cc-net probe stream`, `probe upload` | **works**: `every_event_of_a_stream_is_seen_and_gathering_shows`. **Measured on Linux**: [EXP-0033](../results/2026-12-github-linux/EXP-0033.md) |
 | Time to the first event, gaps, and how sure they are | `ttft_ms_*`, `chunk_gap_ms_*` | **works**: `three_sources_of_one_run_are_one_run` |
-| 429, tries and waits | `throttled`, `retries`, `backoff_ms` | **works**: `it_tries_again_after_what_fails`, with the real Claude Code |
-| Requests and tokens in a minute, and how much of a limit is used | `rpm_peak`, `itpm_peak`, `otpm_peak`, `limit_used_ratio` | **works**: `the_busiest_minute_is_what_a_limit_would_see`. The notices of a real account are **unseen** |
+| 429, tries and waits | `throttled`, `retries`, `backoff_ms` | **works**, with the real Claude Code: `it_tries_again_after_what_fails`, and until it gives up, `a_provider_that_says_no` |
+| A run that the provider ends: 400, 401, 529, a refusal, an answer without room | `Failed` in [`cc-bench`](../crates/cc-bench/src/claude/mod.rs), `requests_failed` | **works**, with the real Claude Code, without a terminal and in one: `a_request_that_is_wrong`, `a_key_that_opens_nothing`, `a_provider_with_no_room`, `a_model_that_refuses`, `an_answer_without_room` |
+| Requests and tokens in a minute, and how much of a limit is used | `rpm_peak`, `itpm_peak`, `otpm_peak`, `limit_used_ratio` | **works**: `the_busiest_minute_is_what_a_limit_would_see`. Of a subscription, with the real Claude Code and headers of ours: `limits_of_a_subscription`, `a_subscription_that_is_used_up`. Of a key it is **missing**: the provider says it in each answer, and Claude Code puts it neither in its stream nor in its telemetry (`limits_of_a_key`). The notices of a real account are **unseen** |
 | The queue of the provider apart from the reading of the prompt | `cc-report waiting`, an estimate from many requests | **works** as an estimate: `the_parts_come_back_from_a_queue_that_changes`, `our_own_provider_waits_as_the_line_says`. As a measurement it is **missing**, and it will be: nobody can see it from here. [network.md](network.md#the-queue-guessed-from-many-requests) says what the estimate is worth. **Unseen** with the real provider |
 
 ## Tokens, context and tools
@@ -84,7 +85,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Prefixes that stay the same, and what breaks them | `cc-prompt prefix` | **works**: `a_time_at_the_top_costs_everything_below` |
 | Requests that lost what they had in the cache | `cache_lost` in `lab-trace` | **works**: `a_summary_that_three_saw_is_one_and_explains_the_cache` |
 | Cold and warm context | [B04](../suites/B04.toml) | **to measure** |
-| Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works** with a stand-in: `a_session_with_something_before`. **Unseen** with a real summary |
+| Summaries of a conversation: how often, what they cost and what they lose | `compactions`, `compaction_ms`, `session` with `facts` | **works**, with the real Claude Code: `a_conversation_without_room_is_summarised`, `a_provider_says_that_there_is_no_room`, `somebody_asks_for_a_summary`, `a_summary_that_fails`. What a summary loses, with a stand-in: `a_session_with_something_before`. **Unseen** with a summary that a model wrote |
 | A new session, one that goes on, and one that was summarised | `session` in an experiment, and `conversation` in a long one | **works** with a stand-in: `a_session_with_something_before`, `one_piece_after_another_with_a_cut_in_the_middle`. For `session` a person has to write a conversation to go on from |
 | Index of the code for each revision, and other ways to search | [`cc-index`](../crates/cc-index) | **works**: `no_file_is_left_out_and_no_line_is_missing`, `the_same_questions_to_everybody`. The other ways, **measured on Linux**: [EXP-0029](../results/2026-12-github-linux/EXP-0029.md) |
 | rust-analyzer, checked against the revision | `cc-index compare`, [EXP-0011](../experiments/EXP-0011.toml) | **works** if it is installed: [`real-tools.yml`](../.github/workflows/real-tools.yml) asks the real one. **To measure** in tasks |
@@ -168,7 +169,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | No prompts and no results | [A list](../crates/cc-profiler/src/otlp/allow.rs) of what may stay | **works**: `nothing_private_of_the_real_one_stays` |
 | Timeline by agent, and a critical path that does not add up what overlaps | `cc-report run` | **works**: `the_phases_add_up_and_the_path_has_no_holes` |
 | MCP servers, as a real session tells them | `cc-profiler` | **works**: `two_sessions_share_a_server_and_the_profiler_sees_it` |
-| Permissions and nested agents, as a real session tells them | `cc-profiler` | **unseen**: only from recordings that we made |
+| Permissions and nested agents, as a real session tells them | `cc-profiler` | **works**, with the real Claude Code: `nobody_allows_it`, `a_hook_allows_it_after_a_while`, `a_tool_of_mcp_says_yes_and_no_after_a_while`, `an_agent_inside_of_an_agent`, `an_agent_that_fails_and_one_that_is_stopped`. A person who answers in a terminal, and the denials of `auto` mode, are **unseen** |
 | What measuring costs | `cc-profiler probe overhead`, [EXP-0020](../experiments/EXP-0020.toml) | **works** as a probe: `what_measuring_costs_is_a_measure`. **Measured on Linux** with our provider: [EXP-P11](../results/2026-12-github-linux/EXP-P11.md). **To measure** with the real one |
 | Latency of tools, p50, p95 and p99 | `tool_ms_*` | **works**: `how_long_tools_take_does_not_count_agents` |
 | Collector, Jaeger, Prometheus and Grafana | [`deploy/`](../deploy) | **works**: [`check.py`](../deploy/check.py) asks every panel, on GitHub |
@@ -236,4 +237,4 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 All of these are ready, and only somebody with the right thing in front can say that they are right:
 
 - **On a Mac:** terminals, priorities, power modes, Spotlight, clones of APFS, Metal, the Neural Engine, the profile of an organisation, and what is left when a program is ended with `SIGKILL`.
-- **With the real provider:** any run at all. Every test with the real Claude Code uses [our own provider](../crates/cc-sim), so real summaries, notices of limits, reasoning, and what a run costs have only been seen in recordings or in a script.
+- **With the real provider:** any run at all. Every test with the real Claude Code uses [our own provider](../crates/cc-sim), so what a model writes in a summary, the limits of a real account, reasoning, and what a run costs have only been seen in recordings or in a script. That Claude Code acts on them, and what it says then, [is seen](../crates/cc-profiler/tests/seen.rs) with the real program.

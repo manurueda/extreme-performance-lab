@@ -5,6 +5,7 @@ use crate::request::{Asked, estimate};
 use crate::scenario::{Block, Defaults, Fail, Rule};
 use bytes::Bytes;
 use lab_core::event::{ChunkOf, Usage};
+use regex::Regex;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -87,7 +88,7 @@ impl Plan {
     /// What this rule answers to this. The same numbers in `random` give the same answer.
     pub fn new(rule: &Rule, defaults: &Defaults, asked: &Asked, mut random: Random) -> Self {
         let blocks: Vec<Ready> =
-            rule.answer.iter().map(|block| ready(block, defaults.piece_tokens as usize, &mut random)).collect();
+            rule.answer.iter().map(|block| ready(block, asked, defaults.piece_tokens as usize, &mut random)).collect();
         let written: u64 = blocks.iter().flat_map(|block| &block.pieces).map(|(_, tokens)| tokens).sum();
         let usage = Usage {
             input: rule.usage.input.unwrap_or(asked.tokens),
@@ -162,7 +163,10 @@ impl Plan {
         }
         match &end {
             End::Whole => {
-                let delta = json!({ "stop_reason": stop_reason, "stop_sequence": null });
+                let mut delta = json!({ "stop_reason": stop_reason, "stop_sequence": null });
+                if let Some(details) = &rule.stop_details {
+                    delta["stop_details"] = details.clone();
+                }
                 let usage = counted(&usage, usage.output);
                 let data = json!({ "type": "message_delta", "delta": delta, "usage": usage });
                 steps.push(Step { at: pace.now(), bytes: event("message_delta", &data), piece: None });
@@ -180,6 +184,9 @@ impl Plan {
         }
         message["content"] = blocks.iter().map(|block| block.whole.clone()).collect();
         message["stop_reason"] = json!(stop_reason);
+        if let Some(details) = &rule.stop_details {
+            message["stop_details"] = details.clone();
+        }
         message["usage"] = counted(&usage, usage.output);
         Self { steps, message, first, last: pace.now(), usage, stop_reason, end }
     }
@@ -211,7 +218,7 @@ fn counted(usage: &Usage, output: u64) -> Value {
     })
 }
 
-fn ready(block: &Block, piece: usize, random: &mut Random) -> Ready {
+fn ready(block: &Block, asked: &Asked, piece: usize, random: &mut Random) -> Ready {
     if let Some(tokens) = block.thinking {
         let pieces = babble(tokens, piece, random);
         let signature = random.name("signature");
@@ -224,7 +231,7 @@ fn ready(block: &Block, piece: usize, random: &mut Random) -> Ready {
     }
     if let Some(tool) = &block.tool {
         let id = random.name("toolu");
-        let input = write_out(block.input.clone().unwrap_or_else(|| json!({})), random);
+        let input = write_out(block.input.clone().unwrap_or_else(|| json!({})), asked, random);
         return Ready {
             of: ChunkOf::ToolInput,
             start: json!({ "type": "tool_use", "id": id, "name": tool, "input": {} }),
@@ -281,14 +288,29 @@ fn cut(text: &str, piece: usize) -> Pieces {
     pieces
 }
 
-/// Puts words where the input of a tool says `$tokens`.
-fn write_out(input: Value, random: &mut Random) -> Value {
+/// The first thing like this in what the tools have just answered, or in what somebody has just said. Nothing is an
+/// empty text, and whoever uses the tool with that hears that it is wrong.
+fn find(pattern: &str, asked: &Asked) -> String {
+    // `Rule::check` has seen that it is a good one.
+    let Ok(pattern) = Regex::new(pattern) else { return String::new() };
+    let mut said = asked.results.iter().map(|result| &result.text).chain([&asked.text]);
+    let found = said.find_map(|text| pattern.captures(text));
+    found.and_then(|all| all.get(1).or(all.get(0)).map(|one| one.as_str().to_owned())).unwrap_or_default()
+}
+
+/// Puts words where the input of a tool says `$tokens`, and what was found where it says `$find`.
+fn write_out(input: Value, asked: &Asked, random: &mut Random) -> Value {
     match input {
+        Value::Object(fields) if fields.get("$find").is_some_and(Value::is_string) => {
+            Value::String(find(fields["$find"].as_str().unwrap_or_default(), asked))
+        }
         Value::Object(fields) => match fields.get("$tokens").and_then(Value::as_u64) {
             Some(tokens) => Value::String(joined(&babble(tokens, 64, random))),
-            None => Value::Object(fields.into_iter().map(|(name, value)| (name, write_out(value, random))).collect()),
+            None => {
+                Value::Object(fields.into_iter().map(|(name, value)| (name, write_out(value, asked, random))).collect())
+            }
         },
-        Value::Array(all) => all.into_iter().map(|one| write_out(one, random)).collect(),
+        Value::Array(all) => all.into_iter().map(|one| write_out(one, asked, random)).collect(),
         other => other,
     }
 }
@@ -359,6 +381,28 @@ mod tests {
         assert_eq!(plan.stop_reason, "tool_use");
         assert_eq!(plan.message["content"][3]["input"]["content"].as_str().unwrap().split_whitespace().count(), 70);
         assert_eq!(plan.usage.input, 11);
+    }
+
+    #[test]
+    fn what_a_tool_answered_can_be_used_again() {
+        let rule = r#"answer = [{ tool = "TaskStop", input = { task_id = { "$find" = "agentId: (\\w+)" }, a = { "$find" = "no" } } }]"#;
+        let scenario = Scenario::parse(&format!("[[rule]]\nname = \"a\"\n{rule}"), &Default::default()).unwrap();
+        let result = |text: &str| crate::request::ToolResult { tool: None, text: text.into(), failed: false };
+        let asked = Asked { results: vec![result("nothing"), result("agentId: a17f. Go on.")], ..Default::default() };
+        let plan = Plan::new(&scenario.rules[0], &scenario.defaults, &asked, Random::of(&[1]));
+        assert_eq!(plan.message["content"][0]["input"], json!({ "task_id": "a17f", "a": "no" }));
+    }
+
+    #[test]
+    fn a_refusal_brings_its_details_at_the_end() {
+        let plan = plan(
+            r#"answer = [{ tokens = 3 }]
+            stop_reason = "refusal"
+            stop_details = { type = "refusal", category = "cyber", explanation = "No." }"#,
+        );
+        let last = std::str::from_utf8(&plan.steps[plan.steps.len() - 2].bytes).unwrap();
+        assert!(last.contains(r#""category":"cyber""#), "{last}");
+        assert_eq!(plan.message["stop_details"]["type"], "refusal");
     }
 
     #[test]
