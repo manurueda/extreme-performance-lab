@@ -1,10 +1,10 @@
-# Cost: 60 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
+# Cost: 120 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
 # tasks in EXP-0001.
-# Synthetic: nothing. These are whole tasks with the real service.
+# Synthetic: the profiles, which we wrote for this. The tasks and the service are real.
 id = "EXP-0010"
 title = "A profile for exploring, against the ones that Claude Code brings"
 line = "tools"
-hypothesis = "A subagent that only reads, with short instructions, begins with less in front of it and answers with less text. Claude still decides whether to use it."
+hypothesis = "A subagent that only reads, with short instructions, begins with less in front of it and answers with less text. Claude still decides whether to use it, and it decides by the description: one that says when to use it should change how often. What the profile already knows of the repository when it begins should save it its first searches."
 impact = "medium"
 owner = "manurueda"
 risks = ["Claude delegates more than it needs, because there is somebody to delegate to"]
@@ -34,6 +34,9 @@ secondary = [
   "duplicate_tools",
 ]
 
+[decision]
+min_improvement = 0.05
+
 [schedule]
 blocks = 10
 
@@ -44,3 +47,13 @@ role = "baseline"
 [[arm]]
 name = "one more"
 claude = { files = { ".claude/agents/explorer.md" = "files/explorer.md" } }
+
+# The same profile. Only its description is another one.
+[[arm]]
+name = "one more, that says when"
+claude = { files = { ".claude/agents/explorer.md" = "files/explorer-when.md" } }
+
+# The same profile and the same description. Only what it knows when it begins is more.
+[[arm]]
+name = "one more, that knows the place"
+claude = { files = { ".claude/agents/explorer.md" = "files/explorer-context.md" } }

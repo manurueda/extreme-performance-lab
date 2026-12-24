@@ -1,6 +1,7 @@
 //! The plugins that are installed, whether they are on, and what each one brings.
 
 use crate::clean;
+use crate::needs::{self, Around, Need};
 use crate::places::{Origin, Places, Reader};
 use crate::settings::Settings;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,9 @@ pub struct Plugin {
     pub folder: Option<String>,
     /// How many of each thing it has: skills, commands, agents, hooks, MCP servers, …
     pub brings: BTreeMap<String, usize>,
+    /// What it needs: what its hooks and its servers start, and the plugins that its manifest names.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<Need>,
     /// What else there is to say about it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -73,6 +77,7 @@ pub(crate) fn read(reader: &mut Reader<'_>, settings: &Settings) -> (Vec<Plugin>
             scope: None,
             folder: None,
             brings: BTreeMap::new(),
+            needs: Vec::new(),
             notes: Vec::new(),
         };
         let Some(home) = installed.get(id) else {
@@ -223,7 +228,19 @@ fn brings(reader: &mut Reader<'_>, root: &Path, name: String, manifest: &Value, 
             _ => None,
         })
         .collect();
-    let languages = documents("lspServers", ".lsp.json", plugin);
+    let languages: Vec<Value> = documents("lspServers", ".lsp.json", plugin)
+        .into_iter()
+        .map(|(_, value)| inside(value, "lspServers"))
+        .collect();
+
+    let around = Around { places: reader.places, plugin: Some(root), skill: None, bins: &[] };
+    plugin.needs = needs::of_plugin(
+        manifest,
+        hooks.iter().map(|(_, value)| value),
+        servers.iter().map(|(_, all)| all),
+        languages.iter().filter_map(Value::as_object),
+        &around,
+    );
 
     let mut count = |what: &str, many: usize| {
         if many > 0 {
@@ -236,7 +253,7 @@ fn brings(reader: &mut Reader<'_>, root: &Path, name: String, manifest: &Value, 
     count("output styles", styles.len());
     count("hooks", hooks.iter().map(|(_, value)| crate::hooks::count(value)).sum());
     count("MCP servers", servers.iter().map(|(_, all)| all.len()).sum());
-    count("LSP servers", languages.iter().filter_map(|(_, value)| value.as_object()).map(Map::len).sum());
+    count("LSP servers", languages.iter().filter_map(Value::as_object).map(Map::len).sum());
     count("programs", reader.list(&root.join("bin")).len());
     Active { name, root: root.to_owned(), skills, commands, agents, styles, hooks, servers }
 }

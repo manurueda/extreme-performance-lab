@@ -31,6 +31,13 @@ fn three_agents_at_once() {
     assert_eq!((seen.broken, &seen.unknown), (0, &BTreeMap::new()));
     assert_eq!((seen.version.as_deref(), seen.model.as_deref()), (Some("2.1.358"), Some("claude-opus-5-6")));
     assert!(seen.pieces && !seen.fast);
+    let first = events.iter().find_map(|event| match &event.body {
+        Body::SessionStarted(session) => Some(session),
+        _ => None,
+    });
+    let first = first.unwrap();
+    assert_eq!(first.tools, Some(first.tool_names.len() as u64));
+    assert!(["Bash", "Read", "Write"].iter().all(|tool| first.tool_names.iter().any(|name| name == tool)));
     // One for the prompt, and one for each agent that ended meanwhile.
     assert_eq!(seen.turns.iter().map(|turn| turn.notification).collect::<Vec<_>>(), [false, true, true, true]);
 
@@ -187,6 +194,21 @@ fn nothing_private_is_in_the_events() {
             assert!(!written.contains(private), "{private}");
         }
     }
+}
+
+#[test]
+fn the_names_of_the_tools_are_bounded() {
+    let mut tools: Vec<_> = (0..600).map(|at| format!("mcp__many__t{at}")).collect();
+    tools.splice(0..0, ["Read".to_owned(), "x".repeat(129), String::new()]);
+    let line =
+        serde_json::json!({"type": "system", "subtype": "init", "claude_code_version": "2.1.358", "tools": tools});
+    let (events, _) = read(&line.to_string());
+    let Some(Body::SessionStarted(session)) = events.first().map(|event| &event.body) else { panic!("{events:?}") };
+    assert_eq!((session.tools, session.tool_names.len()), (Some(603), 512));
+    assert_eq!(session.tool_names[..2], ["Read", "mcp__many__t0"]);
+    // One that was written before there were names is still read, and says none.
+    let old: Body = serde_json::from_str(r#"{"kind": "session_started", "tools": 3}"#).unwrap();
+    assert!(matches!(old, Body::SessionStarted(session) if session.tools == Some(3) && session.tool_names.is_empty()));
 }
 
 #[test]

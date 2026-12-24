@@ -366,7 +366,7 @@ fn work_can_go_back_if_the_experiment_says_so() {
 
 #[test]
 fn a_session_with_something_before() {
-    let session = ", session = { before = [\"rules.md\", \"rules.md\"], then = \"compact\", facts = 3 }";
+    let session = ", session = { before = [\"rules.md\", \"rules.md\"], then = \"compact\", facts = 3, changed = 1 }";
     let lab = lab(&["good", "wrong"], &workload(session, "", 1));
     assert_eq!(lab.bench(&PAY).0, Some(0));
     let records = lab.records();
@@ -375,8 +375,12 @@ fn a_session_with_something_before() {
     let prompts = saw(&lab, "prompt.");
     assert_eq!(prompts.matches("/compact").count(), 2);
     assert_eq!(prompts.matches("Fact 2: the code of").count(), 2, "{prompts}");
-    // The stand-in looks for them in what it was told.
-    assert_eq!(good.metrics["facts_right_ratio"].measured(), Some(&1.0));
+    assert_eq!(prompts.matches(" has changed: the code of").count(), 2, "{prompts}");
+    // The stand-in looks for them in what it was told, and does not hear that one changed.
+    assert_eq!(good.metrics["facts_right_ratio"].measured(), Some(&(2.0 / 3.0)));
+    assert_eq!(good.metrics["facts_stale_ratio"].measured(), Some(&1.0));
+    let others = ["facts_wrong_ratio", "facts_missing_ratio"].map(|name| good.metrics[name].measured().copied());
+    assert_eq!(others, [Some(0.0); 2]);
     assert_eq!(good.metrics["before_cost_usd"].measured(), Some(&0.25));
     // What the session wrote before the task does not make the task fast.
     assert_eq!(good.metrics["tps_task"].value(), None);

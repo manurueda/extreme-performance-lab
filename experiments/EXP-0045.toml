@@ -1,0 +1,64 @@
+# Cost: 20 runs of Claude Code, each as long as its task allows, four short turns before each one and one question after
+# it. The money of the tasks is these runs times `cost_usd` of EP-01 in EXP-0001.
+# Synthetic: the conversation of EXP-0044, and 20 facts that nobody could guess, planted in its first turn. The last turn
+# says that 8 of them are now others. The answers, the task and the service are real.
+# It is not in EXP-0044 because the facts take room in the conversation and in its summary, and would change what that one
+# measures. It is not in EXP-0006 because there Claude Code decides when to summarise, and here it is after the change.
+id = "EXP-0045"
+title = "What a stale conversation gives back: the value of now, or the one of before"
+line = "tokens"
+hypothesis = "With the whole conversation in front of it, Claude sees that something changed later. A summary can keep the first value and lose the change, and then the old one comes back as if it were true."
+impact = "medium"
+owner = "manurueda"
+risks = ["Codes that mean nothing are harder to keep than what matters for the work, so real facts can do better"]
+rollback = "Nothing to undo: it only says how far a summary can be believed."
+
+[workload]
+kind = "claude"
+tasks = ["EP-01"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+# `facts_stale_ratio` can be zero, and nothing can be compared with a zero as a ratio: so the right ones decide.
+[metrics]
+primary = "facts_right_ratio"
+more_is_better = true
+secondary = [
+  "facts_stale_ratio",
+  "facts_wrong_ratio",
+  "facts_missing_ratio",
+  "success_rate",
+  "tvc_ms",
+  "cost_per_accepted_usd",
+  "compactions",
+]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "the whole conversation"
+role = "baseline"
+
+[arm.claude.session]
+before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversation-3.md", "files/conversation-4.md"]
+then = "resume"
+facts = 20
+changed = 8
+
+[[arm]]
+name = "summarised"
+
+[arm.claude.session]
+before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversation-3.md", "files/conversation-4.md"]
+then = "compact"
+facts = 20
+changed = 8

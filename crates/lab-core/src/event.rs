@@ -397,6 +397,10 @@ pub struct SessionStarted {
     pub start: Option<String>,
     /// How many tools it has.
     pub tools: Option<u64>,
+    /// Their names, if the source says them: not more than some hundreds, and none that is very long. One of MCP has its
+    /// server in it, `mcp__server__tool`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tool_names: Vec<String>,
     /// How many MCP servers it has.
     pub mcp_servers: Option<u64>,
     /// How many skills it has.

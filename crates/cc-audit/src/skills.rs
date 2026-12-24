@@ -4,6 +4,7 @@
 use crate::clean;
 use crate::heading::Heading;
 use crate::memory::{Text, When};
+use crate::needs::{self, Around, Need};
 use crate::places::{Origin, Reader};
 use crate::plugins::{Active, skills_in};
 use crate::settings::Settings;
@@ -42,6 +43,9 @@ pub struct Skill {
     /// How many times it was used, as `~/.claude.json` counts it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<u64>,
+    /// What it needs, as far as its heading says it for a program to read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<Need>,
     /// What else there is to say about it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -125,6 +129,7 @@ pub(crate) fn read(
         files.extend(plugin.commands.iter().map(|path| (from.clone(), path.clone(), true, None)));
     }
 
+    let bins: Vec<PathBuf> = plugins.iter().map(|plugin| plugin.root.join("bin")).collect();
     let only_plugins = crate::hooks::only_plugins(settings, "skills");
     let longest = settings.value(&["skillListingMaxDescChars"]).and_then(|value| value.as_u64()).unwrap_or(LISTED);
     let (mut all, mut texts, mut hooked): (Vec<Skill>, _, _) = (Vec::new(), Vec::new(), Vec::new());
@@ -184,6 +189,8 @@ pub(crate) fn read(
                 hooks: hooks.clone(),
             });
         }
+        let plugin = plugins.iter().find(|plugin| from == Origin::Plugin(plugin.name.clone()));
+        let around = Around { places, plugin: plugin.map(|one| one.root.as_path()), skill: path.parent(), bins: &bins };
         let used = usage.and_then(|usage| usage.get(&name)?.get("usageCount")?.as_u64());
         all.push(Skill {
             name: clean::text(&name),
@@ -197,6 +204,7 @@ pub(crate) fn read(
             forks: heading.text("context").as_deref() == Some("fork"),
             hidden_by,
             used,
+            needs: needs::of_skill(&heading, &around),
             notes,
         });
         let when = When::Needed("somebody uses it".to_owned());

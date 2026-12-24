@@ -30,12 +30,14 @@ mod markdown;
 pub mod mcp;
 pub mod memory;
 pub mod model;
+pub mod needs;
 pub mod permissions;
 pub mod places;
 pub mod plugins;
 pub mod settings;
 pub mod show;
 pub mod skills;
+pub mod tools;
 
 pub use inventory::{Audit, Inventory, audit};
 pub use places::Places;

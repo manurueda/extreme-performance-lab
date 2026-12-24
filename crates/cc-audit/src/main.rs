@@ -3,7 +3,7 @@
 use anyhow::{Context as _, bail};
 use cc_audit::backlog::{self, Wanted};
 use cc_audit::context::Context;
-use cc_audit::{Audit, Places, clean, cost, diff, export, instructions, machine, show};
+use cc_audit::{Audit, Places, clean, cost, diff, export, instructions, machine, show, tools};
 use clap::{Args, Parser, Subcommand};
 use lab_core::lab::Lab;
 use lab_core::private::Sealer;
@@ -129,7 +129,13 @@ fn main() -> ExitCode {
 fn run(cli: &Cli) -> anyhow::Result<bool> {
     match &cli.command {
         Command::Claude => {
-            let audit = look(cli, None)?;
+            let mut audit = look(cli, None)?;
+            // Without a lab there are no records, and the rest is an answer all the same.
+            match Lab::find(cli.lab.as_deref()) {
+                Ok(lab) => audit.inventory.native_tools = tools::last_seen(&lab.runs()),
+                Err(problem) if cli.lab.is_some() => return Err(problem.into()),
+                Err(_) => {}
+            }
             answer(cli, &audit.inventory, || show::text(&show::inventory(&audit.inventory)))?;
         }
         Command::Context => {
@@ -174,6 +180,7 @@ fn run(cli: &Cli) -> anyhow::Result<bool> {
             let lab = lab(cli)?;
             let mut audit = look(cli, Some(&lab.sealer()?))?;
             audit.inventory.machine = Some(machine::take(&lab)?);
+            audit.inventory.native_tools = tools::last_seen(&lab.runs());
             let stamp = audit.inventory.made.strftime("%Y%m%dT%H%M%SZ").to_string();
             let folder = folder.clone().unwrap_or_else(|| lab.private().join("inventories").join(stamp));
             let made = export::write(&folder, &audit.inventory)?;

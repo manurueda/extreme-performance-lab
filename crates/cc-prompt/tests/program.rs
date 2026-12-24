@@ -64,6 +64,16 @@ fn ablation_first_shows_and_then_writes() {
 }
 
 #[test]
+fn a_part_goes_to_a_rule_only_with_its_files() {
+    let home = home(&[("CLAUDE.md", "# Rules\n\n- Be brief.\n- Test each reader.\n")]);
+    let words = ["ablate", "CLAUDE.md", "--do", "to-rule", "--only", "u3"];
+    assert_eq!(run(home.path(), &words).0, 2);
+    let (code, text, problem) = run(home.path(), &[&words[..], &["--paths", "src/**", "--paths", "tests/**"]].concat());
+    assert!(code == 0 && text.contains("u3 as a rule"), "{text}{problem}");
+    assert_eq!(run(home.path(), &["ablate", "CLAUDE.md", "--paths", "src/**"]).0, 2);
+}
+
+#[test]
 fn the_answer_no_is_a_one_and_a_mistake_is_a_two() {
     let home = home(&[
         ("a.txt", "at 10:15\nthe rest\n"),
@@ -153,6 +163,30 @@ fn facts_go_in_and_are_counted() {
         (0, &1.0.into(), &0.0.into())
     );
     assert_eq!(scores[1]["forgotten"], serde_json::json!([1, 2, 3, 4, 5]));
+
+    // Two of them change later, and whoever only has the first text gives the old ones.
+    let change = [
+        "recall",
+        "change",
+        "nothing.txt",
+        "--facts",
+        "2",
+        "--key",
+        "key.toml",
+        "--out",
+        "later.md",
+        "--new-key",
+        "now.toml",
+    ];
+    let (code, question, problem) = run(home.path(), &change);
+    assert!(code == 0 && question.contains("changed later"), "{problem}");
+    assert_eq!(run(home.path(), &change).0, 2);
+    let (_, text, _) = run(home.path(), &["recall", "score", "--key", "now.toml", "full.md", "later.md", "--json"]);
+    let scores = json(&text);
+    let many = |at: usize, which: &str| scores[at]["score"][which].as_array().unwrap().len();
+    assert_eq!((many(0, "right_ones"), many(0, "old_ones"), many(0, "wrong_ones")), (3, 2, 0));
+    assert_eq!((many(1, "right_ones"), many(1, "old_ones"), many(1, "lost_ones")), (2, 0, 3));
+    assert!(run(home.path(), &["recall", "score", "--key", "now.toml", "full.md"]).1.contains("as it was before"));
 }
 
 #[test]

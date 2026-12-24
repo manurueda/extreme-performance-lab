@@ -120,7 +120,19 @@ fn no_secret_gets_out_of_any_surface() {
     write(app.join("CLAUDE.md"), &words);
     write(
         home.join(".claude/skills/s/SKILL.md"),
-        &format!("---\ndescription: use {}\n---\n{}\n", plain(85), plain(86)),
+        &format!(
+            "---\ndescription: use {}\nallowed-tools: Bash(API_KEY={} run --token {}) Bash(./{}/x) mcp__{}__y\nhooks: {}\n---\n{}\n",
+            plain(85),
+            plain(111),
+            plain(112),
+            token(113),
+            token(114),
+            json!({"Stop": [{"hooks": [
+                {"type": "command", "command": format!("API_KEY={} send --password '{}'", plain(115), plain(116))},
+                {"type": "mcp_tool", "server": token(117), "tool": "x"},
+            ]}]}),
+            plain(86)
+        ),
     );
     let agent = format!(
         "---\nname: a\ndescription: {}\nmodel: {}\nskills: [{}]\n---\n{}\n",
@@ -132,7 +144,10 @@ fn no_secret_gets_out_of_any_surface() {
     write(home.join(".claude/agents/a.md"), &agent);
     write(
         plugin.join(".claude-plugin/plugin.json"),
-        &json!({"name": "kit", "version": token(91), "mcpServers": server(101)}).to_string(),
+        &json!({"name": "kit", "version": token(91), "dependencies": [
+            token(118), {"name": "x", "marketplace": token(119), "version": token(120)},
+        ], "mcpServers": server(101)})
+        .to_string(),
     );
     let record = json!({"plugins": {"kit@m": [{"installPath": plugin, "scope": "user"}]}});
     write(home.join(".claude/plugins/installed_plugins.json"), &record.to_string());
@@ -194,6 +209,7 @@ fn no_secret_gets_out_of_any_surface() {
         "--access-token <set>",
         "https://mcp.example.com/…",
         "header X-Any",
+        "What skills and plugins need",
     ] {
         assert!(whole.contains(part), "{part} is missing in {whole}");
     }

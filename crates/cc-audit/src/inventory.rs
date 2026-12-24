@@ -11,7 +11,8 @@ use crate::places::{FileSeen, Origin, Places, Problem, Reader};
 use crate::plugins::{self, Plugin};
 use crate::settings::{Setting, Settings, Source};
 use crate::skills::{self, Skill};
-use crate::{clean, known};
+use crate::tools::{self, NativeTools};
+use crate::{clean, known, needs};
 use jiff::Timestamp;
 use lab_core::Observed;
 use lab_core::private::Sealer;
@@ -58,6 +59,9 @@ pub struct Inventory {
     pub plugins: Vec<Plugin>,
     /// MCP servers.
     pub servers: Vec<Server>,
+    /// The tools that Claude Code itself has, from the last record of a lab that says them.
+    #[serde(default = "tools::nobody_looked")]
+    pub native_tools: Observed<NativeTools>,
     /// Styles of the answers.
     pub styles: Vec<Style>,
     /// What is not as it should.
@@ -87,16 +91,17 @@ pub fn audit(places: &Places, sealer: Option<&Sealer>) -> anyhow::Result<Audit> 
     let global = reader.json(&places.global).ok().flatten();
     let project = global.as_ref().and_then(|global| project(global, places)).cloned();
 
-    let (plugins, active) = plugins::read(&mut reader, &settings);
+    let (mut plugins, active) = plugins::read(&mut reader, &settings);
     let (instructions, mut texts) = memory::read(&mut reader, &settings, project.as_ref());
     let usage = global.as_ref().and_then(|global| global.get("skillUsage"));
-    let (skills, words, mut headings) = skills::read(&mut reader, &settings, &active, usage);
+    let (mut skills, words, mut headings) = skills::read(&mut reader, &settings, &active, usage);
     texts.extend(words);
     let (agents, words, more) = agents::read(&mut reader, &settings, &active);
     texts.extend(words);
     headings.extend(more);
     let hooks = hooks::read(&mut reader, &settings, &active, headings);
     let servers = mcp::read(&mut reader, &settings, &active, global.as_ref(), project.as_ref());
+    needs::settle(&mut skills, &mut plugins, &servers);
     let styles = agents::styles(&mut reader, &settings, &active);
 
     let mut shown = settings.shown();
@@ -119,6 +124,7 @@ pub fn audit(places: &Places, sealer: Option<&Sealer>) -> anyhow::Result<Audit> 
         hooks,
         plugins,
         servers,
+        native_tools: tools::nobody_looked(),
         styles,
         problems: reader.problems.iter().cloned().collect(),
         files: reader.seen.values().cloned().collect(),

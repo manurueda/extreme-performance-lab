@@ -305,6 +305,10 @@ pub struct Session {
     /// for them, and `facts_right_ratio` is how many came back.
     #[serde(default)]
     pub facts: u32,
+    /// How many of those facts change in the last of the turns. What is right is how they are then, and
+    /// `facts_stale_ratio` says for how many of them the old value came back.
+    #[serde(default)]
+    pub changed: u32,
 }
 
 /// How a task comes after what was said before.
@@ -659,6 +663,14 @@ impl Claude {
         if self.session.as_ref().is_some_and(|session| session.before.is_empty()) {
             problems.push(format!("`{whose}` has a session where nothing is said before the task"));
         }
+        if let Some(session) = self.session.as_ref().filter(|session| session.changed > 0) {
+            if session.changed > session.facts {
+                problems.push(format!("`{whose}` has {} facts, and {} change", session.facts, session.changed));
+            }
+            if session.before.len() < 2 {
+                problems.push(format!("`{whose}` has facts that change later, and nothing is said later"));
+            }
+        }
         // `opus` is whatever is the latest one that day.
         if let Some(model) = self.model.as_ref().filter(|model| !model.contains('-')) {
             problems
@@ -868,12 +880,21 @@ mod tests {
     fn a_session_says_what_came_before() {
         let text = "session = { before = [\"facts.md\"], then = \"compact\", facts = 20 }";
         let claude: Claude = toml::from_str(text).unwrap();
-        let session = Session { before: vec!["facts.md".into()], then: Then::Compact, facts: 20 };
+        let session = Session { before: vec!["facts.md".into()], then: Then::Compact, facts: 20, changed: 0 };
         assert_eq!(claude.session, Some(session.clone()));
         assert_eq!(claude.with(&Claude::default()).session, Some(session));
         let mut problems = Vec::new();
         toml::from_str::<Claude>("session = { before = [], then = \"resume\" }").unwrap().problems("a", &mut problems);
         assert_eq!(problems.len(), 1);
+        for (text, wrong) in [
+            ("before = [\"a\", \"b\"], then = \"resume\", facts = 9, changed = 9", 0),
+            ("before = [\"a\", \"b\"], then = \"resume\", facts = 3, changed = 4", 1),
+            ("before = [\"a\"], then = \"resume\", facts = 3, changed = 1", 1),
+        ] {
+            let mut problems = Vec::new();
+            toml::from_str::<Claude>(&format!("session = {{ {text} }}")).unwrap().problems("a", &mut problems);
+            assert_eq!(problems.len(), wrong, "{problems:?}");
+        }
     }
 
     #[test]

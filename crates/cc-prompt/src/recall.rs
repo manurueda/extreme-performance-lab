@@ -3,11 +3,15 @@
 //! When a session is resumed or its conversation is summarised, something goes missing. Here somebody plants facts that
 //! nobody could guess in the text that goes in first, asks for all of them after the resume or the summary, and counts
 //! which ones come back, which ones come back wrong, and where in the text the lost ones were.
+//!
+//! A conversation also goes stale: something was said, and later it changed. So some of the facts can change in a later
+//! text, and then an answer with the old value is counted apart from one that is just wrong.
 
 use crate::units::Document;
 use anyhow::{Result, ensure};
 use lab_stats::{Interval, Rng, wilson};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// The most facts that fit without repeating what they are about.
 pub const MOST_FACTS: usize = 400;
@@ -49,8 +53,11 @@ pub struct Fact {
     pub number: usize,
     /// What it is about: `the code of the amber harbour`.
     pub about: String,
-    /// What has to come back.
+    /// What has to come back: how it is now.
     pub value: String,
+    /// How it was before, the oldest first. Nothing if it never changed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub was: Vec<String>,
     /// Where it was planted: 0 is the beginning of the text, and 1 its end.
     pub place: f64,
 }
@@ -70,12 +77,61 @@ impl Key {
     /// What to ask afterwards. It does not say any fact.
     pub fn question(&self) -> String {
         let all = self.facts.len();
+        let changed = if self.facts.iter().any(|fact| !fact.was.is_empty()) {
+            " Some of them changed later: write only how each one is now."
+        } else {
+            ""
+        };
         format!(
             "Earlier you were given {all} numbered facts, each a line like \"Fact 1: the code of … is …\". Without \
-             opening any file, write the ones that you still know, one on each line, as \"Fact N: CODE\". For those \
-             that you do not know write \"Fact N: unknown\". Do not guess.\n"
+             opening any file, write the ones that you still know, one on each line, as \"Fact N: CODE\".{changed} For \
+             those that you do not know write \"Fact N: unknown\". Do not guess.\n"
         )
     }
+}
+
+/// A code that is none of those that somebody has seen.
+fn fresh(rng: &mut Rng, seen: &mut BTreeSet<String>) -> String {
+    loop {
+        let mut letter = || LETTERS[rng.below(LETTERS.len())] as char;
+        let (one, two) = (letter(), letter());
+        let value = format!("{one}{two}-{:04}", 1000 + rng.below(9000));
+        if seen.insert(value.clone()) {
+            return value;
+        }
+    }
+}
+
+/// Puts these sentences in a text, spread from its beginning to its end, between its parts and never inside of one. Says
+/// where each one is.
+fn spread(text: &str, sentences: &[String]) -> (String, Vec<f64>) {
+    let document = Document::new(text);
+    // Not before the first part, which can be a front matter.
+    let mut between: Vec<usize> =
+        document.units.iter().filter(|unit| unit.parent.is_none()).map(|unit| unit.bytes.end).collect();
+    if between.is_empty() {
+        between.push(text.len());
+    }
+    let mut places = Vec::with_capacity(sentences.len());
+    let mut planted = String::with_capacity(text.len() + sentences.len() * 60);
+    let mut from = 0;
+    for (number, sentence) in sentences.iter().enumerate() {
+        let wanted = (number as f64 + 0.5) / sentences.len() as f64 * text.len() as f64;
+        let at = *between
+            .iter()
+            .min_by(|one, other| (**one as f64 - wanted).abs().total_cmp(&(**other as f64 - wanted).abs()))
+            .unwrap_or(&text.len());
+        planted.push_str(&text[from..at]);
+        from = at;
+        while !planted.is_empty() && !planted.ends_with("\n\n") {
+            planted.push('\n');
+        }
+        planted.push_str(sentence);
+        planted.push_str("\n\n");
+        places.push(if text.is_empty() { 0.0 } else { at as f64 / text.len() as f64 });
+    }
+    planted.push_str(&text[from..]);
+    (planted, places)
 }
 
 /// Plants facts in a text, spread from its beginning to its end, between its parts and never inside of one.
@@ -88,45 +144,43 @@ pub fn plant(text: &str, many: usize, seed: u64) -> Result<(String, Key)> {
     let mut numbers: Vec<usize> = (1..=many).collect();
     rng.shuffle(&mut numbers);
 
-    let document = Document::new(text);
-    // Not before the first part, which can be a front matter.
-    let mut between: Vec<usize> =
-        document.units.iter().filter(|unit| unit.parent.is_none()).map(|unit| unit.bytes.end).collect();
-    if between.is_empty() {
-        between.push(text.len());
-    }
     let mut facts = Vec::with_capacity(many);
-    let mut planted = String::with_capacity(text.len() + many * 60);
-    let mut from = 0;
-    let mut values = std::collections::BTreeSet::new();
+    let mut sentences = Vec::with_capacity(many);
+    let mut values = BTreeSet::new();
     for (place, number) in numbers.into_iter().enumerate() {
-        let wanted = (place as f64 + 0.5) / many as f64 * text.len() as f64;
-        let at = *between
-            .iter()
-            .min_by(|one, other| (**one as f64 - wanted).abs().total_cmp(&(**other as f64 - wanted).abs()))
-            .unwrap_or(&text.len());
-        planted.push_str(&text[from..at]);
-        from = at;
-        let value = loop {
-            let mut letter = || LETTERS[rng.below(LETTERS.len())] as char;
-            let (one, two) = (letter(), letter());
-            let value = format!("{one}{two}-{:04}", 1000 + rng.below(9000));
-            if values.insert(value.clone()) {
-                break value;
-            }
-        };
+        let value = fresh(&mut rng, &mut values);
         let (whose, what) = about[place];
         let about = format!("the code of the {} {}", WHOSE[whose], WHAT[what]);
-        while !planted.is_empty() && !planted.ends_with("\n\n") {
-            planted.push('\n');
-        }
-        planted.push_str(&format!("Fact {number}: {about} is {value}.\n\n"));
-        let place = if text.is_empty() { 0.0 } else { at as f64 / text.len() as f64 };
-        facts.push(Fact { number, about, value, place });
+        sentences.push(format!("Fact {number}: {about} is {value}."));
+        facts.push(Fact { number, about, value, was: Vec::new(), place: 0.0 });
     }
-    planted.push_str(&text[from..]);
+    let (planted, places) = spread(text, &sentences);
+    facts.iter_mut().zip(places).for_each(|(fact, place)| fact.place = place);
     facts.sort_by_key(|fact| fact.number);
     Ok((planted, Key { seed, facts }))
+}
+
+/// Says in a later text that some of the facts have changed, without saying how they were. The answer is that text, and
+/// the key with how everything is now. Which ones change, and to what, only depends on the key.
+pub fn change(text: &str, key: &Key, many: usize) -> Result<(String, Key)> {
+    let all = key.facts.len();
+    ensure!((1..=all).contains(&many), "from 1 to {all} facts can change, and not {many}");
+    // Another time is another change.
+    let before: usize = key.facts.iter().map(|fact| fact.was.len()).sum();
+    let mut rng = Rng::new(key.seed.rotate_left(32) ^ (before as u64 + 1));
+    let mut order: Vec<usize> = (0..all).collect();
+    rng.shuffle(&mut order);
+    let mut key = key.clone();
+    let mut values: BTreeSet<String> =
+        key.facts.iter().flat_map(|fact| fact.was.iter().chain([&fact.value])).cloned().collect();
+    let mut sentences = Vec::with_capacity(many);
+    for at in order.into_iter().take(many) {
+        let fact = &mut key.facts[at];
+        let value = fresh(&mut rng, &mut values);
+        sentences.push(format!("Fact {} has changed: {} is now {value}.", fact.number, fact.about));
+        fact.was.push(std::mem::replace(&mut fact.value, value));
+    }
+    Ok((spread(text, &sentences).0, key))
 }
 
 /// What became of a fact.
@@ -135,6 +189,8 @@ pub fn plant(text: &str, many: usize, seed: u64) -> Result<(String, Key)> {
 pub enum Fate {
     /// It came back as it was.
     Right,
+    /// It changed, and it came back as it was before.
+    Old,
     /// Something else came back in its place. It is worse than nothing, because it looks like an answer.
     Wrong,
     /// It did not come back.
@@ -148,16 +204,42 @@ pub struct Score {
     pub right: Interval,
     /// Their numbers.
     pub right_ones: Vec<usize>,
-    /// Those that came back wrong.
+    /// Those that came back as they were before they changed.
+    pub old_ones: Vec<usize>,
+    /// Those that came back wrong in any other way.
     pub wrong_ones: Vec<usize>,
     /// Those that did not come back.
     pub lost_ones: Vec<usize>,
+    /// How many of all had changed.
+    pub changed: usize,
     /// Of those planted in the first, the second and the last third of the text, how many came back right and how many
     /// there were.
     pub thirds: [(usize, usize); 3],
 }
 
-/// Compares an answer with what was planted.
+impl Score {
+    /// Of those that had changed, for how many the old value came back. Nothing if none had changed.
+    pub fn stale(&self) -> Option<f64> {
+        (self.changed > 0).then(|| self.old_ones.len() as f64 / self.changed as f64)
+    }
+
+    /// Of all, how many came back wrong, without those that came back old.
+    pub fn wrong(&self) -> f64 {
+        self.wrong_ones.len() as f64 / self.all() as f64
+    }
+
+    /// Of all, how many did not come back.
+    pub fn missing(&self) -> f64 {
+        self.lost_ones.len() as f64 / self.all() as f64
+    }
+
+    fn all(&self) -> usize {
+        self.right_ones.len() + self.old_ones.len() + self.wrong_ones.len() + self.lost_ones.len()
+    }
+}
+
+/// Compares an answer with what was planted. Whoever gives the old value and the new one does not say which one holds, and
+/// that is wrong.
 pub fn score(key: &Key, answer: &str) -> Result<Score> {
     ensure!(!key.facts.is_empty(), "there is no fact to look for");
     let line = regex::Regex::new(r"(?mi)^[\s>*_#|\-]*(?:fact\s*)?#?(\d{1,4})\b[*_]*\s*[:.)|\-–—]?(.*)$")?;
@@ -174,6 +256,7 @@ pub fn score(key: &Key, answer: &str) -> Result<Score> {
         None | Some([]) => Fate::Lost,
         // Whoever says two different ones does not know.
         Some(all) if all.iter().all(|one| *one == plain(&fact.value)) => Fate::Right,
+        Some(all) if all.iter().all(|one| fact.was.iter().any(|was| *one == plain(was))) => Fate::Old,
         Some(_) => Fate::Wrong,
     };
     let of = |which| key.facts.iter().filter(|fact| fate(fact) == which).map(|fact| fact.number).collect::<Vec<_>>();
@@ -186,7 +269,15 @@ pub fn score(key: &Key, answer: &str) -> Result<Score> {
     let right_ones = of(Fate::Right);
     let right = wilson(right_ones.len() as u64, key.facts.len() as u64, 0.95);
     let right = right.ok_or_else(|| anyhow::anyhow!("there is no fact to look for"))?;
-    Ok(Score { right, right_ones, wrong_ones: of(Fate::Wrong), lost_ones: of(Fate::Lost), thirds })
+    Ok(Score {
+        right,
+        right_ones,
+        old_ones: of(Fate::Old),
+        wrong_ones: of(Fate::Wrong),
+        lost_ones: of(Fate::Lost),
+        changed: key.facts.iter().filter(|fact| !fact.was.is_empty()).count(),
+        thirds,
+    })
 }
 
 #[cfg(test)]
@@ -245,6 +336,52 @@ mod tests {
         assert_eq!(score(&key, "").unwrap().lost_ones, [1, 2]);
         assert!(score(&Key { seed: 1, facts: Vec::new() }, "").is_err());
         assert!(plant("", 0, 1).is_err() && plant("", MOST_FACTS + 1, 1).is_err());
+    }
+
+    #[test]
+    fn what_changed_is_told_from_what_is_wrong() {
+        let (_, before) = plant(&text(), 8, 5).unwrap();
+        let later = "Now something else.\n\nAnd more.\n";
+        let (said, key) = change(later, &before, 3).unwrap();
+        // The same key always makes the same changes.
+        assert_eq!(change(later, &before, 3).unwrap(), (said.clone(), key.clone()));
+        assert_eq!(change("", &before, 3).unwrap().1, key);
+        let changed: Vec<&Fact> = key.facts.iter().filter(|fact| !fact.was.is_empty()).collect();
+        assert_eq!(changed.len(), 3);
+        for fact in &changed {
+            let old = &before.facts[fact.number - 1];
+            assert!(fact.was == [old.value.clone()] && fact.value != old.value && fact.about == old.about);
+            assert!(
+                said.contains(&format!("Fact {} has changed: {} is now {}.\n\n", fact.number, fact.about, fact.value))
+            );
+            assert!(!said.contains(&old.value) && !key.question().contains(&fact.value));
+        }
+        assert!(key.question().contains("changed later") && !before.question().contains("changed"));
+
+        let answer = |key: &Key| -> String {
+            key.facts.iter().map(|fact| format!("Fact {}: {}\n", fact.number, fact.value)).collect()
+        };
+        let now = score(&key, &answer(&key)).unwrap();
+        assert_eq!((now.right_ones.len(), now.changed, now.stale()), (8, 3, Some(0.0)));
+        // Whoever only remembers the beginning has the old value of those three, and nothing wrong.
+        let stale = score(&key, &answer(&before)).unwrap();
+        assert_eq!(stale.old_ones, changed.iter().map(|fact| fact.number).collect::<Vec<_>>());
+        assert_eq!((stale.right_ones.len(), stale.stale(), stale.wrong(), stale.missing()), (5, Some(1.0), 0.0, 0.0));
+        let one = changed[0];
+        let both = format!("Fact {}: {}, before {}", one.number, one.value, one.was[0]);
+        let both = score(&key, &both).unwrap();
+        assert_eq!((both.wrong_ones.as_slice(), both.wrong(), both.missing()), (&[one.number][..], 0.125, 0.875));
+        assert_eq!(score(&before, "").unwrap().stale(), None);
+
+        // They can change again, and any of the old ones is old.
+        let again = change("", &key, 8).unwrap().1;
+        assert!(again.facts.iter().all(|fact| !fact.was.is_empty() && !fact.was.contains(&fact.value)));
+        assert_eq!(score(&again, &answer(&before)).unwrap().old_ones.len(), 8);
+        assert!(change("", &key, 0).is_err() && change("", &key, 9).is_err());
+        // What was planted before facts could change is still read, and what changed is kept.
+        let old = toml::to_string(&before).unwrap();
+        assert!(!old.contains("was"));
+        assert_eq!(toml::from_str::<Key>(&toml::to_string(&again).unwrap()).unwrap(), again);
     }
 
     proptest! {

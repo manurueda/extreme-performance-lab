@@ -13,6 +13,7 @@ use crate::memory::When;
 use crate::places::Origin;
 use crate::settings::State;
 use crate::skills::Listed;
+use crate::tools::NativeTools;
 use lab_core::Observed;
 use serde::Serialize;
 use serde_json::Value;
@@ -353,6 +354,8 @@ pub fn inventory(all: &Inventory) -> Vec<Section> {
     });
     sections.push(Section::new("Plugins").table(&["name", "state", "from", "version", "brings", "notes"], plugins));
     sections.push(servers(&all.servers));
+    sections.push(needs(all));
+    sections.push(native_tools(&all.native_tools));
     let styles = all.styles.iter().map(|one| {
         vec![
             one.name.clone(),
@@ -368,6 +371,50 @@ pub fn inventory(all: &Inventory) -> Vec<Section> {
         section.lines.push("none".to_owned());
     }
     sections
+}
+
+/// What skills and plugins need, what is not there first.
+fn needs(all: &Inventory) -> Section {
+    let skills = all.skills.iter().flat_map(|one| one.needs.iter().map(move |need| (format!("/{}", one.name), need)));
+    let plugins = all.plugins.iter().flat_map(|one| one.needs.iter().map(move |need| (one.id.clone(), need)));
+    let mut needs: Vec<_> = skills.chain(plugins).collect();
+    needs.sort_by_key(|(_, need)| match need.there.value() {
+        Some(false) => 0,
+        None => 1,
+        Some(true) => 2,
+    });
+    let rows = needs.into_iter().map(|(whose, need)| {
+        let there = match &need.there {
+            Observed::Unknown(why) => format!("unknown: {why}"),
+            there => if there.value() == Some(&true) { "yes" } else { "NO" }.to_owned(),
+        };
+        vec![
+            whose,
+            word(&need.kind),
+            need.name.clone(),
+            need.named_in.clone(),
+            there,
+            need.note.clone().unwrap_or_default(),
+        ]
+    });
+    Section::new("What skills and plugins need")
+        .table(&["who", "kind", "needs", "named in", "is it there", "notes"], rows)
+}
+
+fn native_tools(tools: &Observed<NativeTools>) -> Section {
+    let section = Section::new("Tools of Claude Code itself");
+    match tools {
+        Observed::Unknown(why) => section.line(format!("unknown: {why}")),
+        Observed::Known(tools) | Observed::Estimated { value: tools, .. } => section
+            .line(format!(
+                "{} in {}, as a session of {} had them ({})",
+                tools.names.len(),
+                tools.claude_version.as_deref().unwrap_or("a version that nobody knows"),
+                tools.when.strftime("%Y-%m-%d %H:%M UTC"),
+                tools.run
+            ))
+            .line(tools.names.join(", ")),
+    }
 }
 
 fn short(value: &Value) -> String {

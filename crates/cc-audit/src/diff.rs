@@ -4,6 +4,8 @@ use crate::inventory::Inventory;
 use crate::machine;
 use crate::mcp::ServerState;
 use crate::memory::When;
+use crate::tools::NativeTools;
+use lab_core::Observed;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -65,8 +67,41 @@ pub fn diff(before: &Inventory, after: &Inventory) -> Diff {
         changes.extend(silent(before, after, &changes));
     }
     changes.extend(machines(before, after));
+    match native_tools(before, after) {
+        Ok(tools) => changes.extend(tools),
+        Err(why) => notes.push(why),
+    }
     changes.sort_by_key(|change| (!change.matters, change.what.clone()));
     Diff { repeat_baselines: changes.iter().any(|change| change.matters), changes, notes }
+}
+
+/// The tools of Claude Code itself that came or went, with the versions that say it.
+fn native_tools(before: &Inventory, after: &Inventory) -> Result<Vec<Change>, String> {
+    let (one, other) = match (&before.native_tools, &after.native_tools) {
+        (Observed::Unknown(_), Observed::Unknown(_)) => return Ok(Vec::new()),
+        (Observed::Unknown(why), _) => {
+            return Err(format!("no tools of Claude Code to compare in the first one: {why}"));
+        }
+        (_, Observed::Unknown(why)) => {
+            return Err(format!("no tools of Claude Code to compare in the second one: {why}"));
+        }
+        (one, other) => match (one.value(), other.value()) {
+            (Some(one), Some(other)) => (one, other),
+            _ => return Ok(Vec::new()),
+        },
+    };
+    let has = |tools: &NativeTools, name: &String| {
+        let version = tools.claude_version.as_deref().unwrap_or("a version that nobody knows");
+        tools.names.contains(name).then(|| format!("in {version}"))
+    };
+    let names: BTreeSet<_> = one.names.iter().chain(&other.names).collect();
+    let changed = names.into_iter().map(|name| Change {
+        what: format!("tool of Claude Code: {name}"),
+        before: has(one, name),
+        after: has(other, name),
+        matters: true,
+    });
+    Ok(changed.filter(|change| change.before.is_none() || change.after.is_none()).collect())
 }
 
 /// What is not the same in the machine, apart from what changes by itself.
