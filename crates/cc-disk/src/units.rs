@@ -42,14 +42,7 @@ fn split(text: &str) -> (&str, &str) {
 
 /// A size as people read it.
 pub fn human(bytes: u64) -> String {
-    let mut size = bytes as f64;
-    for unit in ["B", "KiB", "MiB", "GiB"] {
-        if size < 1024.0 {
-            return if unit == "B" { format!("{size} B") } else { format!("{size:.1} {unit}") };
-        }
-        size /= 1024.0;
-    }
-    format!("{size:.1} TiB")
+    lab_core::say::bytes(bytes as f64)
 }
 
 /// Milliseconds.
@@ -117,7 +110,6 @@ mod tests {
         for wrong in ["", "-1s", "2 days", "25000m"] {
             assert!(duration(wrong).is_err(), "{wrong}");
         }
-        assert_eq!([human(0), human(1536), human(3 << 40)], ["0 B", "1.5 KiB", "3.0 TiB"]);
     }
 
     #[test]

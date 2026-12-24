@@ -340,12 +340,7 @@ fn brief(measure: &Measure) -> String {
         let mut sorted = series.samples.clone();
         sorted.sort_by(f64::total_cmp);
         let Some(middle) = percentile(&sorted, 0.5) else { continue };
-        let value = match series.unit {
-            lab_core::measure::Unit::Bytes => human(middle as u64),
-            lab_core::measure::Unit::BytesPerSecond => format!("{}/s", human(middle as u64)),
-            unit => format!("{middle:.3}{}", unit.suffix()),
-        };
-        text.push_str(&format!("\n    {name} {value}"));
+        text.push_str(&format!("\n    {name} {}", series.unit.say(middle)));
     }
     for (what, times) in &measure.failures {
         text.push_str(&format!("\n    failed {times}: {what}"));

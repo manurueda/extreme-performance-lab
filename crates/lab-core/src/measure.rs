@@ -4,6 +4,7 @@
 //! of JSON, with all the samples and not only their summary. So `cc-bench` can repeat, mix and compare any of them
 //! without knowing what they do, and a program that is not ours can join by printing the same.
 
+use crate::say;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -122,20 +123,22 @@ impl Unit {
         }
     }
 
-    /// How people write it after the number.
-    pub fn suffix(self) -> &'static str {
+    /// So much of it, as people read it.
+    pub fn say(self, value: f64) -> String {
         match self {
-            Self::Ms => " ms",
-            Self::Bytes => " B",
-            Self::BytesPerSecond => " B/s",
-            Self::Count | Self::Ratio => "",
-            Self::PerSecond => "/s",
-            Self::Tokens => " tok",
-            Self::TokensPerSecond => " tok/s",
-            Self::Usd => " USD",
-            Self::Millijoules => " mJ",
-            Self::Watts => " W",
-            Self::Celsius => " °C",
+            _ if !value.is_finite() => say::UNKNOWN.to_owned(),
+            Self::Ms => say::time(value),
+            Self::Bytes => say::bytes(value),
+            Self::BytesPerSecond => format!("{}/s", say::bytes(value)),
+            Self::Count => say::count(value),
+            Self::PerSecond => format!("{}/s", say::count(value)),
+            Self::Tokens => format!("{} tok", say::count(value)),
+            Self::TokensPerSecond => format!("{} tok/s", say::count(value)),
+            Self::Ratio => say::percent(value),
+            Self::Usd => say::usd(value),
+            Self::Millijoules => format!("{} J", say::count(value / 1000.0)),
+            Self::Watts => format!("{} W", say::digits(value)),
+            Self::Celsius => format!("{} °C", say::digits(value)),
         }
     }
 }
@@ -143,6 +146,19 @@ impl Unit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_unit_is_said_as_people_do() {
+        let said = [
+            Unit::Ms.say(1234.0),
+            Unit::BytesPerSecond.say(2_621_440.0),
+            Unit::Ratio.say(0.794),
+            Unit::Count.say(1257.0),
+            Unit::Watts.say(12.34),
+            Unit::Ms.say(f64::NAN),
+        ];
+        assert_eq!(said, ["1.23 s", "2.5 MiB/s", "79.4%", "1,257", "12.3 W", "unknown"]);
+    }
 
     #[test]
     fn a_line_has_every_sample() {

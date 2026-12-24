@@ -28,6 +28,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-disk probe search` never knew whether Spotlight was on, because it asked about the folder and not about its volume.
 - `cc-term probe shells --interactive` took a shell for a failure if the last line of somebody's configuration was a condition that was not true.
 - `cc-host` and `cc-audit machine` say sizes and shares as people read them, and leave out the volumes that macOS and Xcode have for themselves. With `--json`, numbers are as they were measured.
+- `cc-term` and `cc-disk` say times, sizes and shares as the other programs do: MiB and not MB, and 79.4% and not 0.794.
 - `cc-term probe scale` took longer for each terminal than for the one before, because of the memory of our own screens.
 
 [Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main

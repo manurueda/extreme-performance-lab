@@ -1,6 +1,6 @@
 //! Shows measures to a person.
 
-use lab_core::measure::{Measure, Unit};
+use lab_core::measure::Measure;
 use std::fmt::Write as _;
 
 /// The one in the middle.
@@ -45,10 +45,9 @@ fn text(measure: &Measure) -> String {
     let mut text = format!("{}  {}\n", measure.probe, labels.join("  "));
     for (name, series) in &measure.metrics {
         let Some(middle) = median(&series.samples) else { continue };
-        let _ = write!(text, "    {name:<24} {:>12}", number(middle, series.unit));
+        let _ = write!(text, "    {name:<24} {:>12}", series.unit.say(middle));
         if series.samples.len() > 1 {
-            let edge =
-                |part| percentile(&series.samples, part).map(|value| number(value, series.unit)).unwrap_or_default();
+            let edge = |part| percentile(&series.samples, part).map(|value| series.unit.say(value)).unwrap_or_default();
             let _ = write!(text, "   from {} to {}, {} times", edge(0.0), edge(1.0), series.samples.len());
         }
         text.push('\n');
@@ -62,24 +61,10 @@ fn text(measure: &Measure) -> String {
     text
 }
 
-fn number(value: f64, unit: Unit) -> String {
-    let (value, suffix) = match unit {
-        Unit::Bytes if value.abs() >= 1e6 => (value / 1e6, " MB"),
-        Unit::BytesPerSecond if value.abs() >= 1e6 => (value / 1e6, " MB/s"),
-        _ => (value, unit.suffix()),
-    };
-    let digits = match value.abs() {
-        size if size >= 1000.0 || (matches!(unit, Unit::Count) && value.fract() == 0.0) => 0,
-        size if size >= 10.0 => 1,
-        size if size >= 0.1 => 2,
-        _ => 3,
-    };
-    format!("{value:.digits$}{suffix}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lab_core::measure::Unit;
 
     #[test]
     fn the_middle_is_in_the_middle() {
@@ -93,15 +78,15 @@ mod tests {
     #[test]
     fn people_read_it() {
         let mut measure = Measure::new("term.replay").label("terminal", "one");
-        for one in [2_500_000.0, 1_500_000.0, 9_000_000.0] {
-            measure.sample("speed", Unit::BytesPerSecond, one);
+        for one in [2.5, 1.5, 9.0] {
+            measure.sample("speed", Unit::BytesPerSecond, one * 1024.0 * 1024.0);
         }
         measure.sample("start_ms", Unit::Ms, 0.0123);
         measure.failed("it did not answer");
         measure.notes.push("Something to know.".into());
         assert_eq!(
             text(&measure),
-            "term.replay  terminal=one\n    speed                       2.50 MB/s   from 1.50 MB/s to 9.00 MB/s, 3 times\n    start_ms                     0.012 ms\n    failed 1 times: it did not answer\n    Something to know.\n"
+            "term.replay  terminal=one\n    speed                       2.5 MiB/s   from 1.5 MiB/s to 9 MiB/s, 3 times\n    start_ms                     0.012 ms\n    failed 1 times: it did not answer\n    Something to know.\n"
         );
     }
 }
