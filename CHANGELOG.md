@@ -16,6 +16,9 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-resources probe beside` measures what builds and agents take from each other, and tells rustc from the linker ([EXP-P19](pieces/experiments/EXP-P19.toml)).
 - An arm can say its plugins, one process for a whole conversation or a new one for each message, and to print only a log (`mode = "text"` or `"json"`): [EXP-0050](experiments/EXP-0050.toml), [EXP-0051](experiments/EXP-0051.toml), [EXP-0021](experiments/EXP-0021.toml).
 - `cc-bench run --with ARM` also runs what is too much for most machines, and an arm can say what it `needs`, so that it is left out where that is not installed. `cc-term probe terminals --installed` says whether a terminal is there, and opens nothing.
+- An arm says what it `offers` to Claude Code, such as `cc-cache`. Nothing runs if that is not installed, and `offered_uses` says how often somebody used it. With it, our own pieces can be measured in whole tasks: [EXP-0052](experiments/EXP-0052.toml) to 0055.
+- `cc-disk worktree hook` makes the worktrees of Claude Code warm.
+- A task about code that somebody else wrote: six questions about a real program, whose answers are proved. **EXP-B06 and EXP-B12 have it, so do not compare their old runs with new ones.**
 - `cc-net tunnel` takes a program out through the interface that somebody says, without opening what it says. With it, the first token of Claude Code can be compared between ways out ([EXP-0042](experiments/EXP-0042.toml)).
 - A command that starts Claude Code, as in B01 to B04, says its tokens, `cache_share`, and with only one request also `ttft_ms_p50` and `tps_active`, and not only its cost.
 - `cc-host` says the temperature of the hottest core of a Mac and what the whole machine draws, without root. Nobody has seen it on a real one yet.
