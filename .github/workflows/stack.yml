@@ -4,10 +4,11 @@ name: stack
 # of a person stay out, and has every panel an answer.
 on:
   pull_request:
-    paths: ["deploy/**", ".github/workflows/stack.yml"]
+    paths: &paths ["deploy/**", ".github/workflows/stack.yml"]
   push:
     # The plus sign means something else there without the bar.
-    branches: [main, 'try/**\+stack**']
+    branches: [main, 'try/**\+stack']
+    paths: *paths
   workflow_dispatch:
 
 permissions:

@@ -1,13 +1,13 @@
 name: release
 
 # With a tag `v*`: builds the programs on machines of GitHub, says where they come from in a way that anybody can check,
-# and leaves a draft that a person publishes. By hand, or on a branch `try/NAME+release`, it builds and packs the same and
-# publishes nothing.
+# and leaves a draft that a person publishes. By hand it builds and packs the same and publishes
+# nothing. A branch `try/NAME+release` does that only for Linux, because the machines with macOS are few.
 on:
   push:
     tags: ["v*"]
     # The plus sign means something else there without the bar.
-    branches: ['try/**\+release**']
+    branches: ['try/**\+release']
   workflow_dispatch:
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         # The oldest Ubuntu that there is, because programs do not run with a libc that is older than theirs.
-        machine: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest]
+        machine: ${{ fromJSON(startsWith(github.ref, 'refs/heads/try/') && github.event_name == 'push' && '["ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04", "ubuntu-24.04-arm", "macos-latest"]') }}
     runs-on: ${{ matrix.machine }}
     timeout-minutes: 45
     steps:
@@ -59,6 +59,7 @@ jobs:
           retention-days: 7
 
   together:
+    if: github.event_name != 'push' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 5

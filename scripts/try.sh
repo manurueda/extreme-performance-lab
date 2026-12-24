@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Tests what is committed here on the machines of GitHub, with Linux, waits, and says only what failed.
 #
-#   scripts/try.sh NAME
+#   scripts/try.sh NAME           what the change can break
+#   scripts/try.sh NAME+stack     in its place, the stack of deploy/, if it changed since the last time
+#   scripts/try.sh NAME+release   in its place, building and packing the programs
 #
 # It ends with 0 if everything passed. It pushes to the branch try/NAME, which is yours alone: whatever was there goes.
 set -euo pipefail
 name="${1:?which name? scripts/try.sh NAME}"
+case "$name" in
+  *+stack) workflow=stack.yml ;;
+  *+release) workflow=release.yml ;;
+  *) workflow=try.yml ;;
+esac
 sha="$(git rev-parse HEAD)"
 repo="$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
 if git merge-base --is-ancestor HEAD origin/main; then
@@ -17,7 +24,7 @@ git push --quiet --force origin "HEAD:refs/heads/try/$name" 2> >(grep -v '^remot
 
 run=""
 for _ in $(seq 30); do
-  run="$(gh api -X GET "repos/$repo/actions/workflows/try.yml/runs" -f head_sha="$sha" -f branch="try/$name" -F per_page=1 \
+  run="$(gh api -X GET "repos/$repo/actions/workflows/$workflow/runs" -f head_sha="$sha" -f branch="try/$name" -F per_page=1 \
     --jq '.workflow_runs[0].id // empty')"
   [ -n "$run" ] && break
   sleep 4

@@ -18,13 +18,13 @@ The version of Rust is in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ## Testing
 
-Only on GitHub, on Linux and on a Mac. A test that passes on your computer says something of your computer, and the lab measures computers: what runs next to it is noise.
+Only on GitHub. A test that passes on your computer says something of your computer, and the lab measures computers: what runs next to it is noise.
 
-- A pull request tests everything.
-- Who can push here has `scripts/try.sh NAME`. It takes what is committed, tests what the change can break, waits and prints what failed. `scripts/try.sh NAME+mac` asks for a Mac too: there are few, so only for what is of a Mac.
+- A pull request tests everything on Linux, and also lints there what is only for macOS.
+- Who can push here has `scripts/try.sh NAME`. It takes what is committed, tests what the change can break, waits and prints what failed.
+- `scripts/try.sh NAME+stack` starts [the stack for telemetry](deploy) and checks it, and `NAME+release` builds and packs the programs for Linux without publishing them.
 - From a fork, turn on Actions in it and start the workflow `rust` by hand on your branch.
-
-`NAME+stack` also starts [the stack for telemetry](deploy) and checks it, and `NAME+release` builds and packs the programs without publishing them.
+- The machines with macOS are few, so nothing asks for one by itself. Before a release, or for what only a Mac can say, a maintainer starts [`mac`](.github/workflows/mac.yml) by hand. Say in the pull request if yours needs it.
 
 A test needs nothing from outside of the machine: no network, no account, no root. It does not sleep to wait for something, it looks until there is an answer or the time is over. It fails if somebody breaks what it is about.
 
