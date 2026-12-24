@@ -285,6 +285,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-stats"
+version = "0.1.0"
+dependencies = [
+ "lab-core",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "toml",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
