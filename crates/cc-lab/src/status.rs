@@ -89,15 +89,23 @@ fn need(what: impl Into<String>, done: bool, yes: impl Into<String>, no: impl In
 /// Works out how each phase is. `aged` is what `stale` says, or why it cannot say it.
 pub fn status(lab: &Lab, known: &Known, aged: Result<Vec<Aged>, String>) -> Result<Vec<Phase>> {
     let (tasks, _) = tasks(lab);
-    let runs = if lab.runs().is_dir() {
+    let (mut runs, mut overhead) = (Vec::new(), Vec::new());
+    if lab.runs().is_dir() {
         let mut store = Store::open(lab)?;
         store.import_all()?;
-        store.runs(&Which::of(Dataset::Real))?
-    } else {
-        Vec::new()
+        runs = store.runs(&Which::of(Dataset::Real))?;
+        overhead = store.measures(&Which::of(Dataset::Real), Some("profiler.overhead"))?;
+    }
+    // Without the arm that has nothing on, there is nothing to compare with.
+    let has = |nothing: bool| {
+        overhead.iter().any(|row| {
+            let is_nothing = row.measure.labels.get("sources").is_some_and(|sources| sources == "none");
+            is_nothing == nothing && row.measure.metrics.values().any(|series| !series.samples.is_empty())
+        })
     };
+    let probed = has(true) && has(false);
     let phases = [
-        ("Instrument", instrument(lab, known, &tasks, &runs)),
+        ("Instrument", instrument(lab, known, &tasks, &runs, probed)),
         ("Investigate in parallel", investigate(known)),
         ("Build prototypes", prototypes(known, &runs)),
         ("Put together", put_together(lab, known)),
@@ -123,7 +131,13 @@ fn list<'a>(ids: impl IntoIterator<Item = &'a Experiment>) -> String {
     ids.into_iter().map(|one| one.id.as_str()).collect::<Vec<_>>().join(", ")
 }
 
-fn instrument(lab: &Lab, known: &Known, tasks: &BTreeMap<lab_core::TaskId, Task>, runs: &[RunRecord]) -> Vec<Need> {
+fn instrument(
+    lab: &Lab,
+    known: &Known,
+    tasks: &BTreeMap<lab_core::TaskId, Task>,
+    runs: &[RunRecord],
+    probed: bool,
+) -> Vec<Need> {
     let inventories = inventories(lab);
     let machine =
         inventories.machine || runs.iter().any(|run| run.environment.cpu.is_some() && run.environment.os.is_some());
@@ -186,9 +200,10 @@ fn instrument(lab: &Lab, known: &Known, tasks: &BTreeMap<lab_core::TaskId, Task>
         ),
         need(
             "what the profiler itself costs",
-            !overhead.is_empty(),
-            list(overhead.iter().copied()),
-            "an experiment of the line `observability` has to compare with and without cc-profiler",
+            probed || !overhead.is_empty(),
+            if overhead.is_empty() { "a run of its probe says it".to_owned() } else { list(overhead.iter().copied()) },
+            "no real run has what `cc-profiler probe overhead` prints, and no experiment of the line `observability` \
+             compares with and without cc-profiler",
         ),
     ]
 }
@@ -437,6 +452,26 @@ mod tests {
         assert_eq!(phases.iter().map(|phase| phase.number).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
         assert!(phases.iter().all(|phase| phase.needs.iter().all(|need| need.is == Is::Missing)), "{phases:#?}");
         assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn the_probe_of_the_profiler_says_what_it_costs() {
+        use lab_core::jsonl::Writer;
+        use lab_core::measure::{Measure, Unit};
+        use lab_core::run::example;
+        let place = tempfile::tempdir().unwrap();
+        let lab = Lab::open(place.path()).unwrap();
+        for (sources, is) in [("none", Is::Missing), ("all", Is::Done)] {
+            let run = RunRecord { dataset: Dataset::Real, ..example("A", 1.0) };
+            let folder = lab.run(&run.run_id);
+            let mut measure = Measure::new("profiler.overhead").label("sources", sources);
+            measure.sample("wall_ms", Unit::Ms, 1.0);
+            Writer::open(folder.join("measures.jsonl")).unwrap().write(&measure).unwrap();
+            run.write(&folder).unwrap();
+            let phases = status(&lab, &Known::default(), Ok(Vec::new())).unwrap();
+            let found = phases[0].needs.iter().find(|need| need.what.contains("profiler")).unwrap();
+            assert_eq!(found.is, is, "{sources}: {found:?}");
+        }
     }
 
     #[test]
