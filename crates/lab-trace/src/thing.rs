@@ -193,14 +193,27 @@ impl Thing {
 
     /// Whether nobody saw more of it than tries that failed.
     pub(crate) fn only_failures(&self) -> bool {
-        // The provider sees each try begin. For the others, what has begun is a request of its own.
-        self.sights.iter().all(|(c, s)| s.only_failures() && (s.begin.is_none() || c.source == Source::Sim))
+        // The provider sees each try begin, and maybe break off halfway. For the others, that is a request.
+        let try_of_provider =
+            |c: &Channel, s: &Sight| c.source == Source::Sim && !s.failures.is_empty() && s.end.is_none();
+        !self.sights.is_empty()
+            && self.sights.iter().all(|(c, s)| try_of_provider(c, s) || (s.only_failures() && s.begin.is_none()))
     }
 
     /// The first and the last try that failed.
     pub(crate) fn failed_between(&self) -> Option<(u64, u64)> {
         let times = || self.sights.values().flat_map(|s| &s.failures).map(|f| f.at);
         Some((times().min()?, times().max()?))
+    }
+
+    /// Whether only the simulated provider saw it.
+    pub(crate) fn by_provider(&self) -> bool {
+        self.sights.keys().all(|c| c.source == Source::Sim)
+    }
+
+    /// Whether it ended without an answer: somebody says so, or the provider saw nobody try again.
+    pub(crate) fn ended_badly(&self) -> bool {
+        self.gave_up() || (self.by_provider() && self.only_failures())
     }
 
     /// Whether somebody who can know says that nobody tried again after a failure. The provider cannot.
@@ -299,6 +312,15 @@ impl Things {
         let place = self.now(place);
         if let Some(thing) = self.list[place].as_mut() {
             thing.sights.entry(channel).or_default().add(sight);
+        }
+    }
+
+    /// Forgets the part of an answer that came before a try broke off. Nobody used it.
+    pub(crate) fn forget_answer(&mut self, place: usize) {
+        let place = self.now(place);
+        for sight in self.list[place].iter_mut().flat_map(|t| t.sights.values_mut()) {
+            sight.first = None;
+            sight.chunks.clear();
         }
     }
 

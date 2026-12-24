@@ -94,6 +94,8 @@ pub(crate) struct Gathered {
     pub(crate) unread: usize,
     /// Whether anybody says that there were subagents.
     pub(crate) has_agents: bool,
+    /// Whether the simulated provider was told whose each request is.
+    sim_names_agents: bool,
 }
 
 /// What a request without a name needs, to know which event is of which.
@@ -237,6 +239,7 @@ impl Gathered {
         for event in events {
             all.sources.insert(event.source);
             all.runs.extend(event.run_id.as_ref().map(|id| id.as_str().to_owned()));
+            all.sim_names_agents |= event.source == Source::Sim && event.agent_id.is_some();
             all.has_agents |= agent_of(event).is_some()
                 || match &event.body {
                     Body::AgentStarted { .. } | Body::AgentFinished { .. } => true,
@@ -300,6 +303,7 @@ impl Reader<'_> {
             // The stream does not say whose request is tried again, or whose hooks run.
             (Source::Cli, Body::RequestFailed(_) | Body::HookStarted { .. } | Body::HookFinished { .. }) => None,
             (Source::Cli | Source::Hook | Source::Transcript | Source::Harness, _) => Some(Who::Main),
+            (Source::Sim, _) => self.all.sim_names_agents.then_some(Who::Main),
             (Source::Otel, Body::Span(span)) => {
                 matches!(span.name.as_str(), "claude_code.llm_request" | "claude_code.tool").then_some(Who::Main)
             }

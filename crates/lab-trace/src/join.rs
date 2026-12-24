@@ -6,7 +6,7 @@
 use crate::thing::{Channel, Sight, Thing, Things};
 use crate::timeline::{Kind, Who};
 use lab_core::AgentId;
-use lab_core::event::{Source, Usage};
+use lab_core::event::Usage;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far apart two sources can say that the same thing happened: a line that waits in a pipe, a hook that starts.
@@ -126,20 +126,23 @@ pub(crate) fn attach_failures(things: &mut Things) {
         let tries = mine.sights.values().map(|s| s.failures.len()).max().unwrap_or(0) as u32;
         let good = |j: usize, other: &Thing| {
             // The provider gives each try a name of its own.
-            if j == i || differ(mine.who(), other.who()) || (!by_provider(mine) && names_differ(mine, other)) {
+            if j == i || differ(mine.who(), other.who()) || (!mine.by_provider() && names_differ(mine, other)) {
                 return None;
             }
-            let end = other.ends().or(other.failed_between().filter(|_| other.gave_up()).map(|(_, last)| last));
+            let end = other.ends().or(other.failed_between().filter(|_| other.ended_badly()).map(|(_, last)| last));
             // One that only failed too can only be the end of what we have.
-            if other.only_failures() {
+            let begin = other.sights.values().filter_map(Sight::begins).min();
+            let next_try = mine.by_provider() && other.by_provider();
+            if next_try && begin.or(other.failed_between().map(|f| f.0)).is_some_and(|begin| begin < last) {
+                return None;
+            }
+            if other.only_failures() && !next_try {
                 let twice = other.sights.keys().any(|c| mine.sights.contains_key(c));
                 if !other.gave_up() || (gave_up && (twice || far(end, Some(last)))) {
                     return None;
                 }
             }
-            let begin = other.sights.values().filter_map(Sight::begins).min();
-            let before = begin.is_none_or(|begin| begin <= first.saturating_add(NEAR / 40))
-                || (by_provider(mine) && by_provider(other));
+            let before = begin.is_none_or(|begin| begin <= first.saturating_add(NEAR / 40)) || next_try;
             let after = end.is_none_or(|end| last <= end.saturating_add(NEAR / 40));
             let failed = other.best(|s| s.ok) != Some(true);
             if !before || !after || (gave_up && !failed) {
@@ -153,14 +156,10 @@ pub(crate) fn attach_failures(things: &mut Things) {
         };
         let best = things.of(Kind::Request).filter_map(|(j, other)| good(j, other)).min();
         if let Some((_, _, j)) = best {
+            things.forget_answer(i);
             things.join(i, j, "tries that failed, of the request that went on then or ended next");
         }
     }
-}
-
-/// Whether only the simulated provider saw it.
-fn by_provider(thing: &Thing) -> bool {
-    thing.sights.keys().all(|c| c.source == Source::Sim)
 }
 
 /// From when until when, its name, which tool it is, and whose.

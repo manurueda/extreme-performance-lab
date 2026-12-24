@@ -1,11 +1,11 @@
 //! Tokens and money, counted once, and how fast they came.
 
 use crate::gather::Gathered;
-use crate::math::quantile;
 use crate::thing::Channel;
 use crate::timeline::{Kind, Timeline};
 use lab_core::Observed;
 use lab_core::event::{Source, Usage};
+use lab_stats::{median, percentile};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -172,18 +172,17 @@ pub(crate) fn gaps(timeline: &Timeline) -> Vec<f64> {
     chunks.map(|pair| crate::math::ms(pair[1].0 - pair[0].0)).collect()
 }
 
-/// Below this many samples, a p95 is only the largest one.
-const FOR_P95: usize = 20;
-
-/// A quantile of samples that were measured, or that the CLI measured for us.
+/// The median or p95 of samples that were measured, or that the CLI measured for us.
 pub(crate) fn spread(samples: &[f64], share: f64, estimate: Option<&str>, nobody: &str) -> Observed<f64> {
-    if share > 0.5 && !samples.is_empty() && samples.len() < FOR_P95 {
-        return Observed::unknown(format!("{} samples are too few: it takes {FOR_P95}", samples.len()));
-    }
-    match (quantile(samples, share), estimate) {
-        (None, _) => Observed::unknown(nobody),
-        (Some(value), None) => Observed::Known(value),
-        (Some(value), Some(how)) => Observed::estimated(value, how),
+    let found = match samples {
+        [] => Observed::unknown(nobody),
+        // One sample has a middle. The others need something beyond them.
+        _ if share == 0.5 => Observed::from_option(median(samples), nobody),
+        _ => percentile(samples, share),
+    };
+    match (found, estimate) {
+        (Observed::Known(value), Some(how)) => Observed::estimated(value, how),
+        (found, _) => found,
     }
 }
 

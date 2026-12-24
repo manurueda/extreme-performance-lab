@@ -328,6 +328,49 @@ fn tries_are_of_one_request() {
 }
 
 #[test]
+fn the_provider_sees_each_try_apart() {
+    let failed = |at, id: &str, status| {
+        saw(at, Source::Sim, Body::RequestFailed(RequestFailed { status, ..Default::default() })).request(id)
+    };
+    let asked = |at, id: &str| saw(at, Source::Sim, Body::RequestStarted { model: Some("m".into()) }).request(id);
+    let first = |at, id: &str| saw(at, Source::Sim, Body::RequestFirstEvent).request(id);
+    let mut events = vec![
+        prompt(),
+        asked(1000, "req_1"),
+        failed(1100, "req_1", Some(529)),
+        asked(2100, "req_2"),
+        first(2200, "req_2"),
+        failed(2300, "req_2", None),
+    ];
+    let bad = Trace::of(&events);
+    whole(&bad);
+    measured(&bad, "requests", 1.0);
+    measured(&bad, "requests_failed", 1.0);
+    measured(&bad, "retries", 1.0);
+    let done = RequestFinished {
+        usage: usage([5, 50, 0, 0]),
+        duration_ms: Some(700.0),
+        ttft_ms: Some(200.0),
+        ..Default::default()
+    };
+    events.extend([
+        asked(4300, "req_3"),
+        first(4500, "req_3"),
+        saw(5000, Source::Sim, Body::RequestFinished(done)).request("req_3"),
+        accepted(5000),
+    ]);
+    let good = Trace::of(&events);
+    whole(&good);
+    measured(&good, "requests", 1.0);
+    measured(&good, "requests_failed", 0.0);
+    measured(&good, "retries", 2.0);
+    measured(&good, "throttled", 1.0);
+    measured(&good, "ttft_ms_p50", 200.0);
+    measured(&good, "tps_active", 100.0);
+    assert_eq!(phases(&good), [(Phase::Waiting, 3500), (Phase::Generation, 500), (Phase::Runtime, 1000)]);
+}
+
+#[test]
 fn a_request_that_failed_for_good() {
     let failed = RequestFailed { status: Some(529), attempt: Some(4), last: true, ..Default::default() };
     let events = vec![

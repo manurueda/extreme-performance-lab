@@ -1,4 +1,4 @@
-//! The little arithmetic that the rest needs: spans of time that overlap, and quantiles.
+//! The little arithmetic that the rest needs: spans of time that overlap.
 
 use crate::timeline::Phase;
 
@@ -109,15 +109,6 @@ pub(crate) fn share_out(from: u64, to: u64, items: &[(Span, Phase)], otherwise: 
     parts
 }
 
-/// The value below which this share of the samples are, between the two nearest ones. Nothing if there are none.
-pub(crate) fn quantile(samples: &[f64], share: f64) -> Option<f64> {
-    let mut sorted: Vec<f64> = samples.iter().copied().filter(|x| x.is_finite()).collect();
-    sorted.sort_unstable_by(f64::total_cmp);
-    let place = share.clamp(0.0, 1.0) * sorted.len().checked_sub(1)? as f64;
-    let (low, high) = (sorted[place.floor() as usize], sorted[place.ceil() as usize]);
-    Some(low + (high - low) * place.fract())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,13 +135,6 @@ mod tests {
             ]
         );
         assert_eq!(share_out(5, 5, &items, Phase::Runtime), []);
-    }
-
-    #[test]
-    fn quantiles_go_between_the_nearest() {
-        assert_eq!(quantile(&[4.0, 1.0, 3.0, 2.0], 0.5), Some(2.5));
-        assert_eq!(quantile(&[7.0], 0.95), Some(7.0));
-        assert_eq!(quantile(&[], 0.5), None);
     }
 
     #[test]
