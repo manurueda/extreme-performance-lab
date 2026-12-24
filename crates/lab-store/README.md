@@ -27,6 +27,7 @@ store.history("tvc_ms", &which)?;          // a metric over time, with version a
 store.metrics(&which)?;                    // every number
 store.measures(&which, Some("net.tls"))?;  // what a probe printed
 store.events(&run)?;                       // what happened in a run
+store.as_it_ran(&run)?;                    // the experiment as it was then, whatever its file says now
 ```
 
 - A question always says which dataset it is about. Real, simulated and demo numbers are together only if somebody names each one.
@@ -35,7 +36,7 @@ store.events(&run)?;                       // what happened in a run
 
 ## Tables for other programs
 
-`export::write(format, &rows, &mut out)` takes runs, points of a history, metrics, measures, events and experiments. CSV has the columns that fit in a table, with an empty cell for what is not known. JSON lines have everything.
+`export::write(format, &rows, &mut out)` takes runs, points of a history, metrics, measures, events and experiments. CSV has the columns that fit in a table, with an empty cell for what is not known. Words that a spreadsheet would take for a formula, such as an arm called `=1+1`, have an apostrophe in front. JSON lines have everything as it is. `cc-report table` is the command for it.
 
 ## Put away
 

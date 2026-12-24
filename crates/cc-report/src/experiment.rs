@@ -268,6 +268,86 @@ pub fn definition(store: &Store, id: &ExperimentId) -> Result<Option<Experiment>
     Ok(store.experiment(id)?.or_else(|| crate::demo::experiment().filter(|demo| demo.id == *id)))
 }
 
+/// An experiment as its runs have to be judged.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Judged {
+    /// What its file says, with the thresholds and the metric that it had when it ran. Nothing if nobody has it.
+    pub experiment: Option<Experiment>,
+    /// What whoever reads the answer has to know about that.
+    pub notes: Vec<String>,
+}
+
+/// What these runs of an experiment are judged by. What would convince us is written before measuring, and a file can be
+/// edited when the numbers are there. So the thresholds and the metric are those that the folder of the first run has,
+/// and if the file says something else now, that is said.
+pub fn judged(store: &Store, id: &ExperimentId, runs: &[RunRecord]) -> Result<Judged> {
+    let now = definition(store, id)?;
+    let mut notes = Vec::new();
+    let mut then = None;
+    let mut runs: Vec<&RunRecord> = runs.iter().collect();
+    runs.sort_by_key(|run| run.started.utc);
+    // Raw results go before their record does, so the first one can have lost it. `cc-bench` does not go on with other
+    // thresholds, so any of them is as good.
+    for run in runs {
+        match store.as_it_ran(&run.run_id) {
+            Ok(None) => {}
+            Ok(Some(found)) if found.id != *id => {}
+            Ok(Some(found)) => {
+                then = Some(found);
+                break;
+            }
+            Err(problem) => {
+                notes.push(format!("what the experiment said when it ran cannot be read: {problem}"));
+                break;
+            }
+        }
+    }
+    let experiment = match (now, then) {
+        (Some(mut now), Some(then)) => {
+            let changes = changes(&then, &now);
+            if !changes.is_empty() {
+                notes.push(format!(
+                    "the file of the experiment has changed since it ran: {}. What was written before measuring decides",
+                    changes.join(", ")
+                ));
+                now.decision = then.decision;
+                now.metrics.primary = then.metrics.primary;
+                now.metrics.more_is_better = then.metrics.more_is_better;
+            }
+            Some(now)
+        }
+        (None, Some(then)) => {
+            notes.push(format!(
+                "`{id}` is not in the folder of experiments any more, so this is what it was when it ran"
+            ));
+            Some(then)
+        }
+        (now, None) => now,
+    };
+    Ok(Judged { experiment, notes })
+}
+
+/// What decides and is not the same.
+fn changes(then: &Experiment, now: &Experiment) -> Vec<String> {
+    let all = |one: &Experiment| {
+        let mut all = BTreeMap::new();
+        if let Ok(serde_json::Value::Object(decision)) = serde_json::to_value(&one.decision) {
+            all.extend(decision.into_iter().map(|(name, value)| (format!("decision.{name}"), value)));
+        }
+        all.insert("metrics.primary".to_owned(), one.metrics.primary.clone().into());
+        all.insert("metrics.more_is_better".to_owned(), one.metrics.more_is_better.into());
+        all
+    };
+    let (then, now) = (all(then), all(now));
+    then.iter()
+        .filter(|(name, value)| now.get(*name) != Some(value))
+        .map(|(name, value)| {
+            let now = now.get(name).cloned().unwrap_or_default();
+            format!("`{name}` was {value} and is {now}")
+        })
+        .collect()
+}
+
 /// What this experiment says, once for each of these datasets that has runs of it. If none does and the lab has the
 /// experiment, one report without any run.
 pub fn reports(
@@ -277,34 +357,40 @@ pub fn reports(
     metric: Option<&str>,
     bootstrap: &Bootstrap,
 ) -> Result<Vec<ExperimentReport>> {
-    let mut definition = definition(store, id)?;
-    let decides = definition.as_ref().map(|one| one.metrics.primary.clone());
-    if let (Some(metric), Some(definition)) = (metric, &mut definition)
-        && definition.metrics.primary != metric
-    {
-        metric.clone_into(&mut definition.metrics.primary);
-        definition.metrics.more_is_better = None;
-    }
     let mut all = Vec::new();
     for &dataset in datasets {
         let runs = store.runs(&Which::of(dataset).experiment(id.clone()))?;
         if !runs.is_empty() {
-            all.push(report(definition.as_ref(), id, dataset, runs, metric, bootstrap));
+            all.push(of_runs(store, id, dataset, runs, metric, bootstrap)?);
         }
     }
-    if let (true, Some(&dataset), Some(_)) = (all.is_empty(), datasets.first(), &definition) {
-        all.push(report(definition.as_ref(), id, dataset, Vec::new(), metric, bootstrap));
-    }
-    if let (Some(metric), Some(decides)) = (metric, decides)
-        && metric != decides
-    {
-        let words = format!(
-            "somebody asked for `{metric}` now, and before measuring it was written that `{decides}` decides: this is \
-             not the verdict of the experiment"
-        );
-        all.iter_mut().for_each(|one| one.notes.push(words.clone()));
+    if let (true, Some(&dataset), Some(_)) = (all.is_empty(), datasets.first(), definition(store, id)?) {
+        all.push(of_runs(store, id, dataset, Vec::new(), metric, bootstrap)?);
     }
     Ok(all)
+}
+
+/// What this experiment says with these runs, which are all of this dataset.
+pub fn of_runs(
+    store: &Store,
+    id: &ExperimentId,
+    dataset: Dataset,
+    runs: Vec<RunRecord>,
+    metric: Option<&str>,
+    bootstrap: &Bootstrap,
+) -> Result<ExperimentReport> {
+    let mut judged = judged(store, id, &runs)?;
+    if let (Some(metric), Some(experiment)) = (metric, &mut judged.experiment)
+        && experiment.metrics.primary != metric
+    {
+        let decides = std::mem::replace(&mut experiment.metrics.primary, metric.to_owned());
+        experiment.metrics.more_is_better = None;
+        judged.notes.push(format!(
+            "somebody asked for `{metric}` now, and before measuring it was written that `{decides}` decides: this is \
+             not the verdict of the experiment"
+        ));
+    }
+    Ok(report(&judged, id, dataset, runs, metric, bootstrap))
 }
 
 /// The metric that decides, when no experiment says which one: the time to verified completion if some run has it, and
@@ -316,14 +402,15 @@ fn usual_metric(runs: &[RunRecord]) -> &'static str {
 
 /// Works out the report from the runs, which are all of this dataset.
 pub fn report(
-    definition: Option<&Experiment>,
+    judged: &Judged,
     id: &ExperimentId,
     dataset: Dataset,
     mut runs: Vec<RunRecord>,
     metric: Option<&str>,
     bootstrap: &Bootstrap,
 ) -> ExperimentReport {
-    let mut notes = Vec::new();
+    let definition = judged.experiment.as_ref();
+    let mut notes = judged.notes.clone();
     let decision = definition.map(|one| one.decision.clone()).unwrap_or_default();
     let bootstrap = bootstrap.with_confidence(decision.confidence);
     leave_out_strangers(definition, &mut runs, &mut notes);

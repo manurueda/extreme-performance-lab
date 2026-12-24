@@ -136,6 +136,81 @@ fn another_metric_and_work_that_went_back_do_not_look_better_than_they_are() {
 }
 
 #[test]
+fn what_was_written_before_measuring_decides_whatever_the_file_says_now() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let runs = half("EXP-0001");
+    write(&lab, &runs);
+    let file = lab.experiments().join("EXP-0001.toml");
+    let then: lab_core::experiment::Experiment = lab_core::read_toml(&file).unwrap();
+    // As `cc-bench` leaves it. The first run has lost it already, as after `prune`.
+    for run in &runs[1..] {
+        std::fs::write(lab.run(&run.run_id).join("experiment.json"), serde_json::to_vec(&then).unwrap()).unwrap();
+    }
+    let ask = |arguments: &[&str]| lines(&lab, arguments, 0).remove(0);
+    let before = ask(&["experiment", "EXP-0001"]);
+    assert_eq!(before["against"][0]["verdict"]["answer"], "adopt");
+    assert!(!before["notes"].to_string().contains("changed"), "{}", before["notes"]);
+
+    // Somebody has seen the numbers, and wants more than they have. It can be less too, and that is worse.
+    let text = std::fs::read_to_string(&file).unwrap();
+    let edited = text.replace("quality_margin = 0.5", "quality_margin = 0.5, min_improvement = 0.9");
+    assert_ne!(edited, text);
+    std::fs::write(&file, edited).unwrap();
+    let after = ask(&["experiment", "EXP-0001"]);
+    assert_eq!(after["against"], before["against"]);
+    let notes = after["notes"].to_string();
+    assert!(notes.contains("`decision.min_improvement` was 0.05 and is 0.9"), "{notes}");
+    let two = ask(&["compare", "EXP-0001/A", "EXP-0001/C"]);
+    assert_eq!(two["verdicts"][0][1], before["against"][0]["verdict"]);
+    assert_eq!(two["notes"].as_array().unwrap().len(), 1);
+    assert_eq!(ask(&["scoreboard"])["rows"][1]["answer"], "adopt");
+
+    std::fs::remove_file(&file).unwrap();
+    let gone = ask(&["experiment", "EXP-0001"]);
+    assert_eq!(gone["against"], before["against"]);
+    assert!(gone["notes"].to_string().contains("not in the folder of experiments any more"), "{}", gone["notes"]);
+
+    // What nobody can read is said, and then there is only what the file says.
+    std::fs::write(&file, text).unwrap();
+    std::fs::write(lab.run(&runs[1].run_id).join("experiment.json"), "{").unwrap();
+    let broken = ask(&["experiment", "EXP-0001"]);
+    assert!(broken["notes"].to_string().contains("cannot be read"), "{}", broken["notes"]);
+    assert_eq!(broken["against"], before["against"]);
+}
+
+#[test]
+fn a_table_for_another_program_has_one_kind_of_numbers() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = half("EXP-0001");
+    let mut simulated = runs[0].clone();
+    simulated.run_id = "simulated".into();
+    simulated.dataset = Dataset::Simulated;
+    runs.push(simulated);
+    write(&lab, &runs);
+
+    let table = said(&lab, &["table", "runs"], 0);
+    assert!(table.starts_with("run_id,dataset,experiment,arm,task,"), "{table}");
+    assert_eq!(table.lines().count(), 17);
+    assert!(!table.contains("simulated"));
+    assert_eq!(said(&lab, &["table", "runs", "--dataset", "simulated"], 0).lines().count(), 2);
+    assert_eq!(said(&lab, &["table", "runs", "--experiment", "EXP-0002"], 0).lines().count(), 1);
+    // With --json there is all of each run.
+    let all = lines(&lab, &["table", "runs"], 0);
+    let mut back: Vec<lab_core::run::RunRecord> =
+        all.into_iter().map(|line| serde_json::from_value(line).unwrap()).collect();
+    back.sort_by(|one, other| one.run_id.cmp(&other.run_id));
+    runs.pop();
+    runs.sort_by(|one, other| one.run_id.cmp(&other.run_id));
+    assert_eq!(back, runs);
+    assert!(said(&lab, &["table", "metrics"], 0).contains(",tvc_ms,known,"));
+    assert_eq!(said(&lab, &["table", "experiments"], 0).lines().count(), 2);
+    assert_eq!(said(&lab, &["table", "events", "--run", "EXP-0001-a-0"], 0).lines().count(), 1);
+    assert_eq!(ask(&lab, &["table", "events"]).status.code(), Some(2));
+}
+
+#[test]
 fn numbers_of_different_kinds_are_never_together() {
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);

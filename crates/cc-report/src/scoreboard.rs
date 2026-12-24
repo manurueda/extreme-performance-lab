@@ -1,7 +1,7 @@
 //! Every arm of every experiment, always with how many runs there were and how many were accepted.
 
 use crate::doc::{Doc, Table};
-use crate::experiment::{ExperimentReport, definition, report, role};
+use crate::experiment::{ExperimentReport, of_runs, role};
 use crate::say;
 use anyhow::Result;
 use lab_core::experiment::Role;
@@ -77,7 +77,7 @@ pub fn experiments(store: &Store, dataset: Dataset, bootstrap: &Bootstrap) -> Re
     let (groups, alone) = by_experiment(store.runs(&Which::of(dataset))?);
     let mut all = Vec::new();
     for (id, runs) in groups {
-        all.push(report(definition(store, &id)?.as_ref(), &id, dataset, runs, None, bootstrap));
+        all.push(of_runs(store, &id, dataset, runs, None, bootstrap)?);
     }
     Ok((all, alone))
 }

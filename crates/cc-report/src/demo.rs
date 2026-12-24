@@ -545,7 +545,7 @@ pub fn remove(lab: &Lab) -> Result<Vec<RunId>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::experiment::report;
+    use crate::experiment::{Judged, report};
     use lab_stats::Bootstrap;
 
     #[test]
@@ -575,7 +575,8 @@ mod tests {
             runs().into_iter().map(|one| one.record).filter(|run| run.experiment.is_some()).collect();
         assert!(runs.iter().all(|run| run.dataset == Dataset::Demo && run.run_id.as_str().starts_with(PREFIX)));
         let quick = Bootstrap { resamples: 500, ..Bootstrap::default() };
-        let report = report(Some(&experiment), &experiment.id, Dataset::Demo, runs, None, &quick);
+        let judged = Judged { experiment: Some(experiment.clone()), notes: Vec::new() };
+        let report = report(&judged, &experiment.id, Dataset::Demo, runs, None, &quick);
         let median = |arm: usize| report.arms[arm].side.summary.as_ref().unwrap().median;
         assert_eq!((median(0), median(1)), (BASELINE_MS, CANDIDATE_MS));
         assert_eq!((report.arms[0].side.accepted, report.arms[0].side.runs), (9, 10));

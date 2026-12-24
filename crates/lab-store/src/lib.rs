@@ -41,6 +41,8 @@ pub const EVENTS: &str = "events.jsonl";
 pub const MEASURES: &str = "measures.jsonl";
 /// The file with the record of a run.
 pub const RECORD: &str = "run.json";
+/// The file with the experiment as it was when a run of it began.
+pub const EXPERIMENT: &str = "experiment.json";
 
 /// What can go wrong here.
 #[derive(Debug, thiserror::Error)]

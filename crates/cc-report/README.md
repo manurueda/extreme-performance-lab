@@ -27,12 +27,13 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | `cc-report dashboard export page.html` | The same page as one file that opens by itself |
 | `cc-report demo` | Writes invented runs into the lab, to see what all of this looks like. `demo --remove --yes` takes them out |
 | `cc-report metrics` | The latest results for Prometheus |
+| `cc-report table runs` | Rows for a spreadsheet, as CSV: `runs`, `metrics`, `measures`, `experiments`, or `events --run last`. With `--json`, everything, one object on each line |
 | `cc-report prune` | Says what is older than `keep` in `lab.toml`. With `--yes` it deletes it |
 | `cc-report archive --older-than 7` | Says which raw results would be encrypted for `encrypt_to`. With `--yes` it does it |
 
 ## An experiment
 
-- The arms are compared by [`lab_stats::decide`](../lab-stats), with the thresholds that were written before measuring.
+- The arms are compared by [`lab_stats::decide`](../lab-stats), with the thresholds that were written before measuring. `cc-bench` leaves the experiment in the folder of each run. If its file says other thresholds or another metric now, the old ones decide, and the answer says what changed.
 - A run made somewhere else, or with other versions than most, is left out and listed with what was different. What the experiment changes on purpose goes in its `varies`.
 - With several candidates, each one has to be surer, so that all of them together are as sure as was asked (Bonferroni). Every candidate that the experiment has counts, also those that have not run.
 - Tasks to develop with and tasks kept apart have a verdict each. An arm is only to be adopted if both say so.
@@ -40,7 +41,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 - `accepted/hour` counts the time of the runs and not the rests between them. A failure whose time is in no record counts as all the time that it had, so it is an estimate.
 - If it is not sure yet, the verdict says about how many blocks would be, from how much these ones differ. More blocks than were written down are another experiment.
 - If more than one number of runs went at once, there is a table by that: accepted work for each hour, and what tells that the service or the machine is full.
-- If the file of the experiment is not in `experiments/`, there are numbers and no verdict.
+- If the file of the experiment is not in `experiments/` any more, the one of the runs is used. If they do not have it either, there are numbers and no verdict.
 
 ## Regressions
 

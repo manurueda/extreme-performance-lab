@@ -15,12 +15,14 @@ use lab_core::event::Event;
 use lab_core::experiment::Experiment;
 use lab_core::run::RunRecord;
 use serde::Serialize;
+use std::borrow::Cow;
 use std::io::{Result, Write};
 
 /// How a table is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Format {
-    /// One line for each row, and the names in the first one (RFC 4180). What has no place in a column is not there.
+    /// One line for each row, and the names in the first one (RFC 4180). What has no place in a column is not there, and
+    /// words that a spreadsheet would take for a formula have an apostrophe in front.
     Csv,
     /// One JSON object on each line, with everything.
     JsonLines,
@@ -66,6 +68,7 @@ fn line<'a>(cells: impl Iterator<Item = &'a str>, out: &mut impl Write) -> Resul
         if at > 0 {
             out.write_all(b",")?;
         }
+        let cell = tame(cell);
         if cell.contains(['"', ',', '\n', '\r']) || cell.trim() != cell {
             write!(out, "\"{}\"", cell.replace('"', "\"\""))?;
         } else {
@@ -73,6 +76,16 @@ fn line<'a>(cells: impl Iterator<Item = &'a str>, out: &mut impl Write) -> Resul
         }
     }
     out.write_all(b"\n")
+}
+
+/// A spreadsheet works out a cell that begins like a formula, and the name of an arm in a run that somebody sent can be
+/// one. With an apostrophe in front it is only words. A number is no formula, whatever its sign.
+fn tame(cell: &str) -> Cow<'_, str> {
+    if cell.starts_with(['=', '+', '-', '@', '\t', '\r']) && cell.parse::<f64>().is_err() {
+        Cow::Owned(format!("'{cell}"))
+    } else {
+        Cow::Borrowed(cell)
+    }
 }
 
 fn text(value: &Option<impl ToString>) -> String {
@@ -328,8 +341,28 @@ mod tests {
         fn whatever_is_in_a_cell_comes_back(cells in proptest::collection::vec("[ -~\n\r\u{e9}]{0,8}", 1..6)) {
             let mut out = Vec::new();
             line(cells.iter().map(String::as_str), &mut out).unwrap();
-            proptest::prop_assert_eq!(read(&String::from_utf8(out).unwrap()), [cells]);
+            let came: Vec<String> = cells.iter().map(|cell| tame(cell).into_owned()).collect();
+            proptest::prop_assert_eq!(read(&String::from_utf8(out).unwrap()), [came]);
         }
+    }
+
+    #[test]
+    fn no_words_are_a_formula_and_numbers_stay_numbers() {
+        for (cell, safe) in [
+            ("=HYPERLINK(\"http://example.com\")", "'=HYPERLINK(\"http://example.com\")"),
+            ("@SUM(A1:A9)", "'@SUM(A1:A9)"),
+            ("-fast", "'-fast"),
+            ("+1 agent", "'+1 agent"),
+            ("\tx", "'\tx"),
+            ("-1.5e-7", "-1.5e-7"),
+            ("+34", "+34"),
+            ("a=b", "a=b"),
+            ("", ""),
+        ] {
+            assert_eq!(tame(cell), safe);
+        }
+        let run = lab_core::run::example("=1+1", 10.0);
+        assert_eq!(read(&csv(&[run]))[1][3], "'=1+1");
     }
 
     #[test]

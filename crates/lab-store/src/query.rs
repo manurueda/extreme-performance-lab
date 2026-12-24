@@ -1,6 +1,6 @@
 //! Questions, and answers with types.
 
-use crate::{Error, Raw, Store};
+use crate::{EXPERIMENT, Error, Raw, Store};
 use jiff::Timestamp;
 use lab_core::environment::Environment;
 use lab_core::event::Event;
@@ -323,6 +323,24 @@ impl Store {
     pub fn experiment(&self, id: &ExperimentId) -> Result<Option<Experiment>, Error> {
         let ask = "SELECT body FROM experiments WHERE id = ?";
         self.said(self.db.query_row(ask, [id.as_str()], |row| json(row, 0)).optional())
+    }
+
+    /// The experiment as it was when this run began, if the folder of the run still says it. The file of the experiment
+    /// can say something else by now, and what would convince somebody is decided before measuring.
+    pub fn as_it_ran(&self, run: &RunId) -> Result<Option<Experiment>, Error> {
+        let path = self.lab.run(run).join(EXPERIMENT);
+        let found = match crate::the_runs(&self.lab)? {
+            Some(runs) => runs.enter(run.as_str()).and_then(|folder| folder.read(EXPERIMENT)),
+            None => return Ok(None),
+        };
+        match found.and_then(|file| crate::import::whole(&file)) {
+            Ok(text) => {
+                let found = serde_json::from_str(&text);
+                Ok(Some(found.map_err(|problem| lab_core::Error::content(path, problem))?))
+            }
+            Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(problem) => Err(lab_core::Error::file(path, problem).into()),
+        }
     }
 
     fn ask<T>(&self, ask: &str, values: &[Value], read: impl Fn(&Row) -> rusqlite::Result<T>) -> Result<Vec<T>, Error> {

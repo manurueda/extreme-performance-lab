@@ -13,6 +13,7 @@ use lab_core::lab::Lab;
 use lab_core::run::Dataset;
 use lab_core::{ExperimentId, RunId};
 use lab_stats::Bootstrap;
+use lab_store::export::{self, Format};
 use lab_store::{Raw, Store, Which};
 use serde::Serialize;
 use serde_json::json;
@@ -177,6 +178,21 @@ enum Action {
         #[arg(long, value_name = "FILE")]
         out: Option<PathBuf>,
     },
+    /// Rows for another program: CSV for a spreadsheet, or with --json everything, one object on each line.
+    Table {
+        /// Of what.
+        #[arg(value_enum)]
+        rows: Rows,
+        /// Only of this experiment.
+        #[arg(long, value_name = "EXP")]
+        experiment: Option<String>,
+        /// Whose events: the name of a run, the beginning of it, or `last`.
+        #[arg(long, required_if_eq("rows", "events"))]
+        run: Option<String>,
+        /// Where the numbers come from. A table has only one kind.
+        #[arg(long, value_enum, default_value = "real")]
+        dataset: From,
+    },
     /// Delete what is older than `keep` in lab.toml says.
     Prune {
         /// Do it. Without this, it only says what would go.
@@ -194,6 +210,21 @@ enum Action {
         #[arg(long)]
         yes: bool,
     },
+}
+
+/// What the rows of a table are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum Rows {
+    /// One for each run.
+    Runs,
+    /// One for each number of each run.
+    Metrics,
+    /// One for each sample that a probe took.
+    Measures,
+    /// One for each event of a run.
+    Events,
+    /// One for each experiment of the lab.
+    Experiments,
 }
 
 #[derive(Debug, Args)]
@@ -479,6 +510,30 @@ fn answer(cli: Cli) -> Result<u8> {
                 Some(file) => lab_core::jsonl::replace(&file, text.as_bytes())?,
                 None => io::stdout().lock().write_all(text.as_bytes())?,
             }
+            Ok(0)
+        }
+        Action::Table { rows, experiment, run, dataset } => {
+            let store = open(&lab)?;
+            let mut which = Which::of(dataset.into());
+            if let Some(id) = &experiment {
+                which = which.experiment(id.as_str());
+            }
+            let format = if voice.json { Format::JsonLines } else { Format::Csv };
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            match rows {
+                Rows::Runs => export::write(format, &store.runs(&which)?, &mut out),
+                Rows::Metrics => export::write(format, &store.metrics(&which)?, &mut out),
+                Rows::Measures => export::write(format, &store.measures(&which, None)?, &mut out),
+                Rows::Events => {
+                    let run = run::find(&store, &run.unwrap_or_default())?;
+                    export::write(format, &store.events(&run)?, &mut out)
+                }
+                Rows::Experiments => {
+                    let mut all = store.experiments()?;
+                    all.retain(|one| experiment.as_ref().is_none_or(|id| one.id.as_str() == id));
+                    export::write(format, &all, &mut out)
+                }
+            }?;
             Ok(0)
         }
         Action::Prune { yes } => prune(&lab, yes, voice),

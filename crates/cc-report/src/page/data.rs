@@ -1,6 +1,6 @@
 //! What the page knows.
 
-use crate::experiment::{DATASETS, ExperimentReport, RunRow, definition, report};
+use crate::experiment::{DATASETS, ExperimentReport, RunRow, judged, report};
 use crate::regressions::{Question, Regressions, USUAL, of_runs};
 use crate::run::{Live, RunReport};
 use crate::scoreboard::{Scoreboard, by_experiment, scoreboard};
@@ -137,13 +137,13 @@ impl Builder {
         let (groups, alone) = by_experiment(runs.clone());
         let mut experiments = Vec::new();
         for (id, runs) in groups {
-            let definition = definition(&self.store, &id)?;
-            let made_of = sha256(serde_json::to_string(&(&definition, &runs))?.as_bytes());
+            let judged = judged(&self.store, &id, &runs)?;
+            let made_of = sha256(serde_json::to_string(&(&judged, &runs))?.as_bytes());
             let key = (dataset, id.clone());
             match self.reports.get(&key) {
                 Some((same, found)) if *same == made_of => experiments.push(found.clone()),
                 _ => {
-                    let found = report(definition.as_ref(), &id, dataset, runs, None, &self.bootstrap);
+                    let found = report(&judged, &id, dataset, runs, None, &self.bootstrap);
                     self.reports.insert(key, (made_of, found.clone()));
                     experiments.push(found);
                 }

@@ -1,7 +1,9 @@
 //! Two runs next to each other, or two arms.
 
 use crate::doc::{Doc, Table};
-use crate::experiment::{answer, candidates, comparison_table, leave_out_strangers, reason, split, verdicts};
+use crate::experiment::{
+    Judged, answer, candidates, comparison_table, judged, leave_out_strangers, reason, split, verdicts,
+};
 use crate::run::{self, RunReport};
 use crate::say;
 use anyhow::{Result, bail};
@@ -41,6 +43,8 @@ pub enum Comparison {
         dataset: Dataset,
         /// What is not the same where they ran.
         differences: Vec<Difference>,
+        /// What has to be known about what they are judged by.
+        notes: Vec<String>,
         /// What the runs say, for the tasks to develop with and for those that are kept apart.
         verdicts: Vec<(Option<Split>, Verdict)>,
     },
@@ -131,10 +135,10 @@ fn arms(
     }
     let (mut first, mut second) = (of(one)?, of(other)?);
     // What was written before measuring decides. With two experiments, what the first one says.
-    let experiment = crate::experiment::definition(store, &one.0)?;
+    let mut all = store.runs(&Which::of(dataset).experiment(one.0.clone()))?;
+    let Judged { experiment, notes } = judged(store, &one.0, &all)?;
     if one.0 == other.0 {
         // The same runs count as in the answer of the experiment, which looks at all of its arms.
-        let mut all = store.runs(&Which::of(dataset).experiment(one.0.clone()))?;
         leave_out_strangers(experiment.as_ref(), &mut all, &mut Vec::new());
         first = all.iter().filter(|run| run.arm == one.1).cloned().collect();
         second = all.into_iter().filter(|run| run.arm == other.1).collect();
@@ -163,7 +167,7 @@ fn arms(
         }
     }
     let name = |(id, arm): &(ExperimentId, String)| format!("{id}/{arm}");
-    Ok(Comparison::Arms { one: name(one), other: name(other), dataset, differences, verdicts: found })
+    Ok(Comparison::Arms { one: name(one), other: name(other), dataset, differences, notes, verdicts: found })
 }
 
 impl Comparison {
@@ -201,9 +205,10 @@ impl Comparison {
                 }
                 doc.table(&say::heading(dataset, "Metrics"), table);
             }
-            Self::Arms { one, other, dataset, differences, verdicts } => {
+            Self::Arms { one, other, dataset, differences, notes, verdicts } => {
                 doc.title(say::heading(*dataset, &format!("{other} against {one}")));
                 warn(&mut doc, *dataset);
+                doc.list(notes.clone());
                 for (tasks, verdict) in verdicts {
                     let name = format!("{}{}", answer(verdict.answer), split(*tasks));
                     doc.section(say::heading(*dataset, &name));

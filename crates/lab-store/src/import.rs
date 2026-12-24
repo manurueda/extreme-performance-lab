@@ -452,7 +452,7 @@ pub(crate) fn record(folder: &Folder) -> Result<RunRecord, Error> {
 }
 
 /// All the text of a file that should be small.
-fn whole(file: &File) -> std::io::Result<String> {
+pub(crate) fn whole(file: &File) -> std::io::Result<String> {
     let mut text = String::new();
     if file.take(LARGEST).read_to_string(&mut text)? as u64 == LARGEST {
         return Err(std::io::Error::other("it is larger than 64 MiB"));

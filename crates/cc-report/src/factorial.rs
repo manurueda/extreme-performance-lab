@@ -1,7 +1,7 @@
 //! What each factor of an experiment does, and what two of them do together that each alone does not.
 
 use crate::doc::{Doc, Table};
-use crate::experiment::{ExperimentReport, reports};
+use crate::experiment::{ExperimentReport, judged, reports};
 use crate::say;
 use anyhow::{Context, Result, bail};
 use lab_core::ExperimentId;
@@ -10,7 +10,7 @@ use lab_core::run::Dataset;
 use lab_core::task::Split;
 use lab_stats::effects::{Effect, Observation, effects};
 use lab_stats::{Bootstrap, design};
-use lab_store::Store;
+use lab_store::{Store, Which};
 use serde::Serialize;
 
 /// What a factorial says.
@@ -57,8 +57,9 @@ pub fn factorial(
     together: usize,
     bootstrap: &Bootstrap,
 ) -> Result<Factorial> {
-    let definition = crate::experiment::definition(store, id)?
-        .with_context(|| format!("`{id}` is not in the folder of experiments"))?;
+    let runs = store.runs(&Which::of(dataset).experiment(id.clone()))?;
+    let definition =
+        judged(store, id, &runs)?.experiment.with_context(|| format!("`{id}` is not in the folder of experiments"))?;
     if definition.factors.is_empty() {
         bail!("`{id}` has no factors: `cc-report experiment {id}` compares its arms");
     }
