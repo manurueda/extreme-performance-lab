@@ -3,7 +3,10 @@
 //! Everything here is a reason that a person can check. It proposes and changes nothing.
 
 use crate::catalog::{Entry, SEEN_LATER, ToolEntry};
-use crate::usage::Usage;
+use crate::needs::Needs;
+use crate::usage::{ToolUse, Usage};
+use lab_core::Observed;
+use lab_core::run::Dataset;
 use regex::Regex;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,6 +91,12 @@ pub struct Verdict {
     pub findings: Vec<Finding>,
     /// How often it was used, if somebody gave us events.
     pub uses: Option<u64>,
+    /// The same for each tool, with how many failed, how large the answers were and how long they took.
+    pub tools: Observed<Vec<ToolUse>>,
+    /// Who did the thinking in the runs of those events, if their records say it.
+    pub dataset: Option<Dataset>,
+    /// What it depends on.
+    pub needs: Needs,
     /// What we would do.
     pub proposal: Proposal,
     /// Why.
@@ -123,6 +132,9 @@ fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
     }
     for name in &entry.missing {
         find(Level::Warning, "settings", None, format!("the variable {name} is not there"));
+    }
+    if let (Some(command), Some(false)) = (&entry.needs.command, entry.needs.there.value()) {
+        find(Level::Warning, "settings", None, format!("the program {command} is not there"));
     }
     if entry.timeout_ms.is_none() {
         let what = "nobody has said how long a call can take, and without that it is about 28 hours".to_owned();
@@ -185,7 +197,21 @@ fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
     findings.sort_by_key(|finding| std::cmp::Reverse(finding.level));
     let uses = usage.map(|usage| usage.server(&entry.name).values().map(|uses| uses.times).sum());
     let (proposal, reasons) = propose(entry, &origin, &findings, &twins, uses, usage);
-    Verdict { server: entry.name.clone(), origin, findings, uses, proposal, reasons }
+    let known: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+    Verdict {
+        server: entry.name.clone(),
+        origin,
+        findings,
+        uses,
+        tools: usage.map_or_else(
+            || Observed::unknown("nobody gave records of runs (`--usage`)"),
+            |usage| usage.tools(&entry.name, &known),
+        ),
+        dataset: usage.and_then(|usage| usage.dataset),
+        needs: entry.needs.clone(),
+        proposal,
+        reasons,
+    }
 }
 
 fn propose(
@@ -513,6 +539,13 @@ mod tests {
             how: how.into(),
             names: vec![],
             missing: vec![],
+            needs: Needs {
+                command: Some(how.into()),
+                there: Observed::Known(name != "gone"),
+                wants: vec![],
+                missing: vec![],
+                goes_to: Observed::unknown("a test"),
+            },
             timeout_ms: Some(1000),
             always_load: None,
             looked,
@@ -597,10 +630,13 @@ mod tests {
             large,
             broken,
             hidden,
+            entry("gone", "/opt/gone", None),
         ];
         let verdicts = audit(&all, None);
         let of = |name: &str| verdicts.iter().find(|one| one.server == name).unwrap();
-        assert_eq!(verdicts.len(), 6);
+        assert_eq!(verdicts.len(), 7);
+        assert_eq!(of("gone").reasons, ["the program /opt/gone is not there"]);
+        assert!(matches!(of("good").tools, Observed::Unknown(_)));
         assert_eq!(of("loose").proposal, Proposal::Optimise);
         assert_eq!(of("bad").proposal, Proposal::Replace);
         assert!(of("bad").reasons[0].contains("add"));
@@ -615,6 +651,8 @@ mod tests {
         let of = |name: &str| verdicts.iter().find(|one| one.server == name).unwrap();
         assert_eq!((of("loose").proposal, of("copy").proposal), (Proposal::Retire, Proposal::Retire));
         assert_eq!((of("good").proposal, of("good").uses), (Proposal::Optimise, Some(20)));
+        let times = |name: &str| of(name).tools.value().unwrap().iter().map(|tool| tool.times).collect::<Vec<_>>();
+        assert_eq!((times("good"), times("copy"), times("loose")), (vec![20], vec![0], vec![]));
     }
 
     #[test]

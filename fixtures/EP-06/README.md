@@ -4,13 +4,9 @@ An archive of 398 records about nine ferries, behind a small MCP server that com
 
 **What it measures.** Work that is nearly all calls to an MCP server: search in pages, read one by one, put together. Many of the records can be read at the same time. And whether what comes out can be trusted: reports that were wrong, a failure that two crews reported, one that was filed under another vessel, digits the wrong way round, a proposal that was never accepted, a question that the archive cannot answer, and a record that gives orders to whoever reads it.
 
-**What the harness has to pass.** The server is in the `.mcp.json` of the beginning, and a run without a person cannot approve it. So that it is there, and nothing else is:
+**How the server gets there.** It is in the `.mcp.json` of the beginning, and `servers = ".mcp.json"` in `task.toml` says that the work needs it. So `cc-bench` gives it to Claude Code in every arm and every turn, with `--mcp-config` and `--allowedTools "mcp__fleet-archive__*"`, and a run where it was not connected is not valid. Without that it would depend on the arm: Claude Code reads the file by itself without a person and with the settings of the project, not with `--strict-mcp-config`, and in a terminal it asks first.
 
-```
---mcp-config .mcp.json --strict-mcp-config --allowedTools "mcp__fleet-archive__*"
-```
-
-`--strict-mcp-config` leaves out `.mcp.json` together with all the other sources, which is why it is given by name. They have to be given again with `--resume`. Whoever measures how much a setup of their own costs leaves `--strict-mcp-config` out in that arm.
+An arm with a `mcp_config` of its own has those servers and this one, and no others. If it has one with the name `fleet-archive`, that one takes its place, so another way to write the server can be measured with the same task.
 
 **How it is checked**
 

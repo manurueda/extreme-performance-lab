@@ -1,7 +1,8 @@
 //! The MCP servers that a task brings.
 //!
-//! Claude Code finds them in the `.mcp.json` of the project, and wants a person to approve them. Here nobody is there, so
-//! they are given by name, and a run where one of them was not there is not measured as if it had been.
+//! Claude Code finds them in the `.mcp.json` of the project only in some setups: with the settings of the project, without
+//! `--strict-mcp-config`, and in a terminal only if a person approves them. So they are given by name, the same in every
+//! arm, and a run where one of them was not there is not measured as if it had been.
 
 use anyhow::{Context, Result, bail};
 use lab_core::Event;

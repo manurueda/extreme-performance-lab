@@ -405,3 +405,52 @@ async fn a_resource_is_told_to_whoever_wants_it() {
     drop(all.remove(1));
     until("nobody wants it", || log().ends_with("does not want a:b\n")).await;
 }
+
+/// A slow call does not stop the others, and one process that dies takes only what it had.
+#[tokio::test]
+async fn a_server_with_several_processes_uses_the_free_ones() {
+    let mut lab = Lab::new(&[("docs", &[], "processes = 3"), ("alone", &[], "")]);
+    lab.daemon().await;
+    for era in ERAS {
+        let client = Client::start(&lab.shim("docs", &[]), &only(era)).await.unwrap();
+        let first = say(&client, "whoami", json!({})).await["process"].clone();
+        let socket = lab.socket();
+        let ours = || {
+            let all = proxy::status(&socket).unwrap().servers;
+            all.into_iter().find(|one| one.server == "docs" && one.era == era.name()).unwrap()
+        };
+        assert_eq!(ours().processes.len(), 1, "nobody has needed more");
+        let slow = |ms: u64| say(&client, "sleep", json!({"ms": ms}));
+        tokio::join!(slow(300), slow(300), slow(300), slow(300));
+        until("all of them are there", || ours().processes.len() == 3).await;
+        // One that has only just started is not asked before it answers.
+        until("a free one answers", || ours().waiting == 0).await;
+
+        let others = async {
+            let mut seen = Value::Null;
+            // The slow one is on its way first.
+            until("the slow one is there", || ours().waiting == 1).await;
+            let limit = std::time::Instant::now() + LIMIT;
+            while seen == Value::Null || seen == first {
+                assert!(std::time::Instant::now() < limit, "everything goes to the first one");
+                seen = say(&client, "whoami", json!({})).await["process"].clone();
+            }
+            // It goes to a free one, which ends, and the slow one does not notice.
+            let died = client.call(&tool("die"), &json!({}), LIMIT).await;
+            assert!(matches!(&died, Err(Problem::Refused(failure)) if failure.code == -31001), "{died:?}");
+        };
+        tokio::join!(slow(3000), others);
+        assert_eq!(say(&client, "whoami", json!({})).await["process"], first, "{era:?}");
+        assert_eq!(client.tools().await.unwrap().tools.len(), 13);
+        client.close().await;
+
+        // Without `processes` there is one, whatever waits.
+        let alone = Client::start(&lab.shim("alone", &[]), &only(era)).await.unwrap();
+        let slow = || say(&alone, "sleep", json!({"ms": 50}));
+        tokio::join!(slow(), slow(), slow(), slow());
+        alone.close().await;
+    }
+    let status = lab.status().await;
+    let alone = status.servers.iter().filter(|one| one.server == "alone");
+    assert_eq!(alone.map(|one| (one.processes.len(), one.starts)).collect::<Vec<_>>(), [(1, 1), (1, 1)]);
+}

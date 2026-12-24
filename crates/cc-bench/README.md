@@ -81,6 +81,8 @@ It ends with 0 if everything ran, 1 if it ended early and says why, 2 if it coul
 
 A cold run gets caches of its own, that are empty. Nobody empties yours.
 
+A task can bring MCP servers (`servers = ".mcp.json"` in its `task.toml`). Then Claude Code gets them in every arm, with all of their tools allowed. An arm with a `mcp_config` has its own servers and those of the task, and if two have the same name, the one of the arm. If one of the task was not connected, the run says so in its `problems` and does not count. A session of `long` cannot have such a task.
+
 Two more fields for a `command` or a `probe`:
 
 ```toml

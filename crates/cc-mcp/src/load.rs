@@ -69,26 +69,18 @@ pub async fn measure(
         .label("tool", &tool.name)
         .label("era", client.hello.era.name())
         .label("at_once", at_once.to_string());
-    let left = AtomicU64::new(settings.calls);
     let started = Instant::now();
     let one = || async {
-        let mut done: Vec<Done> = Vec::new();
-        while left.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok() {
-            let started = Instant::now();
-            let answer = client.call(tool, &case.arguments, settings.limit).await;
-            let lost = matches!(answer, Err(Problem::Lost(_) | Problem::NotReached(_)));
-            done.push((ms(started), answer.map(|answer| (answer.bytes, answer.is_error))));
-            if lost {
-                left.store(0, Ordering::Relaxed);
-            }
-        }
-        done
+        let started = Instant::now();
+        let answer = client.call(tool, &case.arguments, settings.limit).await;
+        let lost = matches!(answer, Err(Problem::Lost(_) | Problem::NotReached(_)));
+        let done: Done = (ms(started), answer.map(|answer| (answer.bytes, answer.is_error)));
+        (done, lost)
     };
-    // All of them in this task: what is measured is the server, and one task is enough for a client.
-    let all = futures_util::future::join_all((0..at_once.max(1)).map(|_| one())).await;
+    let all = many(settings.calls, at_once, one).await;
     let took = started.elapsed().as_secs_f64();
     let mut good = 0u32;
-    for (time, answer) in all.into_iter().flatten() {
+    for (time, answer) in all {
         match answer {
             Ok((bytes, false)) => {
                 good += 1;
@@ -101,6 +93,26 @@ pub async fn measure(
     }
     measure.sample("calls_per_s", Unit::PerSecond, f64::from(good) / took.max(1e-9));
     measure
+}
+
+/// Does something so many times, with so many at once. Each time says whether the rest makes no sense any more, and then
+/// nothing else begins.
+pub(crate) async fn many<T, F: Future<Output = (T, bool)>>(times: u64, at_once: usize, one: impl Fn() -> F) -> Vec<T> {
+    let left = AtomicU64::new(times);
+    let some = || async {
+        let mut done = Vec::new();
+        while left.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)).is_ok() {
+            let (value, lost) = one().await;
+            done.push(value);
+            if lost {
+                left.store(0, Ordering::Relaxed);
+            }
+        }
+        done
+    };
+    // All of them in this task: what is measured is the server, and one task is enough for a client.
+    let all = futures_util::future::join_all((0..at_once.max(1)).map(|_| some())).await;
+    all.into_iter().flatten().collect()
 }
 
 /// The value that so many of a hundred are at most, if there are enough to say it: the largest one of a few is no p99.

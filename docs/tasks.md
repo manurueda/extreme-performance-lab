@@ -41,6 +41,7 @@ title = "Make a report fast without changing what it says"
 size = "medium"            # small: minutes, medium: hours, large: days, for somebody who knows the code
 split = "development"      # or "reserved"
 reference = "reference.patch"
+# servers = ".mcp.json"     # the MCP servers that the work needs: every arm gets them, and a run without them does not count
 timeout_s = 5400
 confidence = "high"        # how much the checks say about the quality of the work
 

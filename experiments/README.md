@@ -62,7 +62,7 @@ These are in the programme, and have no file because something does not fit in o
 | Resuming a session, against a new one | It needs a conversation to go on from, that somebody has to write: `cc-bench` takes it in `session` |
 | The energy mode of the Mac | Changing it needs root, so a person does it between two rounds. The mode is in the record of each run |
 | Another city, or another machine | The two arms are not in the same place, so they cannot take turns. Run the same experiment in both, and compare with `varies` |
-| One server of MCP against another way to write it | It depends on which servers somebody has. [`cc-mcp`](../crates/cc-mcp) compares two that should answer the same |
+| One server of MCP against another way to write it, in a whole task | It depends on which servers somebody has. [EXP-P18](../pieces/experiments/EXP-P18.toml) measures the server of EP-06 written in two ways, without a model |
 | Metal or the Neural Engine for our own tools | First somebody has to find an operation of ours that is on the critical path and fits there |
 
 What costs nothing, because it asks no model, is in [`pieces/`](../pieces): multiplexers, the light renderer, terminals at once, disks, clones, worktrees, servers of MCP, turns for builds, and the real Claude Code with our own provider. Some probes have no file there either and compare things by themselves, taking turns: `cc-index compare` for ways to search, `cc-remote spread tests --compare` for tests on several machines, `cc-net probe http` for connections and `cc-net compare` for ways out.

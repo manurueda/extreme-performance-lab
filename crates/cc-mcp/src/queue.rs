@@ -5,6 +5,7 @@
 //! out.
 
 use std::sync::{Arc, Weak};
+use std::task::{Context, Poll};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 
 /// How many bytes can wait in one queue. A message that is larger than this waits alone.
@@ -116,6 +117,11 @@ impl<T> Receiver<T> {
     /// The next one, when there is one. Nothing if there will be no more.
     pub async fn recv(&mut self) -> Option<T> {
         self.0.recv().await.map(|(message, _)| message)
+    }
+
+    /// The same, for whoever waits for several queues at once.
+    pub fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Option<T>> {
+        self.0.poll_recv(cx).map(|next| next.map(|(message, _)| message))
     }
 
     /// Whether there is none now.

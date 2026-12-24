@@ -200,7 +200,13 @@ impl Setup {
         // After what the arm says: nobody turns these around.
         give("CLAUDE_CODE_DISABLE_FAST_MODE", &"1");
         give("DISABLE_AUTOUPDATER", &"1");
-        Ok(Self { claude: claude.clone(), program, arguments, variables, session })
+        let mut claude = claude.clone();
+        if let Some(servers) = own.servers {
+            // In a terminal it asks about each server of a `.mcp.json`, and waits.
+            let approved = json!({ "enabledMcpjsonServers": servers.names });
+            merge(claude.settings.get_or_insert_with(|| json!({})), &approved);
+        }
+        Ok(Self { claude, program, arguments, variables, session })
     }
 
     /// The arguments of one turn. `first` is whether the session begins with it, and `hooks` is more settings.
@@ -427,6 +433,9 @@ mod tests {
             has(&plain, &["--mcp-config", "/copy/.mcp.json", "--allowedTools", "mcp__a__*,mcp__b__*"]),
             "{plain:?}"
         );
+        let settings = plain.iter().find(|word| word.contains("enabledMcpjsonServers")).unwrap();
+        let settings: Value = serde_json::from_str(settings).unwrap();
+        assert_eq!(settings["enabledMcpjsonServers"], json!(["a", "b"]));
         // Whoever measures with their own servers still has them.
         assert!(!plain.contains(&"--strict-mcp-config".to_owned()));
         let arm = "mcp_config = \"/arm.json\"";

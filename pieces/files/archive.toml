@@ -1,0 +1,23 @@
+# What an agent asks the archive of EP-06: what there is, some searches that become narrower, and one whole record.
+[[case]]
+tool = "list_values"
+
+[[case]]
+tool = "search_records"
+arguments = { words = "cooling pump" }
+
+[[case]]
+tool = "search_records"
+arguments = { words = "pump", vessel = "bittern", page_size = 25 }
+
+[[case]]
+tool = "search_records"
+arguments = { component = "cooling", from = "2023-01-01", to = "2023-12-31", page = 2 }
+
+[[case]]
+tool = "search_records"
+arguments = { words = "nobody wrote this" }
+
+[[case]]
+tool = "get_record"
+arguments = { id = "LF-95Y2X" }

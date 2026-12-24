@@ -12,6 +12,13 @@ when = { agent = "main", turn = 1, has_tool = "mcp__fleet-archive__list_values" 
 answer = [{ tool = "mcp__fleet-archive__list_values", input = {} }]
 usage = { input = 100, cache_write = 5000 }
 
+# In a terminal and with the SDK it also asks for a title, and has no tools then.
+[[rule]]
+name = "a title"
+when = { agent = "main", turn = 1 }
+answer = [{ text = "The archive" }]
+usage = { input = 10 }
+
 [[rule]]
 name = "write the file"
 expected = true

@@ -4,6 +4,7 @@ mod common;
 
 use cc_mcp::client::{Client, Options};
 use common::{LIMIT, Lab, PROGRAM, start, tool};
+use lab_core::clock::{Clock, ManualClock};
 use lab_core::measure::Measure;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -79,6 +80,70 @@ fn an_audit_finds_what_lies() {
         bad["findings"].as_array().unwrap().iter().any(|one| one["check"] == check && one["tool"] == tool)
     };
     assert!(found("orders to the model", "echo") && found("effects", "write"), "{bad}");
+}
+
+/// What the records of a run say of each tool, and what each server needs, for a program and for people.
+#[test]
+fn an_audit_says_how_tools_were_used_and_what_a_server_needs() {
+    let home = tempfile::tempdir().unwrap();
+    let servers = json!({"mcpServers": {
+        "docs": {"command": PROGRAM, "args": ["test-server", "${NOT_HERE}", "${NOR_HERE:-x}"]},
+        "gone": {"command": "no-such-program-here"},
+        "far": {"type": "http", "url": "https://ada:pass@example.com/mcp"},
+    }});
+    let config = home.path().join("servers.json");
+    std::fs::write(&config, servers.to_string()).unwrap();
+    let run_of = home.path().join("run");
+    std::fs::create_dir(&run_of).unwrap();
+    std::fs::write(run_of.join("run.json"), r#"{"dataset": "simulated"}"#).unwrap();
+    let events = run_of.join("events.jsonl");
+    let mut writer = lab_core::jsonl::Writer::open(&events).unwrap();
+    let at = ManualClock::new().now();
+    for number in 0..20u32 {
+        let body = lab_core::event::Body::ToolFinished {
+            tool: "mcp__docs__echo".into(),
+            ok: Some(number > 1),
+            duration_ms: Some(f64::from(number)),
+            output: Some(lab_core::private::Sealed::size_only(2048)),
+        };
+        let mut event = lab_core::Event::new(at, lab_core::event::Source::Cli, body);
+        event.session_id = Some("s".into());
+        event.tool_call_id = Some(format!("call-{number}").into());
+        writer.write(&event).unwrap();
+    }
+    drop(writer);
+    let (config, events) = (config.to_str().unwrap(), events.to_str().unwrap());
+    let verdicts: Vec<Value> = lines(&run(&["--json", "audit", "--config", config, "--usage", events]));
+    let of = |name: &str| verdicts.iter().find(|one| one["server"] == name).unwrap();
+    assert_eq!(
+        of("docs")["tools"],
+        json!({"known": [{
+            "tool": "echo", "times": 20, "failed": {"known": 2},
+            "answer_bytes_p50": {"known": 2048}, "answer_bytes_max": {"known": 2048},
+            "took_ms_p50": {"known": 9.0}, "took_ms_p95": {"known": 18.0},
+        }]})
+    );
+    assert_eq!(of("docs")["dataset"], "simulated");
+    let needs = &of("docs")["needs"];
+    assert_eq!((&needs["wants"], &needs["missing"]), (&json!(["NOT_HERE", "NOR_HERE"]), &json!(["NOT_HERE"])));
+    assert_eq!(needs["there"], json!({"known": true}));
+    assert!(needs["goes_to"]["unknown"].is_string());
+    assert_eq!(of("gone")["needs"]["there"], json!({"known": false}));
+    assert_eq!(of("far")["needs"]["goes_to"], json!({"known": "example.com"}));
+
+    let people = run(&["audit", "--config", config, "--usage", events]);
+    let people = String::from_utf8_lossy(&people.stdout);
+    for line in [
+        "uses in simulated runs:",
+        "- echo: 20 times, failed 2, answers p50 2 KiB and at most 2 KiB, took p50 9 ms and p95 18 ms",
+        "needs the program no-such-program-here: it is not there",
+        "needs the variable NOT_HERE: it is not there",
+        "goes to example.com",
+    ] {
+        assert!(people.contains(line), "{line:?} is not in\n{people}");
+    }
+    let without = run(&["audit", "--config", config]);
+    assert!(String::from_utf8_lossy(&without.stdout).contains("uses: unknown, nobody gave records"), "{without:?}");
 }
 
 #[test]
@@ -233,4 +298,121 @@ async fn our_own_server_says_which_revision_it_is_about() {
     assert_ne!(after["revision"]["files"], before);
     assert!(ask("search", json!({"pattern": "("})).await.is_error);
     assert!(ask("search", json!({})).await.is_error);
+}
+
+/// The one in Python that EP-06 has, and ours. What is wrong has to sound the same too.
+#[test]
+fn the_archive_in_rust_answers_as_the_original() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipped: there is no python3");
+        return;
+    }
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/EP-06");
+    let home = tempfile::tempdir().unwrap();
+    let servers = json!({"mcpServers": {
+        "python": {"command": "python3", "args": ["-I", fixture.join("start/archive/server.py")]},
+        "rust": {"command": PROGRAM, "args": ["archive-server", "--records", fixture.join("source/records.jsonl")]},
+    }});
+    let config = home.path().join("servers.json");
+    std::fs::write(&config, servers.to_string()).unwrap();
+    let more = r#"
+        [[case]]
+        tool = "search_records"
+        [[case]]
+        tool = "search_records"
+        arguments = { words = "PUMP", kind = "Inspection", page = 1000000 }
+        [[case]]
+        tool = "search_records"
+        arguments = { vessel = "" }
+        [[case]]
+        tool = "search_records"
+        arguments = { zebra = 1, apple = 2 }
+        [[case]]
+        tool = "search_records"
+        arguments = { page_size = 26 }
+        [[case]]
+        tool = "search_records"
+        arguments = { page = 1.0 }
+        [[case]]
+        tool = "search_records"
+        arguments = { page = true }
+        [[case]]
+        tool = "search_records"
+        arguments = { words = 3 }
+        [[case]]
+        tool = "get_record"
+        arguments = { id = "LF-00000" }
+        [[case]]
+        tool = "get_record"
+        [[case]]
+        tool = "list_values"
+        arguments = [1]
+    "#;
+    let pieces = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../pieces/files/archive.toml");
+    let cases = home.path().join("cases.toml");
+    std::fs::write(&cases, std::fs::read_to_string(&pieces).unwrap() + more).unwrap();
+    let (config, cases) = (config.to_str().unwrap(), cases.to_str().unwrap());
+    let done = run(&["--json", "compare", "python", "rust", "--config", config, "--cases", cases]);
+    let done: Vec<Value> = lines(&done);
+    assert_eq!(done[0]["verdict"], "yes", "{:#}", done[0]);
+    assert_eq!(done[0]["cases"].as_array().unwrap().len(), 17);
+
+    // The piece measures it, and only because that is so.
+    let measure = |server: &str, original: &str| {
+        let work = ["--cases", pieces.to_str().unwrap(), "--repeats", "3", "--at-once", "2", "--era", "legacy"];
+        let args = ["--json", "probe", "session", server, "--config", config, "--same-as", original];
+        run(&[&args[..], &work].concat())
+    };
+    let good: Vec<Measure> = lines(&measure("rust", "python"));
+    assert_eq!((good[0].metrics["round_ms"].samples.len(), good[0].metrics["call_ms"].samples.len()), (3, 18));
+    assert!(good[0].failures.is_empty());
+}
+
+/// One session for each round or one for all, by both ways, and never one that answers something else.
+#[test]
+fn a_session_is_measured_by_both_ways() {
+    let home = tempfile::tempdir().unwrap();
+    let log = home.path().join("log");
+    let log = log.to_str().unwrap();
+    let http = ["test-server", "--http", "0", "--until-input-ends", "--writes-to", log];
+    let config = config(
+        home.path(),
+        &[
+            ("one", &["test-server", "--busy", "1", "--writes-to", log]),
+            ("web", &http),
+            ("other", &["test-server", "--different"]),
+        ],
+    );
+    let cases = home.path().join("cases.toml");
+    std::fs::write(&cases, "[[case]]\ntool = 'count'\n[[case]]\ntool = 'count'\n").unwrap();
+    let probe = |server: &str, more: &[&str]| {
+        let args = ["probe", "session", server, "--config", &config, "--cases", cases.to_str().unwrap()];
+        let done = run(&[&args, &["--repeats", "6", "--at-once", "3"], more].concat());
+        let starts = std::fs::read_to_string(log).unwrap_or_default().lines().count();
+        let _ = std::fs::remove_file(log);
+        (done, starts)
+    };
+    for (server, more, starts) in [
+        // One more, that finds out the age.
+        ("one", &["--session", "new"][..], 7),
+        ("one", &["--session", "kept"], 1),
+        ("web", &["--session", "new", "--over", "http"], 1),
+        ("web", &["--session", "kept", "--over", "http", "--era", "legacy"], 1),
+    ] {
+        let (done, started) = probe(server, more);
+        assert_eq!((done.status.code(), started), (Some(0), starts), "{more:?}: {done:?}");
+        let measure: Measure = lines(&done).remove(0);
+        assert_eq!((measure.probe.as_str(), measure.labels["session"].as_str()), ("mcp.session", more[1]));
+        assert_eq!(measure.labels["transport"], if server == "web" { "http" } else { "stdio" });
+        let count = |name: &str| measure.metrics.get(name).map_or(0, |series| series.samples.len());
+        let ready = if more[1] == "new" { 6 } else { 0 };
+        assert_eq!((count("round_ms"), count("call_ms"), count("ready_ms")), (6, 12, ready), "{more:?}");
+        if server == "one" {
+            assert!(measure.metrics["call_ms"].samples.iter().all(|time| *time >= 1.0), "{measure:?}");
+        }
+    }
+    let (refused, _) = probe("other", &["--same-as", "one"]);
+    assert_eq!((refused.status.code(), refused.stdout.len()), (Some(1), 0), "{refused:?}");
+    let (nothing, _) = probe("one", &["--over", "http"]);
+    assert_eq!(nothing.status.code(), Some(2), "{nothing:?}");
 }

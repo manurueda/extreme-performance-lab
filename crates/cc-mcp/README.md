@@ -27,6 +27,21 @@ docs: optimise
   warning (origin): @example/docs with no version: tomorrow it can be other code, and nobody will have read it
 ```
 
+With `--usage` it also says how each tool was used in those runs, and always what each server needs:
+
+```console
+docs: keep
+  because nothing that matters was found
+  needs the program docs-server: it is there
+  needs the variable DOCS_TOKEN: it is not there
+  goes to: unknown, a program can go wherever it wants, and its settings do not say where
+  uses in real runs:
+  - search: 42 times, failed 2, answers p50 3.1 KiB and at most 48 KiB, took p50 120 ms and p95 640 ms
+  - delete: 0 times
+```
+
+The times are those of the real calls, as Claude Code or its telemetry said them. If nobody did, they are from the moment when a call was seen until its answer was, with a `~`. A p95 needs 20 calls. What the records do not say is `unknown`, with the reason, and runs with the real provider are never counted together with simulated ones.
+
 It looks at where each server comes from, limits of time, tools that write or that do not say it, tools that two servers have, what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. It changes nothing. It ends with 1 if something is serious.
 
 ## How fast it is
@@ -34,6 +49,8 @@ It looks at where each server comes from, limits of time, tools that write or th
 ```console
 $ cc-mcp load docs --at-once 1,2,4,8 --calls 200 --cases cases.toml
 $ cc-mcp probe start docs --repeats 20 --proxy
+$ cc-mcp probe session docs --cases cases.toml --session new --at-once 8
+$ cc-mcp probe session docs-rust --cases cases.toml --same-as docs
 ```
 
 `load` only uses tools that say that they only read and that they stay inside, and that need no arguments. Others have to be in a file that you write, and to write a tool there is to allow it:
@@ -44,12 +61,15 @@ tool = "search"
 arguments = { query = "timeouts" }
 ```
 
-Both print a [`Measure`](../lab-core/src/measure.rs) for each thing:
+`probe session` does the cases one after another, and that is one round. Each round begins a session, or all are in one (`--session kept`). With `--over http` the server is a program that prints its address, as `test-server --http 0` does. With `--same-as` it compares both servers first, and measures nothing if they do not answer the same.
+
+All of them print a [`Measure`](../lab-core/src/measure.rs) for each thing:
 
 | Probe | Metrics |
 |---|---|
 | `mcp.load` | `call_ms` and `answer_bytes` of each good call, and `calls_per_s`. Failures are counted apart: `tool error`, `protocol error`, `timed out`, `lost` |
 | `mcp.start` | `ready_ms` until it has answered the first question, `list_ms` for its tools, `start_ms` for all of it. `via` says whether it was `alone` or through the `proxy` |
+| `mcp.session` | `round_ms` of each round, with the start of the session and its list of tools if it is a new one, and without its end. `ready_ms` of each start, `call_ms` of each call, and `rounds_per_s` of all of it, ends too |
 
 ## One in place of another
 
@@ -84,6 +104,7 @@ env = ["DOCS_TOKEN"]      # variables that it gets from each session, by name
 cache = { search = 300 }  # tools whose answers can be given again, and for how many seconds
 # folder = "/some/where"  # without it, the folder of each session
 # private = true          # each session has its own
+# processes = 4           # so many at once, if each request stands on its own
 ```
 
 and in the settings of Claude Code:
@@ -96,6 +117,7 @@ The shim starts the daemon if there is none (`cc-mcp proxy run`), and `proxy sta
 
 - **Who shares.** Two sessions use the same process only if the server, its command, its arguments, its variables and its folder are the same. If one has another token, it has another process, another state and another cache. A server only gets the variables that you name and those that say where things are, such as `HOME` and `PATH`.
 - **What goes to whom.** Requests get a number of ours and come back with their own. Progress, cancellations and subscriptions go only to whoever they are of. A change of the tools goes to all. A line of a log does not say whose it is, so with several sessions nobody gets it.
+- **Several processes.** A server with one thread makes everybody wait in a row. With `processes = 4` a use of a tool, a resource or a prompt goes to a process that is free, and one more starts when there is more to do than processes. Nobody waits for it. Lists and subscriptions stay with the first one, and whoever asks something back in the new age gets the answer in the same process. Two calls that follow each other can go to two processes, so it is only for a server that remembers nothing. It is never guessed, and with `private = true` it is an error.
 - **What a server asks.** A shared one hears that its clients can do nothing, because it could not say which one it means. If yours needs to ask for something, such as a form or the folders of the project, say `private = true`.
 - **When a server dies.** Whoever waited hears error `-31001`, "nobody knows what it did", and decides. Only lists and tools with a cache are asked again by themselves. The next request finds another server. One that dies three times in 30 seconds rests.
 - **Who does not read.** What waits for a client has 64 MiB at most, and then the daemon hangs up on it, so that one that is stuck neither stops the others nor takes the memory of the machine. The same is the most that waits for a server that does not listen: the next request hears `-31003`.
@@ -112,9 +134,11 @@ $ cc-mcp serve --root path/of/the/code
 
 `search`, `symbols` and `references` over [`cc-index`](../cc-index), with filters, pages and structured answers. The files are looked at again before each answer, and each one says which revision it is about.
 
+`cc-mcp archive-server --records fixtures/EP-06/source/records.jsonl` is the server of the task [EP-06](../../fixtures/EP-06) written again with the same library. `compare` proves that it answers as the original, and [EXP-P18](../../pieces/experiments/EXP-P18.toml) measures what that is worth. It is the example, and not `serve`, because `serve` has no original.
+
 ## Trying it
 
-`cc-mcp test-server` speaks both ages, also over HTTP (`--http 0`), and misbehaves as you ask: `--shy`, `--silent`, `--slow-start`, `--loops`, `--noisy`, `--lies`, `--forgets`, `--stays`, and tools that are slow, huge or that kill it. Our tests are made with it.
+`cc-mcp test-server` speaks both ages, also over HTTP (`--http 0`), and misbehaves as you ask: `--shy`, `--silent`, `--slow-start`, `--loops`, `--noisy`, `--lies`, `--forgets`, `--stays`, `--busy`, and tools that are slow, huge or that kill it. Our tests are made with it.
 
 With the reference servers, which need Node 24 or later and no credentials:
 

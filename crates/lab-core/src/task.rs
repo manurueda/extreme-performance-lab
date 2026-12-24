@@ -38,7 +38,7 @@ pub struct Task {
     #[serde(default)]
     pub reference: Option<PathBuf>,
     /// A file of the copy with the MCP servers that the work needs, such as `.mcp.json`. Claude Code gets them in every
-    /// arm, because nobody is there to approve them, and a run where one was not connected is not valid.
+    /// arm, however its settings are, and a run where one was not connected is not valid.
     #[serde(default)]
     pub servers: Option<PathBuf>,
     /// How long it may take. An experiment can say something else, for all its arms.

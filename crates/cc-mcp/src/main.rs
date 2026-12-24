@@ -8,6 +8,7 @@ use cc_mcp::client::{Client, Options};
 use cc_mcp::compare::{self, compare};
 use cc_mcp::config::{Found, Places, Server, read_here};
 use cc_mcp::load::{self, percentile};
+use cc_mcp::needs::Needs;
 use cc_mcp::probe::{self, Way};
 use cc_mcp::protocol::Era;
 use cc_mcp::proxy::{self, daemon, shim};
@@ -15,8 +16,9 @@ use cc_mcp::server::Eras;
 use cc_mcp::testserver::{self, Behaviour};
 use cc_mcp::usage::Usage;
 use clap::{Args, Parser, Subcommand};
+use lab_core::Observed;
 use lab_core::lab::Lab;
-use lab_core::measure::Measure;
+use lab_core::measure::{Measure, Unit};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -114,6 +116,12 @@ enum What {
         #[command(subcommand)]
         what: Probe,
     },
+    /// Is the archive of fixtures/EP-06 written again in Rust, to measure one server in two languages.
+    ArchiveServer {
+        /// Its records, one in each line.
+        #[arg(long, value_name = "FILE")]
+        records: PathBuf,
+    },
     /// A server to try clients with, that misbehaves as you ask.
     TestServer(Behaviour),
 }
@@ -154,6 +162,49 @@ enum Probe {
         #[arg(long, value_name = "FILE")]
         settings: Option<PathBuf>,
     },
+    /// The same work in a session that begins for it, or in one that is there, with one or several at once.
+    Session {
+        /// The server. To name it allows starting it.
+        server: String,
+        #[command(flatten)]
+        which: Which,
+        /// The work: these uses of tools, one after another.
+        #[arg(long, value_name = "FILE")]
+        cases: PathBuf,
+        /// Whether each round of work begins a session, or all are in one.
+        #[arg(long, value_enum, default_value = "new")]
+        session: Begins,
+        /// How many rounds at once.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u16).range(1..=256))]
+        at_once: u16,
+        /// How many rounds in all.
+        #[arg(long, default_value_t = 20)]
+        repeats: u64,
+        /// The server is a program that prints an address, and we speak with it there.
+        #[arg(long, value_enum, default_value = "stdio")]
+        over: Over,
+        /// Measures nothing if it does not answer the same as this one.
+        #[arg(long, value_name = "SERVER")]
+        same_as: Option<String>,
+    },
+}
+
+/// When a session begins.
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum Begins {
+    /// With each round.
+    New,
+    /// Before all of them.
+    Kept,
+}
+
+/// How we speak with a program.
+#[derive(Clone, Copy, PartialEq, clap::ValueEnum)]
+enum Over {
+    /// By its input and its output.
+    Stdio,
+    /// By HTTP, at the address that it prints.
+    Http,
 }
 
 /// Where the servers are written down, and how to speak with them.
@@ -220,7 +271,11 @@ fn main() -> ExitCode {
     // Those that serve end with their input or have their own way. The others end here, with whatever they started.
     let serves = matches!(
         cli.what,
-        What::Shim { .. } | What::Serve { .. } | What::TestServer(_) | What::Proxy { what: Proxy::Run { .. } }
+        What::Shim { .. }
+            | What::Serve { .. }
+            | What::ArchiveServer { .. }
+            | What::TestServer(_)
+            | What::Proxy { what: Proxy::Run { .. } }
     );
     let ended = runtime.block_on(async {
         tokio::select! {
@@ -302,7 +357,8 @@ async fn run(cli: &Cli) -> Result<bool> {
             }
             say(&format!("process {}, {} sessions", status.process, status.sessions))?;
             for one in status.servers {
-                let process = one.process.map_or_else(|| "none now".to_owned(), |process| process.to_string());
+                let processes: Vec<String> = one.processes.iter().map(ToString::to_string).collect();
+                let process = if processes.is_empty() { "none now".to_owned() } else { processes.join(" and ") };
                 say(&format!(
                     "{} ({}{}): process {process}, {} sessions, {} requests, {} from the cache, {} waiting, started {} times",
                     one.server,
@@ -336,6 +392,43 @@ async fn run(cli: &Cli) -> Result<bool> {
             let input = tokio::io::BufReader::new(tokio::io::stdin());
             cc_mcp::server::serve(code, Eras::Both, input, tokio::io::stdout()).await?;
             Ok(true)
+        }
+        What::ArchiveServer { records } => {
+            let archive = Arc::new(cc_mcp::archive::Archive::read(records)?);
+            let input = tokio::io::BufReader::new(tokio::io::stdin());
+            cc_mcp::server::serve(archive, Eras::Both, input, tokio::io::stdout()).await?;
+            Ok(true)
+        }
+        What::Probe { what: Probe::Session { server, which, cases, session, at_once, repeats, over, same_as } } => {
+            let found = which.read();
+            let options = which.options()?;
+            let cases = read_cases(Some(cases))?;
+            let mut server = found.named(server)?.clone();
+            let mut process = None;
+            if *over == Over::Http {
+                let (started, there) = probe::over_http(&server, &options).await?;
+                (process, server) = (Some(started), there);
+            }
+            let how =
+                probe::Rounds { kept: *session == Begins::Kept, at_once: usize::from(*at_once), repeats: *repeats };
+            let measured = async {
+                if let Some(original) = same_as {
+                    let done = compare(found.named(original)?, &server, &cases, &options).await?;
+                    if done.verdict != compare::Verdict::Yes {
+                        eprintln!("not measured: {}", readable(&compared(&done)));
+                        return Ok(false);
+                    }
+                }
+                let measure = probe::rounds(&server, &cases, &how, &options).await?;
+                watch(&measure, &["round_ms", "call_ms"]);
+                measure.print()?;
+                Ok(measure.failures.is_empty())
+            };
+            let measured: Result<bool> = measured.await;
+            if let Some(process) = process {
+                process.stop().await;
+            }
+            measured
         }
         What::Probe { what: Probe::Start { servers, which, repeats, proxy, settings } } => {
             let found = which.read();
@@ -450,7 +543,68 @@ fn judged(verdict: &Verdict) -> String {
         let tool = finding.tool.as_ref().map(|tool| format!("{tool}: ")).unwrap_or_default();
         text += &format!("\n  {level} ({}): {tool}{}", finding.check, finding.what);
     }
+    text + &needed(&verdict.needs) + &used(verdict)
+}
+
+/// What a server depends on.
+fn needed(needs: &Needs) -> String {
+    let mut text = String::new();
+    if let Some(command) = &needs.command {
+        let there = match &needs.there {
+            Observed::Unknown(why) => format!("nobody knows whether it is there: {why}"),
+            there if there.value() == Some(&true) => "it is there".to_owned(),
+            _ => "it is not there".to_owned(),
+        };
+        text += &format!("\n  needs the program {command}: {there}");
+    }
+    for name in &needs.wants {
+        let missing = needs.missing.contains(name);
+        let there = if missing { "it is not there" } else { "it is there, or something is in its place" };
+        text += &format!("\n  needs the variable {name}: {there}");
+    }
+    text + &match &needs.goes_to {
+        Observed::Known(host) => format!("\n  goes to {host}"),
+        Observed::Estimated { value, method } => format!("\n  goes to {value}, by {method}"),
+        Observed::Unknown(why) => format!("\n  goes to: unknown, {why}"),
+    }
+}
+
+/// How each tool of a server was used.
+fn used(verdict: &Verdict) -> String {
+    let tools = match &verdict.tools {
+        Observed::Unknown(why) => return format!("\n  uses: unknown, {why}"),
+        Observed::Known(tools) | Observed::Estimated { value: tools, .. } => tools,
+    };
+    let runs = verdict.dataset.map(|dataset| format!(" in {dataset:?} runs").to_lowercase()).unwrap_or_default();
+    if tools.is_empty() {
+        return format!("\n  nobody used it{runs}");
+    }
+    let mut text = format!("\n  uses{runs}:");
+    for tool in tools {
+        text += &format!("\n  - {}: {} times", tool.tool, tool.times);
+        if tool.times == 0 {
+            continue;
+        }
+        let bytes = |size: &Observed<u64>| shown(size, |size| Unit::Bytes.say(*size as f64));
+        let time = |time: &Observed<f64>| shown(time, |ms| Unit::Ms.say(*ms));
+        text += &format!(
+            ", failed {}, answers p50 {} and at most {}, took p50 {} and p95 {}",
+            shown(&tool.failed, u64::to_string),
+            bytes(&tool.answer_bytes_p50),
+            bytes(&tool.answer_bytes_max),
+            time(&tool.took_ms_p50),
+            time(&tool.took_ms_p95),
+        );
+    }
     text
+}
+
+fn shown<T>(value: &Observed<T>, say: impl Fn(&T) -> String) -> String {
+    match value {
+        Observed::Known(value) => say(value),
+        Observed::Estimated { value, .. } => format!("~{}", say(value)),
+        Observed::Unknown(why) => format!("unknown ({why})"),
+    }
 }
 
 async fn loaded(

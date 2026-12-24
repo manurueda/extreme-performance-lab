@@ -281,17 +281,18 @@ fn servers(lab: &Lab, record: &lab_core::run::RunRecord) -> Vec<(String, String)
     all.collect()
 }
 
-/// A task that has a server in its `.mcp.json` and does not say so: this is what the real one does with it.
+/// A task that has a server in its `.mcp.json` and does not say so. Without a person, with the settings of the project and
+/// `bypassPermissions`, Claude Code uses it and asks nobody.
 #[test]
-fn nobody_approves_the_server_of_a_project() {
+fn without_a_person_the_server_of_a_project_is_there() {
     let scenario = work_and_then("answer = [{ text = \"It is done.\" }]");
     let more = "setting_sources = [\"project\"]";
     let Some((lab, code)) = play_task("headless", more, &scenario, "server-alone", TASK, &ARCHIVE) else { return };
     assert_eq!(code, Some(0));
     for record in lab.records() {
-        eprintln!("SAID {:?}", servers(&lab, &record));
-        let stream = lab.file_of(&record, "claude.stream.jsonl");
-        eprintln!("INIT {}", stream.lines().find(|line| line.contains("\"init\"")).unwrap_or_default());
+        let said = servers(&lab, &record);
+        assert!(said.contains(&("fleet-archive".to_owned(), "connected".to_owned())), "{said:?}");
+        assert_eq!(record.problems, Vec::<String>::new());
     }
 }
 
@@ -306,7 +307,6 @@ fn brings_its_server(mode: &str, more: &str) {
     assert_eq!(code, Some(0));
     let records = lab.records();
     for record in &records {
-        eprintln!("SAID {:?}", servers(&lab, record));
         // The scenario only goes on if the archive has answered.
         assert_eq!(record.problems, Vec::<String>::new(), "{}", record.arm);
     }
@@ -345,7 +345,6 @@ fn a_server_that_does_not_start_is_a_problem() {
     let Some((lab, code)) = play_task("headless", "", &scenario, "server-broken", &task, &broken) else { return };
     assert_eq!(code, Some(0));
     for record in lab.records() {
-        eprintln!("SAID {:?}", servers(&lab, &record));
         assert_eq!(record.problems.len(), 1, "{:?}", record.problems);
         assert!(record.problems[0].contains("brings the MCP server `fleet-archive`"), "{:?}", record.problems);
         assert!(!record.valid());

@@ -150,7 +150,7 @@ fn look(
         match Servers::of(task, &copy.work, None, said.path()) {
             Err(problem) => report.problems.push(format!("the servers of the task: {problem:#}")),
             Ok(None) if copy.work.join(".mcp.json").exists() => report.warnings.push(
-                "the beginning has a .mcp.json that nobody can approve: with `servers = \".mcp.json\"` Claude Code gets it"
+                "the beginning has a .mcp.json that not every setup reads: with `servers = \".mcp.json\"` Claude Code gets it"
                     .to_owned(),
             ),
             Ok(_) => {}

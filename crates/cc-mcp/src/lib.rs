@@ -9,6 +9,7 @@
 //! Nothing here starts a server by itself: whoever calls has the leave of the user for that. And nothing here prints the
 //! value of a variable or of a header.
 
+pub mod archive;
 pub mod audit;
 pub mod cases;
 pub mod catalog;
@@ -17,6 +18,7 @@ pub mod compare;
 pub mod config;
 mod http;
 pub mod load;
+pub mod needs;
 mod plugins;
 pub mod probe;
 pub mod process;

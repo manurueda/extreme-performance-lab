@@ -154,6 +154,7 @@ fn at(url: &str, headers: &[(&str, &str)]) -> Server {
         hidden_by: None,
         timeout: None,
         always_load: None,
+        wants: vec![],
         missing: vec![],
     }
 }
