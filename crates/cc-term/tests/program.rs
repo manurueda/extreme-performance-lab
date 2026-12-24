@@ -413,3 +413,210 @@ fn the_renderer_is_compared_with_nothing() {
     assert_eq!(all.len(), 12);
     assert!(all.iter().all(|one| one.failures.is_empty()), "{all:?}");
 }
+
+/// A folder with a `rio` that is no Rio: it does what a terminal does, and nobody sees it.
+fn a_terminal_that_nobody_sees() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("rio");
+    // Rio is told `-e` and what to run.
+    let script = format!(
+        "#!/bin/sh\nshift\nexec '{}' render --headless --size 120x40 -- \"$@\" > /dev/null\n",
+        env!("CARGO_BIN_EXE_cc-term")
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    folder
+}
+
+fn with_that_terminal(folder: &Path, args: &[&str]) -> Command {
+    let mut command = program();
+    let paths = format!("{}:{}", folder.display(), std::env::var("PATH").unwrap());
+    command.args(["probe", "terminals", "--open-windows", "--only", "rio", "--json"]).args(args);
+    command.env("PATH", paths).env("DISPLAY", ":no-screen").stdin(Stdio::null());
+    command
+}
+
+#[test]
+fn several_windows_do_the_same_at_once_in_both_ways() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    let folder = a_terminal_that_nobody_sees();
+    let args = ["--windows", "1,4", "--ways", "pass,render", "--rounds", "2", "--times", "2", "--round-trips", "5"];
+    let output =
+        with_that_terminal(folder.path(), &args).args(["--bytes", "300000", "--late-ms", "60000"]).output().unwrap();
+    let all = measures(&good(output));
+    let what: Vec<_> = all.iter().map(|one| (one.labels["windows"].as_str(), one.labels["way"].as_str())).collect();
+    assert_eq!(what, [("1", "pass"), ("1", "render"), ("4", "pass"), ("4", "render")]);
+    for one in &all {
+        let windows: usize = one.labels["windows"].parse().unwrap();
+        assert!(one.probe == "term.windows" && one.failures.is_empty(), "{one:?}");
+        for (metric, count) in [
+            ("ready_ms", windows * 2),
+            ("all_ready_ms", 2),
+            ("drain_ms", windows * 4),
+            ("throughput_bytes_per_s", windows * 4),
+            ("all_throughput_bytes_per_s", 2),
+            ("round_trip_ms", 10),
+        ] {
+            assert_eq!(one.metrics[metric].samples.len(), count, "{metric}: {one:?}");
+        }
+        assert_eq!(one.metrics.contains_key("renderer_memory_bytes"), one.labels["way"] == "render", "{one:?}");
+        assert!(!one.notes.iter().any(|note| note.contains("Its window had")), "{one:?}");
+    }
+}
+
+#[test]
+fn one_window_through_the_renderer_and_without_it() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    let folder = a_terminal_that_nobody_sees();
+    let args = ["--ways", "render,pass", "--rounds", "1", "--times", "2", "--round-trips", "2", "--bytes", "300000"];
+    let all = measures(&good(with_that_terminal(folder.path(), &args).output().unwrap()));
+    for way in ["pass", "render"] {
+        let of = |probe: &str| {
+            all.iter().filter(|one| one.probe == probe && one.labels["way"] == way).cloned().collect::<Vec<_>>()
+        };
+        let whole = of("term.terminals");
+        assert!(whole.len() == 1 && whole[0].failures.is_empty(), "{whole:?}");
+        assert_eq!(whole[0].metrics["drain_ms"].samples.len(), 2);
+        assert_eq!(whole[0].metrics.contains_key("renderer_cpu_ms"), way == "render", "{whole:?}");
+        let latency = of("term.terminals.latency");
+        assert_eq!(latency.len(), 6);
+        let not_the_terminal = |one: &Measure| one.notes.iter().any(|note| note.contains("and not the terminal"));
+        assert_eq!(latency.iter().filter(|one| not_the_terminal(one)).count(), if way == "render" { 4 } else { 0 });
+    }
+}
+
+#[test]
+fn a_window_that_never_begins_is_too_much_and_nobody_is_left() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let (path, pids) = (folder.path().join("rio"), folder.path().join("pids"));
+    std::fs::write(&path, format!("#!/bin/sh\necho $$ >> '{}'\nexec sleep 1000\n", pids.display())).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut us = with_that_terminal(folder.path(), &["--windows", "3"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let numbers = || std::fs::read_to_string(&pids).unwrap_or_default();
+    while numbers().lines().count() < 3 {
+        assert!(start.elapsed() < LONG, "the windows do not open");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Somebody presses Ctrl-C while we wait for them.
+    rustix::process::kill_process(Pid::from_child(&us), Signal::INT).unwrap();
+    assert_eq!(us.wait().unwrap().code(), Some(130));
+    for pid in numbers().lines() {
+        assert!(test_kill_process(Pid::from_raw(pid.parse().unwrap()).unwrap()).is_err(), "{pid} is still there");
+    }
+}
+
+#[test]
+fn whoever_took_a_job_is_ended_with_its_terminal() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    let folder = a_terminal_that_nobody_sees();
+    // So much to write that it does not end by itself before we are asked to.
+    let args = ["--windows", "3", "--ways", "render", "--bytes", "2000000", "--times", "100000"];
+    let mut us = with_that_terminal(folder.path(), &args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    let start = Instant::now();
+    let root = Pid::from_child(&us);
+    // Three terminals, three renderers and three that write, and us.
+    let everybody = loop {
+        let everybody = cc_term::processes::with_children(&[root]);
+        if everybody.len() >= 10 {
+            break everybody;
+        }
+        assert!(start.elapsed() < LONG, "{everybody:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    rustix::process::kill_process(root, Signal::TERM).unwrap();
+    assert_eq!(us.wait().unwrap().code(), Some(143));
+    for pid in everybody {
+        // Whoever was left behind is taken away by the system, soon but not at once.
+        while test_kill_process(Pid::from_raw(pid).unwrap()).is_ok() {
+            assert!(start.elapsed() < LONG * 2, "{pid} is still there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[test]
+fn a_key_is_timed_from_whoever_posts_it_to_who_reads_it() {
+    use cc_term::inside::{self, Job};
+    use cc_term::probe::keys::{self, Keys};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let folder = tempfile::Builder::new().prefix("cc-term-").tempdir_in("/tmp").unwrap();
+    let recording = synth(folder.path(), &["--kind", "log", "--bytes", "300000"]);
+    let socket = folder.path().join("s");
+    let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let job = Job { far: true, keys: Some(socket), ..Job::new(recording, Size::USUAL, folder.path().join("report")) };
+    inside::put_jobs(folder.path(), &[job]).unwrap();
+    let session = Session::start(program().arg("inside").arg(folder.path()), Size::USUAL).unwrap();
+    let mut keys = Keys::new(&[("terminal", "ours")]);
+    let is_over = AtomicBool::new(false);
+    let done = std::thread::scope(|scope| {
+        // The terminal of the test, that reads all the time and answers.
+        scope.spawn(|| {
+            let (mut screen, mut piece) = (Screen::new(Size::USUAL), [0; 1 << 14]);
+            while !is_over.load(Ordering::SeqCst) {
+                if let Some(count) = session.read_within(&mut piece, Duration::from_millis(20)).unwrap() {
+                    screen.feed(&piece[..count]);
+                    let _ = session.write_all(&screen.take_answers());
+                }
+            }
+        });
+        let mut at = 0;
+        let done = keys::ask(&listener, 6, &mut cc_term::rng::Rng::new(3), &mut keys, &mut || {
+            use lab_core::clock::{Clock, SystemClock};
+            at += 1;
+            let posted = SystemClock.now().mono_ns;
+            // Once it is another key, and the others are the right one, in several ways.
+            let bytes: &[u8] = match at {
+                3 => b"\x1b[24~",
+                4 => b"\x1b[57376u",
+                _ => b"\x1b[25~",
+            };
+            session.write_all(bytes)?;
+            Ok(posted)
+        });
+        let report = inside::wait_report(&folder.path().join("report"), LONG);
+        is_over.store(true, Ordering::SeqCst);
+        done.and(report)
+    });
+    let report = done.unwrap().expect("it says how it went");
+    assert_eq!(report.error, None);
+    let times: Vec<f64> =
+        [&keys.idle, &keys.busy].iter().flat_map(|one| one.metrics["key_ms"].samples.clone()).collect();
+    assert!(times.len() == 11 && times.iter().all(|time| (0.0..2000.0).contains(time)), "{keys:?}");
+    let failed: Vec<&String> = keys.idle.failures.keys().chain(keys.busy.failures.keys()).collect();
+    assert_eq!(failed, ["something else came: \\x1b[24~"]);
+}
+
+#[test]
+fn keys_are_only_posted_for_whoever_asks_and_where_it_can_be() {
+    let output = run(&["probe", "keys"]);
+    assert!(output.status.success() && output.stdout.is_empty(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--open-windows"));
+    assert_eq!(run(&["probe", "keys", "--only", "xterm"]).status.code(), Some(2));
+    assert_eq!(run(&["probe", "terminals", "--windows", "0"]).status.code(), Some(2));
+    assert_eq!(run(&["probe", "terminals", "--ways", "sideways"]).status.code(), Some(2));
+    if !cfg!(target_os = "macos") {
+        let output = run(&["probe", "keys", "--open-windows"]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("only macOS"), "{output:?}");
+    }
+}

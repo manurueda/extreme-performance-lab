@@ -221,15 +221,11 @@ fn run(
 ) -> io::Result<(Report, Option<u64>)> {
     let whose = Whose::from_now_on(&case.program);
     let job = Job {
-        recording: recording.to_owned(),
         rounds: options.times,
-        own_pace: false,
         round_trips: options.round_trips,
-        size,
         settle_ms: 300,
-        wait_for_go: false,
         whose: (case.mux != Mux::None).then(|| whose.clone()),
-        report: folder.join("report"),
+        ..Job::new(recording.to_owned(), size, folder.join("report"))
     };
     let path = folder.join("job");
     put(&path, &serde_json::to_vec(&job)?)?;

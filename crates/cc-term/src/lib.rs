@@ -5,10 +5,12 @@
 //! - [`render`]: a light renderer, that gives a terminal only what changed.
 //! - [`recording`]: what a program wrote and when. [`synth`] invents one, [`sanitize`] takes out of one what it says, and
 //!   [`replay`] writes one to a terminal.
-//! - [`probe`]: what can be measured.
+//! - [`probe`]: what can be measured. [`gate`] is how many windows begin at once, and [`keyboard`] posts a key.
 
 pub mod cli;
+pub mod gate;
 pub mod inside;
+pub mod keyboard;
 pub mod pieces;
 pub mod probe;
 pub mod processes;

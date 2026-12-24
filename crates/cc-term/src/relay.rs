@@ -2,10 +2,10 @@
 //! program writes comes out through whoever wants to do something with it.
 
 use crate::pty::{Session, timespec};
-use crate::render::Renderer;
+use crate::render::{Renderer, Start};
 use crate::signals;
 use crate::size::Size;
-use crate::tty::Outer;
+use crate::tty::{Outer, Question};
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use std::io;
@@ -70,6 +70,23 @@ impl Through for Renderer {
 
     fn finish(&mut self, now: Instant, out: &mut Vec<u8>) {
         Self::finish(self, now, out);
+    }
+}
+
+/// Where the cursor of this terminal is, to draw below what is there. It has to be [raw](Outer::raw).
+pub fn where_to_start(outer: &Outer) -> Start {
+    match outer.ask(Question::Cursor, Duration::from_millis(500)) {
+        Ok(Some(place)) if place[0] > 0 => {
+            // If it is not at the beginning of a line, it goes to the next one, as a shell does.
+            let row = usize::from(place[0]) - 1;
+            let last = outer.size().map_or(row, |size| usize::from(size.rows) - 1);
+            match place[1] {
+                0 | 1 => Start::Below(row),
+                _ if outer.write_all(b"\r\n").is_ok() => Start::Below((row + 1).min(last)),
+                _ => Start::Clean,
+            }
+        }
+        _ => Start::Clean,
     }
 }
 

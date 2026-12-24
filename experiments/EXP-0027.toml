@@ -1,10 +1,10 @@
-# Cost: 50 runs of the probe, of at most 5 min each. Only on a Mac. **It opens windows that take the keyboard**, for
+# Cost: 60 runs of the probe, of at most 5 min each. Only on a Mac. **It opens windows that take the keyboard**, for
 # some minutes. No tokens. Take out the terminals that you do not have.
 # Synthetic: the output, which is invented and always the same.
 id = "EXP-0027"
 title = "Which terminal reads fastest"
 line = "terminal"
-hypothesis = "A model writes a few kilobytes in a second and any terminal reads megabytes, so nobody should notice in a task. In many sessions at once, the processor that a terminal takes is not there for a build."
+hypothesis = "A model writes a few kilobytes in a second and any terminal reads megabytes, so nobody should notice in a task. In many sessions at once, the processor that a terminal takes is not there for a build. Our renderer gives a terminal fewer bytes, so one that reads slowly gains the most, if working out what changed costs less than that."
 impact = "low"
 owner = "manurueda"
 risks = ["What the authors of a terminal publish is of their computer and of their recording"]
@@ -20,6 +20,8 @@ command = [
   "--open-windows",
   "--only",
   "{terminal}",
+  "--ways",
+  "{way}",
   "--rounds",
   "1",
   "--seed",
@@ -28,7 +30,10 @@ command = [
 
 [metrics]
 primary = "drain_ms"
-secondary = ["start_ms", "cpu_ms", "memory_after_bytes", "throughput_bytes_per_s", "gpu_ratio"]
+secondary = ["start_ms", "cpu_ms", "memory_after_bytes", "throughput_bytes_per_s", "gpu_ratio", "renderer_cpu_ms"]
+
+[decision]
+min_improvement = 0.05
 
 [schedule]
 blocks = 10
@@ -37,20 +42,24 @@ timeout_s = 300.0
 [[arm]]
 name = "Terminal of Apple"
 role = "baseline"
-vars = { terminal = "apple-terminal" }
+vars = { terminal = "apple-terminal", way = "pass" }
+
+[[arm]]
+name = "Terminal of Apple, through our renderer"
+vars = { terminal = "apple-terminal", way = "render" }
 
 [[arm]]
 name = "Ghostty"
-vars = { terminal = "ghostty" }
+vars = { terminal = "ghostty", way = "pass" }
 
 [[arm]]
 name = "Rio"
-vars = { terminal = "rio" }
+vars = { terminal = "rio", way = "pass" }
 
 [[arm]]
 name = "Tern"
-vars = { terminal = "tern" }
+vars = { terminal = "tern", way = "pass" }
 
 [[arm]]
 name = "Alacritty"
-vars = { terminal = "alacritty" }
+vars = { terminal = "alacritty", way = "pass" }

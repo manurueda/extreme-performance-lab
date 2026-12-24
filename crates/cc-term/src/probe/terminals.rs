@@ -9,23 +9,69 @@
 //! Wen Cui (<https://github.com/kaiwencui/tern/blob/main/scripts/bench.sh>).
 
 use crate::Size;
+use crate::gate::now_ns;
 use crate::inside::{self, Job, Report, Whose};
+use crate::probe::watch::Watcher;
 use crate::probe::{as_if_alone, installed, ourselves, put, short_folder};
+use crate::processes;
 use crate::recording::Recording;
 use crate::rng::Rng;
 use crate::signals;
-use lab_core::clock::{Clock, SystemClock};
 use lab_core::measure::{Measure, Unit};
+use rustix::process::Pid;
+use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::str::FromStr;
+use std::time::{Duration, Instant};
 
 /// How long a terminal can take with everything. A dialog that waits for somebody looks like this too.
 const LIMIT: Duration = Duration::from_secs(120);
 
 /// How long the terminal is left alone before the first round.
 const SETTLE: Duration = Duration::from_millis(1500);
+
+/// How long the system can take to open one window, and the first window of several to be there.
+const TO_OPEN: Duration = Duration::from_secs(30);
+
+/// How the output gets to the terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Way {
+    /// As it comes.
+    Pass,
+    /// Through [our light renderer](crate::render), as with `cc-term render`.
+    Render,
+}
+
+impl Way {
+    /// How it is said.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Render => "render",
+        }
+    }
+
+    /// How many times the renderer draws in a second at most, if there is one.
+    pub(crate) fn frames_per_second(self) -> Option<u32> {
+        (self == Self::Render).then(|| crate::render::Options::default().frames_per_second)
+    }
+}
+
+impl fmt::Display for Way {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(self.name())
+    }
+}
+
+impl FromStr for Way {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        [Self::Pass, Self::Render].into_iter().find(|way| way.name() == text).ok_or("it can be pass, render".into())
+    }
+}
 
 /// What to do.
 #[derive(Debug, Clone)]
@@ -38,6 +84,8 @@ pub struct Options {
     pub round_trips: u32,
     /// Only those with these names. None: all.
     pub only: Vec<String>,
+    /// Each terminal in each of these ways, taking turns.
+    pub ways: Vec<Way>,
     /// For the order.
     pub seed: u64,
 }
@@ -96,6 +144,12 @@ impl Kind {
             Self::Alacritty => Some("alacritty"),
             Self::Tern | Self::TernStencil | Self::AppleTerminal => None,
         }
+    }
+
+    /// Whether all the windows that we open are of one process. The others get one process for each window, because from
+    /// the command line there is no other way that needs nobody's permission.
+    pub(crate) fn shares(self) -> bool {
+        matches!(self, Self::Alacritty | Self::TernStencil)
     }
 }
 
@@ -176,13 +230,79 @@ fn done(command: &mut Command, what: &str) -> io::Result<()> {
     Err(io::Error::other(format!("{what}: {why}")))
 }
 
+/// Those that are installed and that somebody wants, and why the others are not there.
+pub(crate) fn chosen(only: &[String]) -> (Vec<Installed>, Vec<String>) {
+    let is_wanted = |name: &str| only.is_empty() || only.iter().any(|only| only == name);
+    let (mut found, missing) = find();
+    found.retain(|one| is_wanted(one.kind.name()));
+    let missing = missing.into_iter().filter(|name| is_wanted(name));
+    (found, missing.map(|name| format!("{name}: not installed")).collect())
+}
+
+/// Whether there is a screen here to open windows in.
+pub(crate) fn has_screen() -> bool {
+    cfg!(target_os = "macos") || ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|name| std::env::var_os(name).is_some())
+}
+
+/// What is said if there is none.
+pub(crate) const NO_SCREEN: &str = "there is no screen here to open a window in";
+
+/// One terminal in one way.
+pub(crate) struct Case {
+    /// Which one of those that are ready.
+    pub terminal: usize,
+    pub way: Way,
+    /// Nothing yet, with its labels.
+    pub measure: Measure,
+}
+
+/// Gets those that are wanted ready, in all the ways. The last thing that it gives is what was left out, and why.
+pub(crate) fn prepare(
+    probe: &str,
+    only: &[String],
+    ways: &[Way],
+    folder: &Path,
+) -> (Vec<Ours>, Vec<Case>, Vec<String>) {
+    let (found, mut left_out) = chosen(only);
+    let (mut ready, mut cases) = (Vec::new(), Vec::new());
+    for one in found {
+        let name = one.kind.name();
+        match Ours::prepare(&one, folder) {
+            Ok(ours) => ready.push(ours),
+            Err(problem) => {
+                left_out.push(format!("{name}: {problem}"));
+                continue;
+            }
+        }
+        for way in ways {
+            let mut measure = Measure::new(probe).label("terminal", name).label("way", way.name());
+            if let Some(version) = &one.version {
+                measure = measure.label("version", version.clone());
+            }
+            cases.push(Case { terminal: ready.len() - 1, way: *way, measure });
+        }
+    }
+    (ready, cases, left_out)
+}
+
+/// What whoever reads the numbers of a case has to know, whatever was measured.
+pub(crate) fn notes(kind: Kind, way: Way) -> Vec<String> {
+    let mut notes = Vec::new();
+    if kind == Kind::AppleTerminal {
+        notes.push("With the font that it has when nobody says one.".to_owned());
+    }
+    if let Some(times) = way.frames_per_second() {
+        notes.push(format!(
+            "Through our renderer, that draws {times} times a second at most. Its processor and its memory are apart."
+        ));
+    }
+    notes
+}
+
 /// Opens a window of each one and measures it. The second thing that it gives is what was left out, and why.
 pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Measure>, Vec<String>)> {
-    let (found, missing) = find();
-    let mut left_out: Vec<String> = missing.into_iter().map(|name| format!("{name}: not installed")).collect();
-    if !cfg!(target_os = "macos") && std::env::var_os("DISPLAY").or(std::env::var_os("WAYLAND_DISPLAY")).is_none() {
-        left_out.push("there is no screen here to open a window in".into());
-        return Ok((Vec::new(), left_out));
+    if !has_screen() {
+        return Ok((Vec::new(), vec![NO_SCREEN.into()]));
     }
     // What macOS asks a person before it lets a program read the desktop or the documents would never be answered.
     let folder = short_folder()?;
@@ -191,60 +311,84 @@ pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Meas
     recording.write(&mut bytes)?;
     put(&output, &bytes)?;
 
-    let mut ready: Vec<(Ours, Measure, Vec<Measure>)> = Vec::new();
-    for one in found {
-        let name = one.kind.name();
-        if !options.only.is_empty() && !options.only.iter().any(|only| only == name) {
-            continue;
-        }
-        let mut measure = Measure::new("term.terminals").label("terminal", name);
-        if let Some(version) = &one.version {
-            measure = measure.label("version", version.clone());
-        }
-        match Ours::prepare(&one, folder.path()) {
-            Ok(ours) => ready.push((ours, measure, Vec::new())),
-            Err(problem) => left_out.push(format!("{name}: {problem}")),
-        }
-    }
-
+    let (terminals, cases, left_out) = prepare("term.terminals", &options.only, &options.ways, folder.path());
+    let mut cases: Vec<(Case, Vec<Measure>)> = cases.into_iter().map(|case| (case, Vec::new())).collect();
     let mut rng = Rng::new(options.seed);
-    let mut order: Vec<usize> = (0..ready.len()).collect();
+    let mut order: Vec<usize> = (0..cases.len()).collect();
     for round in 0..options.rounds {
         rng.shuffle(&mut order);
         for at in &order {
             if signals::stopped().is_some() {
                 break;
             }
-            let (ours, measure, latency) = &mut ready[*at];
+            let (Case { terminal, way, measure }, latency) = &mut cases[*at];
+            let ours = &terminals[*terminal];
+            let place = folder.path().join(format!("{round}-{at}"));
+            std::fs::create_dir(&place)?;
             let job = Job {
-                recording: output.clone(),
                 rounds: options.times,
-                own_pace: false,
                 round_trips: options.round_trips,
-                size: recording.size,
                 settle_ms: SETTLE.as_millis() as u64,
-                wait_for_go: false,
+                far: true,
                 whose: Some(ours.whose.clone()),
-                report: folder.path().join(format!("{round}-{at}.report")),
+                renderer: way.frames_per_second(),
+                ..Job::new(output.clone(), recording.size, place.join("report"))
             };
-            match ours.run(&job) {
-                Ok((launched, report)) => write_down(measure, latency, launched, &report, recording.size),
+            match one_window(ours, &place, &job) {
+                Ok((launched, report, watcher)) => {
+                    write_down(measure, latency, launched, &report, recording.size);
+                    if report.error.is_none() {
+                        watcher.write_down(measure, report.began_ns, report.ended_ns);
+                    }
+                }
                 Err(problem) => measure.failed(problem.to_string()),
             }
         }
     }
     let mut measures = Vec::new();
-    for (ours, mut measure, latency) in ready {
+    for (Case { terminal, way, mut measure }, mut latency) in cases {
         measure
             .notes
             .push(format!("Order drawn with the seed {}. That it has read it is not that it drew it.", options.seed));
-        if ours.kind == Kind::AppleTerminal {
-            measure.notes.push("With the font that it has when nobody says one.".into());
+        measure.notes.extend(notes(terminals[terminal].kind, way));
+        if way == Way::Render {
+            for one in
+                latency.iter_mut().filter(|one| one.labels.get("question").is_some_and(|question| question != "da1"))
+            {
+                one.notes.push("Our renderer answers this question, and not the terminal.".into());
+            }
         }
         measures.push(measure);
         measures.extend(latency);
     }
     Ok((measures, left_out))
+}
+
+/// Starts it with our program inside, and waits until it is over. The first thing that it gives is when it started.
+fn one_window(ours: &Ours, place: &Path, job: &Job) -> io::Result<(u64, Report, Watcher)> {
+    let mut watcher = Watcher::start();
+    let mut opened = ours.open(place, std::slice::from_ref(job), &mut || 0)?;
+    let report = inside::wait_report(&job.report, LIMIT)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::TimedOut,
+            "nothing came out of it. Is the screen locked, or does it ask somebody something?",
+        )
+    })?;
+    watcher.stop();
+    // Most close when their program ends. The others are asked to, and then made to.
+    opened.end(Duration::from_secs(3));
+    Ok((opened.launched_ns, report, watcher))
+}
+
+/// Says in a measure that a window had another size, once.
+pub(crate) fn check_size(measure: &mut Measure, report: &Report, size: Size) {
+    let had = report.size.clone().unwrap_or_else(|| "no size".into());
+    if had != size.to_string() {
+        let note = format!("Its window had {had} and not {size}, so it is not the same work as in the others.");
+        if !measure.notes.contains(&note) {
+            measure.notes.push(note);
+        }
+    }
 }
 
 fn write_down(measure: &mut Measure, latency: &mut Vec<Measure>, launched: u64, report: &Report, size: Size) {
@@ -258,21 +402,21 @@ fn write_down(measure: &mut Measure, latency: &mut Vec<Measure>, launched: u64, 
         sample("drain_ms", Unit::Ms, *time);
         sample("throughput_bytes_per_s", Unit::BytesPerSecond, report.bytes as f64 / (time / 1e3));
     }
-    if let Some(time) = report.cpu_ms {
-        sample("cpu_ms", Unit::Ms, time);
+    for (name, time) in [("cpu_ms", report.cpu_ms), ("renderer_cpu_ms", report.renderer_cpu_ms)] {
+        if let Some(time) = time {
+            sample(name, Unit::Ms, time);
+        }
     }
-    for (name, memory) in [("memory_before_bytes", report.memory_before), ("memory_after_bytes", report.memory_after)] {
+    for (name, memory) in [
+        ("memory_before_bytes", report.memory_before),
+        ("memory_after_bytes", report.memory_after),
+        ("renderer_memory_bytes", report.renderer_memory),
+    ] {
         if let Some(memory) = memory {
             sample(name, Unit::Bytes, memory as f64);
         }
     }
-    let had = report.size.clone().unwrap_or_else(|| "no size".into());
-    if had != size.to_string() {
-        let note = format!("Its window had {had} and not {size}, so it is not the same work as in the others.");
-        if !measure.notes.contains(&note) {
-            measure.notes.push(note);
-        }
-    }
+    check_size(measure, report, size);
     for one in &report.latency {
         let mut one = one.clone();
         one.probe = "term.terminals.latency".into();
@@ -282,19 +426,19 @@ fn write_down(measure: &mut Measure, latency: &mut Vec<Measure>, launched: u64, 
 }
 
 /// A terminal that is ready to be started as often as we want, away from the one of its owner.
-struct Ours {
-    kind: Kind,
+pub(crate) struct Ours {
+    pub(crate) kind: Kind,
     /// The application or the program to start.
     path: PathBuf,
     /// Its configuration and whatever else it needs.
     folder: PathBuf,
-    whose: Whose,
+    pub(crate) whose: Whose,
     /// The identifier of our copy.
     identifier: Option<String>,
 }
 
 impl Ours {
-    fn prepare(one: &Installed, folder: &Path) -> io::Result<Self> {
+    pub(crate) fn prepare(one: &Installed, folder: &Path) -> io::Result<Self> {
         let name = one.kind.name();
         let folder = folder.join(name);
         std::fs::create_dir(&folder)?;
@@ -347,29 +491,97 @@ impl Ours {
         Ok(ours)
     }
 
-    /// Starts it with our program inside, and waits until it is over. The first thing that it gives is when it started.
-    fn run(&self, job: &Job) -> io::Result<(u64, Report)> {
-        if self.identifier.is_some() && !self.whose.pids().is_empty() {
-            return Err(io::Error::other("the last one is still there"));
+    /// Opens a window for each of these jobs, one after another, and goes on when all are asked for. The windows of a
+    /// terminal with one process for all have to wait for the first one, and `count_there` says how many have begun.
+    ///
+    /// Whatever happens, all is closed when what this gives is let go of.
+    pub(crate) fn open(
+        &self,
+        place: &Path,
+        jobs: &[Job],
+        count_there: &mut dyn FnMut() -> usize,
+    ) -> io::Result<Opened<'_>> {
+        let is_mac = cfg!(target_os = "macos");
+        if is_mac && !self.whose.pids().is_empty() {
+            return Err(io::Error::other("it is running already, the last one or one of its owner"));
         }
-        let path = self.folder.join("job");
-        put(&path, &serde_json::to_vec(job)?)?;
-        let inside = [ourselves()?, "inside".into(), path];
-        let mut command = self.command(&inside, job.size)?;
-        as_if_alone(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        let launched = SystemClock.now().mono_ns;
-        let mut child = Launched(command.spawn()?);
-        let report = inside::wait_report(&job.report, LIMIT)?;
-        // Most close when their program ends. The others are asked to, and then made to.
-        self.whose.end(Duration::from_secs(3));
-        child.end();
-        let report = report.ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::TimedOut,
-                "nothing came out of it. Is the screen locked, or does it ask somebody something?",
-            )
-        })?;
-        Ok((launched, report))
+        inside::put_jobs(place, jobs)?;
+        let inside = [ourselves()?, "inside".into(), place.to_owned()];
+        let size = jobs.first().map_or(Size::USUAL, |job| job.size);
+        let mut opened = Opened {
+            whose: &self.whose,
+            place: place.to_owned(),
+            children: Vec::new(),
+            launched_ns: now_ns(),
+            is_over: false,
+        };
+        for at in 0..jobs.len() {
+            if signals::stopped().is_some() {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
+            }
+            let mut command = if at == 0 { self.command(&inside, size)? } else { self.another(&inside, size)? };
+            as_if_alone(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+            opened.children.push(command.spawn()?);
+            // `open` ends when the system has started the application. So they start one after another, as if a person
+            // did it, and not all in the same moment.
+            // Whoever asks Alacritty for one more window ends too. The program of Stencil may stay.
+            let ends = is_mac || (at > 0 && self.kind.shares());
+            if ends && self.kind != Kind::TernStencil {
+                opened.wait_last(TO_OPEN)?;
+            }
+            if at == 0 && jobs.len() > 1 && self.kind.shares() {
+                let end = Instant::now() + TO_OPEN;
+                while count_there() == 0 {
+                    if Instant::now() > end || !signals::pause(Duration::from_millis(10)) {
+                        return Err(io::Error::other("its first window did not begin, so there are no others"));
+                    }
+                }
+            }
+        }
+        Ok(opened)
+    }
+
+    /// The process that has the windows, on a Mac. There has to be one, and no more.
+    pub(crate) fn main_process(&self) -> io::Result<Pid> {
+        let program = self.path.join("Contents/MacOS").join(self.executable()).canonicalize()?;
+        let all = self.whose.pids();
+        let mut main = all.into_iter().filter(|pid| processes::path(*pid).is_some_and(|path| path == program));
+        match (main.next(), main.next()) {
+            (Some(pid), None) => Ok(pid),
+            (None, _) => Err(io::Error::other("its process is not there")),
+            _ => Err(io::Error::other("it has several processes, and nobody can tell which one has the window")),
+        }
+    }
+
+    /// Whether this process still runs from our copy.
+    pub(crate) fn is_ours(&self, pid: Pid) -> bool {
+        self.identifier.is_some() && processes::path(pid).is_some_and(|path| path.starts_with(&self.whose.path))
+    }
+
+    /// The name of the program inside of the application.
+    fn executable(&self) -> String {
+        information(&self.path, "CFBundleExecutable").unwrap_or_else(|| self.kind.name().to_owned())
+    }
+
+    /// What opens one more window when there is one.
+    fn another(&self, inside: &[PathBuf; 3], size: Size) -> io::Result<Command> {
+        if self.kind != Kind::Alacritty {
+            return self.command(inside, size);
+        }
+        // The first one listens at a socket, and opens the others itself.
+        let program = if cfg!(target_os = "macos") {
+            self.path.join("Contents/MacOS").join(self.executable())
+        } else {
+            self.path.clone()
+        };
+        let mut command = Command::new(program);
+        command.arg("msg").arg("--socket").arg(self.socket()).args(["create-window", "-e"]).args(inside);
+        Ok(command)
+    }
+
+    /// Where Alacritty listens.
+    fn socket(&self) -> PathBuf {
+        self.folder.join("s")
     }
 
     fn command(&self, inside: &[PathBuf; 3], size: Size) -> io::Result<Command> {
@@ -423,8 +635,7 @@ impl Ours {
                 command.arg("--config-file").arg(&conf).arg("-e").args(inside);
             }
             Kind::TernStencil => {
-                let program = information(&self.path, "CFBundleExecutable").unwrap_or_else(|| "tern".into());
-                command = Command::new(self.path.join("Contents/MacOS").join(program));
+                command = Command::new(self.path.join("Contents/MacOS").join(self.executable()));
                 command.arg("-e").args(inside);
             }
             Kind::Alacritty => {
@@ -433,7 +644,10 @@ impl Ours {
                     "[window]\ndimensions = {{ columns = {cols}, lines = {rows} }}\n\n[scrolling]\nhistory = 10000\n\n[font]\nsize = 13\nnormal = {{ family = \"Menlo\" }}\n"
                 );
                 put(&conf, text.as_bytes())?;
+                // One that ended without closing its socket would be in the way of the next one.
+                let _ = std::fs::remove_file(self.socket());
                 args(&mut command);
+                command.arg("--socket").arg(self.socket());
                 command.arg("--config-file").arg(&conf).arg("-e").args(inside);
             }
             Kind::AppleTerminal => {
@@ -464,21 +678,59 @@ impl Drop for Ours {
     }
 }
 
-/// `open`, or the terminal itself. It is waited for, whatever happens.
-struct Launched(Child);
+/// Windows that are open, with everything that was started for them. When it is let go of, nobody is left.
+pub(crate) struct Opened<'a> {
+    whose: &'a Whose,
+    /// Where the programs inside took their jobs.
+    place: PathBuf,
+    /// `open`, or the terminals themselves.
+    children: Vec<Child>,
+    /// Just before the first one was started.
+    pub(crate) launched_ns: u64,
+    is_over: bool,
+}
 
-impl Launched {
-    fn end(&mut self) {
-        if !matches!(self.0.try_wait(), Ok(Some(_))) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+impl Opened<'_> {
+    /// Waits for the last one that was started, and it is an error if it fails or takes longer than this.
+    fn wait_last(&mut self, limit: Duration) -> io::Result<()> {
+        let Some(child) = self.children.last_mut() else { return Ok(()) };
+        let end = Instant::now() + limit;
+        loop {
+            match child.try_wait()? {
+                Some(status) if status.success() => return Ok(()),
+                Some(status) => return Err(io::Error::other(format!("the system did not open it: {status}"))),
+                None if Instant::now() > end => {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "the system did not open it in time"));
+                }
+                None if !signals::pause(Duration::from_millis(5)) => {
+                    return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
+                }
+                None => {}
+            }
         }
+    }
+
+    /// Closes all. Whoever does not end by itself in this time is asked to, and then made to.
+    pub(crate) fn end(&mut self, patience: Duration) {
+        if std::mem::replace(&mut self.is_over, true) {
+            return;
+        }
+        self.whose.end(patience);
+        for child in &mut self.children {
+            if !matches!(child.try_wait(), Ok(Some(_))) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        // They end when their window goes. If one does not, it would be there for ever.
+        inside::end_all(&self.place, Duration::from_secs(1));
     }
 }
 
-impl Drop for Launched {
+impl Drop for Opened<'_> {
     fn drop(&mut self) {
-        self.end();
+        // Something went wrong, or somebody wants us to end. There is nothing to wait for.
+        self.end(Duration::from_millis(300));
     }
 }
 
@@ -525,6 +777,33 @@ mod tests {
         } else {
             assert!(missing.contains(&"apple-terminal"));
         }
+    }
+
+    #[test]
+    fn those_with_one_process_for_all_open_the_next_window_there() {
+        let folder = tempfile::tempdir().unwrap();
+        let ours = |kind| Ours {
+            kind,
+            path: "/nowhere/alacritty".into(),
+            folder: folder.path().to_owned(),
+            whose: Whose { path: "/nowhere".into(), others: Vec::new() },
+            identifier: None,
+        };
+        let inside = ["/us", "inside", "/jobs"].map(PathBuf::from);
+        let words = |command: Command| -> Vec<String> {
+            command.get_args().map(|word| word.to_string_lossy().into_owned()).collect()
+        };
+        let socket = folder.path().join("s").to_string_lossy().into_owned();
+        let one = ours(Kind::Alacritty);
+        let first = words(one.command(&inside, Size::USUAL).unwrap());
+        assert!(first.windows(2).any(|two| two == ["--socket", &socket]), "{first:?}");
+        assert!(first.ends_with(&["-e".into(), "/us".into(), "inside".into(), "/jobs".into()]), "{first:?}");
+        let next = words(one.another(&inside, Size::USUAL).unwrap());
+        assert_eq!(next, ["msg", "--socket", &socket, "create-window", "-e", "/us", "inside", "/jobs"]);
+        // The others start again.
+        let other = ours(Kind::Rio);
+        let [first, next] = [other.command(&inside, Size::USUAL), other.another(&inside, Size::USUAL)];
+        assert_eq!(words(first.unwrap()), words(next.unwrap()));
     }
 
     #[test]

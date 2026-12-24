@@ -1,0 +1,60 @@
+# Cost: 50 runs of the probe, of at most 5 min each. Only on a Mac, and only if the application where it is started may post
+# keys: System Settings > Privacy & Security > Accessibility. **It opens windows that take the keyboard**, for some
+# minutes: do not type meanwhile. No tokens. Take out the terminals that you do not have.
+# Synthetic: the key, which the system posts and nobody presses, and the output that keeps the terminal busy.
+id = "EXP-0047"
+title = "A key, until the program has it"
+line = "terminal"
+hypothesis = "A key takes a few milliseconds to get to the program, less than anybody notices. While the terminal draws it takes longer, and more in the terminals that read keys and draw in the same thread."
+impact = "low"
+owner = "manurueda"
+risks = ["It is half of the way: how long the letter takes to be seen needs a camera or a capture of the screen"]
+rollback = "Open the other terminal."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-term",
+  "--json",
+  "probe",
+  "keys",
+  "--open-windows",
+  "--only",
+  "{terminal}",
+  "--rounds",
+  "1",
+  "--seed",
+  "1",
+]
+select = { load = "busy" }
+
+[metrics]
+primary = "key_ms"
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "Terminal of Apple"
+role = "baseline"
+vars = { terminal = "apple-terminal" }
+
+[[arm]]
+name = "Ghostty"
+vars = { terminal = "ghostty" }
+
+[[arm]]
+name = "Rio"
+vars = { terminal = "rio" }
+
+[[arm]]
+name = "Tern"
+vars = { terminal = "tern" }
+
+[[arm]]
+name = "Alacritty"
+vars = { terminal = "alacritty" }
