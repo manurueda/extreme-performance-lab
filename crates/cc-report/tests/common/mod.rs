@@ -63,7 +63,7 @@ pub fn experiment(lab: &Lab, id: &str, rest: &str) {
         owner = "somebody"
         rollback = "nothing"
         metrics = {{ primary = "tvc_ms" }}
-        decision = {{ quality_margin = 0.4 }}
+        decision = {{ quality_margin = 0.5 }}
         [workload]
         kind = "claude"
         tasks = ["EP-01"]

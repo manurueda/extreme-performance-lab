@@ -116,14 +116,13 @@ pub fn metrics(dataset: Dataset, runs: &[RunRecord], reports: &[ExperimentReport
             let (name, times) = converted(&report.metric);
             let help = "The median in accepted runs of what decides, with its interval.";
             bounds(&format!("cc_lab_result_median_{name}"), help, arm.side.median.as_ref(), times);
-            let against = report.against.iter().find(|one| one.arm == arm.name);
-            if let Some(verdict) = against.and_then(|one| one.verdict.as_ref()) {
+            if let Some(verdict) = report.verdict_of(&arm.name) {
                 let help = "How many times better than the baseline, with its interval.";
                 bounds("cc_lab_result_speedup_ratio", help, verdict.comparison.speedup.as_ref(), 1.0);
                 for (answer, word) in
                     [(Answer::Adopt, "adopt"), (Answer::Reject, "reject"), (Answer::NotEnough, "not_enough")]
                 {
-                    let holds = f64::from(u8::from(verdict.answer == answer));
+                    let holds = f64::from(u8::from(report.answer(&arm.name) == Some(answer)));
                     let labels = [id[0], id[1], id[2], ("answer", word)];
                     all.add("cc_lab_result_answer", "gauge", "What to do with it: 1 is the answer.", &labels, holds);
                 }

@@ -150,9 +150,9 @@ pub fn factorial(
 
 /// The combination that is the most times better than the baseline, if one is better.
 fn best(report: &ExperimentReport) -> Option<String> {
-    let speedups = report.against.iter().filter_map(|one| {
-        let speedup = one.verdict.as_ref()?.comparison.speedup?;
-        (speedup.estimate > 1.0).then_some((speedup.estimate, &one.arm))
+    let speedups = report.arms.iter().filter_map(|arm| {
+        let speedup = report.verdict_of(&arm.name)?.comparison.speedup?;
+        (speedup.estimate > 1.0).then_some((speedup.estimate, &arm.name))
     });
     speedups.max_by(|one, other| one.0.total_cmp(&other.0)).map(|(_, arm)| arm.clone())
 }
@@ -191,8 +191,7 @@ impl Factorial {
         doc.list(self.notes.clone());
         let mut table = Table::new(&["combination", ">accepted", ">median", "times better"]);
         for arm in &self.report.arms {
-            let against = self.report.against.iter().find(|one| one.arm == arm.name);
-            let speedup = against.and_then(|one| one.verdict.as_ref()?.comparison.speedup);
+            let speedup = self.report.verdict_of(&arm.name).and_then(|verdict| verdict.comparison.speedup);
             table.row(vec![
                 arm.name.clone(),
                 format!("{} of {}", arm.side.accepted, arm.side.runs),

@@ -50,7 +50,7 @@ pub struct Row {
     pub median: Option<f64>,
     /// The median, with its interval.
     pub interval: Option<Interval>,
-    /// How many times better than the baseline. Over 1 it is better.
+    /// How many times better than the baseline. Over 1 it is better. If some tasks are kept apart, in those.
     pub speedup: Option<Interval>,
     /// The mean time with the failures inside.
     pub rmst_ms: Observed<f64>,
@@ -68,7 +68,7 @@ pub struct Row {
     pub tokens_per_accepted: Observed<f64>,
     /// What each accepted run cost, failures too.
     pub cost_per_accepted_usd: Observed<f64>,
-    /// What to do with it. Nothing for the baseline.
+    /// What to do with it, in every group of tasks. Nothing for the baseline.
     pub answer: Option<Answer>,
 }
 
@@ -102,7 +102,7 @@ pub fn scoreboard(dataset: Dataset, reports: &[ExperimentReport], alone: usize) 
 
 fn rows(report: &ExperimentReport) -> impl Iterator<Item = Row> {
     report.arms.iter().map(|arm| {
-        let verdict = report.against.iter().find(|one| one.arm == arm.name).and_then(|one| one.verdict.as_ref());
+        let verdict = report.verdict_of(&arm.name);
         let median = |metric: &str| arm.medians.get(metric).map(|(value, _)| *value);
         let failed: Vec<f64> = report
             .results
@@ -135,7 +135,7 @@ fn rows(report: &ExperimentReport) -> impl Iterator<Item = Row> {
             requests_failed: (!failed.is_empty()).then(|| failed.iter().sum()),
             tokens_per_accepted: arm.tokens_per_accepted.clone(),
             cost_per_accepted_usd: arm.side.cost_per_accepted_usd.clone(),
-            answer: verdict.map(|verdict| verdict.answer),
+            answer: report.answer(&arm.name),
         }
     })
 }

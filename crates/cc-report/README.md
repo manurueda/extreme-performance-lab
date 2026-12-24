@@ -31,7 +31,9 @@ Every command answers for a terminal, with `--json` as one object for each line,
 
 - The arms are compared by [`lab_stats::decide`](../lab-stats), with the thresholds that were written before measuring.
 - A run made somewhere else, or with other versions than most, is left out and listed with what was different. What the experiment changes on purpose goes in its `varies`.
-- With several candidates, each one has to be surer, so that all of them together are as sure as was asked (Bonferroni). It is said in the notes.
+- With several candidates, each one has to be surer, so that all of them together are as sure as was asked (Bonferroni). Every candidate that the experiment has counts, also those that have not run.
+- Tasks to develop with and tasks kept apart have a verdict each. An arm is only to be adopted if both say so.
+- [`cc-lab`](../cc-lab) decides in the same way. It also leaves out what ran before the experiment was proposed, which only its register knows, and where this leaves out the runs that differ, it refuses all of them.
 - `accepted/hour` counts the time of the runs and not the rests between them. A failure whose time is in no record counts as all the time that it had, so it is an estimate.
 - If the file of the experiment is not in `experiments/`, there are numbers and no verdict.
 

@@ -55,6 +55,40 @@ fn an_experiment_says_who_won_and_shows_every_failure() {
 }
 
 #[test]
+fn each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict() {
+    use lab_core::task::Split;
+    let (_folder, lab) = lab();
+    let four =
+        format!("{TWO_ARMS}[[arm]]\nname = \"D\"\n[[arm]]\nname = \"E\"\n[[arm]]\nname = \"B\"\nrole = \"current\"\n");
+    experiment(&lab, "EXP-0001", &four);
+    let mut runs = half("EXP-0001");
+    for run in &mut runs {
+        run.split = Some(Split::Development);
+    }
+    // In the tasks that were kept apart nothing is gained.
+    for (n, mut kept) in half("EXP-0001").into_iter().enumerate() {
+        kept.run_id = format!("kept-{n}").into();
+        kept.task = Some("EP-09".into());
+        kept.split = Some(Split::Reserved);
+        kept.tvc_ms = Some(600_000.0 + f64::from(kept.block));
+        runs.push(kept);
+    }
+    write(&lab, &runs);
+    // C is the only one that ran, and there are three that somebody proposes. B is how things are, and not one of them.
+    let answer = &lines(&lab, &["experiment", "EXP-0001", "--gate"], 1)[0];
+    let against = answer["against"].as_array().unwrap();
+    let said: Vec<_> = against.iter().map(|one| (one["split"].as_str(), one["verdict"]["answer"].as_str())).collect();
+    assert_eq!(said, [(Some("development"), Some("adopt")), (Some("reserved"), Some("reject"))]);
+    let confidence = against[0]["verdict"]["comparison"]["speedup"]["confidence"].as_f64().unwrap();
+    assert!((confidence - (1.0 - 0.05 / 3.0)).abs() < 1e-12, "{confidence}");
+    // Whoever asks for the two arms gets the same.
+    let two = &lines(&lab, &["compare", "EXP-0001/A", "EXP-0001/C"], 0)[0];
+    assert_eq!(two["verdicts"][0][1], against[0]["verdict"]);
+    assert_eq!(two["verdicts"][1][1], against[1]["verdict"]);
+    assert_eq!(lines(&lab, &["scoreboard"], 0)[0]["rows"][1]["answer"], "reject");
+}
+
+#[test]
 fn a_run_with_another_version_is_left_out_and_said() {
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);

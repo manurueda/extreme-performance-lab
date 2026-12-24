@@ -4,8 +4,9 @@ use crate::doc::{Doc, Table};
 use crate::say;
 use anyhow::Result;
 use jiff::Timestamp;
-use lab_core::experiment::{Decision, Experiment, Role, Workload};
+use lab_core::experiment::{Claude, Decision, Experiment, Metrics, Role, Workload};
 use lab_core::run::{Dataset, Outcome, RunRecord};
+use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId};
 use lab_stats::compare::{self, Ended};
 use lab_stats::decide::{Holds, Reason};
@@ -75,6 +76,8 @@ pub struct ArmReport {
 pub struct Against {
     /// The arm.
     pub arm: String,
+    /// In which tasks: those to develop with and those that are kept apart have a verdict each. Nothing if no task says.
+    pub split: Option<Split>,
     /// What [`lab_stats::decide()`] says of it.
     pub verdict: Option<Verdict>,
     /// Why there is no verdict, if there is none.
@@ -318,16 +321,40 @@ pub fn report(
     }
 }
 
-/// What belongs to the arm and not to the place where it ran. Between arms it may differ, and inside of one arm with
-/// one task it may not.
-const OF_THE_ARM: [&str; 3] = ["claude.configuration", "claude.mode", "claude.permission_mode"];
+/// What may be different between two runs of this experiment, because that is what it is about. The configuration may
+/// change from arm to arm, and inside of one arm with one task it may not. `cc-lab` has the same rule.
+pub fn allowed(experiment: &Experiment) -> Vec<&str> {
+    let mut all: Vec<&str> = experiment.varies.iter().map(String::as_str).collect();
+    all.push(CONFIGURATION);
+    let common = match &experiment.workload {
+        Workload::Claude { claude, .. } => claude.clone(),
+        _ => Claude::default(),
+    };
+    let levels = experiment.factors.iter().flat_map(|factor| &factor.levels);
+    let setups: Vec<Claude> = experiment.arms.iter().chain(levels).map(|arm| common.with(&arm.claude)).collect();
+    let differ = |same: fn(&Claude, &Claude) -> bool| setups.iter().any(|setup| !same(setup, &setups[0]));
+    if differ(|one, other| one.mode == other.mode) {
+        all.push("claude.mode");
+    }
+    if differ(|one, other| one.permission_mode == other.permission_mode) {
+        all.push("claude.permission_mode");
+    }
+    if differ(|one, other| one.program == other.program) {
+        all.push("claude.version");
+    }
+    all
+}
+
+/// The fingerprint of everything that sets Claude Code up.
+const CONFIGURATION: &str = "claude.configuration";
 
 /// Finds runs that were not made in the same place or with the same versions as the others, says so in their
 /// `problems`, and so leaves them out. What most of the runs have is what is right.
-fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], notes: &mut Vec<String>) {
-    let varies: Vec<&str> = definition.map(|one| one.varies.iter().map(String::as_str).collect()).unwrap_or_default();
-    let common: Vec<&str> = varies.iter().copied().chain(OF_THE_ARM).chain(["lab"]).collect();
-    let own: Vec<&str> = varies.iter().copied().chain(["lab"]).collect();
+pub(crate) fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], notes: &mut Vec<String>) {
+    let common = definition.map_or_else(|| vec![CONFIGURATION], allowed);
+    let varies =
+        |name: &&str| *name != CONFIGURATION || definition.is_some_and(|one| one.varies.iter().any(|v| v == name));
+    let own: Vec<&str> = common.iter().copied().filter(varies).collect();
     let everybody: Vec<usize> = (0..runs.len()).filter(|&at| runs[at].valid()).collect();
     let mut cells = BTreeMap::<(String, TaskKey), Vec<usize>>::new();
     for &at in &everybody {
@@ -343,12 +370,6 @@ fn leave_out_strangers(definition: Option<&Experiment>, runs: &mut [RunRecord], 
         if !runs[at].problems.contains(&problem) {
             runs[at].problems.push(problem);
         }
-    }
-    let labs: BTreeSet<&str> =
-        runs.iter().map(|run| run.environment.lab.as_str()).filter(|lab| !lab.is_empty()).collect();
-    if labs.len() > 1 {
-        let labs: Vec<&str> = labs.into_iter().collect();
-        notes.push(format!("the runs were made with several versions of the lab: {}", labs.join(", ")));
     }
     if !out.is_empty() {
         notes.push(format!(
@@ -512,39 +533,91 @@ fn against(
         notes.push("no arm is the baseline, so there is no verdict".to_owned());
         return Vec::new();
     };
-    // An arm that nobody ran is not one of those that could look good by luck.
-    let others: Vec<&String> = names
+    let others = names
         .iter()
         .filter(|(name, role)| role.is_some() && name != baseline && runs.iter().any(|run| run.arm == *name))
-        .map(|(name, _)| name)
-        .collect();
-    let mut decision = decision.clone();
-    if others.len() > 1 {
-        let one = decision.confidence;
-        decision.confidence = shared_confidence(one, others.len());
+        .map(|(name, _)| name);
+    let candidates = candidates(definition);
+    if candidates > 1 {
         notes.push(format!(
-            "{} arms are compared with one baseline, so each of them has to be sure at {:.2}% for all of them together \
-             to be at {}",
-            others.len(),
-            decision.confidence * 100.0,
-            say::percent(one)
+            "there are {candidates} candidates, so each interval is at {:.2}% for all of them together to be at {}",
+            shared_confidence(decision.confidence, candidates) * 100.0,
+            say::percent(decision.confidence)
         ));
     }
-    let metrics = lab_core::experiment::Metrics { primary: metric.to_owned(), ..definition.metrics.clone() };
+    let metrics = Metrics { primary: metric.to_owned(), ..definition.metrics.clone() };
     let of = |name: &str| runs.iter().filter(|run| run.arm == name).collect::<Vec<_>>();
     others
-        .into_iter()
-        .map(|name| match lab_stats::decide(of(baseline), of(name), &metrics, &decision, bootstrap) {
-            Ok(verdict) => Against { arm: name.clone(), verdict: Some(verdict), why_not: None },
-            Err(problem) => Against { arm: name.clone(), verdict: None, why_not: Some(problem.to_string()) },
+        .flat_map(|name| {
+            let found = verdicts(&of(baseline), &of(name), &metrics, decision, candidates, bootstrap);
+            found.into_iter().map(|(split, found)| match found {
+                Ok(verdict) => Against { arm: name.clone(), split, verdict: Some(verdict), why_not: None },
+                Err(problem) => Against { arm: name.clone(), split, verdict: None, why_not: Some(problem.to_string()) },
+            })
         })
         .collect()
 }
 
+/// How many arms somebody proposes. Those that nobody ran yet count too: whoever wrote them down is trying them.
+pub fn candidates(experiment: &Experiment) -> usize {
+    let arms = lab_stats::design::arms(experiment).unwrap_or_default();
+    arms.iter().filter(|one| one.arm.role == Role::Candidate).count()
+}
+
+/// What to do with a candidate, for the tasks to develop with and for those that are kept apart. Whoever tries many and
+/// keeps the best one finds something by chance, so with several candidates each one has to be surer. `cc-lab` does the
+/// same, so both give one answer.
+pub fn verdicts(
+    baseline: &[&RunRecord],
+    candidate: &[&RunRecord],
+    metrics: &Metrics,
+    decision: &Decision,
+    candidates: usize,
+    bootstrap: &Bootstrap,
+) -> Vec<(Option<Split>, Result<Verdict, lab_stats::Error>)> {
+    let confidence = shared_confidence(decision.confidence, candidates);
+    let decision = Decision { confidence, ..decision.clone() };
+    let splits: BTreeSet<Option<Split>> = baseline.iter().chain(candidate).map(|run| run.split).collect();
+    splits
+        .into_iter()
+        .map(|split| {
+            let of = |runs: &[&'_ RunRecord]| -> Vec<RunRecord> {
+                runs.iter().filter(|run| run.split == split).map(|run| (*run).clone()).collect()
+            };
+            (split, lab_stats::decide(&of(baseline), &of(candidate), metrics, &decision, bootstrap))
+        })
+        .collect()
+}
+
+/// The tasks of a verdict, for the end of a name.
+pub fn split(split: Option<Split>) -> &'static str {
+    match split {
+        Some(Split::Development) => ", in the tasks to develop with",
+        Some(Split::Reserved) => ", in the tasks kept apart",
+        None => "",
+    }
+}
+
 impl ExperimentReport {
-    /// Whether some arm has everything that was asked.
+    /// Whether some arm has everything that was asked, in each group of tasks.
     pub fn adopts(&self) -> bool {
-        self.against.iter().filter_map(|one| one.verdict.as_ref()).any(|verdict| verdict.answer == Answer::Adopt)
+        self.arms.iter().any(|arm| self.answer(&arm.name) == Some(Answer::Adopt))
+    }
+
+    /// The verdict to show of an arm if there is room for one: of the tasks that were kept apart, if there is one.
+    pub fn verdict_of(&self, arm: &str) -> Option<&Verdict> {
+        self.against.iter().filter(|one| one.arm == arm).max_by_key(|one| one.split)?.verdict.as_ref()
+    }
+
+    /// What to do with an arm. What does not hold in one group of tasks does not hold.
+    pub fn answer(&self, arm: &str) -> Option<Answer> {
+        let answers: Vec<Answer> = self
+            .against
+            .iter()
+            .filter(|one| one.arm == arm)
+            .map(|one| one.verdict.as_ref().map_or(Answer::NotEnough, |verdict| verdict.answer))
+            .collect();
+        [Answer::Reject, Answer::NotEnough, Answer::Adopt].into_iter().find(|answer| answers.contains(answer))
     }
 
     /// For people.
@@ -566,7 +639,7 @@ impl ExperimentReport {
         doc.table(&self.heading("How spread they are, and what they cost"), self.spread_table());
         for one in &self.against {
             if let Some(verdict) = &one.verdict {
-                let name = self.heading(&format!("{} against the baseline, task by task", one.arm));
+                let name = self.heading(&format!("{} against the baseline{}, task by task", one.arm, split(one.split)));
                 doc.table(&name, comparison_table(&verdict.comparison));
             }
         }
@@ -582,10 +655,10 @@ impl ExperimentReport {
     fn verdict(&self, doc: &mut Doc, one: &Against) {
         let Some(verdict) = &one.verdict else {
             let why = one.why_not.as_deref().unwrap_or(say::UNKNOWN);
-            doc.section(self.heading(&format!("{}: no verdict", one.arm))).text(why);
+            doc.section(self.heading(&format!("{}{}: no verdict", one.arm, split(one.split)))).text(why);
             return;
         };
-        doc.section(self.heading(&format!("{}: {}", one.arm, answer(verdict.answer))));
+        doc.section(self.heading(&format!("{}{}: {}", one.arm, split(one.split), answer(verdict.answer))));
         let reasons = verdict.reasons.iter().map(reason);
         doc.list(reasons.chain(verdict.notes.iter().cloned()).collect());
     }

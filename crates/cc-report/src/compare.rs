@@ -1,13 +1,14 @@
 //! Two runs next to each other, or two arms.
 
 use crate::doc::{Doc, Table};
-use crate::experiment::comparison_table;
+use crate::experiment::{answer, candidates, comparison_table, leave_out_strangers, reason, split, verdicts};
 use crate::run::{self, RunReport};
 use crate::say;
 use anyhow::{Result, bail};
 use lab_core::environment::Difference;
 use lab_core::experiment::Metrics;
 use lab_core::run::{Dataset, RunRecord};
+use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed};
 use lab_stats::{Bootstrap, Verdict};
 use lab_store::{Store, Which};
@@ -40,8 +41,8 @@ pub enum Comparison {
         dataset: Dataset,
         /// What is not the same where they ran.
         differences: Vec<Difference>,
-        /// What the runs say.
-        verdict: Verdict,
+        /// What the runs say, for the tasks to develop with and for those that are kept apart.
+        verdicts: Vec<(Option<Split>, Verdict)>,
     },
 }
 
@@ -128,9 +129,17 @@ fn arms(
     if one == other {
         bail!("those are the same arm");
     }
-    let (first, second) = (of(one)?, of(other)?);
+    let (mut first, mut second) = (of(one)?, of(other)?);
     // What was written before measuring decides. With two experiments, what the first one says.
     let experiment = crate::experiment::definition(store, &one.0)?;
+    if one.0 == other.0 {
+        // The same runs count as in the answer of the experiment, which looks at all of its arms.
+        let mut all = store.runs(&Which::of(dataset).experiment(one.0.clone()))?;
+        leave_out_strangers(experiment.as_ref(), &mut all, &mut Vec::new());
+        first = all.iter().filter(|run| run.arm == one.1).cloned().collect();
+        second = all.into_iter().filter(|run| run.arm == other.1).collect();
+    }
+    let candidates = experiment.as_ref().map_or(1, candidates);
     let decision = experiment.as_ref().map(|one| one.decision.clone()).unwrap_or_default();
     let mut metrics = experiment.map(|one| one.metrics).unwrap_or_else(|| Metrics {
         primary: if first.iter().any(|run| run.tvc_ms.is_some()) { "tvc_ms" } else { "wall_ms" }.to_owned(),
@@ -140,7 +149,11 @@ fn arms(
     if let Some(metric) = metric.filter(|metric| *metric != metrics.primary) {
         metrics = Metrics { primary: metric.to_owned(), secondary: Vec::new(), more_is_better: None };
     }
-    let verdict = lab_stats::decide(&first, &second, &metrics, &decision, bootstrap)?;
+    let (baseline, candidate): (Vec<_>, Vec<_>) = (first.iter().collect(), second.iter().collect());
+    let mut found = Vec::new();
+    for (split, verdict) in verdicts(&baseline, &candidate, &metrics, &decision, candidates, bootstrap) {
+        found.push((split, verdict?));
+    }
     let mut differences: Vec<Difference> = Vec::new();
     for run in &second {
         for found in first[first.len() - 1].environment.differences(&run.environment, &["claude.configuration"]) {
@@ -150,7 +163,7 @@ fn arms(
         }
     }
     let name = |(id, arm): &(ExperimentId, String)| format!("{id}/{arm}");
-    Ok(Comparison::Arms { one: name(one), other: name(other), dataset, differences, verdict })
+    Ok(Comparison::Arms { one: name(one), other: name(other), dataset, differences, verdicts: found })
 }
 
 impl Comparison {
@@ -188,15 +201,18 @@ impl Comparison {
                 }
                 doc.table(&say::heading(dataset, "Metrics"), table);
             }
-            Self::Arms { one, other, dataset, differences, verdict } => {
-                let answer = crate::experiment::answer(verdict.answer);
-                doc.title(say::heading(*dataset, &format!("{other} against {one}: {answer}")));
+            Self::Arms { one, other, dataset, differences, verdicts } => {
+                doc.title(say::heading(*dataset, &format!("{other} against {one}")));
                 warn(&mut doc, *dataset);
-                doc.list(verdict.reasons.iter().map(crate::experiment::reason).collect());
-                doc.list(verdict.notes.clone());
+                for (tasks, verdict) in verdicts {
+                    let name = format!("{}{}", answer(verdict.answer), split(*tasks));
+                    doc.section(say::heading(*dataset, &name));
+                    doc.list(verdict.reasons.iter().map(reason).collect());
+                    doc.list(verdict.notes.clone());
+                    let name = format!("Task by task, by {}{}", verdict.comparison.metric, split(*tasks));
+                    doc.table(&say::heading(*dataset, &name), comparison_table(&verdict.comparison));
+                }
                 different(&mut doc, differences, *dataset);
-                let name = format!("Task by task, by {}", verdict.comparison.metric);
-                doc.table(&say::heading(*dataset, &name), comparison_table(&verdict.comparison));
             }
         }
         doc

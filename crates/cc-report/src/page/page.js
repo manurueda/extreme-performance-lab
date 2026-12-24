@@ -296,8 +296,13 @@
 
   const metricOf = (report) => (chosen.metric && report.results.some((run) => chosen.metric in run.values) ? chosen.metric : report.metric);
 
+  // An arm has a verdict for the tasks to develop with and one for those kept apart, if there are both.
+  const againstKey = (one) => one.arm + ({ development: ", tasks to develop with", reserved: ", tasks kept apart" }[one.split] || "");
+  const theOther = (report) => report.against.find((one) => againstKey(one) === chosen.arm) ||
+    report.against.findLast((one) => one.arm === chosen.arm) || report.against[0];
+
   function answer(report) {
-    const against = report.against.find((one) => one.arm === chosen.arm) || report.against[0];
+    const against = theOther(report);
     const side = (name, one, reps) => one && h("li", {}, h("b", { text: name + ": " }),
       `${number(report.metric, one.summary?.median)}, ${one.accepted} of ${one.runs} accepted, ${reps} repetitions`);
     const arm = (name) => report.arms.find((one) => one.name === name);
@@ -318,12 +323,12 @@
     return [...title, h("div", { class: "card answer" },
       h("div", {},
         report.against.length > 1 && h("label", { class: "pick" }, "Arm", h("select", { id: "arm", onchange: (event) => choose({ arm: event.target.value }) },
-          report.against.map((one) => h("option", { value: one.arm, selected: one === against, text: one.arm })))),
+          report.against.map((one) => h("option", { value: againstKey(one), selected: one === against, text: againstKey(one) })))),
         h("p", { class: "hero", text: speedup ? times(speedup.estimate) : UNKNOWN }),
         h("p", {}, `as good as the baseline in ${report.metric}`),
         h("p", { class: "quiet", text: speedup ? `${range(speedup, times)}, at ${percent(speedup.confidence)}` : "there are too few accepted runs" }),
-        h("ul", {}, side(baseline?.name, baseline?.side, baseline?.repetitions),
-          side(against.arm, arm(against.arm)?.side, arm(against.arm)?.repetitions))),
+        h("ul", {}, side(baseline?.name, found.baseline, baseline?.repetitions),
+          side(against.arm, found.candidate, arm(against.arm)?.repetitions))),
       h("div", {},
         h("p", { class: "verdict " + words[2] }, h("span", { "aria-hidden": "true", text: words[0] }), words[1]),
         h("ul", { class: "reasons" }, verdict.reasons.map((one) =>
@@ -421,14 +426,14 @@
 
   // How many times better in each task, with its interval, around a line where nothing changes.
   function taskByTask(report) {
-    const against = report.against.find((one) => one.arm === chosen.arm) || report.against[0];
+    const against = theOther(report);
     const found = against?.verdict?.comparison;
     if (!found || !found.tasks.length) return [];
     const key = (one) => [one.task || "the command", one.cache === "cold" && "cold", one.copies !== 1 && `${one.copies} at once`].filter(Boolean).join(", ");
     const rows = found.tasks.map((one) => ({ name: key(one.key), speedup: one.speedup, one }));
     if (rows.length > 1) rows.push({ name: "all of them", speedup: found.speedup });
     const drawable = rows.filter((row) => row.speedup);
-    const figure = h("figure", {}, h("figcaption", {}, heading("h3", `${against.arm} against the baseline, task by task`,
+    const figure = h("figure", {}, h("figcaption", {}, heading("h3", `${againstKey(against)}, against the baseline, task by task`,
       "How many times better, with its interval. To the right of the line it is better.")));
     if (drawable.length) figure.append(chart((wide) => {
       const row = 44, tall = rows.length * row, top = 18;
@@ -743,7 +748,7 @@
     if (live.length) return live[0].run_id;
     const mine = experiment()?.results.length ? experiment().results : all;
     const sorted = mine.slice().sort((a, b) => (a.at < b.at ? 1 : -1));
-    return (sorted.find((run) => reports.has(run.run_id)) || sorted.find((run) => run.outcome === "accepted") || sorted[0])?.run_id;
+    return (sorted.find((run) => reports.get(run.run_id)?.view) || sorted.find((run) => run.outcome === "accepted") || sorted[0])?.run_id;
   }
   let asked = "";
   function ask(id) {
