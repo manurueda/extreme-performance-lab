@@ -12,5 +12,16 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+anyhow = { workspace = true }
+clap = { workspace = true }
+lab-core = { workspace = true }
 libc = { workspace = true }
 rustix = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+unicode-width = { workspace = true }
+vte = { workspace = true }
+
+[dev-dependencies]
+alacritty_terminal = { workspace = true }

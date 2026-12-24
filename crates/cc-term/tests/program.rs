@@ -1,0 +1,361 @@
+//! The program itself, as somebody uses it. If it needs a terminal, this is the terminal.
+
+use cc_term::Size;
+use cc_term::pty::Session;
+use cc_term::recording::{Recording, What};
+use cc_term::screen::Screen;
+use lab_core::measure::Measure;
+use rustix::process::{Pid, Signal, test_kill_process};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Output, Stdio};
+use std::time::{Duration, Instant};
+
+const LONG: Duration = Duration::from_secs(60);
+
+fn program() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_cc-term"));
+    for name in ["TMUX", "ZELLIJ", "STY"] {
+        command.env_remove(name);
+    }
+    command
+}
+
+/// Runs it without any terminal, not even the one of whoever runs the tests.
+fn run(args: &[&str]) -> Output {
+    use std::os::unix::process::CommandExt;
+    let mut command = program();
+    // SAFETY: between fork and exec there is only one system call.
+    unsafe { command.pre_exec(|| rustix::process::setsid().map(|_| ()).map_err(Into::into)) };
+    command.args(args).stdin(Stdio::null()).output().unwrap()
+}
+
+fn good(output: Output) -> String {
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn measures(text: &str) -> Vec<Measure> {
+    text.lines().map(|line| serde_json::from_str(line).unwrap_or_else(|_| panic!("{line}"))).collect()
+}
+
+/// Somebody with a terminal in front.
+struct Person {
+    session: Session,
+    screen: Screen,
+    bytes: usize,
+    /// A terminal that does not answer, if not.
+    answers: bool,
+}
+
+impl Person {
+    fn starts(command: &mut Command, size: Size) -> Self {
+        let session = Session::start(command.env("TERM", "xterm-256color"), size).unwrap();
+        Self { session, screen: Screen::new(size), bytes: 0, answers: true }
+    }
+
+    /// Reads once. False: it is over.
+    fn looks(&mut self) -> bool {
+        let mut piece = [0; 1 << 14];
+        let count = self.session.read_within(&mut piece, LONG).unwrap().expect("nothing for a minute");
+        self.screen.feed(&piece[..count]);
+        self.bytes += count;
+        let answers = self.screen.take_answers();
+        if self.answers && !answers.is_empty() {
+            let _ = self.session.write_all(&answers);
+        }
+        count > 0
+    }
+
+    fn waits_for(&mut self, text: &str) {
+        while !self.screen.text().contains(text) {
+            assert!(self.looks(), "it ended without {text:?}:\n{}", self.screen.text());
+        }
+    }
+
+    fn until_the_end(mut self) -> (ExitStatus, String, usize) {
+        while self.looks() {}
+        (self.session.wait().unwrap(), self.screen.text(), self.bytes)
+    }
+}
+
+fn synth(folder: &Path, args: &[&str]) -> PathBuf {
+    let path = folder.join(format!("{}.cast", args.join("")));
+    let output = program().arg("synth").arg("-o").arg(&path).args(args).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    path
+}
+
+#[test]
+fn a_program_is_recorded_and_ends_as_it_would() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("one.cast");
+    let to = path.to_str().unwrap();
+    let args = ["record", "-o", to, "--size", "77x22", "--", "sh", "-c", "stty size; printf '\\033[31mred 字'; exit 3"];
+    let output = run(&args);
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "22 77\r\n\x1b[31mred 字");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("as it is"), "it says what is in the file");
+    let recording = Recording::read(&path).unwrap();
+    assert_eq!((recording.size, recording.text().as_str()), (Size::new(77, 22), "22 77\r\n\x1b[31mred 字"));
+    assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+
+    let again = run(&args);
+    assert_eq!(again.status.code(), Some(2), "it does not write over a file");
+    assert!(String::from_utf8_lossy(&again.stderr).contains("--force"));
+    assert_eq!(Recording::read(&path).unwrap(), recording);
+    assert_eq!(run(&["record", "--force", "-o", to, "--", "/nowhere/at/all"]).status.code(), Some(2));
+}
+
+#[test]
+fn what_is_typed_reaches_who_is_recorded_and_is_not_written_down() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("one.cast");
+    let script = "stty -echo; echo ready; read word; trap 'stty size; exit 0' WINCH; echo \"got ${#word}\"; \
+                  while :; do sleep 0.05; done";
+    let mut command = program();
+    command.args(["record", "-o"]).arg(&path).args(["--", "sh", "-c", script]);
+    let mut person = Person::starts(&mut command, Size::new(90, 20));
+    person.waits_for("ready");
+    person.session.write_all(b"hunter2\r").unwrap();
+    person.waits_for("got 7");
+    person.session.resize(Size::new(60, 15)).unwrap();
+    person.waits_for("15 60");
+    let (status, ..) = person.until_the_end();
+    assert!(status.success());
+    let recording = Recording::read(&path).unwrap();
+    assert!(recording.moments.iter().any(|moment| moment.what == What::Resize(Size::new(60, 15))));
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("hunter2"));
+}
+
+#[test]
+fn a_recording_can_be_shared_after_it_is_sanitized() {
+    let folder = tempfile::tempdir().unwrap();
+    let (one, two) = (folder.path().join("one.cast"), folder.path().join("two.cast"));
+    let to = one.to_str().unwrap();
+    run(&["record", "-o", to, "--", "sh", "-c", "printf 'secret \\033[1mZanahoria 42\\033[m\\r\\nsecret'"]);
+    good(run(&["sanitize", to, two.to_str().unwrap()]));
+    let text = std::fs::read_to_string(&two).unwrap();
+    assert!(!text.contains("secret") && !text.contains("Zanahoria") && !text.contains("42"), "{text}");
+    let lengths = |path: &Path| Recording::read(path).unwrap().text().chars().map(char::len_utf8).collect::<Vec<_>>();
+    assert_eq!(lengths(&one), lengths(&two));
+}
+
+#[test]
+fn the_same_seed_is_the_same_file() {
+    let folder = tempfile::tempdir().unwrap();
+    let one = synth(folder.path(), &["--seed", "7", "--seconds", "20"]);
+    let other = folder.path().join("again");
+    good(run(&["synth", "-o", other.to_str().unwrap(), "--seed", "7", "--seconds", "20"]));
+    assert_eq!(std::fs::read(one).unwrap(), std::fs::read(&other).unwrap());
+    let recording = Recording::read(&other).unwrap();
+    assert!((20..30).contains(&recording.length().as_secs()));
+    assert_eq!(run(&["synth", "-o", "x", "--kind", "nothing"]).status.code(), Some(2));
+}
+
+#[test]
+fn a_replay_ends_when_the_terminal_has_read_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let recording = synth(folder.path(), &["--bytes", "400000"]);
+    let answer = folder.path().join("answer");
+    let script = format!("\"$0\" replay --json --max --times 3 \"$1\" > \"{}\"", answer.display());
+    let mut shell = Command::new("sh");
+    shell.args(["-c", &script, env!("CARGO_BIN_EXE_cc-term")]).arg(&recording);
+    let (status, _, bytes) = Person::starts(&mut shell, Size::USUAL).until_the_end();
+    assert!(status.success());
+    let all = measures(&std::fs::read_to_string(&answer).unwrap());
+    let [measure] = &all[..] else { panic!("{all:?}") };
+    assert_eq!(measure.metrics["drain_ms"].samples.len(), 3);
+    let written: f64 = measure.metrics["written_bytes"].samples.iter().sum();
+    assert!(bytes as f64 >= written && written > 1.2e6, "{bytes} {written}");
+    assert!(!measure.notes.iter().any(|note| note.contains("not the same work")), "{measure:?}");
+
+    // At its own pace it takes what it took.
+    let short = synth(folder.path(), &["--seconds", "2"]);
+    let mut command = program();
+    command.args(["replay", "--speed", "2"]).arg(&short);
+    let start = Instant::now();
+    let (status, text, _) = Person::starts(&mut command, Size::new(80, 30)).until_the_end();
+    assert!(status.success() && start.elapsed() > Duration::from_millis(950), "{:?}", start.elapsed());
+    assert!(text.contains("term.replay  pace=own") && text.contains("late_ms"), "{text}");
+    // The terminal has cut the line in two.
+    assert!(text.replace('\n', "").contains("not the same work"), "{text}");
+    assert_eq!(run(&["replay", short.to_str().unwrap()]).status.code(), Some(2), "there is no terminal");
+}
+
+#[test]
+fn through_the_renderer_the_screen_is_the_same_with_less() {
+    let folder = tempfile::tempdir().unwrap();
+    for kind in ["session", "redraw", "wide"] {
+        let recording = Recording::read(&synth(folder.path(), &["--kind", kind, "--bytes", "500000"])).unwrap();
+        let text = folder.path().join("text");
+        std::fs::write(&text, recording.text()).unwrap();
+        // Something is there before, and the shell goes on after.
+        let run = |how: &str| {
+            let mut shell = Command::new("sh");
+            shell.args(["-c", &format!("echo before; echo also; {how}; echo after"), env!("CARGO_BIN_EXE_cc-term")]);
+            shell.arg(&text);
+            let (status, screen, bytes) = Person::starts(&mut shell, Size::USUAL).until_the_end();
+            assert!(status.success(), "{screen}");
+            (screen, bytes)
+        };
+        let (plain, all) = run("cat \"$1\"");
+        assert!(plain.contains("after"));
+        for how in ["\"$0\" render -- cat \"$1\"", "cat \"$1\" | \"$0\" render"] {
+            let (screen, bytes) = run(how);
+            assert_eq!(screen, plain, "{kind}: {how}");
+            // What only writes new things has little to save.
+            assert!(kind == "wide" || bytes < all / 2, "{kind}: {bytes} of {all}");
+        }
+    }
+}
+
+#[test]
+fn somebody_can_type_through_the_renderer() {
+    let mut command = program();
+    command.args(["render", "--stats", "--", "sh", "-c", "echo ready; read a; read b; echo \"[$a$b]\"; exit 5"]);
+    let mut person = Person::starts(&mut command, Size::new(70, 12));
+    person.waits_for("ready");
+    person.session.write_all(b"one\r").unwrap();
+    person.waits_for("one");
+    person.session.write_all(b"two\r").unwrap();
+    person.waits_for("[onetwo]");
+    let (status, text, _) = person.until_the_end();
+    assert_eq!(status.code(), Some(5));
+    assert!(text.contains("bytes in"), "{text}");
+
+    // Ctrl-C is for the program inside.
+    let mut command = program();
+    command.args(["render", "--", "sh", "-c", "echo ready; sleep 1000"]);
+    let mut person = Person::starts(&mut command, Size::new(70, 12));
+    person.waits_for("ready");
+    person.session.write_all(b"\x03").unwrap();
+    assert_eq!(person.until_the_end().0.code(), Some(130));
+}
+
+#[test]
+fn a_hidden_session_keeps_its_screen_and_draws_nothing() {
+    let output =
+        run(&["render", "--headless", "--size", "30x5", "--", "sh", "-c", "stty size; printf 'a\\rb\\n\\033[31mlast'"]);
+    assert_eq!(good(output), "5 30\nb\nlast\n");
+    // Fish and others ask the terminal something and wait for it.
+    let ask = "stty raw -echo; printf '\\033[c'; head -c 5 | od -An -c";
+    assert!(good(run(&["render", "--headless", "--", "sh", "-c", ask])).contains("033"), "nobody answers");
+}
+
+#[test]
+fn whoever_ends_us_ends_what_is_inside_too() {
+    let folder = tempfile::tempdir().unwrap();
+    let pid = folder.path().join("pid");
+    let script = format!(
+        "trap '' TERM HUP; echo $$ > \"{0}.new\"; mv \"{0}.new\" \"{0}\"; while :; do sleep 1; done",
+        pid.display()
+    );
+    let mut us = program()
+        .args(["render", "--headless", "--", "sh", "-c", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !pid.exists() {
+        assert!(start.elapsed() < LONG);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let inside = Pid::from_raw(std::fs::read_to_string(&pid).unwrap().trim().parse().unwrap()).unwrap();
+    assert!(test_kill_process(inside).is_ok());
+    rustix::process::kill_process(Pid::from_child(&us), Signal::TERM).unwrap();
+    assert_eq!(us.wait().unwrap().code(), Some(143));
+    // We took it away ourselves, so there is nobody left.
+    assert!(test_kill_process(inside).is_err());
+}
+
+#[test]
+fn round_trips_are_measured_from_inside() {
+    let folder = tempfile::tempdir().unwrap();
+    let answer = folder.path().join("answer");
+    let script = format!("\"$0\" probe latency --json --times 5 > \"{}\"", answer.display());
+    let shell = || {
+        let mut shell = Command::new("sh");
+        shell.args(["-c", &script, env!("CARGO_BIN_EXE_cc-term")]);
+        shell
+    };
+    let (status, text, _) = Person::starts(&mut shell(), Size::USUAL).until_the_end();
+    assert!(status.success(), "{text}");
+    let all = measures(&std::fs::read_to_string(&answer).unwrap());
+    assert_eq!(all.len(), 6);
+    for measure in &all {
+        let times = &measure.metrics["round_trip_ms"].samples;
+        assert!(times.len() == 5 && times.iter().all(|time| (0.0..5000.0).contains(time)), "{measure:?}");
+    }
+
+    let script = script.replace("--times 5", "--times 1");
+    let mut mute = Command::new("sh");
+    mute.args(["-c", &script, env!("CARGO_BIN_EXE_cc-term")]);
+    let mut person = Person::starts(&mut mute, Size::USUAL);
+    person.answers = false;
+    assert_eq!(person.until_the_end().0.code(), Some(1), "a terminal that does not answer is not a fast one");
+    let all = measures(&std::fs::read_to_string(&answer).unwrap());
+    assert!(all.iter().all(|one| one.metrics.is_empty() && one.failures["no answer in 2 s"] == 1), "{all:?}");
+}
+
+#[test]
+fn a_multiplexer_is_compared_with_nothing() {
+    let args = ["probe", "mux", "--json", "--rounds", "2", "--times", "2", "--round-trips", "2", "--bytes", "300000"];
+    let output = run(&args);
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    let all = measures(&good(output));
+    let of =
+        |mux: &str| all.iter().filter(|one| one.probe == "term.mux" && one.labels["mux"] == mux).collect::<Vec<_>>();
+    let none = of("none");
+    assert_eq!(none.len(), 1);
+    assert_eq!(none[0].metrics["drain_ms"].samples.len(), 4, "{none:?}");
+    assert!(none[0].metrics["outside_bytes"].samples[0] > 600_000.0);
+    for mux in ["tmux", "zellij"] {
+        if said.contains(&format!("{mux}: not installed")) {
+            eprintln!("{mux} is not here, so it is not looked at");
+            continue;
+        }
+        for one in of(mux) {
+            assert!(one.failures.is_empty(), "{one:?}");
+            assert_eq!(one.metrics["drain_ms"].samples.len(), 4, "{one:?}");
+            assert!(one.metrics["mux_memory_bytes"].samples[0] > 100_000.0, "{one:?}");
+        }
+        assert_eq!(of(mux).len(), 2);
+    }
+}
+
+#[test]
+fn more_and_more_terminals_until_somebody_says() {
+    let args = ["probe", "scale", "--json", "--terminals", "1,6", "--seconds", "1.5", "--late-ms", "100000"];
+    let output = run(&args);
+    let all = measures(&good(output));
+    assert!(!all.is_empty());
+    for (measure, count) in all.iter().zip([1, 6]) {
+        assert_eq!(measure.labels["terminals"], count.to_string());
+        assert!(measure.failures.is_empty(), "{measure:?}");
+        for metric in ["ready_ms", "late_ms_p95", "round_trip_ms_p50"] {
+            assert_eq!(measure.metrics[metric].samples.len(), count, "{metric}: {measure:?}");
+        }
+        assert!((0.0..=1.5).contains(&measure.metrics["cpu_ratio"].samples[0]), "{measure:?}");
+        assert!(measure.notes.iter().any(|note| note.contains("not agents")));
+    }
+    let late = run(&["probe", "scale", "--terminals", "1,2", "--seconds", "1", "--late-ms", "0"]);
+    assert!(String::from_utf8_lossy(&late.stderr).contains("There is no more"), "{late:?}");
+    assert!(String::from_utf8_lossy(&late.stdout).matches("term.scale").count() == 1, "{late:?}");
+}
+
+#[test]
+fn windows_are_only_opened_for_whoever_asks() {
+    let output = run(&["probe", "terminals"]);
+    assert!(output.status.success() && output.stdout.is_empty(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--open-windows"));
+    assert_eq!(run(&["probe", "terminals", "--only", "xterm"]).status.code(), Some(2));
+}
+
+#[test]
+fn the_renderer_is_compared_with_nothing() {
+    let all = measures(&good(run(&["probe", "render", "--json", "--times", "1", "--bytes", "200000", "--seed", "4"])));
+    assert_eq!(all.len(), 12);
+    assert!(all.iter().all(|one| one.failures.is_empty()), "{all:?}");
+}
