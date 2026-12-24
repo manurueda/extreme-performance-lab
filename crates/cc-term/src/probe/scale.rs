@@ -118,7 +118,7 @@ fn one_level(
     let mut measure = Measure::new("term.scale").label("terminals", count.to_string());
     let us = ourselves()?;
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let mut terminals = Vec::new();
+    let mut sessions = Vec::new();
     let begin = Instant::now();
     for at in 0..count {
         if signals::stopped().is_some() {
@@ -139,18 +139,27 @@ fn one_level(
         let started = put(&path, &serde_json::to_vec(&job)?)
             .and_then(|()| Session::start(as_if_alone(Command::new(&us).arg("inside").arg(&path)), options.size));
         match started {
-            Ok(session) => {
-                let screen = Screen::new(options.size);
-                terminals.push(Terminal { session, screen, report: job.report, ready: None, over: false });
-            }
+            Ok(session) => sessions.push((session, job.report)),
             Err(problem) => {
                 measure.failed(format!("the system did not start another one: {problem}"));
-                let had = terminals.len();
+                let had = sessions.len();
                 return Ok((measure, Some(format!("the system gave {had} terminals and not one more ({problem})"))));
             }
         }
     }
     measure.sample("start_ms", Unit::Ms, millis(begin.elapsed()));
+    // Not before: to start a program, the system copies the tables of the memory that we have. With a screen for each
+    // terminal that is there already, each one would take longer to start than the one before, and that would be us.
+    let mut terminals: Vec<Terminal> = sessions
+        .into_iter()
+        .map(|(session, report)| Terminal {
+            session,
+            screen: Screen::new(options.size),
+            report,
+            ready: None,
+            over: false,
+        })
+        .collect();
 
     // Each thread is the terminal of some of them. All wait until everybody is ready, and then all begin.
     let threads = cores.min(count).max(1);
