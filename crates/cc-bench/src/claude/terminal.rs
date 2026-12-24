@@ -23,6 +23,10 @@ use std::time::{Duration, Instant};
 const PATIENCE: Duration = Duration::from_secs(5);
 /// How long we go on reading what was drawn once the work is delivered.
 const LAST_WORDS: Duration = Duration::from_millis(500);
+/// It draws a question in pieces and listens a moment later: it is answered when nothing has been drawn for this long.
+const DRAWN: Duration = Duration::from_millis(300);
+/// Something that never stops moving is answered all the same after this.
+const DRAWS_FOR_EVER: Duration = Duration::from_secs(3);
 /// How much of the screen we keep to look for a question.
 const LOOKED_AT: usize = 16 << 10;
 /// The most that we keep of what is drawn.
@@ -57,6 +61,8 @@ pub struct Delivered {
 enum Heard {
     /// The main agent has nothing more to say.
     Stop(Delivered),
+    /// Claude Code has the prompt. From here on what is on the screen is not a question for us, whatever it says.
+    Begins,
     /// Some agent begins to work.
     Works {
         /// Which one.
@@ -70,15 +76,22 @@ enum Heard {
 }
 
 /// The moments of a session that say whether the work is delivered.
-const MOMENTS: [&str; 3] = ["Stop", "SubagentStart", "TeammateIdle"];
+const MOMENTS: [&str; 4] = ["Stop", "SubagentStart", "TeammateIdle", BEGINS];
+/// The one of them for which nobody has to wait.
+const BEGINS: &str = "UserPromptSubmit";
 
 /// How long nobody may say anything after the last word, if there is a team: a message can be on its way to the main agent.
 const TEAM_IS_QUIET: Duration = Duration::from_secs(1);
 
 /// The settings that make Claude Code say when it delivers.
 pub fn hooks(ours: &Path, file: &Path) -> Value {
-    let hook = json!({ "type": "command", "command": ours, "args": ["delivered", file], "timeout": 5 });
-    let each = MOMENTS.map(|moment| (moment.to_owned(), json!([{ "hooks": [hook] }])));
+    let each = MOMENTS.map(|moment| {
+        let mut hook = json!({ "type": "command", "command": ours, "args": ["delivered", file], "timeout": 5 });
+        if moment == BEGINS {
+            hook["async"] = true.into();
+        }
+        (moment.to_owned(), json!([{ "hooks": [hook] }]))
+    });
     json!({ "hooks": Value::Object(each.into_iter().collect()) })
 }
 
@@ -90,6 +103,7 @@ pub fn delivered(file: &Path) -> Result<()> {
     let input: Value = serde_json::from_slice(&input)?;
     let who = || input["agent_id"].as_str().or(input["teammate_name"].as_str()).unwrap_or_default().to_owned();
     let heard = match input["hook_event_name"].as_str().unwrap_or_default() {
+        BEGINS => Heard::Begins,
         "SubagentStart" => Heard::Works { who: who() },
         "TeammateIdle" => Heard::Rests { who: who() },
         _ => {
@@ -135,6 +149,7 @@ fn has_ended(file: &Path) -> Option<Delivered> {
             Heard::Stop(delivered) => {
                 last = Some(delivered).filter(|one| one.background == 0 && one.members <= resting.len());
             }
+            Heard::Begins => {}
             // Whoever is not of a team is in the background, and `Stop` counts it.
             Heard::Works { who } => _ = resting.remove(&who),
             Heard::Rests { who } => {
@@ -155,6 +170,11 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
         .with_context(|| format!("{} cannot be started", program.to_string_lossy()))?;
     let mut drawn = std::fs::File::create(screen)?;
     let (mut kept, mut text, mut piece) = (0_u64, String::new(), vec![0; 1 << 16]);
+    // What is asked, and since when. A question is drawn in pieces, and often drawn again once it is answered. A second
+    // answer would go to whatever comes next: another question, where the first choice is no, or the prompt itself.
+    let mut asked: Option<(usize, Instant)> = None;
+    let mut answered = [false; QUESTIONS.len()];
+    let mut drew = Instant::now();
     loop {
         if let Some(count) = session.read_within(&mut piece, Duration::from_millis(20))? {
             if count == 0 {
@@ -166,13 +186,23 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
                 drawn.write_all(&piece[..count])?;
                 kept += count as u64;
             }
+            drew = Instant::now();
             letters(&mut text, &piece[..count]);
-            if let Some((question, answer)) = QUESTIONS.iter().find(|(question, _)| text.contains(question)) {
+            let is_there = |at: &usize| !answered[*at] && text.contains(QUESTIONS[*at].0);
+            if asked.is_none() {
+                asked = (0..QUESTIONS.len()).find(is_there).map(|at| (at, drew));
+            }
+        }
+        if let Some((at, since)) = asked
+            && (drew.elapsed() >= DRAWN || since.elapsed() >= DRAWS_FOR_EVER)
+        {
+            asked = None;
+            text.clear();
+            if !heard(delivered).contains(&Heard::Begins) {
+                let (question, answer) = QUESTIONS[at];
                 eprintln!("cc-bench: the terminal asks `{question}`");
-                // It draws the question and listens a moment later.
-                std::thread::sleep(Duration::from_millis(300));
+                answered[at] = true;
                 session.write_all(answer)?;
-                text.clear();
             }
         }
         let has_ended = has_ended(delivered).is_some();
@@ -279,6 +309,47 @@ mod tests {
         say(&Heard::Works { who: "a1".to_owned() });
         say(&stop(1));
         assert!(has_ended(&file).is_some());
+    }
+
+    /// Runs a script as if it was Claude Code, and says what it wrote in `typed`, a line for each thing that we typed.
+    fn typed(script: &str) -> Vec<String> {
+        let folder = tempfile::tempdir().unwrap();
+        let (file, screen) = (folder.path().join("delivered"), folder.path().join("screen"));
+        let typed = folder.path().join("typed");
+        let line = |heard: &Heard| serde_json::to_string(heard).unwrap();
+        let end = line(&Heard::Stop(Delivered { at: SystemClock.now(), background: 0, members: 0 }));
+        let script = format!(
+            "hear() {{ read -r answer; printf '%s\\n' \"$answer\" >> '{typed}'; }}\n\
+             begin() {{ echo '{begins}' >> '{file}'; }}\n{script}\necho '{end}' >> '{file}'\nhear",
+            typed = typed.display(),
+            begins = line(&Heard::Begins),
+            file = file.display(),
+        );
+        let words = ["sh", "-c", &script].map(std::ffi::OsString::from);
+        assert_eq!(drive(&words, &file, &screen, &Stop::default()).unwrap(), 0);
+        std::fs::read_to_string(typed).unwrap().lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn a_question_that_is_drawn_again_gets_no_second_answer() {
+        // It is drawn whole only after our answer, which no clock decides: the script waits for it. Then comes the
+        // question where the first choice is to leave.
+        let all = typed(
+            "printf 'Do you trust this folder?'; hear\n\
+             printf '> Yes, I trust this folder\\r\\n'\n\
+             printf 'It can do anything. No, exit. Yes, I accept'; hear",
+        );
+        assert_eq!(all, ["", "\x1b[B", "/exit"]);
+    }
+
+    #[test]
+    fn what_claude_says_while_it_works_is_no_question() {
+        let all = typed(
+            "printf 'Do you trust this folder?'; hear; begin\n\
+             printf 'It asks: do you want to use this API key? Yes, I accept'\n\
+             sleep 1",
+        );
+        assert_eq!(all, ["", "/exit"]);
     }
 
     #[test]

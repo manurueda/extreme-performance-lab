@@ -52,8 +52,10 @@ case "$DOES" in
     say="${say//$'\n'/\\n}" ;;
 esac
 if [ -z "$headless" ]; then
-  printf 'Do you trust this folder?\r\n> Yes, I trust this folder\r\n'
+  printf 'Do you trust this folder?\r\n'
   read -r answer
+  # Drawn again once it is answered, as the real one does.
+  printf '> Yes, I trust this folder\r\n'
   hook="$(printf '%s' "$settings" | sed -E 's/.*"command":"([^"]*)".*/\1/')"
   file="$(printf '%s' "$settings" | sed -E 's/.*"args":\["delivered","([^"]*)"\].*/\1/')"
   printf '{"hook_event_name":"Stop","background_tasks":[]}' | "$hook" delivered "$file"
