@@ -97,6 +97,11 @@ impl Store {
             let made = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&part);
             made.with_context(|| part.display().to_string())?;
         }
+        // https://bford.info/cachedir/: programs that make copies leave it out, and so do we when we look for files.
+        let tag = store.folder.join("CACHEDIR.TAG");
+        if !tag.exists() {
+            let _ = std::fs::write(tag, "Signature: 8a477f597d28d172789f06886806bc55\n# Made by cc-index.\n");
+        }
         Ok(store)
     }
 

@@ -257,3 +257,14 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn an_index_inside_of_the_code_is_not_code() {
+    let home = tempfile::tempdir().unwrap();
+    write(home.path(), "b.txt", "needle\n");
+    let store = cc_index::Store::open(&home.path().join("lab/index")).unwrap();
+    let index = Index::new(store, Source::Folder(home.path().to_owned()));
+    let first = index.view().unwrap().revision().clone();
+    assert_eq!(index.view().unwrap().built().files, 1);
+    assert_eq!(*index.view().unwrap().revision(), first);
+}

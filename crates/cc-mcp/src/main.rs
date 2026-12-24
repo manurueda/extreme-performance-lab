@@ -1,0 +1,530 @@
+//! `cc-mcp`: what MCP servers cost, whether they can be trusted, and how to share them.
+
+use anyhow::{Context, Result, bail};
+use cc_mcp::audit::{Level, Verdict, audit};
+use cc_mcp::cases::Cases;
+use cc_mcp::catalog::Entry;
+use cc_mcp::client::{Client, Options};
+use cc_mcp::compare::{self, compare};
+use cc_mcp::config::{Found, Places, Server, read_here};
+use cc_mcp::load::{self, percentile};
+use cc_mcp::probe::{self, Way};
+use cc_mcp::protocol::Era;
+use cc_mcp::proxy::{self, daemon, shim};
+use cc_mcp::server::Eras;
+use cc_mcp::testserver::{self, Behaviour};
+use cc_mcp::usage::Usage;
+use clap::{Args, Parser, Subcommand};
+use lab_core::lab::Lab;
+use lab_core::measure::Measure;
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Measures, audits, compares and shares MCP servers, and is one.
+#[derive(Parser)]
+#[command(version)]
+struct Cli {
+    /// The folder of the lab.
+    #[arg(long, global = true, value_name = "FOLDER", env = "CC_LAB_HOME")]
+    lab: Option<PathBuf>,
+    /// The answer as JSON.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    what: What,
+}
+
+#[derive(Subcommand)]
+enum What {
+    /// Which servers there are and what each one has. It starts none without `--start`.
+    Catalog {
+        #[command(flatten)]
+        which: Which,
+        #[command(flatten)]
+        allowed: Allowed,
+    },
+    /// What is wrong with each server and what we would do. It ends with 1 if something is serious.
+    Audit {
+        #[command(flatten)]
+        which: Which,
+        #[command(flatten)]
+        allowed: Allowed,
+        /// Events of the lab (`events.jsonl`), to know how often each tool was used.
+        #[arg(long, value_name = "FILE")]
+        usage: Vec<PathBuf>,
+    },
+    /// Uses the tools of a server, several at once, and prints a measure for each.
+    Load {
+        /// The server. To name it allows starting it.
+        server: String,
+        #[command(flatten)]
+        which: Which,
+        /// Tools that can be used although they do not say that they only read, with their arguments.
+        #[arg(long, value_name = "FILE")]
+        cases: Option<PathBuf>,
+        /// Only the tools of that file.
+        #[arg(long, requires = "cases")]
+        only_cases: bool,
+        /// How many at once.
+        #[arg(long, value_delimiter = ',', default_value = "1,2,4,8")]
+        at_once: Vec<usize>,
+        /// How many times for each tool and each of those.
+        #[arg(long, default_value_t = 100)]
+        calls: u64,
+    },
+    /// Whether one server can take the place of another. It ends with 1 if not, or if that is not proven.
+    Compare {
+        /// The one that there is.
+        a: String,
+        /// The one that would take its place.
+        b: String,
+        #[command(flatten)]
+        which: Which,
+        /// What to ask both.
+        #[arg(long, value_name = "FILE")]
+        cases: Option<PathBuf>,
+    },
+    /// Servers that stay alive and are shared between sessions.
+    Proxy {
+        #[command(subcommand)]
+        what: Proxy,
+    },
+    /// What Claude Code starts in place of a server, to use the one of the proxy.
+    Shim {
+        /// The server, as it is called in the settings of the proxy.
+        server: String,
+        /// Which servers can be shared. Without it, `mcp.toml` in the lab.
+        #[arg(long, value_name = "FILE")]
+        settings: Option<PathBuf>,
+        /// Only uses a daemon that is there, and starts none.
+        #[arg(long)]
+        no_start: bool,
+    },
+    /// Is a server itself: where a text or a name is in the code of a folder.
+    Serve {
+        /// The code.
+        #[arg(long, value_name = "FOLDER", default_value = ".")]
+        root: PathBuf,
+    },
+    /// Measures something and prints it.
+    Probe {
+        #[command(subcommand)]
+        what: Probe,
+    },
+    /// A server to try clients with, that misbehaves as you ask.
+    TestServer(Behaviour),
+}
+
+#[derive(Subcommand)]
+enum Proxy {
+    /// Keeps servers until somebody stops it.
+    Run {
+        /// Which servers can be shared. Without it, `mcp.toml` in the lab.
+        #[arg(long, value_name = "FILE")]
+        settings: Option<PathBuf>,
+        /// Ends when nobody has been there for so long.
+        #[arg(long, value_name = "SECONDS")]
+        idle: Option<u64>,
+    },
+    /// Which servers it has, and who shares them.
+    Status,
+    /// Ends it with all of its servers.
+    Stop,
+}
+
+#[derive(Subcommand)]
+enum Probe {
+    /// Until a session has the tools of a server.
+    Start {
+        /// The servers. To name them allows starting them.
+        #[arg(required = true)]
+        servers: Vec<String>,
+        #[command(flatten)]
+        which: Which,
+        /// How many times.
+        #[arg(long, default_value_t = 10)]
+        repeats: usize,
+        /// Through the proxy too. The server has to be in its settings with the same name.
+        #[arg(long)]
+        proxy: bool,
+        /// Which servers can be shared. Without it, `mcp.toml` in the lab.
+        #[arg(long, value_name = "FILE")]
+        settings: Option<PathBuf>,
+    },
+}
+
+/// Where the servers are written down, and how to speak with them.
+#[derive(Args)]
+struct Which {
+    /// A file like `.mcp.json`, in place of those of Claude Code.
+    #[arg(long, value_name = "FILE")]
+    config: Vec<PathBuf>,
+    /// The project whose servers we want.
+    #[arg(long, value_name = "FOLDER", default_value = ".")]
+    project: PathBuf,
+    /// Only this age of the protocol.
+    #[arg(long, value_enum)]
+    era: Option<Era>,
+    /// How long a server has to be ready.
+    #[arg(long, value_name = "SECONDS", default_value_t = 30.0)]
+    start_limit: f64,
+    /// How long it has to say of which age it is, before we take it for an old one.
+    #[arg(long, value_name = "SECONDS", default_value_t = 10.0)]
+    probe_limit: f64,
+    /// How long each request has.
+    #[arg(long, value_name = "SECONDS", default_value_t = 60.0)]
+    limit: f64,
+}
+
+#[derive(Args)]
+struct Allowed {
+    /// A server that may be started to look at it. `all` for all.
+    #[arg(long, value_name = "SERVER")]
+    start: Vec<String>,
+}
+
+impl Which {
+    fn read(&self) -> Found {
+        let places = Places { given: self.config.clone(), ..Places::of_claude(&self.project) };
+        let found = read_here(&places);
+        for problem in &found.problems {
+            eprintln!("cc-mcp: {}", lab_core::private::scrub(problem));
+        }
+        found
+    }
+
+    fn options(&self) -> Result<Options> {
+        let time = |seconds: f64| Duration::try_from_secs_f64(seconds).context("that is no time");
+        Ok(Options {
+            era: self.era,
+            start: time(self.start_limit)?,
+            probe: time(self.probe_limit)?,
+            request: time(self.limit)?,
+            ..Options::default()
+        })
+    }
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(problem) => {
+            eprintln!("cc-mcp: {problem}");
+            return ExitCode::from(2);
+        }
+    };
+    // Those that serve end with their input or have their own way. The others end here, with whatever they started.
+    let serves = matches!(
+        cli.what,
+        What::Shim { .. } | What::Serve { .. } | What::TestServer(_) | What::Proxy { what: Proxy::Run { .. } }
+    );
+    let ended = runtime.block_on(async {
+        tokio::select! {
+            ended = run(&cli) => ended.map(Some),
+            _ = tokio::signal::ctrl_c(), if !serves => Ok(None),
+        }
+    });
+    // Something can still wait for our input, and that never ends.
+    runtime.shutdown_timeout(Duration::from_millis(200));
+    match ended {
+        Ok(Some(true)) => ExitCode::SUCCESS,
+        Ok(Some(false)) => ExitCode::from(1),
+        Ok(None) => ExitCode::from(130),
+        Err(problem) => {
+            eprintln!("cc-mcp: {}", lab_core::private::scrub(&format!("{problem:#}")));
+            ExitCode::from(2)
+        }
+    }
+}
+
+async fn run(cli: &Cli) -> Result<bool> {
+    // As a whole path, because the name of the socket comes from how it is written.
+    let lab = || -> Result<Lab> { Ok(Lab::open(std::path::absolute(Lab::find(cli.lab.as_deref())?.root())?)?) };
+    match &cli.what {
+        What::Catalog { which, allowed } => {
+            let entries = entries(which, allowed).await?;
+            for entry in &entries {
+                if cli.json {
+                    say(&serde_json::to_string(entry)?)?;
+                } else {
+                    say(&described(entry))?;
+                }
+            }
+            Ok(true)
+        }
+        What::Audit { which, allowed, usage } => {
+            let usage = if usage.is_empty() { None } else { Some(Usage::read(usage)?) };
+            if let Some(broken) = usage.as_ref().map(|usage| usage.broken).filter(|broken| *broken > 0) {
+                eprintln!("cc-mcp: {broken} lines of the events make no sense");
+            }
+            let verdicts = audit(&entries(which, allowed).await?, usage.as_ref());
+            for verdict in &verdicts {
+                say(&if cli.json { serde_json::to_string(verdict)? } else { judged(verdict) })?;
+            }
+            Ok(!verdicts.iter().flat_map(|one| &one.findings).any(|finding| finding.level == Level::Serious))
+        }
+        What::Load { server, which, cases, only_cases, at_once, calls } => {
+            let cases = read_cases(cases.as_ref())?;
+            let found = which.read();
+            let settings = load::Settings { at_once: at_once.clone(), calls: *calls, limit: which.options()?.request };
+            loaded(found.named(server)?, &which.options()?, &cases, *only_cases, &settings).await
+        }
+        What::Compare { a, b, which, cases } => {
+            let found = which.read();
+            let cases = read_cases(cases.as_ref())?;
+            let done = compare(found.named(a)?, found.named(b)?, &cases, &which.options()?).await?;
+            if cli.json {
+                say(&serde_json::to_string(&done)?)?;
+            } else {
+                say(&compared(&done))?;
+            }
+            Ok(done.verdict == compare::Verdict::Yes)
+        }
+        What::Proxy { what: Proxy::Run { settings, idle } } => {
+            let lab = lab()?;
+            let settings = daemon::Settings {
+                socket: proxy::socket(&lab),
+                config: sharing(&lab, settings.as_ref())?,
+                idle: idle.map(Duration::from_secs),
+            };
+            daemon::run(settings).await?;
+            Ok(true)
+        }
+        What::Proxy { what: Proxy::Status } => {
+            let socket = proxy::socket(&lab()?);
+            let status = tokio::task::spawn_blocking(move || proxy::status(&socket)).await??;
+            if cli.json {
+                say(&serde_json::to_string(&status)?)?;
+                return Ok(true);
+            }
+            say(&format!("process {}, {} sessions", status.process, status.sessions))?;
+            for one in status.servers {
+                let process = one.process.map_or_else(|| "none now".to_owned(), |process| process.to_string());
+                say(&format!(
+                    "{} ({}{}): process {process}, {} sessions, {} requests, {} from the cache, {} waiting, started {} times",
+                    one.server,
+                    one.era,
+                    if one.private { ", private" } else { "" },
+                    one.sessions,
+                    one.requests,
+                    one.cached,
+                    one.waiting,
+                    one.starts,
+                ))?;
+            }
+            Ok(true)
+        }
+        What::Proxy { what: Proxy::Stop } => {
+            let socket = proxy::socket(&lab()?);
+            tokio::task::spawn_blocking(move || proxy::stop(&socket)).await??;
+            Ok(true)
+        }
+        What::Shim { server, settings, no_start } => {
+            let lab = lab()?;
+            let config = sharing(&lab, settings.as_ref())?;
+            let daemon = if *no_start { None } else { shim::own_daemon(lab.root(), &config) };
+            let socket = proxy::socket(&lab);
+            shim::run(&shim::Settings { server: server.clone(), socket, config, daemon }).await?;
+            Ok(true)
+        }
+        What::Serve { root } => {
+            let store = cc_index::Store::of(&lab()?)?;
+            let code = Arc::new(cc_mcp::serve::Code::new(store, root));
+            let input = tokio::io::BufReader::new(tokio::io::stdin());
+            cc_mcp::server::serve(code, Eras::Both, input, tokio::io::stdout()).await?;
+            Ok(true)
+        }
+        What::Probe { what: Probe::Start { servers, which, repeats, proxy, settings } } => {
+            let found = which.read();
+            let options = which.options()?;
+            let mut good = true;
+            for name in servers {
+                let server = found.named(name)?;
+                let mut ways = vec![Way::Alone];
+                if *proxy {
+                    let lab = lab()?;
+                    let config = sharing(&lab, settings.as_ref())?;
+                    let args =
+                        ["--lab", &lab.root().to_string_lossy(), "shim", name, "--settings", &config.to_string_lossy()];
+                    let args = args.iter().map(ToString::to_string).collect();
+                    ways.push(Way::Proxy(std::env::current_exe()?, args));
+                }
+                for way in &ways {
+                    let measure = probe::start(server, way, *repeats, &options);
+                    let measure = measure.await.with_context(|| format!("the server {name}"))?;
+                    good &= measure.failures.is_empty();
+                    watch(&measure, &["start_ms", "ready_ms", "list_ms"]);
+                    measure.print()?;
+                }
+            }
+            Ok(good)
+        }
+        What::TestServer(behaviour) => {
+            testserver::run(behaviour).await?;
+            Ok(true)
+        }
+    }
+}
+
+/// The file that says what can be shared, as a whole path: the daemon is somewhere else.
+fn sharing(lab: &Lab, said: Option<&PathBuf>) -> Result<PathBuf> {
+    let path = said.cloned().unwrap_or_else(|| lab.root().join("mcp.toml"));
+    std::path::absolute(&path).with_context(|| path.display().to_string())
+}
+
+fn read_cases(path: Option<&PathBuf>) -> Result<Cases> {
+    path.map_or_else(|| Ok(Cases::default()), |path| Ok(lab_core::read_toml(path)?))
+}
+
+/// Every server, and what those that may be started say.
+async fn entries(which: &Which, allowed: &Allowed) -> Result<Vec<Entry>> {
+    let found = which.read();
+    let options = which.options()?;
+    for name in allowed.start.iter().filter(|name| *name != "all") {
+        found.named(name)?;
+    }
+    let may = |server: &Server| {
+        server.hidden_by.is_none() && allowed.start.iter().any(|name| name == "all" || *name == server.name)
+    };
+    let mut entries = Vec::new();
+    // One after another: together, each one would wait for the others and say that it is slow.
+    for server in &found.servers {
+        entries.push(if may(server) { Entry::looking(server, &options).await } else { Entry::of(server) });
+    }
+    Ok(entries)
+}
+
+fn described(entry: &Entry) -> String {
+    let scope = format!("{:?}", entry.scope).to_lowercase();
+    let mut text = format!("{} ({}, {scope}): {}", entry.name, entry.transport, entry.how);
+    if let Some(by) = entry.hidden_by {
+        text += &format!("\n  not seen: another one with this name wins ({by:?})").to_lowercase();
+    }
+    if !entry.names.is_empty() {
+        text += &format!("\n  gets {}", entry.names.join(", "));
+    }
+    if let Some(problem) = &entry.problem {
+        text += &format!("\n  {problem}");
+    }
+    let Some(looked) = &entry.looked else { return text };
+    text += &format!(
+        "\n  {} {}, ready in {:.0} ms, tools in {:.0} ms, about {} tokens of tools and {} of instructions",
+        looked.hello.era.name(),
+        looked.hello.version,
+        looked.hello.ready_ms,
+        looked.list_ms,
+        looked.tools_tokens,
+        looked.instructions_tokens
+    );
+    for tool in &looked.tools {
+        let effects = match (tool.says_effects, tool.effects) {
+            (false, _) => "does not say what it does",
+            (_, effects) if effects.read_only => "reads",
+            (_, effects) if effects.destructive => "can destroy",
+            _ => "writes",
+        };
+        text += &format!("\n  - {}: about {} tokens, {effects}", tool.name, tool.tokens);
+    }
+    for oddity in &looked.oddities {
+        text += &format!("\n  odd: {oddity}");
+    }
+    lab_core::private::scrub(&text)
+}
+
+fn judged(verdict: &Verdict) -> String {
+    let proposal = serde_json::to_value(verdict.proposal).unwrap_or_default();
+    let proposal = proposal.as_str().unwrap_or_default().replace('_', " ");
+    let mut text = format!("{}: {proposal}", verdict.server);
+    for reason in &verdict.reasons {
+        text += &format!("\n  because {reason}");
+    }
+    for finding in &verdict.findings {
+        let level = format!("{:?}", finding.level).to_lowercase();
+        let tool = finding.tool.as_ref().map(|tool| format!("{tool}: ")).unwrap_or_default();
+        text += &format!("\n  {level} ({}): {tool}{}", finding.check, finding.what);
+    }
+    lab_core::private::scrub(&text)
+}
+
+async fn loaded(
+    server: &Server,
+    options: &Options,
+    cases: &Cases,
+    only_cases: bool,
+    settings: &load::Settings,
+) -> Result<bool> {
+    let mut client = Client::connect(server, options).await.with_context(|| format!("the server {}", server.name))?;
+    let (mut chosen, left) = load::choose(&client.tools().await?.tools, cases);
+    if only_cases {
+        chosen.truncate(cases.cases.len());
+    }
+    for why in left {
+        eprintln!("not used: {why}");
+    }
+    if chosen.is_empty() {
+        bail!("there is no tool that can be used: write some with their arguments in a file for `--cases`");
+    }
+    let mut good = true;
+    for (tool, case) in &chosen {
+        for at_once in &settings.at_once {
+            let measure = load::measure(&server.name, &client, tool, case, *at_once, settings).await;
+            good &= measure.failures.is_empty();
+            watch(&measure, &["call_ms", "calls_per_s"]);
+            measure.print()?;
+            if measure.failures.contains_key("lost") || measure.failures.contains_key("not reached") {
+                // The next ones have a server of their own. What was asked is not asked again.
+                client.close().await;
+                client = Client::connect(server, options).await.context("it does not come back")?;
+            }
+        }
+    }
+    client.close().await;
+    Ok(good)
+}
+
+fn compared(done: &compare::Comparison) -> String {
+    let mut text = format!("{} in place of {}: {:?}, {}", done.b, done.a, done.verdict, done.why);
+    for one in &done.differences {
+        let effect = format!("{:?}", one.effect).to_lowercase();
+        text += &format!("\n  {effect}: {} {}: {}", one.tool, one.at, one.what);
+    }
+    for case in &done.cases {
+        let how = case.why.as_deref().unwrap_or("the same");
+        text += &format!("\n  case {} ({}): {how}", case.case, case.tool);
+    }
+    if !done.untried.is_empty() {
+        text += &format!("\n  not tried: {}", done.untried.join(", "));
+    }
+    lab_core::private::scrub(&text)
+}
+
+/// A line of a measure for whoever watches.
+fn watch(measure: &Measure, metrics: &[&str]) {
+    let labels: Vec<&str> = measure.labels.values().map(String::as_str).collect();
+    let mut line = labels.join(" ");
+    for metric in metrics {
+        let Some(series) = measure.metrics.get(*metric) else { continue };
+        let samples = &series.samples;
+        if let [one] = samples[..] {
+            line += &format!("  {metric} {one:.1}");
+            continue;
+        }
+        for (name, percent) in [("p50", 50.0), ("p95", 95.0), ("p99", 99.0)] {
+            let value = percentile(samples, percent);
+            let value = value.map_or_else(|| "too few".to_owned(), |value| format!("{value:.2}"));
+            line += &format!("  {metric} {name} {value}");
+        }
+    }
+    for (what, times) in &measure.failures {
+        line += &format!("  {what}: {times}");
+    }
+    eprintln!("{line}");
+}
+
+fn say(text: &str) -> Result<()> {
+    Ok(writeln!(std::io::stdout().lock(), "{text}")?)
+}

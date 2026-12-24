@@ -320,11 +320,14 @@ impl Listing {
         Ok(listing)
     }
 
-    /// Everything but the folders `.git`.
+    /// Everything but the folders `.git` and those that say that they are a cache, as `target` and our own do.
     fn of_folder(root: &Path) -> Result<Self> {
         let mut listing = Self { paths: Vec::new(), commit: None, changed: None, strange: 0 };
         let mut folders = vec![root.to_owned()];
         while let Some(folder) = folders.pop() {
+            if folder != root && folder.join("CACHEDIR.TAG").is_file() {
+                continue;
+            }
             let inside = match std::fs::read_dir(&folder) {
                 Ok(inside) => inside,
                 // Gone since we saw it, or nobody lets us look: neither can be in an answer.

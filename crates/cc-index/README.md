@@ -29,7 +29,7 @@ All of them take `--json`, `--root FOLDER` and `--lab FOLDER`. Those that look f
 
 - **Text.** For each content, the index has its groups of three bytes. From the syntax of your expression comes which groups a file must have, and only those files are read, with the real expression. So it can read a file for nothing, and it can never miss one.
 - **Names.** tree-sitter reads Rust, Python, JavaScript, TypeScript and Go, and the queries for tags of each grammar say what is a definition or a call. Every other identifier is a use.
-- **Files.** Those that Git has and those that it would take, without what it ignores. Without Git, everything in the folder. A file is read again if its size, its times or its number on the disk are not the same, or if it changed in the last tenth of a second.
+- **Files.** Those that Git has and those that it would take, without what it ignores. Without Git, everything in the folder but what says that it is a cache (`CACHEDIR.TAG`). A file is read again if its size, its times or its number on the disk are not the same, or if it changed in the last tenth of a second.
 - **Many at once.** Files of the index never change: they are written apart and get their name at once. Whoever finds a damaged one, which their checks show, throws it away and makes it again.
 
 It is in `data/index` of the lab. It has the names and the groups of three bytes of your code, so only you can read it.

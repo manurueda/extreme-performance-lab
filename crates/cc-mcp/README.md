@@ -1,0 +1,139 @@
+# cc-mcp
+
+What MCP servers cost, whether they can be trusted, whether one can take the place of another, and how to share them between sessions. It is a server too, for looking for things in code.
+
+It speaks both ages of the protocol, the one that begins with `initialize` (`2024-11-05` to `2025-11-25`) and the one without a beginning (`2026-07-28`), over programs (stdio) and over streamable HTTP. It uses no SDK.
+
+**It starts nothing that you do not name.** `catalog` and `audit` only read settings until you say `--start NAME`. To name a server in `load`, `compare` or `probe` is to allow starting it. No command prints the value of a variable or of a header.
+
+## What there is
+
+```console
+$ cc-mcp catalog                      # those of Claude Code: ~/.claude.json and .mcp.json
+$ cc-mcp catalog --start docs         # and starts that one, to see its tools
+$ cc-mcp catalog --config servers.json --start all --json
+```
+
+For each server: where it is written down and who wins if two have the same name, how it starts, which age it speaks, how long it needs, and for each tool its size, its tokens (estimated: one for every 3.5 bytes) and what it says that it does. Nothing of it is used.
+
+## What is wrong
+
+```console
+$ cc-mcp audit --start all --usage data/runs/*/events.jsonl
+docs: optimise
+  because @example/docs with no version: tomorrow it can be other code, and nobody will have read it
+  warning (origin): @example/docs with no version: tomorrow it can be other code, and nobody will have read it
+```
+
+It looks at where each server comes from, limits of time, tools that write or that do not say it, tools that two servers have, what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. It changes nothing. It ends with 1 if something is serious.
+
+## How fast it is
+
+```console
+$ cc-mcp load docs --at-once 1,2,4,8 --calls 200 --cases cases.toml
+$ cc-mcp probe start docs --repeats 20 --proxy
+```
+
+`load` only uses tools that say that they only read and that they stay inside, and that need no arguments. Others have to be in a file that you write, and to write a tool there is to allow it:
+
+```toml
+[[case]]
+tool = "search"
+arguments = { query = "timeouts" }
+```
+
+Both print a [`Measure`](../lab-core/src/measure.rs) for each thing:
+
+| Probe | Metrics |
+|---|---|
+| `mcp.load` | `call_ms` and `answer_bytes` of each good call, and `calls_per_s`. Failures are counted apart: `tool error`, `protocol error`, `timed out`, `lost` |
+| `mcp.start` | `ready_ms` until it has answered the first question, `list_ms` for its tools, `start_ms` for all of it. `via` says whether it was `alone` or through the `proxy` |
+
+## One in place of another
+
+```console
+$ cc-mcp compare docs docs-rust --cases cases.toml
+```
+
+It compares tools, schemas and answers. A difference *breaks* a client, is *harmless*, or is *unclear*, which is what nobody can tell from outside. What is different each time and does not matter is said in the case:
+
+```toml
+[[case]]
+tool = "search"
+arguments = { query = "timeouts" }
+change = [
+  { at = "/structuredContent/took_ms", drop = true },
+  { at = "/structuredContent/results", sort = true },
+  { find = "[0-9a-f]{40}", put = "COMMIT" },
+]
+```
+
+The answer is `yes` only if nothing breaks, nothing is unclear, and every tool has a case with the same answer. If not, it ends with 1.
+
+## Sharing servers
+
+Claude Code starts every server again for each session. With this it starts a small `shim`, and the servers live in a daemon. Say which ones in `mcp.toml` of your lab:
+
+```toml
+[servers.docs]
+command = "docs-server"
+args = ["--stdio"]
+env = ["DOCS_TOKEN"]      # variables that it gets from each session, by name
+cache = { search = 300 }  # tools whose answers can be given again, and for how many seconds
+# folder = "/some/where"  # without it, the folder of each session
+# private = true          # each session has its own
+```
+
+and in the settings of Claude Code:
+
+```json
+{ "mcpServers": { "docs": { "command": "cc-mcp", "args": ["--lab", "/path/of/your/lab", "shim", "docs"] } } }
+```
+
+The shim starts the daemon if there is none (`cc-mcp proxy run`), and `proxy status` and `proxy stop` do what they say. If there can be no daemon, the shim becomes the server itself.
+
+- **Who shares.** Two sessions use the same process only if the server, its command, its arguments, its variables and its folder are the same. If one has another token, it has another process, another state and another cache. A server only gets the variables that you name and those that say where things are, such as `HOME` and `PATH`.
+- **What goes to whom.** Requests get a number of ours and come back with their own. Progress, cancellations and subscriptions go only to whoever they are of. A change of the tools goes to all. A line of a log does not say whose it is, so with several sessions nobody gets it.
+- **What a server asks.** A shared one hears that its clients can do nothing, because it could not say which one it means. If yours needs to ask for something, such as a form or the folders of the project, say `private = true`.
+- **When a server dies.** Whoever waited hears error `-31001`, "nobody knows what it did", and decides. Only lists and tools with a cache are asked again by themselves. The next request finds another server. One that dies three times in 30 seconds rests.
+- **When the daemon dies.** The shim says the same about what was lost, looks for another daemon, and the session goes on.
+- **Not every server can be shared.** One that remembers things between calls (an open browser, a current page) mixes up its sessions, and nothing in the protocol says so. That is why nothing is shared unless you write it here.
+
+The daemon listens on a Unix socket in a folder that only you can open. A command never comes through it, only the name of a server that is in your file.
+
+## Being a server
+
+```console
+$ cc-mcp serve --root path/of/the/code
+```
+
+`search`, `symbols` and `references` over [`cc-index`](../cc-index), with filters, pages and structured answers. The files are looked at again before each answer, and each one says which revision it is about.
+
+## Trying it
+
+`cc-mcp test-server` speaks both ages, also over HTTP (`--http 0`), and misbehaves as you ask: `--shy`, `--silent`, `--slow-start`, `--loops`, `--noisy`, `--lies`, `--forgets`, `--stays`, and tools that are slow, huge or that kill it. Our tests are made with it.
+
+With the reference servers, which need Node 24 or later and no credentials:
+
+```console
+$ cat > servers.json <<'JSON'
+{ "mcpServers": {
+  "everything": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-everything@2.5.0", "stdio"] },
+  "old":        { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-everything@2026.8.31", "stdio"] },
+  "files":      { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "/tmp"] },
+  "files-old":  { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem@2026.8.31", "/tmp"] }
+} }
+JSON
+$ cc-mcp catalog --config servers.json --start all
+$ cc-mcp compare files-old files --config servers.json
+```
+
+The time of `npx` has the download in it. To measure a server, install it first and start it with `node`.
+
+## What it cannot know
+
+- **Whether a server is honest.** What a tool says about itself is not checked by anybody. `audit` finds words that look bad, and a person has to read them.
+- **What the model really has in front.** With tool search, Claude Code only loads names and instructions at first. The tokens here are of all the tools, and estimated.
+- **Servers that want a login.** It does not read the credentials of Claude Code, so a server with OAuth says 401 here. It does not run a `headersHelper` either.
+- **The oldest HTTP (`2024-11-05`), SSE and WebSocket** are recognised and not spoken.
+- **Servers of plugins, of claude.ai and of an organisation** are not in the catalogue. Those of plugins and of an organisation can be given with `--config`.

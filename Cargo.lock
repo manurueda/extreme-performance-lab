@@ -556,6 +556,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-mcp"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "cc-index",
+ "clap",
+ "futures-util",
+ "lab-core",
+ "proptest",
+ "regex",
+ "reqwest",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.24",
+ "tokio",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "cc-net"
 version = "0.1.0"
 dependencies = [

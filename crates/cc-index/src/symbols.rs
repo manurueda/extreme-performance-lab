@@ -118,6 +118,7 @@ const RUST: &str = "
 (macro_invocation macro: (scoped_identifier name: (identifier) @name)) @reference.call
 (impl_item trait: (scoped_type_identifier name: (type_identifier) @name)) @reference.implementation
 (impl_item trait: (generic_type type: (type_identifier) @name)) @reference.implementation
+(impl_item type: (generic_type type: (type_identifier) @name) !trait) @reference.implementation
 (type_identifier) @name @reference.type
 ";
 
@@ -478,10 +479,10 @@ impl Iterator for Parser<'_> { fn next(&mut self) {} }
 fn helper(text: &str) { Parser { text }.next(); crate::helper(LIMIT) }
 ";
         let of = |name| found(Language::Rust, source, name);
-        assert_eq!(of("LIMIT"), ["1:7 *constant", "7:24 use Parser::next", "12:63 use helper"]);
+        assert_eq!(of("LIMIT"), ["1:7 *constant", "7:25 use Parser::next", "12:63 use helper"]);
         assert_eq!(
             of("Parser"),
-            ["2:12 *struct", "4:10 implementation Parser", "11:19 implementation Parser", "12:25 type helper"]
+            ["2:12 *struct", "4:10 implementation Parser", "11:19 type Parser", "12:25 type helper"]
         );
         assert_eq!(of("next"), ["5:8 *method Parser", "11:35 *method Parser", "12:41 call helper"]);
         assert_eq!(of("helper"), ["8:9 call Parser::next", "12:4 *function", "12:56 call helper"]);
