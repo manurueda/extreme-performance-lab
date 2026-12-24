@@ -20,6 +20,7 @@ lab-trace = { path = "crates/lab-trace" }
 lab-store = { path = "crates/lab-store" }
 cc-host = { path = "crates/cc-host" }
 cc-cache = { path = "crates/cc-cache" }
+cc-remote = { path = "crates/cc-remote" }
 cc-profiler = { path = "crates/cc-profiler" }
 cc-resources = { path = "crates/cc-resources" }
 cc-index = { path = "crates/cc-index" }
@@ -36,6 +37,7 @@ regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 sha2 = "0.11.3"
+tar = { version = "0.4.46", default-features = false }
 thiserror = "2.0.24"
 toml = "1.2.3"
 
