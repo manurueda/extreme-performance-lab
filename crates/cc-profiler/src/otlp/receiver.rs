@@ -8,16 +8,18 @@ use crate::recorder::Recorder;
 use anyhow::Context as _;
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE};
+use axum::extract::{DefaultBodyLimit, Request, State};
+use axum::http::header::{CONTENT_ENCODING, CONTENT_TYPE, HOST};
+use axum::http::uri::Authority;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{Next, from_fn};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use lab_core::{Clock, SystemClock};
 use opentelemetry_proto::tonic::collector::metrics::v1::{ExportMetricsPartialSuccess, ExportMetricsServiceResponse};
 use prost::Message;
 use std::io::Read as _;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -106,7 +108,7 @@ impl Receiver {
         for signal in Signal::ALL {
             router = router.route(signal.path(), take(signal));
         }
-        let router = router.layer(DefaultBodyLimit::max(LARGEST)).with_state(shared.clone());
+        let router = router.layer(DefaultBodyLimit::max(LARGEST)).layer(from_fn(guard)).with_state(shared.clone());
         let (stop, stopped) = oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             let served = axum::serve(listener, router).with_graceful_shutdown(async {
@@ -240,6 +242,24 @@ impl Shared {
             own(&mut out, "cc_profiler_waiting", "gauge", "Requests that wait to be sent on.", &waiting);
         }
         ([(CONTENT_TYPE, HeaderValue::from_static(prometheus::CONTENT_TYPE))], out).into_response()
+    }
+}
+
+/// Lets in only who asks for this computer by a name of its own. A page of somebody else can make its name lead here, and
+/// then the browser says that name: so it can neither read our numbers nor write among them. Nobody can do that with a
+/// number, nor with the name that containers have for the computer where they are.
+async fn guard(request: Request, next: Next) -> Response {
+    let mut hosts = request.headers().get_all(HOST).iter();
+    let host = hosts.next().and_then(|host| host.to_str().ok()?.parse::<Authority>().ok());
+    let ours = host.is_some_and(|host| {
+        let name = host.host().trim_start_matches('[').trim_end_matches(']');
+        ["localhost", "host.docker.internal"].iter().any(|one| name.eq_ignore_ascii_case(one))
+            || name.parse::<IpAddr>().is_ok()
+    });
+    if ours && hosts.next().is_none() {
+        next.run(request).await
+    } else {
+        (StatusCode::MISDIRECTED_REQUEST, "this is only for this computer\n").into_response()
     }
 }
 

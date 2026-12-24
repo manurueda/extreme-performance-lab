@@ -8,6 +8,7 @@ use clap::{Args, ValueEnum};
 use lab_core::RunId;
 use lab_core::lab::Lab;
 use lab_core::measure::{Measure, Unit};
+use lab_core::private::scrub;
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::AsFd;
@@ -137,7 +138,7 @@ pub(super) fn run(options: Options, lab: &Lab) -> Result<bool> {
         measure.notes.push("The times have those of the profiler inside".into());
     }
     if profile.exists() {
-        measure = measure.label("profile", profile.display().to_string());
+        measure = measure.label("profile", scrub(&profile.display().to_string()));
     } else {
         measure.failed("no profile");
     }

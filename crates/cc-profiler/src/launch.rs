@@ -17,7 +17,7 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process, kill_pro
 use std::ffi::OsString;
 use std::io::Read as _;
 use std::os::unix::process::ExitStatusExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
@@ -201,7 +201,7 @@ pub async fn launch(what: Launch, recorder: Arc<Recorder>, stop: impl Future<Out
     let feeder = feed(&mut child, what.input);
     let reader = match child.stdout.take() {
         Some(out) => {
-            let sink = open(&what.stdout).await?;
+            let sink = open(&what.stdout)?;
             Some(tokio::spawn(read(out, sink, Parser::new(Time::Live, sealer), recorder.clone())))
         }
         None => None,
@@ -305,19 +305,25 @@ fn plain(output: &Output) -> anyhow::Result<Stdio> {
     Ok(match output {
         Output::Ours => Stdio::inherit(),
         Output::Nowhere => Stdio::null(),
-        Output::File(path) => std::fs::File::create(path).with_context(|| path.display().to_string())?.into(),
+        Output::File(path) => private(path)?.into(),
     })
+}
+
+/// What a program prints has what somebody asked and what they were answered, so it is only for its owner.
+fn private(path: &Path) -> anyhow::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut options = std::fs::OpenOptions::new();
+    let file = options.write(true).create(true).truncate(true).mode(0o600).open(path);
+    file.with_context(|| path.display().to_string())
 }
 
 type Sink = Box<dyn AsyncWrite + Send + Unpin>;
 
-async fn open(output: &Output) -> anyhow::Result<Sink> {
+fn open(output: &Output) -> anyhow::Result<Sink> {
     Ok(match output {
         Output::Ours => Box::new(tokio::io::stdout()),
         Output::Nowhere => Box::new(tokio::io::sink()),
-        Output::File(path) => {
-            Box::new(tokio::fs::File::create(path).await.with_context(|| path.display().to_string())?)
-        }
+        Output::File(path) => Box::new(tokio::fs::File::from_std(private(path)?)),
     })
 }
 

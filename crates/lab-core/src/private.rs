@@ -142,7 +142,7 @@ static SECRETS: LazyLock<Vec<(Regex, &str)>> = LazyLock::new(|| {
         (r"\bAIza[A-Za-z0-9_\-]{30,}", "<google key>"),
         (r"\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{16,}", "<stripe key>"),
         (r"\beyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]*", "<jwt>"),
-        (r"\bAGE-SECRET-KEY-1[A-Z0-9]+", "<age key>"),
+        (r"\bAGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]+", "<age key>"),
         // Who comes before says it.
         (r"(?i)\b(bearer|basic)\s+[A-Za-z0-9_\-.=+/~]{8,}", "$1 <token>"),
         (
@@ -233,6 +233,7 @@ mod tests {
             ("mail ada@example.com now".to_owned(), "mail <email> now"),
             ("/Users/ada/project/src/main.rs:3".to_owned(), "~/project/src/main.rs:3"),
             ("-----BEGIN RSA PRIVATE KEY-----\nabc".to_owned(), "<private key>"),
+            (format!("AGE-SECRET-KEY-PQ-1{}", "Q2".repeat(20)), "<age key>"),
         ];
         for (before, after) in cases {
             assert_eq!(scrub(&before), after);

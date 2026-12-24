@@ -332,6 +332,29 @@ fn what_cannot_be_made_leaves_nothing() {
 }
 
 #[test]
+fn what_somebody_else_makes_meanwhile_is_not_ours_to_remove() {
+    let repository = repository();
+    let to = repository.root.join("new");
+    // A Git that lets somebody else be faster, after we have looked and before the worktree is made.
+    let bin = repository.root.join("bin");
+    let real = Command::new("sh").args(["-c", "command -v git"]).output().unwrap();
+    let real = String::from_utf8(real.stdout).unwrap();
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in *'rev-parse --verify'*) mkdir -p '{to}'; echo work > '{to}/work';; esac\nexec '{real}' \"$@\"\n",
+        to = text(&to),
+        real = real.trim()
+    );
+    write(&bin.join("git"), script);
+    std::fs::set_permissions(bin.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let path =
+        std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())));
+    let output =
+        command(&["worktree", "add", text(&repository.path), text(&to)]).env("PATH", path.unwrap()).output().unwrap();
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    assert_eq!(std::fs::read(to.join("work")).unwrap(), b"work\n");
+}
+
+#[test]
 fn a_worktree_with_work_inside_stays() {
     let repository = repository();
     let (path, _) = add(&repository, "new", &[]);

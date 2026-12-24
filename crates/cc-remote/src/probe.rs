@@ -46,7 +46,8 @@ pub fn probe(ssh: &Ssh, name: &str, host: &Host, samples: u32, bytes: u64) -> Re
             talk.goodbye().map(|_| ())
         };
         if let Err(why) = once() {
-            connect.failed(format!("{why:#}"));
+            // The reports travel, and call the machine by its name.
+            connect.failed(format!("{why:#}").replace(&host.address, name));
         }
     }
     send.notes

@@ -303,6 +303,14 @@ fn the_probe_measures_the_way() {
     assert_eq!((many(0, "wall_ms"), many(1, "wall_ms"), many(2, "sent_bytes_per_s")), (2, 20, 2), "{all:?}");
 }
 
+#[test]
+fn a_measure_does_not_say_the_address() {
+    let place = place();
+    std::fs::write(place.lab.join("hosts.toml"), "[host.mini]\naddress = \"private.example\"\n").unwrap();
+    let probe = out(&place.remote(&["probe", "--samples", "1", "--bytes", "10"]));
+    assert!(probe.contains("mini does not answer") && !probe.contains("private.example"), "{probe}");
+}
+
 /// A server of ours on this machine, as the user that runs the tests. It ends with the test.
 struct Server(std::process::Child);
 

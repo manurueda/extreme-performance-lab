@@ -208,6 +208,32 @@ pub fn canonical(value: &Value) -> String {
     }
 }
 
+/// The same as [`canonical`], of a piece that nobody has read, with its numbers as they are written: `Value` makes one of
+/// two large numbers that differ only at the end. Nothing if it is no JSON, or nobody could read it.
+pub fn canonical_raw(raw: &RawValue) -> Option<String> {
+    canonical_down(raw, 128)
+}
+
+fn canonical_down(raw: &RawValue, deeper: usize) -> Option<String> {
+    let (text, deeper) = (raw.get(), deeper.checked_sub(1)?);
+    Some(match text.as_bytes().first()? {
+        b'{' => {
+            let all: BTreeMap<String, Raw> = serde_json::from_str(text).ok()?;
+            let one = |(key, value): (&String, &Raw)| {
+                Some(format!("{}:{}", Value::from(key.as_str()), canonical_down(value, deeper)?))
+            };
+            format!("{{{}}}", all.iter().map(one).collect::<Option<Vec<_>>>()?.join(","))
+        }
+        b'[' => {
+            let all: Vec<Raw> = serde_json::from_str(text).ok()?;
+            let all = all.iter().map(|one| canonical_down(one, deeper));
+            format!("[{}]", all.collect::<Option<Vec<_>>>()?.join(","))
+        }
+        b'"' => Value::from(serde_json::from_str::<String>(text).ok()?).to_string(),
+        _ => text.to_owned(),
+    })
+}
+
 /// An object with these fields, for what we send.
 pub fn object(value: Value) -> Map<String, Value> {
     match value {
@@ -245,6 +271,14 @@ mod tests {
     fn what_goes_through_does_not_change() {
         let text = r#"{"jsonrpc":"2.0","id":7,"result":{"n":123456789012345678901234567890,"f":1.10,"s":"\u00e9"}}"#;
         assert_eq!(one(text).line(), format!("{text}\n").into_bytes());
+    }
+
+    #[test]
+    fn two_large_numbers_are_not_the_same() {
+        let of = |text: &str| canonical_raw(&RawValue::from_string(text.to_owned()).unwrap());
+        assert_eq!(of(r#"{ "b": [1, {"y":1,"x":2}], "a":"\u0061" }"#).unwrap(), r#"{"a":"a","b":[1,{"x":2,"y":1}]}"#);
+        assert_ne!(of(r#"{"id":123456789012345678901}"#), of(r#"{"id":123456789012345678902}"#));
+        assert_eq!(of(&("[".repeat(100_000) + &"]".repeat(100_000))), None);
     }
 
     #[test]

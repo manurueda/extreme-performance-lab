@@ -5,7 +5,7 @@
 
 use super::decode::{Request, value};
 use opentelemetry_proto::tonic::common::v1::any_value::Value as Any;
-use opentelemetry_proto::tonic::common::v1::{AnyValue, KeyValue};
+use opentelemetry_proto::tonic::common::v1::{AnyValue, InstrumentationScope, KeyValue};
 use opentelemetry_proto::tonic::metrics::v1::metric::Data;
 use opentelemetry_proto::tonic::resource::v1::Resource;
 
@@ -163,8 +163,10 @@ pub fn clean(request: &mut Request) {
         Request::Traces(all) => {
             for group in &mut all.resource_spans {
                 resource(&mut group.resource);
+                group.schema_url.clear();
                 for scope in &mut group.scope_spans {
-                    scope.scope.iter_mut().for_each(|scope| attributes(&mut scope.attributes));
+                    scope.scope.iter_mut().for_each(library);
+                    scope.schema_url.clear();
                     for span in &mut scope.spans {
                         words(&mut span.name);
                         // Whatever anybody put there to go along with the trace.
@@ -187,10 +189,14 @@ pub fn clean(request: &mut Request) {
         Request::Logs(all) => {
             for group in &mut all.resource_logs {
                 resource(&mut group.resource);
+                group.schema_url.clear();
                 for scope in &mut group.scope_logs {
-                    scope.scope.iter_mut().for_each(|scope| attributes(&mut scope.attributes));
+                    scope.scope.iter_mut().for_each(library);
+                    scope.schema_url.clear();
                     for record in &mut scope.log_records {
                         attributes(&mut record.attributes);
+                        words(&mut record.severity_text);
+                        words(&mut record.event_name);
                         // The body of an event of Claude Code is its name. Any other can be anything.
                         let name =
                             record.attributes.iter().find(|one| one.key == "event.name").and_then(|one| text(one));
@@ -209,10 +215,14 @@ pub fn clean(request: &mut Request) {
         Request::Metrics(all) => {
             for group in &mut all.resource_metrics {
                 resource(&mut group.resource);
+                group.schema_url.clear();
                 for scope in &mut group.scope_metrics {
-                    scope.scope.iter_mut().for_each(|scope| attributes(&mut scope.attributes));
+                    scope.scope.iter_mut().for_each(library);
+                    scope.schema_url.clear();
                     for metric in &mut scope.metrics {
                         words(&mut metric.name);
+                        words(&mut metric.unit);
+                        metric.description.clear();
                         attributes(&mut metric.metadata);
                         // An exemplar is one case, with whatever was not good for a label.
                         match &mut metric.data {
@@ -250,6 +260,13 @@ fn resource(resource: &mut Option<Resource>) {
         attributes(&mut resource.attributes);
         resource.entity_refs.clear();
     }
+}
+
+/// Which library says it.
+fn library(scope: &mut InstrumentationScope) {
+    words(&mut scope.name);
+    words(&mut scope.version);
+    attributes(&mut scope.attributes);
 }
 
 fn words(text: &mut String) {
@@ -367,6 +384,26 @@ mod tests {
                 assert!(!left.contains(private), "{signal:?} has {private}");
             }
             assert!(left.contains("session.id"));
+        }
+    }
+
+    #[test]
+    fn what_is_next_to_the_attributes_is_looked_at_too() {
+        let private = "/Users/jane/plan";
+        let logs = format!(
+            r#"{{"resourceLogs":[{{"schemaUrl":"{private}","scopeLogs":[{{"schemaUrl":"{private}",
+                "scope":{{"name":"{private}","version":"{private}"}},
+                "logRecords":[{{"severityText":"{private}","eventName":"{private}"}}]}}]}}]}}"#
+        );
+        let metrics = format!(
+            r#"{{"resourceMetrics":[{{"scopeMetrics":[{{"metrics":[{{"name":"x","unit":"{private}",
+                "description":"{private}"}}]}}]}}]}}"#
+        );
+        for (signal, body) in [(Signal::Logs, logs), (Signal::Metrics, metrics)] {
+            let (mut request, _) = decode(signal, Encoding::Json, body.as_bytes()).unwrap();
+            assert!(format!("{request:?}").contains("jane"));
+            clean(&mut request);
+            assert!(!format!("{request:?}").contains("jane"), "{request:?}");
         }
     }
 

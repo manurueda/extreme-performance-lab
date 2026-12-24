@@ -42,6 +42,11 @@ async fn what_it_prints_goes_through_as_it_is() {
         [&b"{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false}\n"[..], b"\0\xff odd\nlast"].concat();
     assert_eq!(std::fs::read(folder.path().join("out")).unwrap(), expected);
     assert_eq!(std::fs::read(folder.path().join("err")).unwrap(), b"said\n");
+    for name in ["out", "err"] {
+        let about = std::fs::metadata(folder.path().join(name)).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::mode(&about.permissions());
+        assert_eq!(mode & 0o777, 0o600, "{name}");
+    }
     assert!(finished.first_delivery().is_some());
     let stream = finished.stream.unwrap();
     assert_eq!((stream.lines, stream.broken), (1, 2));

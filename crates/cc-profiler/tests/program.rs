@@ -42,6 +42,30 @@ fn a_hook_writes_a_line_and_never_says_a_word() {
 }
 
 #[test]
+fn a_hook_does_not_write_through_a_link_of_the_lab() {
+    use std::os::unix::fs::symlink;
+    let place = tempfile::tempdir().unwrap();
+    let mine = place.path().join("mine");
+    std::fs::create_dir(&mine).unwrap();
+    std::fs::write(mine.join("precious"), "mine").unwrap();
+    // One lab with a link for the file, and another one with links for the folders.
+    let (one, two) = (place.path().join("one"), place.path().join("two"));
+    std::fs::create_dir_all(one.join("data")).unwrap();
+    symlink(mine.join("precious"), one.join("data/hooks.jsonl")).unwrap();
+    std::fs::create_dir(&two).unwrap();
+    symlink(&mine, two.join("data")).unwrap();
+    symlink(&mine, two.join("private")).unwrap();
+    for lab in [&one, &two] {
+        let mut hook = program(lab);
+        hook.arg("hook");
+        let output = with_input(hook, br#"{"hook_event_name":"Stop"}"#);
+        assert_eq!((output.status.code(), output.stderr.len()), (Some(0), 0), "{output:?}");
+    }
+    assert_eq!(std::fs::read_to_string(mine.join("precious")).unwrap(), "mine");
+    assert_eq!(std::fs::read_dir(&mine).unwrap().count(), 1);
+}
+
+#[test]
 fn a_hook_ends_with_zero_whatever_happens() {
     let lab = tempfile::tempdir().unwrap();
     let good = br#"{"hook_event_name":"Stop"}"#;

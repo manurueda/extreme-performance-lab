@@ -120,7 +120,8 @@ async fn deliver(client: &reqwest::Client, base: &str, parcel: &Parcel, counts: 
         };
         // Not all at the same moment, if there are several of us.
         let pause = after.unwrap_or_else(|| wait.mul_f64(0.5 + 0.5 * share()));
-        if Instant::now() + pause > limit {
+        // The other one says how long, and it can be more than any clock can add.
+        if pause > limit.saturating_duration_since(Instant::now()) {
             return false;
         }
         sleep(pause).await;

@@ -156,9 +156,13 @@ fn harmless(text: &str) -> bool {
 pub fn visible(text: &str) -> String {
     let mut all = String::with_capacity(text.len());
     for one in text.chars() {
-        let turns =
-            matches!(one, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-        if (one.is_control() && one != '\n' && one != '\t') || turns {
+        // Nobody sees them, and a model reads them: the last ones are a whole copy of ASCII.
+        let hidden = matches!(
+            one,
+            '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2069}' | '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e0fff}'
+        );
+        if (one.is_control() && one != '\n' && one != '\t') || hidden {
             all.push_str(&format!("<U+{:04X}>", one as u32));
         } else {
             all.push(one);
@@ -222,5 +226,7 @@ mod tests {
     fn nobody_hides_a_line_from_who_approves() {
         assert_eq!(visible("a\u{1b}[2K\rb\u{202e}\n\tc"), "a<U+001B>[2K<U+000D>b<U+202E>\n\tc");
         assert!(!json("{\"a\": \"\u{1b}[8m\"}").0.contains('\u{1b}'));
+        // "hi" in letters that only a model reads.
+        assert_eq!(visible("be good\u{e0068}\u{e0069}\u{ad}"), "be good<U+E0068><U+E0069><U+00AD>");
     }
 }
