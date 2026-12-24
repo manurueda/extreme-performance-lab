@@ -49,5 +49,6 @@ name = "nushell"
 vars = { shell = "nu", flag = "-c" }
 
 [[arm]]
-name = "the program itself"
-vars = { shell = "env", flag = "--" }
+# Only `true`, that leaves its arguments alone: what it costs to start any program. The shells have a `true` of their own.
+name = "a program without a shell"
+vars = { shell = "true", flag = "--" }

@@ -242,8 +242,7 @@ fn main() -> ExitCode {
 }
 
 async fn run(cli: &Cli) -> Result<bool> {
-    // As a whole path, because the name of the socket comes from how it is written.
-    let lab = || -> Result<Lab> { Ok(Lab::open(std::path::absolute(Lab::find(cli.lab.as_deref())?.root())?)?) };
+    let lab = || -> Result<Lab> { Ok(Lab::find(cli.lab.as_deref())?) };
     match &cli.what {
         What::Catalog { which, allowed } => {
             let entries = entries(which, allowed).await?;

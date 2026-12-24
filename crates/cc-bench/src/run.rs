@@ -355,6 +355,9 @@ pub fn run(
                     &experiment.may_differ(),
                 ));
             }
+            if experiment.workload.claude().is_none() {
+                has_what_decides(&mut found, &experiment.metrics.primary);
+            }
             let outcome = found.outcome.clone();
             let at = SystemClock.now();
             // The end of the work itself is said by whoever saw it.
@@ -616,6 +619,24 @@ fn watched<T>(disk: &Path, found: &mut Found, work: impl FnOnce() -> T) -> T {
         }
     }
     did
+}
+
+/// A program that went well and did not say the number that decides has said nothing: a name that is wrong, or several
+/// numbers with that name. Whoever finds out after hours has lost them, so it is a failure that is not of the work.
+fn has_what_decides(found: &mut Found, primary: &str) {
+    if !found.outcome.accepted() || found.metrics.contains_key(primary) {
+        return;
+    }
+    let several =
+        found.metrics.keys().find(|name| name.strip_prefix(primary).is_some_and(|rest| rest.starts_with('{')));
+    found.outcome = Outcome::Failed {
+        why: match several {
+            Some(one) => {
+                format!("it said several `{primary}`, such as `{one}`, and `select` has to say which one decides")
+            }
+            None => format!("it did not say `{primary}`, which decides"),
+        },
+    };
 }
 
 /// Labels with what an arm says in them.

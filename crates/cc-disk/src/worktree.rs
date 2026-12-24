@@ -150,13 +150,9 @@ pub fn add(repository: &Path, to: &Path, new: &New) -> anyhow::Result<Made> {
         anyhow::ensure!(!there.status.success(), "there is a branch {branch} already");
     }
 
-    let mut arguments: Vec<&std::ffi::OsStr> = ["worktree", "add", "--quiet"].map(AsRef::as_ref).into();
+    let mut arguments: Vec<&std::ffi::OsStr> = ["worktree", "add", "--quiet", "--detach"].map(AsRef::as_ref).into();
     if !new.sparse.is_empty() {
         arguments.push("--no-checkout".as_ref());
-    }
-    match &new.branch {
-        Some(branch) => arguments.extend(["-b".as_ref(), branch.as_ref()] as [&std::ffi::OsStr; 2]),
-        None => arguments.push("--detach".as_ref()),
     }
     arguments.extend(["--".as_ref(), to.as_os_str(), commit.as_ref()]);
     if let Some(around) = to.parent() {
@@ -168,8 +164,16 @@ pub fn add(repository: &Path, to: &Path, new: &New) -> anyhow::Result<Made> {
     let mut ours = false;
     let made = (|| {
         git.ask(&arguments)?;
-        ours = true;
         let there = git.there(&to);
+        if let Some(branch) = &new.branch {
+            // Not with `-b`: Git makes the branch before it looks at the other worktrees, and leaves it there if that goes
+            // wrong. An empty old value is that nobody has made it meanwhile.
+            let name = format!("refs/heads/{branch}");
+            git.ask(["check-ref-format", "--branch", branch])?;
+            git.ask(["update-ref", &name, &commit, ""])?;
+            ours = true;
+            there.ask(["symbolic-ref", "HEAD", &name])?;
+        }
         if !new.sparse.is_empty() {
             let set = ["sparse-checkout", "set", "--cone", "--"].map(str::to_owned);
             there.ask(set.iter().chain(&new.sparse))?;

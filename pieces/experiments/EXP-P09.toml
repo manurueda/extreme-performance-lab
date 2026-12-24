@@ -1,5 +1,5 @@
 # Cost: 16 runs of the probe, of at most 30 min each, and each one builds four times in each way. No tokens. After
-# `cargo fetch` in the repository.
+# `cargo fetch` in the repository. `{copy}` is for `cc-resources`, so each arm says that it stays as it is.
 # Synthetic: that four builds begin at once, because we say so.
 id = "EXP-P09"
 title = "Four builds at once, each on its own or with turns"
@@ -46,8 +46,8 @@ timeout_s = 1800.0
 [[arm]]
 name = "each on its own"
 role = "baseline"
-vars = { queue = "without" }
+vars = { queue = "without", copy = "{copy}" }
 
 [[arm]]
 name = "with turns and one jobserver"
-vars = { queue = "with" }
+vars = { queue = "with", copy = "{copy}" }

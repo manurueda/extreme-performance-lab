@@ -402,3 +402,26 @@ fn many_files_are_made_looked_at_and_removed() {
     assert!(["on", "off", "unknown"].contains(&all[0].labels["indexing"].as_str()));
     assert!(names(folder.path()).is_empty());
 }
+
+/// With several agents, Git finds worktrees that others have not finished making, and gives up.
+#[test]
+fn a_worktree_that_somebody_else_is_making_is_waited_for() {
+    let repository = repository();
+    let bin = tempfile::tempdir().unwrap();
+    let there = bin.path().join("git");
+    // The first two times it says what Git says then, word for word, and after that it is Git.
+    let script = "#!/bin/sh\ncase \" $* \" in *\" worktree add \"*)\n  echo x >> \"$0.times\"\n  \
+                  if [ $(wc -l < \"$0.times\") -le 2 ]; then\n    \
+                  echo 'fatal: failed to read .git/worktrees/w3/commondir: Success' >&2; exit 128\n  fi;;\nesac\n\
+                  PATH=\"$REAL\" exec git \"$@\"\n";
+    write(&there, script);
+    std::fs::set_permissions(&there, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let real = std::env::var("PATH").unwrap();
+    let to = repository.root.join("new");
+    let mut command = command(&["worktree", "add", text(&repository.path), text(&to), "--branch", "mine"]);
+    let output = command.env("PATH", format!("{}:{real}", text(bin.path()))).env("REAL", &real).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(std::fs::read_to_string(bin.path().join("git.times")).unwrap().lines().count(), 3);
+    assert_eq!(git(&to, &["branch", "--show-current"]), "mine");
+    assert_eq!(git(&to, &["status", "--porcelain"]), "");
+}

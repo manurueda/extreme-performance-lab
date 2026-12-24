@@ -16,7 +16,7 @@ case "$name" in
   *+release) workflow=release.yml ;;
   *+e2e) workflow=e2e.yml ;;
   *+real) workflow=real-tools.yml ;;
-  *+measure) workflow=measure.yml ;;
+  *+measure*) workflow=measure.yml ;;
   *) workflow=try.yml ;;
 esac
 sha="$(git rev-parse HEAD)"

@@ -2,12 +2,17 @@ name: measure
 
 # Everything that can be measured on these machines without paying and without asking a real provider: programs, probes, and
 # the real Claude Code with ours. They are virtual machines that others share, so it says in which order things are there and
-# nothing about a Mac. It takes hours, so nobody starts it by accident: by hand, or `scripts/try.sh NAME+measure`.
+# nothing about a Mac. It takes hours, so nobody starts it by accident: by hand, or `scripts/try.sh NAME+measure`. What each
+# job measures is in .github/measure/jobs.json, and `NAME+measure-pieces-claude` is only those two.
 on:
   push:
     # The plus sign means something else there without the bar.
-    branches: ['try/**\+measure']
+    branches: ['try/**\+measure**']
   workflow_dispatch:
+    inputs:
+      which:
+        description: Which jobs, with a space between them. All of them if it is empty
+        default: ""
 
 permissions:
   contents: read
@@ -29,10 +34,22 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      jobs: ${{ steps.which.outputs.jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Which jobs
+        id: which
+        env:
+          WHICH: ${{ inputs.which }}
+          BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          case "$BRANCH" in *+measure-*) WHICH="$(tr - ' ' <<< "${BRANCH##*+measure-}")" ;; esac
+          jobs="$(jq -ce --arg which "$WHICH" '($which | split(" ") - [""]) as $some
+            | map(select(($some | length) == 0 or (.name | IN($some[])))) | if length > 0 then . else error("no such job") end' .github/measure/jobs.json)"
+          echo "jobs=$jobs" | tee -a "$GITHUB_OUTPUT"
       - name: Versions
         run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
       - name: The programs, as they are released
@@ -55,18 +72,7 @@ jobs:
       # Others need these machines too.
       max-parallel: 2
       matrix:
-        include:
-          - name: pieces
-            repository: >-
-              EXP-0028 EXP-0029 EXP-0033 EXP-0023=copy/worktree/git+clone,+shared
-            pieces: EXP-P01 EXP-P02 EXP-P03 EXP-P04 EXP-P05 EXP-P06 EXP-P07 EXP-P08
-          - name: claude
-            pieces: EXP-P10 EXP-P11 EXP-P12 EXP-P13 EXP-P14 EXP-P15 EXP-P16
-          - name: builds
-            repository: EXP-B08 EXP-0026
-            pieces: EXP-P09
-          - name: load
-            repository: EXP-0018
+        include: ${{ fromJSON(needs.build.outputs.jobs) }}
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 180

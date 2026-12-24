@@ -12,7 +12,7 @@ rollback = "Nothing to undo: it only measures."
 [workload]
 kind = "probe"
 command = ["cc-term", "--json", "probe", "render", "--times", "3", "--seed", "1"]
-select = { way = "{way}" }
+select = { way = "{way}", recording = "session" }
 
 [metrics]
 primary = "total_ms"

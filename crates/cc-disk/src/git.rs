@@ -1,13 +1,17 @@
 //! Asking Git.
 
 use crate::run::{Ended, run};
-use std::ffi::OsStr;
+use crate::stop;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long we wait for one command. A checkout of something enormous fits in it.
 const LIMIT: Duration = Duration::from_secs(1800);
+
+/// How often, and how long after, we ask again when Git finds a worktree that somebody else is making.
+const HALF_MADE: (u32, Duration) = (100, Duration::from_millis(20));
 
 /// A folder where Git works.
 #[derive(Debug, Clone)]
@@ -58,7 +62,25 @@ impl Git {
     }
 
     /// Runs one command, however it ends.
+    ///
+    /// `git worktree` looks at all the worktrees before it does anything, and it gives up if somebody is making one at that
+    /// moment. With several agents that happens, so then we ask again, and the time that it says is that of all of it.
     pub fn try_ask<A: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = A>) -> anyhow::Result<Ended> {
+        let arguments: Vec<_> = arguments.into_iter().map(|one| one.as_ref().to_owned()).collect();
+        let start = Instant::now();
+        let mut ended = self.once(&arguments)?;
+        let looks_at_all = arguments.first().is_some_and(|first| first == "worktree");
+        let (mut times, pause) = HALF_MADE;
+        while looks_at_all && is_half_made(&ended) && times > 0 && !stop::asked() {
+            times -= 1;
+            stop::wait(pause);
+            ended = self.once(&arguments)?;
+            ended.took = start.elapsed();
+        }
+        Ok(ended)
+    }
+
+    fn once(&self, arguments: &[OsString]) -> anyhow::Result<Ended> {
         let mut command = Command::new("git");
         command.arg("-C").arg(&self.folder);
         if self.ours {
@@ -80,6 +102,12 @@ impl Git {
     pub fn is_there(&self) -> bool {
         self.try_ask(["rev-parse", "--is-inside-work-tree"]).is_ok_and(|ended| ended.text() == "true")
     }
+}
+
+/// Whether Git gave up because the worktree of somebody else has its folder and not yet what goes in it. It has done nothing
+/// then. It speaks English to us.
+fn is_half_made(ended: &Ended) -> bool {
+    !ended.status.success() && ended.err.contains("failed to read") && ended.err.contains("commondir")
 }
 
 /// What is between the zeros of a list that Git writes with `-z`.

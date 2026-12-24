@@ -31,17 +31,17 @@ name = "10 at once"
 vars = { count = "10" }
 
 [[arm]]
-name = "50 at once"
-vars = { count = "50" }
-
-[[arm]]
 name = "100 at once"
 vars = { count = "100" }
 
 [[arm]]
-name = "250 at once"
-vars = { count = "250" }
-
-[[arm]]
 name = "500 at once"
 vars = { count = "500" }
+
+[[arm]]
+name = "1000 at once"
+vars = { count = "1000" }
+
+[[arm]]
+name = "2000 at once"
+vars = { count = "2000" }

@@ -6,7 +6,7 @@ on:
   push:
     # Those with a plus sign at the end ask for something else: stack.yml, release.yml, e2e.yml, real-tools.yml
     # and measure.yml.
-    branches: ["try/**", '!try/**\+stack', '!try/**\+release', '!try/**\+e2e', '!try/**\+real', '!try/**\+measure']
+    branches: ["try/**", '!try/**\+stack', '!try/**\+release', '!try/**\+e2e', '!try/**\+real', '!try/**\+measure**']
 
 permissions:
   contents: read

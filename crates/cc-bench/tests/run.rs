@@ -377,3 +377,24 @@ fn an_arm_is_one_of_the_things_that_a_probe_compares() {
         }
     }
 }
+
+#[test]
+fn a_program_that_does_not_say_what_decides_does_not_run_for_hours() {
+    let line = |way: &str| {
+        format!(
+            r#"{{"v":1,"probe":"t.way","labels":{{"way":"{way}"}},"metrics":{{"wall_ms":{{"unit":"ms","samples":[3]}}}}}}"#
+        )
+    };
+    let rest = "[workload]\nkind = \"probe\"\ncommand = [\"cat\", \"both.txt\", \"{no}\"]\n[metrics]\nprimary = \"NAME\"\n\
+                [[arm]]\nname = \"a\"\nrole = \"baseline\"\nvars = { no = \"/dev/null\" }\n\
+                [[arm]]\nname = \"b\"\nvars = { no = \"/dev/null\" }\n";
+    for (name, why) in [("wall_ms", "`select` has to say"), ("whole_ms", "did not say `whole_ms`")] {
+        let lab = Lab::new();
+        lab.write("both.txt", &format!("{}\n{}\n", line("one"), line("other")));
+        experiment(&lab, "EXP-0001", &rest.replace("NAME", name));
+        let (code, said, _) = lab.bench(&["run", "EXP-0001"]);
+        assert_eq!(code, Some(1));
+        assert!(said.contains(why), "{said}");
+        assert_eq!(lab.records().len(), 3, "it ends after three");
+    }
+}
