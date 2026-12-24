@@ -80,8 +80,13 @@ A lost answer, a person who presses a key and a limit of time end in the same qu
 
 ```console
 $ cc-mcp probe obeys docs --cases slow.toml --only-cases
-EXAMPLE
+mcp.twice 1 modern docs sleep stdio  same_answers 1.0
+mcp.cancel 1 modern docs sleep stdio  cut_after_ms 200.5  next_ms 1.4  late_answers 0.0  listened_ms 3306.4  cpu_after_ms 0.0  alive 1.0
+  after that it used 0 ms of a processor in 3.31 s. Whether it goes on with work that only waits, nobody can see from outside
+mcp.limit 1 modern docs sleep stdio  cut_after_ms 200.4  next_ms 1.4  next_call_ms 1502.5  late_answers 1.0  late_ms 1301.1  alive 1.0
 ```
+
+That is what it says to whoever watches. The measures, with the same numbers, go to standard output. Here a call takes 1.5 s, and the server obeys. It is `test-server`, and one of our tests compares these lines with what comes out.
 
 - **`mcp.twice`**: the same call twice, only of a tool that says that it reads or that it can be repeated. Both answers are compared as `compare` does, without what the `change` of the case takes away.
 - **`mcp.cancel`**: a call is cancelled after `--after` milliseconds, or in the middle if a whole one is shorter. In the old age, and over stdio, that is `notifications/cancelled`. Over HTTP in the new age it is closing the connection, and then nobody can hear whether an answer comes.

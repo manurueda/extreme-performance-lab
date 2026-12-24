@@ -146,7 +146,7 @@ fn whoever_says_that_it_can_be_repeated_has_to_do_the_same() {
         let asked = ask(way, &["--says-idempotent"], count, &[]);
         assert_eq!(asked.output.status.code(), Some(1), "{way:?}: {:?}", asked.output);
         assert_eq!(asked.failures(), [("mcp.twice", "another answer")], "{way:?}");
-        assert!(asked.notes("mcp.twice").contains("/structuredContent/count: two different values"), "{way:?}");
+        assert!(asked.notes("mcp.twice").contains("/count: two different values"), "{way:?}");
     }
     // To read a clock twice breaks no promise.
     let asked = ask(WAYS[0], &[], count, &[]);

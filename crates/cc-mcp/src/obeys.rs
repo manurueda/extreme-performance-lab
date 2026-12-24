@@ -145,6 +145,11 @@ impl Probe {
             let began = Instant::now();
             let outcome = there.client.call(tool, &case.arguments, self.settings.options.request).await;
             let took = ms(began);
+            let outcome = outcome.map_err(|problem| match problem {
+                // Over HTTP it can say the same with a status.
+                Problem::Http { failure: Some(failure), .. } => Problem::Refused(failure),
+                other => other,
+            });
             refused += u32::from(match &outcome {
                 Ok(outcome) => outcome.is_error,
                 Err(problem) => matches!(problem, Problem::Refused(_)),
