@@ -22,6 +22,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | `cc-report factorial EXP-0007` | What each factor does, and what two of them do together that each alone does not |
 | `cc-report limits EXP-0001 --faster build=5` | The most that the whole task could gain from each phase of its critical path, by Amdahl's law, and what several faster parts would give together. It takes a run too |
 | `cc-report capacity last --otpm 80000` | With how many agents at once a limit of the account has no more to give: `--rpm`, `--itpm`, `--otpm`. A model, with the calls of a run or those that you say |
+| `cc-report waiting EXP-0001 --net path.jsonl` | What the wait for the first event is made of, for each model, as an estimate: reading what the cache does not have, one round trip of the network, and the rest, where the queue of the provider is. It ends with 1 if it is valid for no model |
 | `cc-report dashboard serve` | The page on `http://127.0.0.1:8787/`, live while runs go on |
 | `cc-report dashboard export page.html` | The same page as one file that opens by itself |
 | `cc-report demo` | Writes invented runs into the lab, to see what all of this looks like. `demo --remove --yes` takes them out |
@@ -48,6 +49,19 @@ The runs of one arm are put in groups with the same versions of Claude Code, the
 `--now claude.version=2.1.360` says what there is now, and what was last measured with something else is listed.
 
 What was measured before a change was measured on other days. If the service was slower that week, this cannot tell: an experiment with both versions at once can.
+
+## The wait for the first event
+
+Nobody outside sees the queue of the provider, and `run` never shows one. `waiting` guesses from many requests instead: it draws a line through the time to the first event of each one, against the tokens that the cache does not have.
+
+- **The slope** is reading the prompt. `read_tps` is the same as a speed, and it can go into `capacity --prefill-tps`.
+- **Where the line begins** is all that does not depend on the size: network, queue, and what the provider does with any request.
+- **`--net FILE`** takes one round trip from that, as `cc-net probe path SERVER > FILE` measured it. It is the least that the network takes, so what is left is not the queue but the most that the queue can be, in the mean.
+- Each model has its own line, with the requests that one source timed. What failed or was tried again is left out and counted.
+- **It is not valid**, and then there are no numbers, with fewer than 30 requests, with sizes that are alike, if the slope can be zero, if one request decides it, or if what comes from the cache goes along with what does not. Each reason is said.
+- With fewer than five runs the interval is too narrow, and it says so.
+
+What nobody can correct here: if large requests are sent at other hours than small ones, the queue of that hour looks like reading.
 
 ## The dashboard
 

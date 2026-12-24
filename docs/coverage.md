@@ -58,7 +58,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | What Spotlight does | `cc-disk probe search`, [EXP-0025](../experiments/EXP-0025.toml) | **unseen** |
 | Known profilers, such as samply and Instruments | `cc-host probe deep` | **unseen** with the ones of a Mac |
 | Metal for tools of ours | `cc-host probe gpu` | **unseen**: the machines that ran it had no graphics processor to ask |
-| The Neural Engine for tools of ours | | **missing**: no tool of ours has an operation that fits there. First somebody has to find one on the critical path |
+| The Neural Engine for tools of ours | `cc-host probe neural`: ranking pieces of code by similarity, with a model that is made at run time | **unseen**: no Mac has run it. That the model says what Apple asks for, and what counts as worth it, are tests: `the_model_says_what_apple_asks_for`, `worth_it_only_where_it_wins_and_was_there`. No tool of ours ranks like that today, so it says whether one should. [Where it ran](../crates/cc-host/README.md#the-neural-engine), nobody says |
 
 ## Network
 
@@ -72,7 +72,7 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 | Time to the first event, gaps, and how sure they are | `ttft_ms_*`, `chunk_gap_ms_*` | **works**: `three_sources_of_one_run_are_one_run` |
 | 429, tries and waits | `throttled`, `retries`, `backoff_ms` | **works**: `it_tries_again_after_what_fails`, with the real Claude Code |
 | Requests and tokens in a minute, and how much of a limit is used | `rpm_peak`, `itpm_peak`, `otpm_peak`, `limit_used_ratio` | **works**: `the_busiest_minute_is_what_a_limit_would_see`. The notices of a real account are **unseen** |
-| The queue of the provider apart from the reading of the prompt | | **missing**, and it will be: nobody can see it from here. [network.md](network.md) says why |
+| The queue of the provider apart from the reading of the prompt | `cc-report waiting`, an estimate from many requests | **works** as an estimate: `the_parts_come_back_from_a_queue_that_changes`, `our_own_provider_waits_as_the_line_says`. As a measurement it is **missing**, and it will be: nobody can see it from here. [network.md](network.md#the-queue-guessed-from-many-requests) says what the estimate is worth. **Unseen** with the real provider |
 
 ## Tokens, context and tools
 
@@ -215,5 +215,5 @@ A lab without results is only a lab. Nearly everything that somebody would want 
 
 All of these are ready, and only somebody with the right thing in front can say that they are right:
 
-- **On a Mac:** terminals, priorities, power modes, Spotlight, clones of APFS, Metal, the profile of an organisation, and what is left when a program is ended with `SIGKILL`.
+- **On a Mac:** terminals, priorities, power modes, Spotlight, clones of APFS, Metal, the Neural Engine, the profile of an organisation, and what is left when a program is ended with `SIGKILL`.
 - **With the real provider:** any run at all. Every test with the real Claude Code uses [our own provider](../crates/cc-sim), so real summaries, notices of limits, reasoning, and what a run costs have only been seen in recordings or in a script.

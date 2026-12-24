@@ -118,6 +118,27 @@ fn the_graphics_processor_or_why_not() {
     assert!(all.iter().all(|one| one.failures.is_empty()), "{text}");
 }
 
+#[test]
+fn the_neural_engine_or_why_not() {
+    let lab = tempfile::tempdir().unwrap();
+    let arguments = ["probe", "neural", "--from", "64", "--to", "1024", "--repeat", "2", "--searches", "2"];
+    let output = run(lab.path(), &arguments);
+    if output.status.code() == Some(2) {
+        // One line that says why, and nothing that looks like an answer.
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(said.contains("Core ML") && said.lines().count() == 1 && output.stdout.is_empty(), "{output:?}");
+        return;
+    }
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    let all: Vec<Measure> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    // Three sizes in four ways, and one answer.
+    assert_eq!(all.len(), 13);
+    assert!(all.iter().all(|one| one.failures.is_empty()), "{text}");
+    let neural = all.iter().filter(|one| one.labels.get("way").is_some_and(|way| way == "coreml-neural"));
+    assert!(neural.filter(|one| one.probe == "host.neural").all(|one| one.labels["ran_on"] == "unknown"), "{text}");
+}
+
 /// A folder with a program called `samply` that runs what is after `--`, and leaves a profile.
 fn samply(folder: &Path, script: &str) -> std::ffi::OsString {
     let path = folder.join("samply");

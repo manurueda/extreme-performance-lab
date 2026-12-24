@@ -18,7 +18,9 @@ struct Rusage {
     cycles_performance: u64,
     energy_nj: u64,
     energy_performance_nj: u64,
-    rest: [u64; 14],
+    secure: [u64; 2],
+    neural_footprint: u64,
+    rest: [u64; 11],
 }
 
 const _: () = assert!(size_of::<Rusage>() == 464);
@@ -123,6 +125,11 @@ pub(crate) fn counters(pid: u32) -> Option<Counters> {
         cpu_ns: nanos(all.base.ri_user_time.saturating_add(all.base.ri_system_time)),
         performance_ns: nanos(all.user_performance.saturating_add(all.system_performance)),
     })
+}
+
+/// The memory of a process that is for the Neural Engine.
+pub(crate) fn neural_bytes(pid: u32) -> Option<u64> {
+    rusage(pid).map(|all| all.neural_footprint)
 }
 
 #[cfg(test)]

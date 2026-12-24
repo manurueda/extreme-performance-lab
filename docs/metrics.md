@@ -97,6 +97,17 @@ Of a session that gets one piece of work after another. Each number is of the wh
 | `backoff_ms` | All the waiting before trying again |
 | `compactions`, `compaction_ms` | How many times the conversation was summarised, and how long that took |
 
+## What a wait is made of
+
+Only `cc-report waiting` has these, from many requests to one model. They are **estimates**, with their interval, and no run has them: the queue of the provider is not a phase that anybody sees. [network.md](network.md#the-queue-guessed-from-many-requests) says how, and what makes them not valid.
+
+| Name | What it is |
+|---|---|
+| `read_ms_per_1k`, `read_tps` | How much longer a request waits for each thousand tokens that the cache does not have, and the same as a speed. It is the slope of a line by least squares |
+| `reading_ms` | What that was of the mean time to the first event |
+| `fixed_ms` | Where the line begins: all that does not depend on the size. Network, queue, and whatever the provider does with any request |
+| `rest_ms` | `fixed_ms` without one round trip of the network, as `cc-net` measured it. The queue is in here, and is not all of it |
+
 ## Programs and machine
 
 | Name | What it is |

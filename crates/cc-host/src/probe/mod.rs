@@ -3,6 +3,7 @@
 mod deep;
 mod gpu;
 mod memory;
+mod neural;
 mod plist;
 mod qos;
 mod sustained;
@@ -26,6 +27,8 @@ pub enum Probe {
     Deep(deep::Options),
     /// From which size on it is worth it to search on the graphics processor.
     Gpu(gpu::Options),
+    /// From which size on it is worth it to rank pieces of code or text on the Neural Engine.
+    Neural(neural::Options),
     /// The work of `qos`, once. It is what that one starts.
     #[command(hide = true)]
     Work(qos::Work),
@@ -40,6 +43,7 @@ impl Probe {
             Self::Memory(options) => memory::run(&options),
             Self::Deep(options) => deep::run(options, lab),
             Self::Gpu(options) => gpu::run(&options),
+            Self::Neural(options) => neural::run(&options),
             Self::Work(options) => qos::work(&options),
         }
     }

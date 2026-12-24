@@ -9,6 +9,7 @@
 //! - [`design`]: what runs and in which order, the arms of a factorial, and how many blocks are needed.
 //! - [`effects`]: what each factor does, and what they do together.
 //! - [`model`]: the most that an improvement can give, and the most that a service lets through.
+//! - [`mod@waiting`]: what the wait for the first event is made of, guessed from many requests.
 
 pub mod compare;
 pub mod decide;
@@ -18,6 +19,7 @@ pub mod effects;
 pub mod interval;
 pub mod model;
 pub mod rng;
+pub mod waiting;
 
 pub use compare::{Comparison, Restricted, Side, TaskKey, compare, restricted_mean};
 pub use decide::{Answer, Verdict, decide};
@@ -25,6 +27,7 @@ pub use describe::{Summary, median, percentile, quantile};
 pub use design::{Slot, schedule};
 pub use interval::{Bootstrap, Interval, newcombe, wilson};
 pub use rng::Rng;
+pub use waiting::{Waiting, waiting};
 
 /// Why a number cannot be worked out.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

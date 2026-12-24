@@ -12,6 +12,7 @@ The arithmetic of the lab, and nothing else: no files, no clock, no network. The
 | `design` | The order of the runs, the arms of a factorial, and how many blocks are needed, from a pilot |
 | `effects` | What each factor of a factorial does, and what two of them do together that each alone does not |
 | `model` | Amdahl's law and its limit, and which limit of an account binds with so many agents |
+| `waiting` | What the time to the first event is made of, as an estimate from many requests: reading the prompt, and what does not depend on its size. It says what makes it not valid |
 
 ## An answer
 
@@ -42,6 +43,7 @@ One of them that surely does not hold is a rejection. One that is not sure is no
 - **Tasks are strata and blocks are drawn.** Every task counts the same, and the interval speaks about these tasks, not about others that nobody ran.
 - **Medians get plain percentiles** and what is a mean gets the corrected interval, because the correction does not work for a median.
 - **Restricted mean time to success** is the area under the curve of Kaplan and Meier until the shortest horizon of both arms. What was delivered and is wrong takes the whole horizon.
+- **The wait for the first event** is a line by least squares, because its parts are those of the mean: a queue that is long now and then counts. With five runs or more, whole runs are drawn for the interval. There is no estimate with fewer than 30 requests, if their sizes are alike, if the slope can be zero, if one request decides it, or if the cached tokens go along with the others.
 - **To show that quality is not worse takes many runs.** With a margin of 5% and arms that never fail, 73 of each. `design::runs_to_show_quality` says it before anybody pays for them.
 
 ## What it cannot know

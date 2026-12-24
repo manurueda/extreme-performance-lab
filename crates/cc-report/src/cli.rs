@@ -5,7 +5,7 @@ use crate::experiment::{DATASETS, reports};
 use crate::limits::{self, Said};
 use crate::page::{self, Builder, Options};
 use crate::regressions::{Question, USUAL, regressions};
-use crate::{compare, demo, factorial, prometheus, run, say, scoreboard};
+use crate::{compare, demo, factorial, prometheus, run, say, scoreboard, waiting};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use jiff::Timestamp;
@@ -138,6 +138,21 @@ enum Action {
         #[command(flatten)]
         said: Said,
         /// Where the numbers of an arm come from. A run says it itself.
+        #[arg(long, value_enum, default_value = "real")]
+        dataset: From,
+    },
+    /// What the wait for the first event is made of, for each model: reading the prompt, and the rest, with the queue of
+    /// the provider in it. An estimate from many requests. It ends with 1 if it is valid for no model.
+    Waiting {
+        /// Runs, or arms written as EXP-0001/arm. EXP-0001 alone is all of its arms. Without any, all the runs.
+        of: Vec<String>,
+        /// What `cc-net probe path SERVER` printed, for the least that the network takes.
+        #[arg(long, value_name = "FILE")]
+        net: Option<PathBuf>,
+        /// Which server, if the file has several.
+        #[arg(long, requires = "net")]
+        host: Option<String>,
+        /// Where the requests come from. A run says it itself.
         #[arg(long, value_enum, default_value = "real")]
         dataset: From,
     },
@@ -402,6 +417,12 @@ fn answer(cli: Cli) -> Result<u8> {
             let found = limits::room(from, said, &agents)?;
             voice.say(&found, || found.doc())?;
             Ok(0)
+        }
+        Action::Waiting { of, net, host, dataset } => {
+            let floor = net.map(|file| waiting::floor(&file, host.as_deref(), &bootstrap)).transpose()?;
+            let found = waiting::waits(&open(&lab)?, &of, dataset.into(), floor, &bootstrap)?;
+            voice.say(&found, || found.doc())?;
+            Ok(u8::from(!found.valid()))
         }
         Action::Dashboard(Page::Serve { port }) => serve(&lab, port, voice),
         Action::Dashboard(Page::Export { file, timelines }) => {
