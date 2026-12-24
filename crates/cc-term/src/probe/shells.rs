@@ -45,6 +45,10 @@ struct Way {
     interactive: bool,
 }
 
+/// What the shell of a person is told. Without the zero it would end with what the last line of their configuration gave,
+/// and that is often a condition that is not true.
+const LEAVE: [&str; 3] = ["-i", "-c", "exit 0"];
+
 const WAYS: [(&str, &[&str], bool); 12] = [
     ("zsh", &["-c", "true"], false),
     ("zsh", &["-f", "-c", "true"], false),
@@ -55,9 +59,9 @@ const WAYS: [(&str, &[&str], bool); 12] = [
     ("fish", &["-N", "-c", "true"], false),
     ("nu", &["-c", "ignore"], false),
     ("nu", &["-n", "-c", "ignore"], false),
-    ("zsh", &["-i", "-c", "exit"], true),
-    ("bash", &["-i", "-c", "exit"], true),
-    ("fish", &["-i", "-c", "exit"], true),
+    ("zsh", &LEAVE, true),
+    ("bash", &LEAVE, true),
+    ("fish", &LEAVE, true),
 ];
 
 /// Measures all that are installed. The second thing that it gives is what is not.
@@ -281,6 +285,17 @@ mod tests {
     }
 
     #[test]
+    fn a_configuration_that_ends_with_something_false_is_no_failure() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("rc");
+        std::fs::write(&file, "false\n").unwrap();
+        let file: &str = Box::leak(file.to_str().unwrap().into());
+        let args: Vec<&str> = ["--rcfile", file].into_iter().chain(LEAVE).collect();
+        let bash = installed("bash").unwrap();
+        start_for_a_person(&Way { name: "bash".into(), program: bash, args: args.leak(), interactive: true }).unwrap();
+    }
+
+    #[test]
     fn all_take_turns_and_those_that_are_not_there_are_said() {
         let options = Options { warmup: 1, rounds: 3, interactive: true, seed: 1 };
         let (measures, missing) = measure(&options).unwrap();
@@ -292,7 +307,7 @@ mod tests {
         for metric in ["wall_ms", "over_direct_ms", "user_ms"] {
             assert_eq!(bash.metrics[metric].samples.len(), 3, "{metric}");
         }
-        let person = measures.iter().find(|one| one.labels["shell"] == "bash -i -c exit").unwrap();
+        let person = measures.iter().find(|one| one.labels["shell"] == "bash -i -c exit 0").unwrap();
         assert!(person.metrics["wall_ms"].samples.len() == 3, "{person:?}");
         for shell in ["zsh", "dash", "fish", "nu"] {
             let is_there = measures.iter().any(|one| one.labels["shell"].starts_with(&format!("{shell} ")));
