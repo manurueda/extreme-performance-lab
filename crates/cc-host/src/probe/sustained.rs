@@ -66,8 +66,11 @@ pub(super) fn run(options: &Options, lab: &Lab) -> Result<bool> {
         over.store(true, Ordering::Relaxed);
     });
     let speeds = measure.metrics.get("work_per_s").map(|series| series.samples.clone()).unwrap_or_default();
-    if let Some(kept) = kept(&speeds) {
-        measure.sample("speed_kept_ratio", Unit::Ratio, kept);
+    match kept(&speeds) {
+        Some(kept) => measure.sample("speed_kept_ratio", Unit::Ratio, kept),
+        None => measure
+            .notes
+            .push(format!("speed_kept_ratio is unknown: it needs {ENOUGH} samples and there are {}", speeds.len())),
     }
     measure.notes.push(
         "A unit of work is about 0.1 ms of one core. speed_kept_ratio: the last quarter against the first".into(),
@@ -81,7 +84,8 @@ fn observe(options: &Options, sampler: &mut Sampler, units: &AtomicU64, measure:
     let end = Instant::now() + Duration::from_secs(options.seconds);
     let mut before = (Instant::now(), units.load(Ordering::Relaxed), used());
     while before.0 < end {
-        std::thread::sleep(every.min(end - before.0));
+        // From the last sample, and not from now: to look at the machine takes a while too.
+        std::thread::sleep((before.0 + every).min(end).saturating_duration_since(Instant::now()));
         let now = (Instant::now(), units.load(Ordering::Relaxed), used());
         let seconds = (now.0 - before.0).as_secs_f64();
         measure.sample("work_per_s", Unit::PerSecond, (now.1 - before.1) as f64 / seconds);
@@ -118,12 +122,15 @@ fn observe(options: &Options, sampler: &mut Sampler, units: &AtomicU64, measure:
     }
 }
 
-/// How much of the speed of the first quarter is left in the last one. Nothing with fewer than eight samples.
+/// With fewer samples, a quarter of them is only one, and says nothing.
+const ENOUGH: usize = 8;
+
+/// How much of the speed of the first quarter is left in the last one. Nothing with fewer samples than [`ENOUGH`].
 fn kept(speeds: &[f64]) -> Option<f64> {
-    let quarter = speeds.len() / 4;
-    if quarter < 2 {
+    if speeds.len() < ENOUGH {
         return None;
     }
+    let quarter = speeds.len() / 4;
     let (first, last) = (median(&speeds[..quarter])?, median(&speeds[speeds.len() - quarter..])?);
     (first > 0.0).then(|| last / first)
 }

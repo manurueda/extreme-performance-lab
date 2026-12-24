@@ -152,7 +152,10 @@ fn information(app: &Path, what: &str) -> Option<String> {
     if !list.is_file() {
         return None;
     }
-    let output = quiet("/usr/bin/plutil").args(["-extract", what, "raw", "-o", "-"]).arg(list).output().ok()?;
+    let mut command = quiet("/usr/bin/plutil");
+    // `output` only listens to what nobody has sent somewhere else.
+    command.args(["-extract", what, "raw", "-o", "-"]).arg(list).stdout(Stdio::piped());
+    let output = command.output().ok()?;
     let text = String::from_utf8(output.stdout).ok()?;
     output.status.success().then(|| text.trim().to_owned()).filter(|text| !text.is_empty())
 }
