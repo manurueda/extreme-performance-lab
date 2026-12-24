@@ -1,0 +1,65 @@
+name: rust
+
+# All the tests run here and nowhere else, on the standard machines for public repositories, which cost nothing. Those with
+# macOS are few for a whole account, so they are only asked for when everything has passed on Linux.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Who pushes again to a pull request does not wait for what was there before. On main every commit has its own answer.
+concurrency:
+  group: rust-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup reads the version from rust-toolchain.toml.
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V; git --version; df -h .
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: nextest@0.9.154
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lints
+        run: cargo --config .github/cargo.toml clippy --workspace --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo --config .github/cargo.toml nextest run --workspace --locked --no-fail-fast --profile ci
+      - name: Examples in the comments
+        run: cargo --config .github/cargo.toml test --workspace --locked --doc
+      - name: Links in the comments
+        env:
+          RUSTDOCFLAGS: -D warnings -A rustdoc::private-intra-doc-links
+        run: cargo --config .github/cargo.toml doc --workspace --no-deps --document-private-items --locked
+
+  # The lab is for Macs, so these have the last word.
+  macos:
+    needs: linux
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps: *steps
+
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Licences, known vulnerabilities and where dependencies come from
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5

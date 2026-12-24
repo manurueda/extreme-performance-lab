@@ -1,0 +1,4 @@
+# From 1.99 to 1.100.1 rustc compiles some correct code wrongly when it optimises, because of this pass of LLVM. It goes
+# when the version in rust-toolchain.toml has it mended: https://github.com/rust-lang/rust/issues/165528
+[build]
+rustflags = ["-Cllvm-args=-enable-dfa-jump-thread=false"]

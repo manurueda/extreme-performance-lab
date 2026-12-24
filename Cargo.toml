@@ -1,0 +1,76 @@
+# Extreme Performance Lab: how long Claude Code takes to deliver work that is right, and what makes it faster.
+#
+# `lab-*` are libraries and `cc-*` are programs. docs/architecture.md says what each one does and who may use whom.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/manurueda/extreme-performance-lab"
+publish = false
+
+[workspace.dependencies]
+lab-core = { path = "crates/lab-core" }
+lab-stats = { path = "crates/lab-stats" }
+lab-trace = { path = "crates/lab-trace" }
+lab-host = { path = "crates/lab-host" }
+lab-store = { path = "crates/lab-store" }
+lab-cache = { path = "crates/lab-cache" }
+cc-profiler = { path = "crates/cc-profiler" }
+cc-resources = { path = "crates/cc-resources" }
+cc-index = { path = "crates/cc-index" }
+cc-term = { path = "crates/cc-term" }
+cc-sim = { path = "crates/cc-sim" }
+
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+jiff = { version = "1.1.1", features = ["serde"] }
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = "0.11.3"
+thiserror = "2.0.24"
+toml = "1.2.3"
+
+# The system, without a layer in between.
+libc = "0.2.192"
+rustix = { version = "1.1.7", features = ["event", "fs", "net", "pipe", "process", "pty", "stdio", "system", "termios", "thread", "time"] }
+
+# What waits for many things at once.
+tokio = { version = "1.55.0", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }
+bytes = "1.12.2"
+flate2 = "1.1.11"
+reqwest = { version = "0.13.5", default-features = false, features = ["http2", "json", "rustls", "stream"] }
+
+# What is kept.
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+
+# Tests.
+proptest = "1.12.0"
+tempfile = "3.27.0"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+dbg_macro = "deny"
+todo = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

@@ -1,0 +1,663 @@
+//! What somebody wants to know, written down before measuring.
+//!
+//! An experiment says what it expects, what it compares with what, what would convince us and how to go back. It is a
+//! TOML file that people read and review, `cc-bench` runs it, `cc-report` answers it and `cc-lab` keeps what was
+//! decided. Writing the thresholds here first is what stops us from choosing them after seeing the numbers.
+//!
+//! ```
+//! let experiment: lab_core::experiment::Experiment = toml::from_str(r#"
+//!     id = "EXP-0001"
+//!     title = "What a clean start of the shell saves"
+//!     line = "terminal"
+//!     hypothesis = "zsh -f starts in half the time of zsh, because it reads no configuration"
+//!     impact = "low"
+//!     owner = "ada"
+//!     rollback = "nothing to undo"
+//!
+//!     [workload]
+//!     kind = "command"
+//!     command = ["{shell}", "{flag}", "true"]
+//!
+//!     [metrics]
+//!     primary = "wall_ms"
+//!
+//!     [[arm]]
+//!     name = "zsh"
+//!     role = "baseline"
+//!     vars = { shell = "zsh", flag = "-c" }
+//!
+//!     [[arm]]
+//!     name = "zsh -f"
+//!     vars = { shell = "zsh", flag = "-fc" }
+//! "#).unwrap();
+//! assert_eq!(experiment.problems(), Vec::<String>::new());
+//! assert_eq!(experiment.baseline().unwrap().name, "zsh");
+//! ```
+
+use crate::id::{ExperimentId, TaskId};
+use crate::run::Cache;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+/// What somebody wants to know.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Experiment {
+    /// Its name, such as `EXP-0001`. It never changes, and no other one takes it.
+    pub id: ExperimentId,
+    /// What it is about, in one line.
+    pub title: String,
+    /// Which line of research it is of.
+    pub line: Line,
+    /// What we expect, and why.
+    pub hypothesis: String,
+    /// How much it could take off the time to verified completion. The work goes by this, and not by how easy it is.
+    pub impact: Level,
+    /// Who answers for it.
+    pub owner: String,
+    /// What could go wrong if it were adopted.
+    #[serde(default)]
+    pub risks: Vec<String>,
+    /// How to go back, once adopted.
+    pub rollback: String,
+    /// What runs.
+    pub workload: Workload,
+    /// What is looked at.
+    pub metrics: Metrics,
+    /// What would convince us.
+    #[serde(default)]
+    pub decision: Decision,
+    /// How many times, in which order and for how long.
+    #[serde(default)]
+    pub schedule: Schedule,
+    /// What is compared. One is the baseline.
+    #[serde(default, rename = "arm")]
+    pub arms: Vec<Arm>,
+    /// For a factorial design: every combination of the levels becomes an arm.
+    #[serde(default, rename = "factor", skip_serializing_if = "Vec::is_empty")]
+    pub factors: Vec<Factor>,
+    /// Differences between environments that are what the experiment is about, such as `claude.version` or `network`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub varies: Vec<String>,
+}
+
+/// The lines of research. Each one has its team, and all of them can go at the same time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Line {
+    /// The hardware and the operating system.
+    Hardware,
+    /// Terminals, shells and multiplexers.
+    Terminal,
+    /// How Claude Code starts and runs, and how programs talk to each other.
+    Runtime,
+    /// The network and what goes through it.
+    Network,
+    /// Tokens, context and the cache of prompts.
+    Tokens,
+    /// MCP and LSP.
+    Mcp,
+    /// Files, clones and worktrees.
+    Filesystem,
+    /// Compiling and testing.
+    Build,
+    /// Other machines.
+    Distributed,
+    /// What we measure with, and the quality of the work.
+    Observability,
+    /// Prompts and instructions.
+    Prompts,
+    /// The configuration of Claude Code.
+    Configuration,
+    /// The tools that Claude Code brings, and others in their place.
+    Tools,
+}
+
+/// How much.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    /// Hardly any.
+    Low,
+    /// Some.
+    Medium,
+    /// A lot.
+    High,
+}
+
+/// What runs. In a command, `{name}` is what the arm says that `name` is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+#[expect(clippy::large_enum_variant, reason = "there is one for each experiment")]
+pub enum Workload {
+    /// A program that runs to its end. The program itself is measured, from outside.
+    Command {
+        /// The program and its arguments, without any shell in between.
+        command: Vec<String>,
+        /// Something to run before each repetition, that is not measured.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        prepare: Vec<String>,
+        /// What it has to end with. Anything else is a failure, and failures are reported and never averaged.
+        #[serde(default)]
+        expect: i32,
+    },
+    /// A program that measures by itself and prints [`crate::measure::Measure`] lines.
+    Probe {
+        /// The program and its arguments.
+        command: Vec<String>,
+        /// Something to run before each repetition.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        prepare: Vec<String>,
+    },
+    /// The same program many times at once: synthetic load on the machine. It says nothing about native agents.
+    Load {
+        /// The program and its arguments.
+        command: Vec<String>,
+        /// How many at once, one after another: `[1, 2, 4, 8]`. Nobody decides here where it ends: the machine does.
+        copies: Vec<u32>,
+    },
+    /// Claude Code with a piece of work, and the checks that decide whether it is done.
+    Claude {
+        /// Which tasks.
+        tasks: Vec<TaskId>,
+        /// What all the arms have in common.
+        #[serde(default)]
+        claude: Claude,
+        /// How many runs at once, each with a copy of the task of its own. How many agents each of them launches is for
+        /// Claude to decide, and for us to count.
+        #[serde(default = "one_copy")]
+        copies: Vec<u32>,
+    },
+}
+
+fn one_copy() -> Vec<u32> {
+    vec![1]
+}
+
+/// How Claude Code is set up. In an arm, only what changes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Claude {
+    /// Which program. By default, the `claude` in the `PATH`.
+    pub program: Option<PathBuf>,
+    /// The model, by its whole name: a short one can mean another model tomorrow.
+    pub model: Option<String>,
+    /// The effort.
+    pub effort: Option<String>,
+    /// How it is started.
+    pub mode: Option<Mode>,
+    /// The mode of its permissions.
+    pub permission_mode: Option<String>,
+    /// Which of the files with settings it reads: `user`, `project`, `local`.
+    pub setting_sources: Option<Vec<String>>,
+    /// More settings, that win over those files.
+    pub settings: Option<serde_json::Value>,
+    /// Text to add to its instructions.
+    pub append_system_prompt: Option<String>,
+    /// A file with the MCP servers that it gets, and no others.
+    pub mcp_config: Option<PathBuf>,
+    /// Which of its own tools it gets. All of them if nobody says.
+    pub tools: Option<Vec<String>>,
+    /// Files to put into the copy of the task before it starts, from where the experiment is: `CLAUDE.md = "…"`.
+    pub files: BTreeMap<String, PathBuf>,
+    /// More arguments, as they are.
+    pub arguments: Vec<String>,
+    /// The simulated provider and the scenario that it plays. Then the results are `simulated`, and nobody pays.
+    pub simulate: Option<PathBuf>,
+}
+
+/// How Claude Code is started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// `claude -p`, which prints JSON.
+    #[default]
+    Headless,
+    /// In a terminal that we make for it, as a person would see it.
+    Interactive,
+}
+
+/// What is looked at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Metrics {
+    /// What decides, by its name in `docs/metrics.md`: `tvc_ms` for a whole task.
+    pub primary: String,
+    /// What is shown next to it.
+    #[serde(default)]
+    pub secondary: Vec<String>,
+    /// Whether more of the primary one is better. By default its unit says it.
+    #[serde(default)]
+    pub more_is_better: Option<bool>,
+}
+
+/// What would convince us. Fixed before the first run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Decision {
+    /// How much better the primary metric has to be, as a part of the baseline. The whole interval has to be beyond it.
+    pub min_improvement: f64,
+    /// How much worse the rate of accepted work may be, as a difference of rates, before we call it worse.
+    pub quality_margin: f64,
+    /// How much more an accepted task may cost: 1.1 is 10% more.
+    pub max_cost_ratio: f64,
+    /// How sure the intervals are.
+    pub confidence: f64,
+    /// Checks that no run of the new arm may fail if the baseline passes them: security, integrity.
+    pub critical_checks: Vec<String>,
+}
+
+impl Default for Decision {
+    fn default() -> Self {
+        Self {
+            min_improvement: 0.05,
+            quality_margin: 0.05,
+            max_cost_ratio: 1.10,
+            confidence: 0.95,
+            critical_checks: Vec::new(),
+        }
+    }
+}
+
+/// How many times, in which order and for how long.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Schedule {
+    /// How many blocks. In each block every arm runs once with every task, in an order that is drawn for it. So what
+    /// changes slowly, such as the load of the provider, changes for all the arms.
+    pub blocks: u32,
+    /// Runs at the beginning that are thrown away, to warm up.
+    pub warmup: u32,
+    /// Whether the caches have something, or both, one after another. A cold run gets caches of its own, that are empty.
+    /// Nobody empties yours.
+    pub cache: Vec<Cache>,
+    /// The time that each run has. A run that takes longer has failed.
+    pub timeout_s: f64,
+    /// What the order is drawn from. The same number gives the same order.
+    pub seed: u64,
+    /// How long to rest between runs, for the machine to cool down.
+    pub rest_s: f64,
+    /// Stop when this many runs in a row fail for something that is not their work: the service, or a full machine.
+    pub stop_after_failures: u32,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            blocks: 10,
+            warmup: 0,
+            cache: vec![Cache::Warm],
+            timeout_s: 3600.0,
+            seed: 1,
+            rest_s: 0.0,
+            stop_after_failures: 3,
+        }
+    }
+}
+
+/// One of the things that are compared.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Arm {
+    /// Its name in the tables.
+    pub name: String,
+    /// What it is for.
+    pub role: Role,
+    /// What it says that each `{name}` of a command is.
+    pub vars: BTreeMap<String, String>,
+    /// Variables of the environment.
+    pub env: BTreeMap<String, String>,
+    /// What changes of Claude Code.
+    pub claude: Claude,
+}
+
+/// What an arm is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// What the others are compared with. A: a standard installation with hardly any configuration.
+    Baseline,
+    /// B: how things are here today.
+    Current,
+    /// C: what somebody proposes.
+    #[default]
+    Candidate,
+}
+
+/// Something that changes in a factorial design, such as the shell.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Factor {
+    /// Its name, such as `shell`.
+    pub name: String,
+    /// What it can be. The first one is the usual one. Each is an arm that only says what it changes.
+    pub levels: Vec<Arm>,
+}
+
+impl Experiment {
+    /// What the others are compared with.
+    pub fn baseline(&self) -> Option<&Arm> {
+        self.arms.iter().find(|arm| arm.role == Role::Baseline)
+    }
+
+    /// Why it cannot run as it is written. Nothing if it can.
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        let mut say = |wrong: bool, what: String| {
+            if wrong {
+                problems.push(what);
+            }
+        };
+        let blank = |text: &str| text.trim().is_empty();
+        say(!self.id.as_str().starts_with("EXP-"), format!("the id is `{}`, and they are like EXP-0001", self.id));
+        for (name, text) in [
+            ("title", &self.title),
+            ("hypothesis", &self.hypothesis),
+            ("owner", &self.owner),
+            ("rollback", &self.rollback),
+            ("metrics.primary", &self.metrics.primary),
+        ] {
+            say(blank(text), format!("`{name}` is empty"));
+        }
+
+        // Either somebody writes the arms, or the factors make them.
+        if self.factors.is_empty() {
+            let baselines = self.arms.iter().filter(|arm| arm.role == Role::Baseline).count();
+            say(baselines != 1, format!("one arm has to be the baseline, and there are {baselines}"));
+            say(self.arms.len() < 2, "there is nothing to compare the baseline with".to_owned());
+        } else {
+            say(!self.arms.is_empty(), "with factors nobody writes the arms: they are the combinations".to_owned());
+            for factor in &self.factors {
+                say(factor.levels.len() < 2, format!("the factor `{}` needs two levels", factor.name));
+            }
+        }
+        let named = self.arms.iter().chain(self.factors.iter().flat_map(|factor| &factor.levels));
+        say(named.clone().any(|arm| blank(&arm.name)), "an arm has no name".to_owned());
+        for names in std::iter::once(&self.arms).chain(self.factors.iter().map(|factor| &factor.levels)) {
+            let mut seen = BTreeSet::new();
+            for arm in names {
+                say(!seen.insert(&arm.name), format!("two arms are called `{}`", arm.name));
+            }
+        }
+
+        let schedule = &self.schedule;
+        say(schedule.blocks == 0, "without blocks nothing runs".to_owned());
+        say(schedule.cache.is_empty(), "`schedule.cache` is empty, and it is cold, warm or both".to_owned());
+        say(!positive(schedule.timeout_s), "`schedule.timeout_s` has to be more than nothing".to_owned());
+        say(
+            schedule.rest_s != 0.0 && !positive(schedule.rest_s),
+            "`schedule.rest_s` cannot be less than nothing".to_owned(),
+        );
+
+        let decision = &self.decision;
+        say(!(0.5..1.0).contains(&decision.confidence), "`decision.confidence` goes from 0.5 to 1".to_owned());
+        say(!(0.0..1.0).contains(&decision.min_improvement), "`decision.min_improvement` goes from 0 to 1".to_owned());
+        say(!(0.0..1.0).contains(&decision.quality_margin), "`decision.quality_margin` goes from 0 to 1".to_owned());
+        say(!positive(decision.max_cost_ratio), "`decision.max_cost_ratio` has to be more than nothing".to_owned());
+
+        match &self.workload {
+            Workload::Command { command, prepare, .. } | Workload::Probe { command, prepare } => {
+                say(command.is_empty(), "the command is empty".to_owned());
+                self.unknown_names(command.iter().chain(prepare), &mut problems);
+            }
+            Workload::Load { command, copies } => {
+                say(command.is_empty(), "the command is empty".to_owned());
+                say(copies.is_empty() || copies.contains(&0), "`copies` says how many at once, from 1".to_owned());
+                self.unknown_names(command.iter(), &mut problems);
+            }
+            Workload::Claude { tasks, claude, copies } => {
+                say(tasks.is_empty(), "there is no task".to_owned());
+                say(copies.is_empty() || copies.contains(&0), "`copies` says how many at once, from 1".to_owned());
+                claude.problems("workload.claude", &mut problems);
+                let names = || self.arms.iter().chain(self.factors.iter().flat_map(|factor| &factor.levels));
+                for arm in names() {
+                    arm.claude.problems(&arm.name, &mut problems);
+                }
+                let pinned = |field: fn(&Claude) -> bool| field(claude) || names().all(|arm| field(&arm.claude));
+                if !pinned(|claude| claude.model.is_some()) {
+                    problems.push("nobody says which model, and it has to be the same everywhere".to_owned());
+                }
+                if !pinned(|claude| claude.effort.is_some()) {
+                    problems.push("nobody says which effort, and it has to be the same everywhere".to_owned());
+                }
+            }
+        }
+        problems
+    }
+
+    /// Names in a command that some arm does not say what they are.
+    fn unknown_names<'a>(&self, words: impl Iterator<Item = &'a String>, problems: &mut Vec<String>) {
+        let names: BTreeSet<_> = words.flat_map(|word| names_in(word)).collect();
+        for name in names {
+            for arm in self.arms.iter().filter(|arm| !arm.vars.contains_key(name)) {
+                problems.push(format!("the arm `{}` does not say what `{{{name}}}` is", arm.name));
+            }
+            let somebody = |factor: &Factor| factor.levels.iter().all(|level| level.vars.contains_key(name));
+            if !self.factors.is_empty() && !self.factors.iter().any(somebody) {
+                problems.push(format!("no factor says what `{{{name}}}` is in all its levels"));
+            }
+        }
+    }
+}
+
+impl Claude {
+    /// This, with what `change` says in its place.
+    pub fn with(&self, change: &Self) -> Self {
+        fn either<T: Clone>(new: &Option<T>, old: &Option<T>) -> Option<T> {
+            new.as_ref().or(old.as_ref()).cloned()
+        }
+        Self {
+            program: either(&change.program, &self.program),
+            model: either(&change.model, &self.model),
+            effort: either(&change.effort, &self.effort),
+            mode: either(&change.mode, &self.mode),
+            permission_mode: either(&change.permission_mode, &self.permission_mode),
+            setting_sources: either(&change.setting_sources, &self.setting_sources),
+            settings: either(&change.settings, &self.settings),
+            append_system_prompt: either(&change.append_system_prompt, &self.append_system_prompt),
+            mcp_config: either(&change.mcp_config, &self.mcp_config),
+            tools: either(&change.tools, &self.tools),
+            files: self.files.iter().chain(&change.files).map(|(name, file)| (name.clone(), file.clone())).collect(),
+            arguments: self.arguments.iter().chain(&change.arguments).cloned().collect(),
+            simulate: either(&change.simulate, &self.simulate),
+        }
+    }
+
+    /// What the rules of the lab do not allow, whoever asks for it.
+    fn problems(&self, whose: &str, problems: &mut Vec<String>) {
+        let fast = |settings: &serde_json::Value| settings.get("fastMode").is_some_and(|value| value != false);
+        if self.settings.as_ref().is_some_and(fast) {
+            problems.push(format!("`{whose}` turns fast mode on, and here it is always off"));
+        }
+        // `opus` is whatever is the latest one that day.
+        if let Some(model) = self.model.as_ref().filter(|model| !model.contains('-')) {
+            problems
+                .push(format!("`{whose}` says `{model}`, which can be another model tomorrow: write its whole name"));
+        }
+        for argument in &self.arguments {
+            let name = argument.split('=').next().unwrap_or_default();
+            if ["--model", "--effort", "--output-format", "--session-id", "--settings", "--fallback-model"]
+                .contains(&name)
+            {
+                problems
+                    .push(format!("`{whose}` passes {name} by hand, and the harness has to know it: use its field"));
+            }
+        }
+    }
+}
+
+/// Whether it is more than nothing and less than everything. TOML can write `nan` and `inf`.
+pub(crate) fn positive(number: f64) -> bool {
+    number.is_finite() && number > 0.0
+}
+
+/// The names between braces in a word of a command.
+fn names_in(word: &str) -> impl Iterator<Item = &str> {
+    word.split('{').skip(1).filter_map(|rest| {
+        let name = rest.split_once('}')?.0;
+        let fine = !name.is_empty() && name.chars().all(|one| one.is_ascii_alphanumeric() || one == '_' || one == '-');
+        fine.then_some(name)
+    })
+}
+
+/// The same command with what each `{name}` is. What nobody knows stays as it was.
+pub fn fill(command: &[String], vars: &BTreeMap<String, String>) -> Vec<String> {
+    command
+        .iter()
+        .map(|word| {
+            let mut filled = String::with_capacity(word.len());
+            let mut rest = word.as_str();
+            // From left to right, and never inside of what was just put there.
+            while let Some(open) = rest.find('{') {
+                filled.push_str(&rest[..open]);
+                let known = rest[open + 1..].split_once('}').and_then(|(name, after)| Some((vars.get(name)?, after)));
+                rest = match known {
+                    Some((value, after)) => {
+                        filled.push_str(value);
+                        after
+                    }
+                    None => {
+                        filled.push('{');
+                        &rest[open + 1..]
+                    }
+                };
+            }
+            filled + rest
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn experiment(rest: &str) -> Experiment {
+        let head = r#"
+            id = "EXP-0001"
+            title = "t"
+            line = "prompts"
+            hypothesis = "h"
+            impact = "high"
+            owner = "o"
+            rollback = "r"
+            metrics = { primary = "tvc_ms" }
+        "#;
+        toml::from_str(&format!("{head}\n{rest}")).unwrap()
+    }
+
+    #[test]
+    fn a_task_for_claude_has_to_say_model_and_effort() {
+        let text = |claude: &str| {
+            format!(
+                r#"
+                [workload]
+                kind = "claude"
+                tasks = ["EP-01"]
+                claude = {{ {claude} }}
+                [[arm]]
+                name = "A"
+                role = "baseline"
+                [[arm]]
+                name = "C"
+                claude = {{ append_system_prompt = "Be brief." }}
+                "#
+            )
+        };
+        let fine = experiment(&text(r#"model = "claude-opus-5-6", effort = "medium""#));
+        assert_eq!(fine.problems(), Vec::<String>::new());
+        assert_eq!(experiment(&text("")).problems().len(), 2);
+        let short = experiment(&text(r#"model = "opus", effort = "medium""#)).problems();
+        assert!(short[0].contains("another model tomorrow"), "{short:?}");
+    }
+
+    #[test]
+    fn nobody_turns_fast_mode_on() {
+        let sneaky = experiment(
+            r#"
+            [workload]
+            kind = "claude"
+            tasks = ["EP-01"]
+            claude = { model = "claude-opus-5-6", effort = "low" }
+            [[arm]]
+            name = "A"
+            role = "baseline"
+            [[arm]]
+            name = "C"
+            claude = { settings = { fastMode = true }, arguments = ["--model=claude-opus-5-5"] }
+            "#,
+        );
+        let problems = sneaky.problems();
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("fast mode") && problems[1].contains("--model"));
+    }
+
+    #[test]
+    fn a_name_that_an_arm_forgets_is_found_before_anything_runs() {
+        let forgetful = experiment(
+            r#"
+            workload = { kind = "command", command = ["{shell}", "-c", "echo ${HOME} {}"] }
+            [[arm]]
+            name = "A"
+            role = "baseline"
+            vars = { shell = "zsh" }
+            [[arm]]
+            name = "B"
+            "#,
+        );
+        let problems = forgetful.problems();
+        assert_eq!(
+            problems,
+            [
+                "the arm `A` does not say what `{HOME}` is",
+                "the arm `B` does not say what `{HOME}` is",
+                "the arm `B` does not say what `{shell}` is"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_thresholds_are_written_before_and_make_sense() {
+        let odd = experiment(
+            r#"
+            workload = { kind = "load", command = ["true"], copies = [1, 0] }
+            decision = { confidence = 95.0 }
+            schedule = { blocks = 0, timeout_s = -1.0, cache = [] }
+            [[factor]]
+            name = "shell"
+            levels = [{ name = "zsh" }]
+            "#,
+        );
+        assert_eq!(odd.problems().len(), 6, "{:?}", odd.problems());
+        let misspelt = "workload = { kind = \"load\", command = [], copys = [1] }";
+        assert!(toml::from_str::<Experiment>(misspelt).is_err());
+    }
+
+    #[test]
+    fn what_an_arm_says_wins() {
+        let common = Claude {
+            model: Some("claude-opus-5-6".into()),
+            arguments: vec!["--bare".into()],
+            files: [("CLAUDE.md".to_owned(), "a.md".into())].into(),
+            ..Default::default()
+        };
+        let arm = Claude {
+            effort: Some("low".into()),
+            arguments: vec!["--no-chrome".into()],
+            files: [("CLAUDE.md".to_owned(), "b.md".into())].into(),
+            ..Default::default()
+        };
+        let both = common.with(&arm);
+        assert_eq!(both.model.as_deref(), Some("claude-opus-5-6"));
+        assert_eq!(both.effort.as_deref(), Some("low"));
+        assert_eq!(both.arguments, ["--bare", "--no-chrome"]);
+        assert_eq!(both.files["CLAUDE.md"], PathBuf::from("b.md"));
+    }
+
+    #[test]
+    fn filling_does_not_look_inside_of_what_it_puts() {
+        let vars = [("a".to_owned(), "{b}".to_owned()), ("b".to_owned(), "x".to_owned())].into();
+        let command = ["{a}{b}", "{c}", "json {\"k\": {b}}", "{"].map(str::to_owned);
+        assert_eq!(fill(&command, &vars), ["{b}x", "{c}", "json {\"k\": x}", "{"]);
+    }
+}

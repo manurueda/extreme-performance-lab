@@ -1,0 +1,185 @@
+//! The folder where somebody has their lab.
+//!
+//! ```text
+//! lab.toml        what is decided once
+//! experiments/    what we want to know            (reviewed, in Git)
+//! suites/         the benchmarks B01 to B12       (reviewed, in Git)
+//! fixtures/       the tasks                       (reviewed, in Git)
+//! decisions/      what was decided, and by whom   (reviewed, in Git)
+//! data/           what was measured               (never in Git)
+//!   runs/<run>/   run.json, events.jsonl and the raw results of one run
+//!   lab.db        the same, to ask questions
+//! private/        inventories, and the key that seals fingerprints (never in Git, only for its owner)
+//! ```
+
+use crate::private::Sealer;
+use crate::{Error, RunId};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// The variable that says where the lab is.
+pub const VARIABLE: &str = "CC_LAB_HOME";
+
+/// What is decided once for a whole lab. Every field has a default, so an empty file is a good one.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// What to call this place in the reports, such as `Madrid`. Nothing: it is not said.
+    pub site: Option<String>,
+    /// Who may approve what changes the configuration, security or the network of somebody.
+    pub approvers: Vec<String>,
+    /// More folders with tasks, that stay on this computer: those of private projects.
+    pub private_fixtures: Vec<PathBuf>,
+    /// How long things are kept.
+    pub keep: Keep,
+    /// Who can open what is put away encrypted: `age1…`.
+    pub encrypt_to: Vec<String>,
+}
+
+/// How long things are kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Keep {
+    /// The raw events and what each run printed, in days.
+    pub raw_days: u32,
+    /// The records of the runs and the database, in days. The answers of the experiments are in Git, and stay.
+    pub runs_days: u32,
+}
+
+impl Default for Keep {
+    fn default() -> Self {
+        Self { raw_days: 30, runs_days: 365 }
+    }
+}
+
+/// Somebody's lab.
+#[derive(Debug, Clone)]
+pub struct Lab {
+    root: PathBuf,
+    /// What `lab.toml` says.
+    pub config: Config,
+}
+
+impl Lab {
+    /// The lab in this folder.
+    pub fn open(root: impl Into<PathBuf>) -> Result<Self, Error> {
+        let root = root.into();
+        let path = root.join("lab.toml");
+        let config = if path.exists() { crate::read_toml(&path)? } else { Config::default() };
+        Ok(Self { root, config })
+    }
+
+    /// The lab that somebody means: the folder they say, the one in [`VARIABLE`], the nearest one above the working
+    /// directory with a `lab.toml`, or the one that every user has.
+    pub fn find(said: Option<&Path>) -> Result<Self, Error> {
+        if let Some(root) = said {
+            return Self::open(root);
+        }
+        if let Some(root) = std::env::var_os(VARIABLE).filter(|root| !root.is_empty()) {
+            return Self::open(root);
+        }
+        let here = std::env::current_dir().unwrap_or_default();
+        match here.ancestors().find(|folder| folder.join("lab.toml").is_file()) {
+            Some(root) => Self::open(root),
+            None => Self::open(user_folder()),
+        }
+    }
+
+    /// Where it is.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// What we want to know.
+    pub fn experiments(&self) -> PathBuf {
+        self.root.join("experiments")
+    }
+
+    /// The benchmarks.
+    pub fn suites(&self) -> PathBuf {
+        self.root.join("suites")
+    }
+
+    /// The folders with tasks: ours, and those that stay on this computer.
+    pub fn fixtures(&self) -> Vec<PathBuf> {
+        let ours = std::iter::once(self.root.join("fixtures"));
+        ours.chain(self.config.private_fixtures.iter().map(|folder| self.root.join(folder))).collect()
+    }
+
+    /// What was decided.
+    pub fn decisions(&self) -> PathBuf {
+        self.root.join("decisions")
+    }
+
+    /// Everything that was measured.
+    pub fn data(&self) -> PathBuf {
+        self.root.join("data")
+    }
+
+    /// One folder for each run.
+    pub fn runs(&self) -> PathBuf {
+        self.data().join("runs")
+    }
+
+    /// The folder of one run.
+    pub fn run(&self, run: &RunId) -> PathBuf {
+        self.runs().join(run.as_str())
+    }
+
+    /// The database.
+    pub fn database(&self) -> PathBuf {
+        self.data().join("lab.db")
+    }
+
+    /// What only its owner sees.
+    pub fn private(&self) -> PathBuf {
+        self.root.join("private")
+    }
+
+    /// The folder for sockets. Their paths cannot have more than 104 bytes on a Mac, so it is not inside of the lab.
+    pub fn sockets(&self) -> PathBuf {
+        let tag = &crate::private::sha256(self.root.as_os_str().as_encoded_bytes())[..12];
+        PathBuf::from(format!("/tmp/cc-lab-{}-{tag}", rustix::process::getuid().as_raw()))
+    }
+
+    /// Seals what is private with the key of this lab.
+    pub fn sealer(&self) -> Result<Sealer, Error> {
+        Sealer::open(&self.private().join("seal.key"))
+    }
+}
+
+/// Where the lab is of whoever never said anything.
+fn user_folder() -> PathBuf {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    if cfg!(target_os = "macos") {
+        return home.join("Library/Application Support/cc-lab");
+    }
+    let data = std::env::var_os("XDG_DATA_HOME").filter(|folder| !folder.is_empty()).map(PathBuf::from);
+    data.unwrap_or_else(|| home.join(".local/share")).join("cc-lab")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lab_without_a_file_is_a_lab() {
+        let folder = tempfile::tempdir().unwrap();
+        let lab = Lab::find(Some(folder.path())).unwrap();
+        assert_eq!(lab.config, Config::default());
+        assert_eq!(lab.run(&"r-1".into()), folder.path().join("data/runs/r-1"));
+        assert!(lab.sockets().as_os_str().len() < 60);
+    }
+
+    #[test]
+    fn a_word_that_nobody_knows_is_a_mistake_and_is_said() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("lab.toml"), "site = \"Madrid\"\nprivate_fixtures = [\"../mine\"]\n")
+            .unwrap();
+        let lab = Lab::open(folder.path()).unwrap();
+        assert_eq!(lab.config.site.as_deref(), Some("Madrid"));
+        assert_eq!(lab.fixtures()[1], folder.path().join("../mine"));
+        std::fs::write(folder.path().join("lab.toml"), "sight = \"Madrid\"\n").unwrap();
+        assert!(Lab::open(folder.path()).unwrap_err().to_string().contains("sight"));
+    }
+}

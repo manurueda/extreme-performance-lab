@@ -1,0 +1,52 @@
+name: try
+
+# Somebody wants the answer of these machines for work that is not ready for a pull request: `scripts/try.sh NAME`. Only
+# what the change can break is tested. With `+mac` in the name, a Mac tests it too.
+on:
+  push:
+    branches: ["try/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: nextest@0.9.154
+      - name: What to test
+        run: echo "PACKAGES=$(.github/affected.sh)" | tee -a "$GITHUB_ENV"
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lints
+        if: ${{ !cancelled() }}
+        run: cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked -- -D warnings
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: cargo --config .github/cargo.toml nextest run $PACKAGES --locked --no-fail-fast --no-tests pass --profile ci
+      - name: Examples in the comments
+        if: ${{ !cancelled() }}
+        run: cargo --config .github/cargo.toml test $PACKAGES --locked --doc
+
+  macos:
+    if: contains(github.ref_name, '+mac')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps: *steps

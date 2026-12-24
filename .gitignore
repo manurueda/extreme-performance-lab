@@ -1,0 +1,9 @@
+/target
+**/*.rs.bk
+__pycache__/
+.DS_Store
+
+# What the lab measures and inventories is of whoever runs it, and is never published.
+/data/
+/private/
+*.local.*
