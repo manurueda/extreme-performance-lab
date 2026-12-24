@@ -1,0 +1,87 @@
+# cc-lab
+
+The door of the lab, and the register of what was decided: which experiments there are, what came out, who approved what, and how to go back.
+
+```sh
+cc-lab init ~/lab            # a lab ready to work. --refer leaves the tasks in the repository
+cc-lab doctor                # what is there and what is missing for each line of research. It changes nothing
+cc-lab bench run EXP-0001    # any other word is the program with that name: here, cc-bench
+```
+
+A sibling takes the place of `cc-lab` in the same process, so arguments, signals and what it ends with are its own. It is looked for next to `cc-lab` and then in the `PATH`.
+
+## Experiments
+
+```sh
+cc-lab experiments                                   # all of them
+cc-lab experiments backlog                           # what to do next, by its possible effect on TVC
+cc-lab experiments list --state rejected --find mcp  # what did not work, and why
+cc-lab experiments new --title "…" --line prompts --impact high --owner ada --tasks EP-01,EP-02
+cc-lab experiments new --title "…" --line terminal --impact low --owner ada -- zsh -c true
+cc-lab experiments show EXP-0001
+cc-lab experiments check                             # ends with 1 if something is wrong
+```
+
+## The life of an experiment
+
+```text
+proposed → baseline → measured → reproduced → approved → adopted → rolled back
+    └───────────┴──────────┴───────────┴──→ rejected
+```
+
+| Command | What it needs |
+|---|---|
+| `cc-lab propose EXP` | An experiment that can run. From here on its thresholds, arms, tasks and files are fixed. Only the title, the owner, the impact, the risks, the way back and the number of blocks can change |
+| `cc-lab baseline EXP` | 5 blocks of the baseline that began after the proposal, all in the same conditions |
+| `cc-lab measured EXP` | The baseline. It writes down what comes out, good or bad |
+| `cc-lab reproduced EXP --by NAME` | Other runs, on another computer or by another person |
+| `cc-lab change EXP --target ~/.claude --from new/` | Nothing. It makes the change set: only what is different, with SHA-256 before and after |
+| `cc-lab approve EXP --by NAME --target ~/.claude` | Both comparisons say `adopt` with real numbers, there was a run over the reserved tasks and it does not say `reject`, there is a change set, and a person of `approvers` in `lab.toml` writes `approve EXP` at a terminal |
+| `cc-lab reject EXP --by NAME --why "…"` | The same person, at any moment before it is adopted. It is for good |
+| `cc-lab adopt EXP --target ~/.claude` | An approval of exactly this change set, with nothing measured since |
+| `cc-lab rollback EXP --why "…"` | That it is adopted, on this computer |
+
+If a step is missing, it says which ones and ends with 1. `--since` and `--host` choose runs, and how many they leave out is written down. With several candidates, `--arm` says which one, and each interval has to be surer.
+
+What runs a program and no task cannot be adopted by itself, because it has no reserved tasks: an experiment of kind `claude` has to confirm it.
+
+Each step is a file, `decisions/EXP-0001/0003.json`, that is never written again and has the SHA-256 of the one before. Commit them: they are what others review. When they are read, every step is checked again.
+
+### What this protects from, and what not
+
+It protects from mistakes and from haste: a threshold that somebody moves after seeing the numbers, a comparison of two versions without noticing, a step that is forgotten, a file that is edited by hand in the middle, an agent that approves its own work because nobody stopped it.
+
+It does not protect from somebody who wants to lie:
+
+- Whoever can write in `decisions/` can write the whole chain again. Only the history of Git, on a computer of somebody else, shows it.
+- Nobody checks a name. `--by` is what somebody says.
+- The runs are files too. Somebody can make them up, and choose which ones to keep before they write them down.
+- A program can make a terminal. We ask for one, and refuse if Claude Code says that it started us, and an agent that wants to deceive gets around both. Give it no permission to run `cc-lab approve`.
+
+## Adopting and going back
+
+```text
+experiments/EXP-0001/        in Git, or private/changes/EXP-0001/ with --private
+  changes.toml               path, SHA-256 before and after
+  after/CLAUDE.md            the new file, whole
+```
+
+- It shows what changes and asks. Secrets are hidden and have a number, so one sees that one has changed. A file with something that looks like a secret does not get into the change set without `--private`.
+- Every file has to be the one that the change was made for. If not, nothing begins.
+- What there was is kept in `private/adopted/`, only for its owner. New files are written next to their place first, and then they change their names one by one. If one fails, all go back.
+- If the computer goes off halfway, `rollback` knows what was there.
+- `rollback` refuses if somebody has changed the files since. With `--force` it keeps a copy of what they had.
+- No link inside of the target is followed. If a file is one, say the folder where it really is.
+- Files keep their permissions. They do not keep other attributes, such as access lists or labels of the Finder, because it is a new file with the old name.
+
+## How it goes
+
+```sh
+cc-lab status                # the phases 0 to 4, what each one needs and what is missing
+cc-lab stale                 # which baselines to repeat. Ends with 1 if there is one
+cc-lab record EXP-0001       # everything about one, in Markdown
+```
+
+`status` goes by what there is: inventories in `private/` (JSON, by what they say and not by their name), runs, tasks and decisions. For what the profiler costs, it looks for an experiment of the line `observability` that names `cc-profiler` in an arm.
+
+`stale` asks `cc-host` for the system, the tools and Claude Code of today, and takes the model and the effort from the experiment. It does not look at the network, the place or the energy mode. It knows nothing about a baseline of another computer, and says so. It cannot know either whether the provider has changed something behind the same name of a model.
