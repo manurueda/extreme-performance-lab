@@ -325,7 +325,7 @@ impl Cache {
     }
 
     /// Keeps what comes from here.
-    pub(crate) fn put(&self, from: &mut impl Read) -> Result<Blob> {
+    pub fn put(&self, from: &mut impl Read) -> Result<Blob> {
         let new = self.at.join("new").join(RunId::fresh().as_str());
         let mut put = || -> Result<Blob> {
             let mut file = lab_core::private::private_file(&new)?;
@@ -411,7 +411,7 @@ impl Cache {
 
     /// Puts what a command made back in its place. First everything is written next to where it goes, and looked at. Only
     /// if all of it is right does it get its name, so a damaged result changes nothing.
-    pub(crate) fn put_back(&self, folder: &Path, outputs: &[Output]) -> Result<()> {
+    pub fn put_back(&self, folder: &Path, outputs: &[Output]) -> Result<()> {
         let root = Folder::open(folder)?;
         let mut waiting: Vec<(&str, OsString)> = Vec::new();
         let place = |path: &str| root.towards(Path::new(path), Some(0o777));

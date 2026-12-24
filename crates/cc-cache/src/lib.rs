@@ -19,4 +19,4 @@ mod tools;
 
 pub use key::{Ask, Key, Snapshot, changes};
 pub use run::{Answer, Explanation, How, State};
-pub use shelf::{Cache, Kept, Made, Output, Stats};
+pub use shelf::{Blob, Cache, Kept, Made, Output, Stats};
