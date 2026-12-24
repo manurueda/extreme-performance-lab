@@ -185,12 +185,11 @@ fn of<'a>(records: &'a [lab_core::run::RunRecord], arm: &str) -> &'a lab_core::r
     records.iter().find(|record| record.arm == arm).unwrap()
 }
 
-/// A session with pieces, a cut and facts, in some seconds and with the real Claude Code.
-#[test]
-fn long() {
+/// A session of pieces with the real Claude Code. Nothing if there is none here.
+fn play_long(workload: &str, name: &str) -> Option<Lab> {
     let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else {
         eprintln!("skipped: CC_E2E_CLAUDE does not say where a Claude Code is");
-        return;
+        return None;
     };
     let lab = Lab::new();
     for (name, text) in [
@@ -216,9 +215,7 @@ fn long() {
         [workload]
         kind = "long"
         tasks = ["EP-90"]
-        for_s = 25
-        cuts_s = [10]
-        facts = 3
+        {workload}
         [workload.claude]
         program = "{}"
         model = "claude-opus-5-6"
@@ -237,9 +234,16 @@ fn long() {
     lab.write("experiments/EXP-0001.toml", &experiment);
     let (code, _, _) = lab.bench(&["run", "EXP-0001", "--only", "one"]);
     if let Some(out) = std::env::var_os("CC_E2E_OUT") {
-        cc_bench::files::copy(&lab.path().join("data/runs"), &Path::new(&out).join("bench-long"), false).unwrap();
+        cc_bench::files::copy(&lab.path().join("data/runs"), &Path::new(&out).join(name), false).unwrap();
     }
     assert_eq!(code, Some(0));
+    Some(lab)
+}
+
+/// A cut and facts, in some seconds.
+#[test]
+fn long() {
+    let Some(lab) = play_long("for_s = 25\ncuts_s = [10]\nfacts = 3", "bench-long") else { return };
     let records = lab.records();
     let one = of(&records, "one");
     eprintln!("{}", serde_json::to_string_pretty(one).unwrap());
@@ -250,4 +254,38 @@ fn long() {
     assert_eq!(number("facts_right_ratio"), 0.0);
     assert!(number("context_tokens") > 5000.0 && number("piece_rss_bytes") > 1e7);
     assert!(one.usage.value().unwrap().output > 0);
+}
+
+/// Cut before it has said anything, and again while the next one takes the session up. Whether there is a session by then
+/// is for Claude Code to say, and the work gets done all the same.
+#[test]
+fn long_that_is_cut_at_once() {
+    let Some(lab) = play_long("for_s = 6\ncuts_s = [0.05, 0.4, 0.9, 1.5]", "bench-long-at-once") else { return };
+    let records = lab.records();
+    let one = of(&records, "one");
+    assert_eq!((one.outcome.clone(), one.problems.clone()), (Outcome::Accepted, Vec::new()));
+    assert_eq!(one.metrics["cuts"].value(), Some(&4.0));
+    assert_eq!(one.metrics["pieces_accepted"], one.metrics["pieces"]);
+}
+
+/// These are the words by which a long session knows that it has to begin again, and with no others does it.
+#[test]
+fn a_session_that_is_not_there_is_said_so() {
+    let Some(claude) = std::env::var_os("CC_E2E_CLAUDE") else { return };
+    let home = tempfile::tempdir().unwrap();
+    let words = ["-p", "--output-format", "stream-json", "--input-format", "stream-json", "--verbose", "--resume"];
+    let output = std::process::Command::new(claude)
+        .args(words)
+        .arg("5b1c0a52-7b0e-4c53-9d1a-1c2b3a4d5e6f")
+        .env("CLAUDE_CONFIG_DIR", home.path())
+        .env("ANTHROPIC_API_KEY", "cc-sim")
+        .env("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")
+        .current_dir(home.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (out, err) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    eprintln!("{}\nstdout: {out}\nstderr: {err}", output.status);
+    assert!(!output.status.success());
+    assert!(format!("{out}{err}").contains("No conversation found"));
 }

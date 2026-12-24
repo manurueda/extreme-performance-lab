@@ -14,15 +14,41 @@ def after(flag):
     return words[words.index(flag) + 1] if flag in words else None
 
 
+def keep():
+    # Whole or not at all: whoever is stopped here leaves what there was.
+    fresh = kept.with_suffix(f".{os.getpid()}")
+    fresh.write_text(json.dumps(state))
+    fresh.replace(kept)
+
+
+def moment(name):
+    """The first time that anybody gets to one of the moments that the test wants, it says so and stays there until it is
+    ended."""
+    if name not in os.environ.get("AT", "").split() or fork or (SAW / f"was-{name}").exists():
+        return
+    (SAW / f"was-{name}").touch()
+    (SAW / "now").touch()
+    ours = os.getppid()
+    while os.getppid() == ours:
+        time.sleep(0.01)
+    sys.exit(1)
+
+
 session, model = after("--resume") or after("--session-id"), after("--model")
 kept = SAW / f"session-{session}.json"
 if "--resume" in words:
     if not kept.exists():
-        sys.exit("No conversation found")
+        sys.exit(f"No conversation found with session ID: {session}")
     state = json.loads(kept.read_text())
 else:
     state = {"cost": 0.0, "facts": "", "turns": 0}
-fork = "--fork-session" in words
+fork, resumed = "--fork-session" in words, "--resume" in words
+with (SAW / "starts").open("a") as file:
+    file.write(json.dumps({"session": session, "resumed": resumed, "fork": fork}) + "\n")
+if "dies" in os.environ.get("AT", "") and resumed and not fork and not (SAW / "died").exists():
+    (SAW / "died").touch()
+    sys.exit("Error: something that has nothing to do with the session")
+moment("again" if resumed else "start")
 
 
 def say(**line):
@@ -33,7 +59,7 @@ def answer(text):
     state["cost"] += 0.25
     state["turns"] += 1
     if not fork:
-        kept.write_text(json.dumps(state))
+        keep()
     usage = {"input_tokens": 100 * state["turns"], "output_tokens": 1}
     message = {"id": f"msg_{os.getpid()}_{state['turns']}", "role": "assistant", "model": model, "usage": usage}
     message |= {"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"}
@@ -46,6 +72,7 @@ def answer(text):
 
 say(type="system", subtype="init", claude_code_version="2.1.358", model=model, tools=["Bash"], mcp_servers=[],
     fast_mode_state="off")
+moment("init")
 if fork:
     asked = sys.stdin.read()
     assert "numbered facts" in asked
@@ -58,15 +85,20 @@ for line in sys.stdin:
         state["facts"] = text
         answer("I have read it.")
         continue
+    moment("read")
     say(type="system", subtype="status", status="requesting")
+    moment("asking")
     piece = pathlib.Path(re.search(r"piece-\d+", text).group())
     with (SAW / "pieces").open("a") as file:
         # What was done before has been taken away, and nothing hidden is anywhere.
         left = [str(one) for one in pathlib.Path(".").glob("piece-*/*") if one.parent != piece]
-        file.write(json.dumps({"piece": str(piece), "again": "stopped and started" in text, "left": left,
+        file.write(json.dumps({"piece": str(piece), "again": "stopped and started" in text,
+                               "whole": "Make hello.txt say hello." in text, "left": left,
                                "test": (piece / "tests/hello.sh").read_text(), "pid": os.getpid()}) + "\n")
     # It is there before it has done anything, as the real one: whoever stops it finds the session again.
-    kept.write_text(json.dumps(state))
+    keep()
+    moment("working")
     time.sleep(float(os.environ.get("TAKES", "0.3")))
     (piece / "hello.txt").write_text("hello\n")
+    moment("done")
     answer("Done.")

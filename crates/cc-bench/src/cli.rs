@@ -182,7 +182,7 @@ fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool>
             Ok(true)
         }
         Command::Run { experiments, resume, only, spend, without_permissions, limit_usd } => {
-            let options = Options { resume, only, spend, without_permissions, limit_usd };
+            let options = Options { resume, only, spend, without_permissions, limit_usd, cut_when: None };
             run_all(&lab, &common, &experiments, options, stop)
         }
         Command::InsideTerminal { .. } | Command::Delivered { .. } => bail!("somebody else starts these"),

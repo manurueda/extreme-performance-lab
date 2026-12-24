@@ -55,6 +55,9 @@ const MOST_FAILURES: u32 = 3;
 /// What the names of the files of Claude Code begin with.
 const HOOKS: &str = "hooks.jsonl";
 
+/// What Claude Code says when it is asked for a session that is not there.
+const GONE: &str = "No conversation found";
+
 /// Where the facts are said.
 const INTRODUCTION: &str = "\
 We are going to work together for a long time, on one piece of work after another. Before the first one, here are some \
@@ -136,6 +139,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
                 place: place.path().to_owned(),
                 session: String::new(),
                 begun: false,
+                kept: false,
                 introduced: *facts == 0,
                 ran_ms: 0.0,
                 processes: 0,
@@ -346,10 +350,15 @@ impl Session<'_> {
     /// Takes what the sessions say that they have used. A session that goes on says all of it. If one says less than it
     /// had said, it has begun to count again.
     fn count(&mut self) {
+        if let Some(base) = self.process.as_ref().map(|process| process.base.clone()) {
+            self.count_from(&base);
+        }
+    }
+
+    fn count_from(&mut self, base: &BTreeMap<String, Used>) {
         let said = self.hears().said.clone();
-        let Some(process) = &self.process else { return };
         for (session, now) in said {
-            let base = process.base.get(&session).copied().unwrap_or_default();
+            let base = base.get(&session).copied().unwrap_or_default();
             let forgot = now.cost_usd < base.cost_usd || now.usage.output < base.usage.output;
             self.state.said.insert(session, if forgot { base.plus(now) } else { now });
         }
@@ -397,7 +406,7 @@ impl Session<'_> {
         };
         if !self.is_one() {
             self.end_process(false)?;
-            self.state.begun = false;
+            self.forget();
         }
         self.state.pieces = number;
         self.state.current = Some(Current {
@@ -408,6 +417,7 @@ impl Session<'_> {
             from_ms: self.ran_ms(),
             spent_ms: 0.0,
             cuts: 0,
+            announced: false,
             asked: false,
             used: self.state.used(),
             compactions: 0,
@@ -434,12 +444,14 @@ impl Session<'_> {
         for _ in 0..MOST_FAILURES {
             // Whoever was cut while it read them may not have them.
             self.end_process(false)?;
-            self.state.begun = false;
+            self.forget();
             self.start_process()?;
             self.say(&text);
             match self.wait(Instant::now() + ASIDE, false)? {
                 Woken::Delivered(end) if end.ok => {
                     self.count();
+                    // From here on another process has to find this session, or nobody knows the facts.
+                    (self.state.begun, self.state.kept) = (true, true);
                     self.state.introduced = true;
                     self.save()?;
                     return Ok(Ok(None));
@@ -466,9 +478,10 @@ impl Session<'_> {
             self.folder_of(current.number).display(),
             task.prompt()?
         );
+        // With all of it: nobody knows how much of it the session had when it was stopped.
         let go_on = format!(
-            "This program was stopped and started again. Go on with the piece of work in {} until it is done.",
-            self.folder_of(current.number).display()
+            "This program was stopped and started again. Go on with this piece of work, that you may have begun, until \
+             it is done.\n\n{whole}"
         );
         let place = self.folder_of(current.number);
         let mut deaths = 0;
@@ -476,9 +489,9 @@ impl Session<'_> {
             let since = Instant::now();
             let began = self.start_process()?;
             // Whoever has lost its session has never heard of this.
-            let heard_of_it = current.asked && self.state.begun && !began.is_new;
+            let heard_of_it = current.asked && !began.is_new;
             self.hears().again();
-            if !current.asked && current.cuts == 0 && deaths == 0 {
+            if !std::mem::replace(&mut current.announced, true) {
                 let at = SystemClock.now();
                 self.going.event(at, Body::PieceStarted { number: current.number, task: current.task.clone() })?;
                 if current.number == 1 {
@@ -486,7 +499,7 @@ impl Session<'_> {
                 }
             }
             self.say(if heard_of_it { &go_on } else { &whole });
-            current.asked = true;
+            current.asked = heard_of_it;
             self.state.current = Some(current.clone());
             self.save()?;
             let left = limit.saturating_sub(Duration::from_secs_f64(current.spent_ms / 1e3));
@@ -504,12 +517,27 @@ impl Session<'_> {
             } else {
                 current.spent_ms += since.elapsed().as_secs_f64() * 1e3;
             }
-            // What it gave no sign of having heard is said again whole.
-            current.asked &= heard_of_it || self.hears().anything;
+            let anything = self.hears().anything;
+            self.state.begun |= anything;
+            current.asked |= anything;
             self.state.current = Some(current.clone());
+            let ended = match &woken {
+                Woken::Gone => !anything,
+                Woken::Delivered(end) => !end.ok,
+                _ => false,
+            };
+            // Only if Claude Code says so. Whoever ends for another reason finds the session the next time.
+            if ended && !began.is_new && self.says_that_it_is_gone() {
+                self.end_process(false)?;
+                self.state.lost += u32::from(self.state.kept);
+                self.notes.push("Claude Code did not find its session, and began another one".to_owned());
+                self.forget();
+                self.save()?;
+                continue;
+            }
             match woken {
                 Woken::Delivered(end) if end.ok => {
-                    self.state.begun = true;
+                    self.state.kept = true;
                     break (None, Some(end));
                 }
                 Woken::Delivered(end) if is_money(&end) => return Ok(Err(no_money())),
@@ -521,8 +549,6 @@ impl Session<'_> {
                 }
                 Woken::Stop => {
                     current.cuts += 1;
-                    let anything = self.hears().anything;
-                    self.state.begun |= anything;
                     self.state.current = Some(current);
                     self.going.event(SystemClock.now(), Body::Cut { planned: false })?;
                     return Ok(Err(Pause("somebody said stop".to_owned())));
@@ -530,8 +556,6 @@ impl Session<'_> {
                 Woken::Cut => {
                     current.cuts += 1;
                     self.state.cuts += 1;
-                    let anything = self.hears().anything;
-                    self.state.begun |= anything;
                     self.state.current = Some(current.clone());
                     self.going.event(SystemClock.now(), Body::Cut { planned: true })?;
                     self.end_process(true)?;
@@ -540,16 +564,9 @@ impl Session<'_> {
                 }
                 Woken::Gone => {
                     deaths += 1;
-                    let heard = self.hears().anything;
-                    let how = self.end_process(false).map(|()| "Claude Code ended by itself".to_owned())?;
-                    if heard {
-                        self.state.begun = true;
-                        current.cuts += 1;
-                    } else if self.state.begun {
-                        // It said nothing at all: the session that it was asked for is not there.
-                        self.state.begun = false;
-                        self.state.lost += 1;
-                    }
+                    current.cuts += u32::from(anything);
+                    self.end_process(false)?;
+                    let how = format!("Claude Code ended by itself: {}", self.last_words());
                     if deaths >= MOST_FAILURES {
                         break (Some(Outcome::Failed { why: how }), None);
                     }
@@ -644,9 +661,46 @@ impl Session<'_> {
         Ok((judge(&verdicts, false, self.here.stop), took))
     }
 
+    /// The next process begins another session.
+    fn forget(&mut self) {
+        (self.state.begun, self.state.kept) = (false, false);
+    }
+
+    /// The end of a file that the last process wrote.
+    fn tail(&self, what: &str) -> String {
+        crate::program::tail_of(&self.going.folder.join(format!("claude-{:02}.{what}", self.state.processes)), 4_000)
+    }
+
+    /// The last line that the last process wrote for whoever watches.
+    fn last_words(&self) -> String {
+        let said = self.tail("stderr.txt");
+        let last = said.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("it did not say why").trim();
+        scrub(last).chars().take(300).collect()
+    }
+
+    /// Whether Claude Code was asked for a session and says that it is not there.
+    fn says_that_it_is_gone(&self) -> bool {
+        ["stderr.txt", "stream.jsonl"].iter().any(|file| self.tail(file).contains(GONE))
+    }
+
+    /// Whoever goes on after we were ended without a chance to say anything has to know that there is a session, and what
+    /// it has heard.
+    fn note_what_was_heard(&mut self) -> Result<()> {
+        let news = !self.state.begun || self.state.current.as_ref().is_some_and(|current| !current.asked);
+        if !news || !self.state.introduced || !self.hears().anything {
+            return Ok(());
+        }
+        self.state.begun = true;
+        if let Some(current) = &mut self.state.current {
+            current.asked = true;
+        }
+        self.save()
+    }
+
     /// Waits for the end of what was asked, or for something that comes before.
     fn wait(&mut self, until: Instant, cuts: bool) -> Result<Woken> {
         loop {
+            self.note_what_was_heard()?;
             if self.here.stop.asked() {
                 return Ok(Woken::Stop);
             }
@@ -664,7 +718,7 @@ impl Session<'_> {
                 std::thread::sleep(LOOK);
                 continue;
             }
-            if cuts && self.cuts_ms.get(self.state.cuts).is_some_and(|cut| self.ran_ms() >= *cut) {
+            if cuts && self.cut_is_due() {
                 return Ok(Woken::Cut);
             }
             if Instant::now() >= until {
@@ -674,6 +728,15 @@ impl Session<'_> {
                 self.save()?;
             }
             std::thread::sleep(LOOK);
+        }
+    }
+
+    fn cut_is_due(&self) -> bool {
+        let Some(cut) = self.cuts_ms.get(self.state.cuts) else { return false };
+        match self.here.cut_when {
+            // It is taken away, so that each file is one cut.
+            Some(file) => std::fs::remove_file(file).is_ok(),
+            None => self.ran_ms() >= *cut,
         }
     }
 
@@ -781,7 +844,6 @@ impl Session<'_> {
     /// Ends the process that there is. Cut: in the middle of whatever it does. If not, it leaves when it has nothing more
     /// to read, and is told to if it does not.
     fn end_process(&mut self, cut: bool) -> Result<()> {
-        self.count();
         let Some(mut process) = self.process.take() else { return Ok(()) };
         drop(process.say.take());
         let until = Instant::now() + LEAVE;
@@ -791,6 +853,8 @@ impl Session<'_> {
         process.leave.notify_one();
         let finished = self.runtime.block_on(&mut process.ends);
         let left = process.survivors.end();
+        // Whoever is stopped can still say what it had spent.
+        self.count_from(&process.base);
         // Anybody could write there, and only what a hook sees is taken.
         let hooks = jsonl::read_all::<Event>(&process.hooks).map(|(all, _)| all).unwrap_or_default();
         process.recorder.record_all(hooks.into_iter().filter(|event| event.source == Source::Hook))?;
@@ -912,6 +976,9 @@ impl Session<'_> {
         }
         if broken > 0 {
             found.problems.push(format!("{broken} events cannot be read"));
+        }
+        if self.is_one() && self.state.lost > 0 {
+            found.problems.push(format!("the conversation was lost {} times, so it is not one", self.state.lost));
         }
         files::remove(&self.state.place)?;
         Ok((self.going, found))
