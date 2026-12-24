@@ -261,19 +261,21 @@ impl Session<'_> {
     /// One piece after another until the time is over. Says how the session ended, if it did not end well.
     fn go_on(&mut self) -> Result<Result<Option<Outcome>, Pause>> {
         self.prepare()?;
-        self.start_clock();
+        // The time runs from the first piece on.
         if !self.state.introduced && self.is_one() {
             match self.introduce()? {
                 Ok(None) => {}
                 other => return Ok(other),
             }
         }
+        self.start_clock();
         loop {
             if self.here.stop.asked() {
                 return Ok(Err(Pause("somebody said stop".to_owned())));
             }
             if self.state.current.is_none() {
-                if self.ran_ms() >= self.for_ms {
+                // Without a piece there is nothing to say, however slow everything is.
+                if self.state.pieces > 0 && self.ran_ms() >= self.for_ms {
                     return Ok(Ok(None));
                 }
                 if self.left().is_some_and(|left| left <= 0.0) {
@@ -418,7 +420,6 @@ impl Session<'_> {
             spent_ms: 0.0,
             cuts: 0,
             announced: false,
-            asked: false,
             used: self.state.used(),
             compactions: 0,
             requests: 0,
@@ -450,8 +451,7 @@ impl Session<'_> {
             match self.wait(Instant::now() + ASIDE, false)? {
                 Woken::Delivered(end) if end.ok => {
                     self.count();
-                    // From here on another process has to find this session, or nobody knows the facts.
-                    (self.state.begun, self.state.kept) = (true, true);
+                    self.state.kept = true;
                     self.state.introduced = true;
                     self.save()?;
                     return Ok(Ok(None));
@@ -488,22 +488,30 @@ impl Session<'_> {
         let (outcome, end) = loop {
             let since = Instant::now();
             let began = self.start_process()?;
-            // Whoever has lost its session has never heard of this.
-            let heard_of_it = current.asked && !began.is_new;
             self.hears().again();
-            if !std::mem::replace(&mut current.announced, true) {
+            let goes_on = std::mem::replace(&mut current.announced, true);
+            if !goes_on {
                 let at = SystemClock.now();
                 self.going.event(at, Body::PieceStarted { number: current.number, task: current.task.clone() })?;
                 if current.number == 1 {
                     self.going.event(at, Body::PromptSent)?;
                 }
             }
-            self.say(if heard_of_it { &go_on } else { &whole });
-            current.asked = heard_of_it;
+            // Before it is said: whoever goes on without us has to know it.
             self.state.current = Some(current.clone());
             self.save()?;
+            self.say(if goes_on { &go_on } else { &whole });
             let left = limit.saturating_sub(Duration::from_secs_f64(current.spent_ms / 1e3));
-            let woken = self.wait(since + left, true)?;
+            let mut woken = self.wait(since + left, true)?;
+            if matches!(woken, Woken::Cut) {
+                self.state.cuts += 1;
+                self.going.event(SystemClock.now(), Body::Cut { planned: true })?;
+                self.end_process(true)?;
+                // It can have ended the piece before we stopped it, and we hear of it now. One that is stopped in the
+                // middle says that it went wrong, or nothing.
+                let end = self.hears().last_end().filter(|end| end.ok).cloned();
+                woken = end.map_or(woken, Woken::Delivered);
+            }
             self.count();
             {
                 let heard = self.hears();
@@ -518,16 +526,10 @@ impl Session<'_> {
                 current.spent_ms += since.elapsed().as_secs_f64() * 1e3;
             }
             let anything = self.hears().anything;
-            self.state.begun |= anything;
-            current.asked |= anything;
             self.state.current = Some(current.clone());
-            let ended = match &woken {
-                Woken::Gone => !anything,
-                Woken::Delivered(end) => !end.ok,
-                _ => false,
-            };
+            let ended = matches!(&woken, Woken::Gone) || matches!(&woken, Woken::Delivered(end) if !end.ok);
             // Only if Claude Code says so. Whoever ends for another reason finds the session the next time.
-            if ended && !began.is_new && self.says_that_it_is_gone() {
+            if ended && began.is_started && !began.is_new && self.says_that_it_is_gone() {
                 self.end_process(false)?;
                 self.state.lost += u32::from(self.state.kept);
                 self.notes.push("Claude Code did not find its session, and began another one".to_owned());
@@ -555,10 +557,7 @@ impl Session<'_> {
                 }
                 Woken::Cut => {
                     current.cuts += 1;
-                    self.state.cuts += 1;
                     self.state.current = Some(current.clone());
-                    self.going.event(SystemClock.now(), Body::Cut { planned: true })?;
-                    self.end_process(true)?;
                     self.remember()?;
                     self.save()?;
                 }
@@ -683,24 +682,9 @@ impl Session<'_> {
         ["stderr.txt", "stream.jsonl"].iter().any(|file| self.tail(file).contains(GONE))
     }
 
-    /// Whoever goes on after we were ended without a chance to say anything has to know that there is a session, and what
-    /// it has heard.
-    fn note_what_was_heard(&mut self) -> Result<()> {
-        let news = !self.state.begun || self.state.current.as_ref().is_some_and(|current| !current.asked);
-        if !news || !self.state.introduced || !self.hears().anything {
-            return Ok(());
-        }
-        self.state.begun = true;
-        if let Some(current) = &mut self.state.current {
-            current.asked = true;
-        }
-        self.save()
-    }
-
     /// Waits for the end of what was asked, or for something that comes before.
     fn wait(&mut self, until: Instant, cuts: bool) -> Result<Woken> {
         loop {
-            self.note_what_was_heard()?;
             if self.here.stop.asked() {
                 return Ok(Woken::Stop);
             }
@@ -785,13 +769,16 @@ impl Session<'_> {
     /// Starts Claude Code if it does not run: with the session that there is, or with a new one.
     fn start_process(&mut self) -> Result<Began> {
         if self.process.as_ref().is_some_and(|process| !process.ends.is_finished()) {
-            return Ok(Began { is_new: false });
+            return Ok(Began { is_new: false, is_started: false });
         }
         self.end_process(false)?;
         let is_new = !self.state.begun;
         self.set_up()?;
         self.state.processes += 1;
         let number = self.state.processes;
+        // Before it is there. What it does before we hear of it, or are ended, is in that session.
+        self.state.begun = true;
+        self.save()?;
         let mut words = self.words(is_new)?;
         words.extend(["--input-format", "stream-json"].map(OsString::from));
         let (say, input) = Input::fed();
@@ -805,7 +792,7 @@ impl Session<'_> {
         let ends = self.runtime.spawn(launch(what, recorder.clone(), async move { told.notified().await }));
         let base = self.state.said.clone();
         self.process = Some(Process { say: Some(say), leave, ends, survivors, recorder, hooks, base });
-        Ok(Began { is_new })
+        Ok(Began { is_new, is_started: true })
     }
 
     fn words(&self, first: bool) -> Result<Vec<OsString>> {
@@ -870,7 +857,7 @@ impl Session<'_> {
     /// Asks for the facts in a copy of the session, so that the session itself never hears the question. The time does not
     /// run meanwhile.
     fn remember(&mut self) -> Result<()> {
-        let Some(key) = self.state.key.clone().filter(|_| self.is_one() && self.state.introduced && self.state.begun)
+        let Some(key) = self.state.key.clone().filter(|_| self.is_one() && self.state.introduced && self.state.kept)
         else {
             return Ok(());
         };
@@ -989,6 +976,8 @@ impl Session<'_> {
 struct Began {
     /// Whether its session is a new one.
     is_new: bool,
+    /// Whether it has begun now, and was not there already.
+    is_started: bool,
 }
 
 fn is_money(end: &End) -> bool {
