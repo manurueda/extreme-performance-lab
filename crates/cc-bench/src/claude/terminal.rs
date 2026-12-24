@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 
 /// How long Claude Code may take to leave, for each of the ways of asking.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long we go on reading what was drawn once the work is delivered.
+const LAST_WORDS: Duration = Duration::from_millis(500);
 /// How much of the screen we keep to look for a question.
 const LOOKED_AT: usize = 16 << 10;
 /// The most that we keep of what is drawn.
@@ -99,6 +101,17 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
         }
         let has_ended = deliveries(delivered).last().is_some_and(|last| last.background == 0);
         if has_ended || stop.asked() {
+            // What it had drawn by then is of the run too. A spinner never ends, so this does.
+            let until = Instant::now() + LAST_WORDS;
+            while Instant::now() < until && kept < MOST_SCREEN {
+                match session.read_within(&mut piece, Duration::from_millis(50))? {
+                    Some(count) if count > 0 => {
+                        drawn.write_all(&piece[..count])?;
+                        kept += count as u64;
+                    }
+                    _ => break,
+                }
+            }
             leave(&mut session, has_ended)?;
             return Ok(if has_ended { 0 } else { 130 });
         }
