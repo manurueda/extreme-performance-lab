@@ -161,11 +161,17 @@ fn of_log(log: &LogRecord, anchor: Anchor, out: &mut Vec<Event>) {
     let event = attributes.text("event.name").unwrap_or_default();
     let duration_ms = attributes.number("duration_ms");
     match event.strip_prefix("claude_code.").unwrap_or(&event) {
-        // One that was given up has the same event, and is no answer.
+        // A try that got nowhere has the same event, and is no answer. If it was cut there may be another one, and when
+        // there is not, `api_error` says so. If somebody cancelled it, nobody tries again.
         "api_request" if attributes.text("request_status").is_some() => {
             let error = attributes.text("request_status");
+            let last = error.as_deref() == Some("cancelled");
             let model = attributes.text("model");
-            say(at, Body::RequestFailed(RequestFailed { model, error, last: true, ..Default::default() }));
+            let body = Body::RequestFailed(RequestFailed { model, error, last, ..Default::default() });
+            // The provider gives each try a name of its own, and the request keeps the one of its last try. With this one
+            // it would look like another request.
+            let names = Names { request: names.request.clone().filter(|_| last), ..names };
+            out.push(names.event(at, Source::Otel, body));
         }
         "api_request" => say(
             at,
@@ -384,6 +390,26 @@ mod tests {
             })
             .sum();
         assert_eq!(output, 309.0);
+    }
+
+    #[test]
+    fn a_try_that_was_cut_is_not_a_request() {
+        let log = |status: &str| {
+            let text = |key: &str, value: &str| format!(r#"{{"key":"{key}","value":{{"stringValue":"{value}"}}}}"#);
+            let attributes =
+                [text("event.name", "api_request"), text("request_status", status), text("request_id", "r")];
+            let body = format!(
+                r#"{{"resourceLogs":[{{"scopeLogs":[{{"logRecords":[{{"timeUnixNano":"5","attributes":[{}]}}]}}]}}]}}"#,
+                attributes.join(",")
+            );
+            let mut all = read(Signal::Logs, &body);
+            assert_eq!(all.len(), 1);
+            let event = all.remove(0);
+            let Body::RequestFailed(failed) = event.body else { panic!() };
+            (event.request_id.is_some(), failed.last)
+        };
+        assert_eq!(log("failed"), (false, false));
+        assert_eq!(log("cancelled"), (true, true));
     }
 
     #[test]

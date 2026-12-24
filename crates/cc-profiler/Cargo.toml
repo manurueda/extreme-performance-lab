@@ -31,5 +31,6 @@ tokio = { workspace = true }
 
 [dev-dependencies]
 cc-sim = { workspace = true }
+lab-trace = { workspace = true }
 proptest = { workspace = true }
 tempfile = { workspace = true }
