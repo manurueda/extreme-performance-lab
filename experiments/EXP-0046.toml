@@ -3,9 +3,9 @@
 # out, and the experiment says so. For one of them alone, `--only ghostty`. This Tern is the one of Kai Wen Cui: for the
 # other one, change its name to `tern-stencil`.
 # With 50 and 100 windows it only runs if you ask: `--with "50 windows" --with "100 windows"`, or `--with "rio + 100
-# windows"`. All of that is 120 runs more. Each window here is a process of its own, and one took from 43 to 82 MiB on the
-# Mac of GitHub (results/2026-12-github-mac): with 100 that is from 4 to 8 GiB, and more with a larger screen. When the
-# machine gets short of memory the run stops there and says so.
+# windows"`. All of that is 120 runs more. In Rio, Tern and Ghostty each window here is a process of its own, and one took
+# from 43 to 71 MiB on the Mac of GitHub (results/2026-12-github-mac): with 100 that is from 4 to 7 GiB, and more with a
+# larger screen. When the machine gets short of memory the run stops there and says so.
 # Synthetic: the output, which is invented and always the same. They are windows, and not agents.
 id = "EXP-0046"
 title = "More and more windows at once, in each terminal"
@@ -15,7 +15,7 @@ impact = "low"
 owner = "manurueda"
 risks = [
   "The windows write as fast as they can, and an agent writes far less",
-  "Each window here is a process of its own, and somebody who opens many in one terminal has one process for all",
+  "In Rio, Tern and Ghostty each window here is a process of its own, and somebody who opens many has one process for all",
   "The windows lie on top of each other, and a terminal may draw less of what is covered",
 ]
 rollback = "Nothing to undo: it only measures, and all its windows are closed."

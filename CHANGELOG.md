@@ -14,6 +14,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-net probe route` says the way to a server, hop by hop, with the `traceroute` of the system.
 - `isp` in `lab.toml` says who gives each connection, and two of them can be compared ([EXP-0049](experiments/EXP-0049.toml)).
 - `cc-resources probe beside` measures what builds and agents take from each other, and tells rustc from the linker ([EXP-P19](pieces/experiments/EXP-P19.toml)).
+- An arm can say its plugins, one process for a whole conversation or a new one for each message, and to print only a log (`mode = "text"` or `"json"`): [EXP-0050](experiments/EXP-0050.toml), [EXP-0051](experiments/EXP-0051.toml), [EXP-0021](experiments/EXP-0021.toml).
+- `cc-bench run --with ARM` also runs what is too much for most machines, and an arm can say what it `needs`, so that it is left out where that is not installed. `cc-term probe terminals --installed` says whether a terminal is there, and opens nothing.
 - `cc-net tunnel` takes a program out through the interface that somebody says, without opening what it says. With it, the first token of Claude Code can be compared between ways out ([EXP-0042](experiments/EXP-0042.toml)).
 - A command that starts Claude Code, as in B01 to B04, says its tokens, `cache_share`, and with only one request also `ttft_ms_p50` and `tps_active`, and not only its cost.
 - `cc-host` says the temperature of the hottest core of a Mac and what the whole machine draws, without root. Nobody has seen it on a real one yet.
