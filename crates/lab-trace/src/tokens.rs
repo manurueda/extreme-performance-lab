@@ -24,6 +24,8 @@ pub struct Totals {
     pub cost_usd: Observed<f64>,
     /// The four kinds of tokens together, for the record of the run. Unknown if one of them is.
     pub usage: Observed<Usage>,
+    /// Of the tokens that the model wrote, those of its reasoning.
+    pub thinking: Observed<f64>,
     /// What each one that counts says, so that whoever doubts can compare: `session`, `requests`, `counters`.
     pub said: BTreeMap<String, Usage>,
 }
@@ -105,7 +107,9 @@ pub(crate) fn totals(all: &Gathered, timeline: &Timeline) -> Totals {
     } else {
         Observed::unknown("no source says what it cost")
     };
+    let thinking = sessions(all, |s| s.thinking).map(|found| found.into_iter().sum::<u64>() as f64);
     Totals {
+        thinking: Observed::from_option(thinking, "no source counts the reasoning apart from the rest"),
         input: part(|u| u.input),
         output: usage.clone().map(|u| u.output as f64),
         cache_read: part(|u| u.cache_read),
@@ -181,6 +185,44 @@ pub(crate) fn peak(flow: &Flow, seconds: u64) -> Observed<f64> {
         most = most.max(sum);
     }
     Observed::estimated(most / seconds as f64, "the tokens of each request, shared among its pieces by their size")
+}
+
+/// The most that there was in any window of one minute. The points do not need any order.
+fn busiest_minute(mut points: Vec<(u64, f64)>) -> f64 {
+    points.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let (mut sum, mut most, mut first) = (0.0_f64, 0.0_f64, 0);
+    for &(at, size) in &points {
+        sum += size;
+        while at - points[first].0 >= 60_000_000_000 {
+            sum -= points[first].1;
+            first += 1;
+        }
+        most = most.max(sum);
+    }
+    most
+}
+
+/// Requests, tokens that they brought and tokens that came back, in their busiest minute: what the limits of a service
+/// are about. What comes from the cache is not among the tokens that they brought. `told` is how well the sources tell
+/// of requests.
+pub(crate) fn minutes(timeline: &Timeline, told: &Observed<f64>) -> [Observed<f64>; 3] {
+    let all = || timeline.requests.iter().map(|request| (request, &timeline.pieces[request.piece]));
+    // Each try is a request for whoever counts them.
+    let requests = busiest_minute(all().map(|(r, p)| (p.begin_ns, f64::from(r.retries) + 1.0)).collect());
+    let silent = all().filter(|(r, _)| !r.failed && r.usage.is_none()).count();
+    let uncounted = all().filter(|(r, _)| !r.failed && !(r.usage.is_some() && r.output_counted)).count();
+    let brought = all().filter_map(|(r, p)| Some((p.begin_ns, r.usage?)));
+    let input = busiest_minute(brought.map(|(at, usage)| (at, (usage.input + usage.cache_write) as f64)).collect());
+    let wrote = all().filter(|(r, _)| r.output_counted).filter_map(|(r, p)| Some((p.end_ns, r.usage?)));
+    let output = busiest_minute(wrote.map(|(at, usage)| (at, usage.output as f64)).collect());
+    let unless = |missing: usize, value: f64| {
+        if missing > 0 && told.value().is_some() {
+            Observed::unknown(format!("{missing} requests do not say how many tokens they had"))
+        } else {
+            told.clone().map(|_| value)
+        }
+    };
+    [told.clone().map(|_| requests), unless(silent, input), unless(uncounted, output)]
 }
 
 /// The gaps between two pieces of the same answer, in milliseconds.

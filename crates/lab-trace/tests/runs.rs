@@ -640,3 +640,50 @@ fn a_dashboard_gets_a_lane_for_each_agent_and_no_more_than_it_asks_for() {
     let text = serde_json::to_string(&view).unwrap();
     assert_eq!(serde_json::from_str::<lab_trace::View>(&text).unwrap(), view);
 }
+
+#[test]
+fn the_busiest_minute_is_what_a_limit_would_see() {
+    let mut events = vec![prompt()];
+    // One request each 10 s for two minutes, and five more at the beginning of the second minute.
+    let all = (0..12).map(|n| n * 10_000).chain((0..5).map(|n| 60_000 + n * 100));
+    for (n, at) in all.enumerate() {
+        events.push(llm(&format!("req_{n}"), (at, at + 1000), 200, [100, 30, 9000, 50]));
+    }
+    let limit = |at, used| {
+        let limit = Body::RateLimit { limit: Some("five_hour".into()), status: None, used, resets_at: None };
+        saw(at, Source::Cli, limit)
+    };
+    events.extend([limit(100, Some(0.4)), limit(200, None), limit(300, Some(0.55)), limit(400, Some(0.1))]);
+    events.push(accepted(130_000));
+    let trace = Trace::of(&events);
+    // Six of those that come each 10 s, and the five. What the cache had does not count as brought.
+    measured(&trace, "rpm_peak", 11.0);
+    measured(&trace, "itpm_peak", 11.0 * 150.0);
+    measured(&trace, "otpm_peak", 11.0 * 30.0);
+    measured(&trace, "limit_used_ratio", 0.55);
+    unknown(&Trace::of(&[prompt(), accepted(10)]), "limit_used_ratio");
+}
+
+#[test]
+fn how_long_tools_take_does_not_count_agents() {
+    let mut events = vec![prompt(), tool("toolu_a", "Agent", (0, 90_000))];
+    events.extend((0..20).map(|n| tool(&format!("toolu_{n}"), "Read", (n * 1000, n * 1000 + 10 * (n + 1)))));
+    events.push(accepted(100_000));
+    let trace = Trace::of(&events);
+    measured(&trace, "tool_ms_p50", 105.0);
+    let p95 = *trace.metrics["tool_ms_p95"].measured().unwrap();
+    assert!((190.0..=200.0).contains(&p95), "{p95}");
+    // With twenty there is nothing beyond it.
+    unknown(&trace, "tool_ms_p99");
+}
+
+#[test]
+fn reasoning_is_counted_apart_only_if_somebody_does() {
+    let end = |thinking| {
+        let body =
+            SessionFinished { usage: Some(usage([1, 100, 0, 0])), thinking_tokens: thinking, ..Default::default() };
+        Trace::of(&[prompt(), saw(100, Source::Cli, Body::SessionFinished(body)).session("s"), accepted(200)])
+    };
+    measured(&end(Some(40)), "thinking_tokens", 40.0);
+    unknown(&end(None), "thinking_tokens");
+}

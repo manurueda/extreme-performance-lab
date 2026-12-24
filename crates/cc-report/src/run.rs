@@ -98,7 +98,7 @@ impl Phases {
     }
 
     /// From the record, if it has them and they are of the whole run.
-    fn of_record(run: &RunRecord) -> Option<Self> {
+    pub fn of_record(run: &RunRecord) -> Option<Self> {
         let phases = run.metrics.iter().filter(|(name, _)| name.starts_with("phase_") && name.ends_with("_ms"));
         let mut parts = Vec::new();
         let mut estimated = BTreeSet::new();

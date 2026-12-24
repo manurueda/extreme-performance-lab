@@ -153,6 +153,12 @@ fn total(models: &Value) -> Option<Usage> {
     Some(models.values().map(one).sum())
 }
 
+/// Of what a session wrote, how much was reasoning. Nothing if some model does not say it.
+fn thinking(models: &Value) -> Option<u64> {
+    let models = models.as_object().filter(|models| !models.is_empty())?;
+    models.values().map(|model| model["thinkingTokens"].as_u64()).sum()
+}
+
 impl Parser {
     /// Nothing read yet. With a key, what is private gets a fingerprint, and if not only its size.
     pub fn new(time: Time, sealer: Option<Sealer>) -> Self {
@@ -451,6 +457,7 @@ impl Parser {
             turns: line["num_turns"].as_u64(),
             // `usage` is only of this turn and of the main agent.
             usage: total(&line["modelUsage"]),
+            thinking_tokens: thinking(&line["modelUsage"]),
             cost_usd: line["total_cost_usd"].as_f64(),
             denials: count(&line["permission_denials"]),
         });

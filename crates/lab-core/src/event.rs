@@ -402,6 +402,9 @@ pub struct SessionFinished {
     pub turns: Option<u64>,
     /// All the tokens.
     pub usage: Option<Usage>,
+    /// How many of those that it wrote were reasoning, if the source counts them apart. They are in `usage` too.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thinking_tokens: Option<u64>,
     /// What it cost, as Claude Code estimates it.
     pub cost_usd: Option<f64>,
     /// How many times a tool was not allowed.

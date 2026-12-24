@@ -40,6 +40,8 @@ pub struct ExperimentReport {
     pub arms: Vec<ArmReport>,
     /// Each of the others against the baseline.
     pub against: Vec<Against>,
+    /// Each arm by how many ran at once, if there was more than one number of them.
+    pub at_once: Vec<AtOnce>,
     /// Every run, also those that failed and those that are in no number.
     pub results: Vec<RunRow>,
     /// What else has to be known.
@@ -69,6 +71,63 @@ pub struct ArmReport {
     pub outcomes: BTreeMap<String, usize>,
     /// The median of other metrics in accepted runs, and in how many of them it is known.
     pub medians: BTreeMap<String, (f64, usize)>,
+}
+
+/// What an arm did with so many runs at once. It says when the machine or the service has no more to give.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AtOnce {
+    /// The arm.
+    pub arm: String,
+    /// How many ran at once.
+    pub copies: u32,
+    /// Runs that count.
+    pub runs: usize,
+    /// Those that were accepted.
+    pub accepted: usize,
+    /// Accepted runs for each hour that they took.
+    pub goodput_per_h: Observed<f64>,
+    /// The median of the metric that decides, in accepted runs.
+    pub median: Option<f64>,
+    /// The median of others, over all the runs that count and say it, failures too.
+    pub others: BTreeMap<String, f64>,
+}
+
+/// What tells who has no more to give: the service or the machine.
+const FULL: [&str; 5] = ["throttled", "backoff_ms", "cpu_ratio", "memory_used_bytes", "swap_used_bytes"];
+
+/// Each arm by how many ran at once. Nothing if it was always the same number.
+fn at_once(names: &[(String, Option<Role>)], runs: &[RunRecord], metric: &str) -> Vec<AtOnce> {
+    let levels: BTreeSet<u32> = runs.iter().filter(|run| run.valid()).map(|run| run.copies).collect();
+    if levels.len() < 2 {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for (arm, _) in names {
+        for copies in &levels {
+            let here: Vec<&RunRecord> =
+                runs.iter().filter(|run| run.valid() && run.arm == *arm && run.copies == *copies).collect();
+            if here.is_empty() {
+                continue;
+            }
+            let values = |metric: &str, all: bool| {
+                let of = here.iter().filter(|run| all || run.outcome.accepted());
+                lab_stats::median(
+                    &of.filter_map(|run| compare::value(run, metric).value().copied()).collect::<Vec<_>>(),
+                )
+            };
+            let others = FULL.iter().filter_map(|name| Some(((*name).to_owned(), values(name, true)?)));
+            found.push(AtOnce {
+                arm: arm.clone(),
+                copies: *copies,
+                runs: here.len(),
+                accepted: here.iter().filter(|run| run.outcome.accepted()).count(),
+                goodput_per_h: goodput(&here),
+                median: values(metric, false),
+                others: others.collect(),
+            });
+        }
+    }
+    found
 }
 
 /// One arm against the baseline.
@@ -326,6 +385,7 @@ pub fn report(
         warning: say::warning(dataset),
         title: definition.map(|one| one.title.clone()),
         hypothesis: definition.map(|one| one.hypothesis.clone()),
+        at_once: at_once(&names, &runs, &metric),
         metric,
         more_is_better,
         arms,
@@ -635,6 +695,7 @@ impl ExperimentReport {
                 doc.table(&name, comparison_table(&verdict.comparison));
             }
         }
+        doc.table(&self.heading("By how many ran at once"), self.at_once_table());
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
         doc.table(&self.heading("Every run"), self.results_table());
         doc
@@ -657,7 +718,7 @@ impl ExperimentReport {
 
     fn arms_table(&self) -> Table {
         let mut table =
-            Table::new(&["arm", "role", ">accepted", "success", ">repetitions", "median", ">p95", ">left out"]);
+            Table::new(&["arm", "role", ">accepted", "success", ">repetitions", "median", ">p95", ">p99", ">left out"]);
         for arm in &self.arms {
             let side = &arm.side;
             table.row(vec![
@@ -667,7 +728,8 @@ impl ExperimentReport {
                 say::interval(side.success.as_ref(), say::percent),
                 arm.repetitions.to_string(),
                 self.median(side),
-                side.summary.as_ref().map_or_else(|| say::UNKNOWN.to_owned(), |one| self.p95(&one.p95, one.n)),
+                side.summary.as_ref().map_or_else(|| say::UNKNOWN.to_owned(), |one| self.far(&one.p95, one.n, 20)),
+                side.summary.as_ref().map_or_else(|| say::UNKNOWN.to_owned(), |one| self.far(&one.p99, one.n, 100)),
                 (side.invalid + side.stopped).to_string(),
             ]);
         }
@@ -685,9 +747,10 @@ impl ExperimentReport {
         }
     }
 
-    fn p95(&self, p95: &Observed<f64>, n: usize) -> String {
-        match p95 {
-            Observed::Unknown(_) => format!("{n} of 20 runs"),
+    /// A percentile, or how many runs there are of those that it needs.
+    fn far(&self, percentile: &Observed<f64>, n: usize, needs: usize) -> String {
+        match percentile {
+            Observed::Unknown(_) => format!("{n} of {needs} runs"),
             known => say::observed(&self.metric, known),
         }
     }
@@ -723,6 +786,26 @@ impl ExperimentReport {
                 say::observed("goodput_per_h", &arm.goodput_per_h),
                 outcomes.join(", "),
             ]);
+        }
+        table
+    }
+
+    fn at_once_table(&self) -> Table {
+        let mut table = Table::new(&["arm", ">at once", ">accepted", ">accepted/hour", ">median"]);
+        table.columns.extend(FULL.map(|name| (name.to_owned(), true)));
+        for one in &self.at_once {
+            let number = |metric: &str, value: Option<f64>| {
+                value.map_or_else(|| say::UNKNOWN.to_owned(), |value| say::number(metric, value))
+            };
+            let mut cells = vec![
+                one.arm.clone(),
+                one.copies.to_string(),
+                format!("{} of {}", one.accepted, one.runs),
+                say::observed("goodput_per_h", &one.goodput_per_h),
+                number(&self.metric, one.median),
+            ];
+            cells.extend(FULL.map(|name| number(name, one.others.get(name).copied())));
+            table.row(cells);
         }
         table
     }
