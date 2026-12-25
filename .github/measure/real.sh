@@ -36,9 +36,18 @@ END
     IFS=, read -ra names <<< "${ONLY-}"
     for name in ${names[@]+"${names[@]}"}; do experiments+=(--only "$name"); done
     # When the time is over this is a Ctrl-C, so that the last run is written down too. GitHub would only kill it.
+    code=0
     timeout --signal=INT --kill-after=3m "$seconds" \
       cc-bench run "${experiments[@]}" "$@" --spend --limit-usd "$left" --without-permissions 2>&1 \
-      | tee -a "$out/said.log"
+      | tee -a "$out/said.log" || code=$?
+    # That there is no more money or time is how this ends, and nobody's mistake. 124 is the time.
+    if [ "$code" -ne 0 ]; then
+      why="$(grep 'it ended early: ' "$out/said.log" | tail -n 1)" || true
+      case "$code$why" in
+        124* | *"USD are spent"* | *"limit of what may be spent"*) echo "::warning::${why:-the time is over}" ;;
+        *) exit "$code" ;;
+      esac
+    fi
     ;;
   keep)
     records=(data/runs/*/run.json)
