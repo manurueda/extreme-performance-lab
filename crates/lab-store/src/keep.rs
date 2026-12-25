@@ -2,7 +2,8 @@
 //!
 //! `lab.toml` says how long things are kept, and nothing goes by itself: [`Store::overdue`] says what would go, a person
 //! or a program looks at it, and [`Store::delete`] does it. What is put away encrypted is kept as long as the record of
-//! its run, so encrypting is how to keep raw results for longer.
+//! its run, so encrypting is how to keep raw results for longer. What is in `data/` apart from the runs is in
+//! [`crate::rest`].
 //!
 //! ```
 //! # use lab_core::{lab::Lab, run::example};
@@ -169,7 +170,12 @@ impl Store {
 }
 
 /// Every file with its size and when anything about it changed. Of a link, only that it is there.
-fn walk(folder: &Folder, at: &Path, all: &mut Vec<(PathBuf, u64, i64)>, deeper: usize) -> std::io::Result<()> {
+pub(crate) fn walk(
+    folder: &Folder,
+    at: &Path,
+    all: &mut Vec<(PathBuf, u64, i64)>,
+    deeper: usize,
+) -> std::io::Result<()> {
     for (name, kind) in folder.entries()? {
         let path = at.join(&name);
         match kind {

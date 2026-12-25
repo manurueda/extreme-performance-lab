@@ -52,7 +52,8 @@ cc-resources run -- cc-resources digest -- cargo check --workspace
 All that the command says goes to a file in `data/logs`, only for its owner. What is printed is how it ended, the errors
 with their places, the tests that failed and why, and where the file is. It understands the messages of Cargo (and asks
 for them), rustc, the tests of Rust, nextest, C compilers, TypeScript, pytest and Go. If a command fails and it does not
-understand why, it prints the last lines as they are: a failure is never hidden. It ends as the command ends.
+understand why, it prints the last lines as they are: a failure is never hidden. It ends as the command ends. The file has
+what the command printed as it came, also a secret, and [goes with `cc-report prune`](../lab-store#what-is-deleted).
 
 The file is not cleaned of secrets. It is what the command said.
 

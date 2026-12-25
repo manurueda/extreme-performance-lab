@@ -6,10 +6,9 @@
 
 use crate::Error;
 use serde::{Serialize, de::DeserializeOwned};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::marker::PhantomData;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 /// Adds lines to a file.
@@ -21,18 +20,13 @@ pub struct Writer {
 }
 
 impl Writer {
-    /// Opens the file, or makes it, readable only by its owner.
+    /// Opens the file, or makes it, readable only by its owner. Nobody takes it away while this is there.
     pub fn open(path: impl Into<PathBuf>) -> Result<Self, Error> {
         let path = path.into();
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| Error::file(parent, source))?;
         }
-        let file = OpenOptions::new()
-            .create(true)
-            .append(true)
-            .mode(0o600)
-            .open(&path)
-            .map_err(|source| Error::file(&path, source))?;
+        let file = crate::kept::append(&path).map_err(|source| Error::file(&path, source))?;
         Ok(Self { path, file, line: Vec::with_capacity(512) })
     }
 

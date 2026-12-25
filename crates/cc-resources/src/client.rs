@@ -285,12 +285,10 @@ pub fn log(lab: &Lab) -> PathBuf {
 
 /// Starts a server that stays when we end, and waits until it listens.
 pub fn start_behind(lab: &Lab, program: &Path, arguments: &[String]) -> Result<()> {
-    use std::os::unix::fs::OpenOptionsExt;
     use std::os::unix::process::CommandExt;
     let path = log(lab);
     std::fs::create_dir_all(lab.data()).with_context(|| format!("{}", lab.data().display()))?;
-    let mut options = std::fs::OpenOptions::new();
-    let file = options.create(true).append(true).mode(0o600).open(&path);
+    let file = lab_core::kept::log(&path);
     let file = file.with_context(|| format!("{}", path.display()))?;
     let mut command = Command::new(program);
     command.arg("--lab").arg(lab.root()).arg("serve").args(arguments);

@@ -10,6 +10,7 @@
 //! - [`run`]: how one run ended.
 //! - [`incident`]: when something was wrong with the service, the network or the machine.
 //! - [`environment`]: where it ran, to know which runs can be compared.
+//! - [`kept`]: all that is in `data/` and `private/`, and until when.
 //! - [`folder`]: files inside of a folder, without following a link out of it.
 //! - [`socket`]: a socket whose other side has gone, which is not the same on a Mac and on Linux.
 //!
@@ -28,6 +29,7 @@ pub mod folder;
 pub mod id;
 pub mod incident;
 pub mod jsonl;
+pub mod kept;
 pub mod lab;
 pub mod measure;
 pub mod observed;

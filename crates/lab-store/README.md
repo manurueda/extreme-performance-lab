@@ -66,6 +66,23 @@ keep = { raw_days = 30, runs_days = 365, conversation = false }
 
 `store.overdue(now)` says what has been there for longer, and `store.delete(&plan)` deletes it if it is still as it was. Of what it says, nothing goes by itself. Raw results go after `raw_days` and the record, with all that is left, after `runs_days`. What was put away encrypted stays as long as the record.
 
+`rest::rest(&lab, What::Delete, yes, now)` does the same for what is in `data/` apart from the runs, and `What::Encrypt(days)` puts it away. [One list](../lab-core/src/kept.rs) has all that our programs write there and until when it stays, and a test fails if a program writes something that is not in it. `cc-report prune` and `cc-report archive` do both things.
+
+| In `data/` | Until when |
+|---|---|
+| `logs`, `services`, `profiles`, `resources.log` | `raw_days` after somebody last wrote to the file, or to anything in the folder of a profile |
+| `telemetry.jsonl`, `hooks.jsonl`, `resources.jsonl` | Each line for `raw_days`. The newer ones stay |
+| One of these that was put away (`….age`) | `runs_days` after that |
+| `cache`, `index` | `cc-cache gc` and `cc-index gc` make room, when somebody runs them. `prune` says how large they are |
+| `git` | Until somebody deletes the folder: the next run gets the repositories again |
+| `reviews` | They stay, because experiments are decided with them |
+
+- What somebody still writes to stays, and `prune` says so: a server of `cc-resources`, a service, `cc-profiler serve`. The writers hold a lock on the file, and the system lets go of it when they end. So the file of a server that never ends has no end either: stop it, and then prune.
+- A log cannot say how old its lines are. So `resources.log` and the logs of services begin again when somebody opens one that is more than a day old, and one old file of each stays, as `….old.log`.
+- What is in `data/` and not in the list is of somebody else. It stays, and `prune` says that it is there.
+
+**In plain text until their end**, also with `encrypt_to`: `cache` (with what commands printed), `index`, `git`, `reviews` and the records of the runs in `data/`, and all of `private/`, that has no end but the one that you give it. `cc-lab doctor` says which of these there are. The others are in plain text until somebody runs `cc-report archive --yes`, and only what Claude Code was told goes by itself.
+
 ## What it cannot do
 
 - Deleting a file does not wipe the disk: copies in snapshots and backups are beyond it.

@@ -15,6 +15,8 @@
 //!   lab.db        the same, to ask questions
 //! private/        inventories, and the key that seals fingerprints (never in Git, only for its owner)
 //! ```
+//!
+//! [`crate::kept::PLACES`] has all that is in the last two, and until when it stays.
 
 use crate::private::Sealer;
 use crate::{Error, RunId};

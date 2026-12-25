@@ -11,9 +11,7 @@ use cc_host::guard::Group;
 use lab_core::lab::Lab;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::OpenOptions;
 use std::net::{SocketAddr, TcpStream};
-use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -466,16 +464,13 @@ fn end(child: &mut Child, group: &Group) {
     let _ = child.wait();
 }
 
-/// The log of a service, only for its owner. When it has more than 16 MiB it begins again, and the old one stays once.
+/// The log of a service, only for its owner. It is held for as long as the service has it open.
 fn open_log(path: &Path) -> Result<std::fs::File> {
     let failed = || format!("{}", path.display());
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).with_context(failed)?;
     }
-    if std::fs::metadata(path).is_ok_and(|log| log.len() > 16 << 20) {
-        std::fs::rename(path, path.with_extension("old.log")).with_context(failed)?;
-    }
-    OpenOptions::new().create(true).append(true).mode(0o600).open(path).with_context(failed)
+    lab_core::kept::log(path).with_context(failed)
 }
 
 #[cfg(test)]
