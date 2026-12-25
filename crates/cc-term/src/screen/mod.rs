@@ -179,6 +179,13 @@ pub(crate) struct State {
     events: u64,
 }
 
+/// Not what is written in it, that can be of somebody.
+impl std::fmt::Debug for Screen {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Screen").field("size", &self.size()).finish_non_exhaustive()
+    }
+}
+
 impl Screen {
     /// An empty screen without anybody outside.
     pub fn new(size: Size) -> Self {

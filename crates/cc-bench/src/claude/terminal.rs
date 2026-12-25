@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 
 /// How long Claude Code may take to leave, for each of the ways of asking.
 const PATIENCE: Duration = Duration::from_secs(5);
+/// How long it may take to draw the name of a command that we type. It takes some milliseconds.
+const DRAWS_A_NAME: Duration = Duration::from_millis(500);
 /// How long we go on reading what was drawn once the work is delivered.
 const LAST_WORDS: Duration = Duration::from_millis(500);
 /// It draws a question in pieces and listens a moment later: it is answered when nothing has been drawn for this long.
@@ -290,10 +292,16 @@ fn drive_in(
 /// Asks it to leave as a person would, then with Ctrl-C twice, and at last without asking.
 fn leave(session: &mut Session, politely: bool) -> Result<()> {
     if politely {
-        // The name first and the key after it, or the list of commands takes the key.
+        // The name first and the key once it is drawn, or the list of commands takes the key.
         session.write_all(b"/exit").ok();
-        if session.wait_within(Duration::from_millis(150))?.is_some() {
-            return Ok(());
+        let (until, mut text, mut piece) = (Instant::now() + DRAWS_A_NAME, String::new(), [0; 4096]);
+        while !text.contains("/exit") && Instant::now() < until {
+            match session.read_within(&mut piece, Duration::from_millis(20)) {
+                Ok(Some(count)) if count > 0 => letters(&mut text, &piece[..count]),
+                Ok(None) => {}
+                // It has left.
+                _ => break,
+            }
         }
         session.write_all(b"\r").ok();
         if session.wait_within(PATIENCE)?.is_some() {

@@ -95,6 +95,15 @@ fn a_program_works_with_the_size_and_the_variables_of_the_window_and_hears_what_
 }
 
 #[test]
+fn without_a_window_ours_says_which_terminal_it_is() {
+    let mut command = Command::new("sh");
+    command.args(["-c", "stty raw -echo; printf '\\033[c'; head -c 9 | od -An -c"]);
+    let mut shown = Shown::start(&mut command, None).unwrap();
+    let said = writes(&mut shown, "c\n");
+    assert_eq!(said.split_whitespace().skip(1).collect::<String>(), "[?62;22c", "{said:?}");
+}
+
+#[test]
 fn a_window_that_does_not_read_holds_the_program() {
     let window = Window::open();
     let mut shown = window.shows("head -c 1000000 /dev/zero | tr '\\0' x; touch done; echo; echo end; sleep 600");

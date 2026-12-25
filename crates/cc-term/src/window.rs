@@ -18,6 +18,7 @@ use crate::probe::mux::{self, Mux};
 use crate::probe::terminals::{self, Installed, Kind, Opened, Ours};
 use crate::processes::{self, Usage};
 use crate::pty::{Session, timespec};
+use crate::screen::Screen;
 use crate::tty::Outer;
 use crate::{Size, probe, signals};
 use cc_host::Who;
@@ -243,18 +244,23 @@ pub struct Shown {
     /// The program.
     pub session: Session,
     window: Option<UnixStream>,
-    /// What came from the window and the program has not read yet.
+    /// What answers if there is no window.
+    screen: Option<Screen>,
+    /// What came from the window, or from our screen, and the program has not read yet.
     typed: Vec<u8>,
 }
 
 impl Shown {
     /// Starts a program with the size and the variables of the window that listens at this socket. Without one, it gets
-    /// a terminal of [the usual size](Size::USUAL) that draws nothing.
+    /// a terminal of [the usual size](Size::USUAL) that nobody sees. That one answers too what a program asks its
+    /// terminal, such as which kind it is: Claude Code waits for that, and takes a quarter of a second more to leave if
+    /// nobody ever said it.
     pub fn start(command: &mut Command, socket: Option<&Path>) -> io::Result<Self> {
         let Some(socket) = socket else {
             command.env("TERM", "xterm-256color").env("COLORTERM", "truecolor");
             let session = Session::start(command, Size::USUAL)?;
-            return Ok(Self { session, window: None, typed: Vec::new() });
+            let screen = Some(Screen::new(Size::USUAL));
+            return Ok(Self { session, window: None, screen, typed: Vec::new() });
         };
         // Whatever the error is, there is no window to work in.
         let Ok(Some((window, hello))) = connect(socket) else { return Err(gone()) };
@@ -264,7 +270,7 @@ impl Shown {
             command.env_remove(name);
         }
         let session = Session::start(command.envs(hello.variables), hello.size)?;
-        Ok(Self { session, window: Some(window), typed: Vec::new() })
+        Ok(Self { session, window: Some(window), screen: None, typed: Vec::new() })
     }
 
     /// What the program writes, once the window has it, as [`Session::read_within`]. What the window answers and what
@@ -278,8 +284,12 @@ impl Shown {
         limit: Duration,
         goes_on: &dyn Fn() -> bool,
     ) -> io::Result<Option<usize>> {
-        if self.window.is_none() {
-            return self.session.read_within(buffer, limit);
+        if let Some(screen) = &mut self.screen {
+            let count = self.session.read_within(buffer, limit)?;
+            screen.feed(&buffer[..count.unwrap_or(0)]);
+            self.typed.extend(screen.take_answers());
+            self.pass_typed()?;
+            return Ok(count);
         }
         let end = Instant::now() + limit;
         loop {

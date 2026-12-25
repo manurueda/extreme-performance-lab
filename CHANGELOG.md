@@ -83,6 +83,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - A log could be turned over while somebody wrote to it, and two programs that did it at once could lose a whole one.
 - `cc-report dashboard serve` did not end with 130 if somebody pressed Ctrl-C just when it said its address, and the daemon of `cc-mcp` could miss a Ctrl-C.
 - If `data` or `private` of a lab was a link to another disk, Git did not ignore the link. `cc-lab init` now writes the rule without a `/` at its end.
+- **Do not compare a task in a terminal, with `mode = "interactive"`, with those from before: they were up to 0.4 s longer, and that was us.** Our terminal never answered when Claude Code asked which one it is, and Claude Code then takes longer to leave. In every terminal we also waited longer than we had to before the key that ends the session.
 - What Claude Code had started just before a cut went on, and could still write in the copy when the work was checked. Now it is ended with the rest.
 - After a `cc-bench` that somebody had killed, its Claude Code went on, on a Mac also next to the one that took the session up. Now the next `cc-bench run` first ends all that was left.
 - `cc-resources` and `cc-term` said "invalid argument" on a Mac, and the shim of `cc-mcp` did without the daemon, when the other side of a socket had just gone.
