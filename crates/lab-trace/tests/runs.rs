@@ -822,6 +822,19 @@ fn each_kind_of_program_has_its_processor_and_its_memory() {
     assert_eq!((first.name.as_deref(), first.kind), (Some("rustc"), ProgramKind::Compilers));
     assert_eq!((first.cpu_ms, first.max_rss_bytes, first.max_processes), (Some(110.0), Some(550), 2));
 
+    // The telemetry tells of each server, and here of none. Of one of this machine it says so.
+    let mut told = events.clone();
+    told.push(saw(60, Source::Otel, Body::RequestStarted { model: None }));
+    measured(&Trace::of(&told), "mcp_cpu_ms", 0.0);
+    let connected = |transport: &str| {
+        let (status, transport) = ("connected".to_owned(), Some(transport.to_owned()));
+        saw(70, Source::Otel, Body::McpConnection { server: None, status, transport, duration_ms: None })
+    };
+    told.push(connected("http"));
+    measured(&Trace::of(&told), "mcp_cpu_ms", 0.0);
+    told.push(connected("stdio"));
+    estimated(&Trace::of(&told), "mcp_cpu_ms", 9.0);
+
     // Claude Code says that it has no server, so whoever looked like one is something else.
     let session = SessionStarted { mcp_servers: Some(0), ..Default::default() };
     events.push(saw(50, Source::Cli, Body::SessionStarted(session)));

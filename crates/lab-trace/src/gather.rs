@@ -114,8 +114,10 @@ pub(crate) struct Gathered {
     counters: BTreeMap<(&'static str, String), Counter>,
     pub(crate) host: Vec<(u64, HostSample)>,
     pub(crate) processes: BTreeMap<(String, u32), Vec<(u64, ProcessSample)>>,
-    /// Whether there were servers of MCP. Nothing if nobody says it.
-    pub(crate) has_servers: Option<bool>,
+    /// Whether somebody said that there were servers of MCP, or that there were none.
+    has_servers: Option<bool>,
+    /// Whether the telemetry told of what happened, and not only numbers and spans. It tells of each server.
+    has_logs: bool,
     pub(crate) sources: BTreeSet<Source>,
     pub(crate) runs: BTreeSet<String>,
     pub(crate) unread: usize,
@@ -259,12 +261,18 @@ fn server_in(tool: &str) -> Option<String> {
 }
 
 impl Gathered {
+    /// Whether there were servers of MCP that are processes of this machine. Nothing if nobody would have said it.
+    pub(crate) fn servers(&self) -> Option<bool> {
+        self.has_servers.or(self.has_logs.then_some(false))
+    }
+
     /// Reads the events of one run, which have to be in order.
     pub(crate) fn read(events: &[&Event]) -> Self {
         let mut spans: HashMap<&str, SpanPlace> = HashMap::new();
         let mut all = Self::default();
         for event in events {
             all.sources.insert(event.source);
+            all.has_logs |= event.source == Source::Otel && !matches!(event.body, Body::Metric(_) | Body::Span(_));
             all.runs.extend(event.run_id.as_ref().map(|id| id.as_str().to_owned()));
             all.sim_names_agents |= event.source == Source::Sim && event.agent_id.is_some();
             all.has_agents |= agent_of(event).is_some()
@@ -613,8 +621,11 @@ impl Reader<'_> {
                 let sight = Sight { end: Some(at), lasted: duration_ms.and_then(ns), ok: *ok, ..sight };
                 self.end(Kind::Compaction, channel, &[], sight);
             }
-            Body::McpConnection { server, status, duration_ms, .. } => {
-                self.all.has_servers = Some(true);
+            Body::McpConnection { server, status, duration_ms, transport } => {
+                // One that is somewhere else is no process of here.
+                if transport.as_deref().is_none_or(|transport| transport == "stdio") {
+                    self.all.has_servers = Some(true);
+                }
                 // One that goes away later is not a wait.
                 if let Some(lasted) = duration_ms.and_then(ns) {
                     let ok = Some(status == "connected");

@@ -274,7 +274,7 @@ Each look at the processes says what each program used, by its name, and `cc-rep
 | Kind | Which processes |
 |---|---|
 | `itself` | Claude Code, by its file and its name: also when it starts itself again, to search or as another session |
-| `mcp` | Servers of MCP, with all that they start, compilers too. **Always an estimate** if there was any server, because nobody says which processes they are. It is what Claude Code started without a shell in between and that is no shell, compiler, server of a language or known tool such as `git` and `rg`. So a hook that starts without a shell counts as a server, and a server that is started with a shell does not. If Claude Code says that it has no servers, it is 0 |
+| `mcp` | Servers of MCP, with all that they start, compilers too. **Always an estimate** if there was any server, because nobody says which processes they are. It is what Claude Code started without a shell in between and that is no shell, compiler, server of a language or known tool such as `git` and `rg`. So a hook that starts without a shell counts as a server, and a server that is started with a shell does not. If its stream says that it has no servers, or its telemetry tells of none, it is 0 |
 | `compilers` | Compilers, linkers and Cargo, by their names, whoever started them apart from a server. Not the tests nor the build scripts that Cargo starts |
 | `others` | All the rest: shells, tests, tools, and whoever starts Claude Code in our place, such as Node.js with the Agent SDK. Also the time that nobody can give to a program |
 

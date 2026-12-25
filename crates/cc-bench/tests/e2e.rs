@@ -114,6 +114,8 @@ fn is_right(lab: &Lab, mode: &str) {
         assert_eq!(record.problems, Vec::<String>::new(), "{}", record.arm);
         assert_eq!(record.dataset, Dataset::Simulated);
         assert_eq!(record.environment.claude.as_ref().unwrap().mode.as_deref(), Some(mode));
+        // There is no server, and each mode has somebody who says it.
+        assert_eq!(record.metrics["mcp_rss_bytes"].measured(), Some(&0.0), "{}", record.arm);
         // Claude Code decided it, and we have only counted.
         assert_eq!(record.metrics["agents"].value(), Some(&2.0));
         assert!(record.usage.value().unwrap().output > 0);

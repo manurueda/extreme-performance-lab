@@ -437,7 +437,7 @@ fn by_kind(parts: &Parts, looks: Option<Looks>, put: &mut impl FnMut(&str, Obser
         "nobody measured each program by itself"
     };
     // Without any server there is nothing to guess.
-    let guessed = parts.all.has_servers != Some(false);
+    let guessed = parts.all.servers() != Some(false);
     let doubts = |kind: ProgramKind, unseen_ms: f64| -> Vec<String> {
         let guess = "nobody says which processes are servers, so they are those that Claude Code started without a shell \
                      and that are none of its usual tools";
