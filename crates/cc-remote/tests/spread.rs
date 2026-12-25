@@ -114,7 +114,8 @@ fn graph(work: &Path, slow: usize) {
     let main = format!(
         "fn main() {{\n    let slow: &[u32] = &[{calls}];\n    println!(\"{{}} {{}}\", made::made(), slow.iter().sum::<u32>());\n}}\n"
     );
-    let words = "pub fn word() -> &'static str { include_str!(\"word\").trim_end() }\nfn nobody() {}\n";
+    // The path goes through a folder in which there is nothing that the compiler reads.
+    let words = "pub fn word() -> &'static str { include_str!(\"nothing/../word\").trim_end() }\nfn nobody() {}\n";
     let made = "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\npub fn made() -> String {\n\
                 \x20   format!(\"{} {} {MADE} {}\", words::word(), macros::answer!(), env!(\"SAID\"))\n}\n";
     for (path, text) in [
@@ -123,6 +124,7 @@ fn graph(work: &Path, slow: usize) {
         ("crates/app/src/main.rs", &main),
         ("crates/words/src/lib.rs", &long(words)),
         ("crates/words/src/word", "first\n"),
+        ("crates/words/src/nothing/here", ""),
         (
             "crates/macros/src/lib.rs",
             "use proc_macro::TokenStream;\n#[proc_macro]\npub fn answer(_: TokenStream) -> TokenStream { \"42\".parse().unwrap() }\n\

@@ -36,6 +36,16 @@ impl Wanted {
     }
 }
 
+/// What goes to another machine for one library.
+#[derive(Debug, Default)]
+pub(super) struct Goes {
+    pub files: Vec<Input>,
+    /// The variables, as `NAME=VALUE`.
+    pub env: Vec<String>,
+    /// Folders without a file of these that have to be there, because a path goes through them.
+    pub folders: Vec<String>,
+}
+
 /// Knows what may leave, and does not read twice what has not changed.
 pub(super) struct Needs {
     /// A folder with a link `r` to `/`, so that every path of this machine is one of a file that goes, and with a folder
@@ -79,17 +89,25 @@ fn read_told(path: &Path) -> Result<Told> {
     Ok(told(&std::fs::read_to_string(path).context("nobody says what its compiler read")?))
 }
 
-/// A path without the parts that go up again.
-fn straight(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
+/// A path without the parts that go up again, and the folders from which it does.
+fn walk(path: &Path) -> (PathBuf, BTreeSet<PathBuf>) {
+    let (mut out, mut folders) = (PathBuf::new(), BTreeSet::new());
     for part in path.components() {
         match part {
-            Component::ParentDir => drop(out.pop()),
+            Component::ParentDir => {
+                folders.insert(out.clone());
+                out.pop();
+            }
             Component::CurDir => {}
             part => out.push(part),
         }
     }
-    out
+    (out, folders)
+}
+
+/// A path without the parts that go up again.
+fn straight(path: &Path) -> PathBuf {
+    walk(path).0
 }
 
 /// The same path without links, also if its end is not there yet.
@@ -115,12 +133,17 @@ impl Needs {
         Self { stage, roots, leaves, free, named, read: Mutex::default(), looked: Mutex::default() }
     }
 
-    /// The files and the variables of this library, or why it stays here.
-    pub fn of(&self, wanted: &Wanted) -> Result<(Vec<Input>, Vec<String>)> {
+    /// All that this library needs, or why it stays here.
+    pub fn of(&self, wanted: &Wanted) -> Result<Goes> {
         let told = read_told(&wanted.made("d"))?;
         self.may_all_leave(&told, Path::new(&wanted.folder))?;
         let at = |file: &String| straight(&Path::new(&wanted.folder).join(file));
-        let sources: BTreeSet<_> = told.files.iter().map(at).collect();
+        let (mut sources, mut folders) = (BTreeSet::new(), BTreeSet::new());
+        for file in &told.files {
+            let (source, through) = walk(&Path::new(&wanted.folder).join(file));
+            sources.insert(source);
+            folders.extend(through);
+        }
         let mut libraries: BTreeSet<_> = wanted.library.externs.iter().map(at).collect();
         for folder in &wanted.library.folders {
             for one in std::fs::read_dir(at(folder)).with_context(|| folder.clone())? {
@@ -136,10 +159,12 @@ impl Needs {
             self.look(path)?;
             files.push(self.file(self.link(path)?)?);
         }
+        let text = |path: &PathBuf| path.to_str().map(str::to_owned).context("a file has a name that is not text");
         for path in &sources {
-            files.push(self.file(format!("r{}", path.to_str().context("a file has a name that is not text")?))?);
+            files.push(self.file(format!("r{}", text(path)?))?);
         }
-        Ok((files, self.variables(wanted, &told.asks)))
+        let folders = folders.iter().map(text).collect::<Result<_>>()?;
+        Ok(Goes { files, env: self.variables(wanted, &told.asks), folders })
     }
 
     /// Whether a library that others need may leave. A part of whatever it read can be in its metadata, so with it goes
@@ -244,6 +269,8 @@ mod tests {
         assert_eq!(told.files, ["src/lib.rs", "/w/a b.txt"]);
         assert_eq!(told.asks.into_iter().collect::<Vec<_>>(), ["CARGO_PKG_VERSION", "HERE", "NOT_SET"]);
         assert_eq!(straight(Path::new("/w/src/../../a/./b")), Path::new("/a/b"));
+        let through = walk(Path::new("/w/src/one/../two.rs")).1;
+        assert_eq!(through.iter().collect::<Vec<_>>(), [Path::new("/w/src/one")]);
         let place = tempfile::tempdir().unwrap();
         let at = std::fs::canonicalize(place.path()).unwrap();
         std::os::unix::fs::symlink("there", at.join("link")).unwrap();
@@ -297,7 +324,8 @@ mod tests {
         let at = place.path().display();
         let needs = needs(place.path());
         let wanted = library(place.path(), "src/lib.rs:\n\n# env-dep:WORD=added\n");
-        let (files, env) = needs.of(&wanted).unwrap();
+        let Goes { files, env, folders } = needs.of(&wanted).unwrap();
+        assert!(folders.is_empty());
         let names: Vec<_> = files.iter().map(|file| file.path.clone()).collect();
         // The code of a library that it needs stays here.
         assert_eq!(names, ["d/liba-1.rmeta".to_owned(), "d/libm-1.so".to_owned(), format!("r{at}/w/src/lib.rs")]);
@@ -305,10 +333,10 @@ mod tests {
         assert_eq!(env, ["CARGO_PKG_NAME=one".to_owned(), format!("OUT_DIR=@ROOT@/r{at}/t/a"), "WORD=added".into()]);
         // Nobody asks for it now, so it does not leave.
         let wanted = library(place.path(), "src/lib.rs:\n");
-        assert_eq!(needs.of(&wanted).unwrap().1.len(), 2);
+        assert_eq!(needs.of(&wanted).unwrap().env.len(), 2);
         // Somebody wrote in a file meanwhile.
         std::fs::write(place.path().join("w/src/lib.rs"), "other").unwrap();
-        let again = needs.of(&wanted).unwrap().0;
+        let again = needs.of(&wanted).unwrap().files;
         assert_eq!(again[2].sha, lab_core::private::sha256(b"other"));
         assert_eq!(again[0].sha, files[0].sha);
         // Two libraries cannot have one name.
@@ -362,6 +390,6 @@ mod tests {
         // Whatever somebody names goes, whether it asks for it or not.
         let mut wanted = library(place.path(), "src/lib.rs:\n");
         wanted.env.insert("PATH".into(), "a:b".into());
-        assert!(needs.of(&wanted).unwrap().1.contains(&"PATH=a:b".to_owned()));
+        assert!(needs.of(&wanted).unwrap().env.contains(&"PATH=a:b".to_owned()));
     }
 }

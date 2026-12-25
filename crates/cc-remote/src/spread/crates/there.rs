@@ -7,6 +7,7 @@
 use super::Floor;
 use super::desk::{Taken, Theirs};
 use super::here::written;
+use super::needs::Goes;
 use crate::hosts::Host;
 use crate::run::{Times, ms};
 use crate::spread::Share;
@@ -14,7 +15,6 @@ use crate::spread::machines::Machine;
 use crate::spread::work::{Ran, Work, end_of};
 use crate::ssh::Ssh;
 use anyhow::{Context, Result, bail};
-use cc_cache::files::Input;
 use memchr::memmem;
 use serde::Deserialize;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -66,15 +66,16 @@ impl Other {
         self.went().share.gone.is_none()
     }
 
-    /// Runs the compiler there, with these files and variables.
-    fn run(&self, floor: &Floor<'_>, taken: &Taken, (files, env): (Vec<Input>, Vec<String>)) -> Result<Ran> {
+    /// Runs the compiler there, with what it needs.
+    fn run(&self, floor: &Floor<'_>, taken: &Taken, goes: Goes) -> Result<Ran> {
         let busy = self.busy.fetch_add(1, Ordering::Relaxed) + 1;
         let threads = (self.machine.cores / busy).max(1);
-        let mut args = vec![threads.to_string(), taken.wanted.folder.clone()];
-        args.extend(env);
+        let mut args = vec![threads.to_string(), taken.wanted.folder.clone(), goes.folders.len().to_string()];
+        args.extend(goes.folders);
+        args.extend(goes.env);
         args.extend([self.machine.compiler.clone(), self.machine.std.clone()]);
         args.extend(taken.wanted.library.there());
-        let work = Work { script: include_str!("crates.sh"), args, files, ..Default::default() };
+        let work = Work { script: include_str!("crates.sh"), args, files: goes.files, ..Default::default() };
         let ssh = Ssh { stop: Some(taken.stop.clone()), ..floor.options.ssh.clone() };
         let ran = work.there(&ssh, &self.host, &floor.needs.stage, floor.options.time / PART);
         self.busy.fetch_sub(1, Ordering::Relaxed);
