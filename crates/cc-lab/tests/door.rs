@@ -166,6 +166,7 @@ impl Place {
         let mut sheet: Sheet = lab_core::read_toml(&at("packets/sheet.toml")).unwrap();
         for (row, hidden) in sheet.packets.iter_mut().zip(&key.packets) {
             row.better = if hidden.candidate == review::Which::One { "one" } else { "two" }.to_owned();
+            row.scores.iter_mut().for_each(|by| (by.one, by.two) = (4.0, 4.0));
         }
         let opened = review::open(&key, &[sheet.clone()], 0.95).unwrap();
         assert!(cc_prompt::done::keep(&self.lab, &key, &[sheet], &opened).unwrap().is_some());
@@ -231,7 +232,7 @@ fn an_experiment_that_wants_a_review_is_not_whole_without_it() {
     // The review itself, as `cc-prompt` does it.
     place.review();
     let text = place.good(&["measured", "EXP-0001"]);
-    assert!(text.contains("is done: 20 of 20 pairs"), "{text}");
+    assert!(text.contains("is done: 20 of 20 pairs") && text.contains("clear 4.0 and 4.0"), "{text}");
 }
 
 #[test]

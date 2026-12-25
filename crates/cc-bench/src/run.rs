@@ -519,7 +519,7 @@ fn missing_here(here: &Here<'_>, order: &[Slot]) -> Result<BTreeMap<String, Stri
 fn reviews(lab: &Lab, experiment: &Experiment) -> Result<Vec<String>> {
     let records: Vec<RunRecord> = record::of(lab, &experiment.id)?.into_iter().map(|(_, record)| record).collect();
     let done = cc_prompt::done::kept(lab, &experiment.id)?;
-    let state = |arms: &[String; 2]| cc_prompt::done::state(&records, arms, &done, experiment.decision.confidence);
+    let state = |arms: &[String; 2]| cc_prompt::done::state(&records, arms, &done, &experiment.decision);
     Ok(cc_prompt::done::wanted(experiment)?.iter().filter_map(|arms| state(arms).command()).collect())
 }
 

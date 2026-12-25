@@ -175,7 +175,7 @@ fn compare(
     if experiment.decision.review {
         let arms = [baseline.clone(), arm.clone()];
         let done = cc_prompt::done::kept(lab, &experiment.id)?;
-        let review = cc_prompt::done::state(&all, &arms, &done, experiment.decision.confidence);
+        let review = cc_prompt::done::state(&all, &arms, &done, &experiment.decision);
         if !review.is_done() {
             return Err(Refused::because(
                 "the experiment wants a review, and it is not whole without it",

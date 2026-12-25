@@ -141,10 +141,15 @@ fn a_review_from_the_beginning_to_the_end() {
     assert!(code == 2 && problem.contains("not full"), "{problem}");
     let sheet = home.path().join("out/sheet.toml");
     let full = std::fs::read_to_string(&sheet).unwrap().replace("better = \"\"", "better = \"same\"");
-    std::fs::write(&sheet, full).unwrap();
+    std::fs::write(&sheet, &full).unwrap();
+    // To say which one is better is not enough: each criterion has its score.
+    let (code, _, problem) = run(home.path(), &open);
+    assert!(code == 2 && problem.contains("001 (correct"), "{problem}");
+    std::fs::write(&sheet, full.replace("one = 0.0", "one = 3").replace("two = 0.0", "two = 4")).unwrap();
     let (code, text, problem) = run(home.path(), &open);
     assert_eq!(code, 0, "{problem}");
     assert!(text.contains("neither 2 times") && text.contains("never a better one"), "{text}");
+    assert!(text.contains("no more, from 1 to 5: old 3."), "{text}");
 }
 
 #[test]

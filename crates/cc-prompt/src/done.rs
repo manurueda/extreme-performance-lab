@@ -6,13 +6,13 @@
 
 use crate::collect::{delivered, name};
 use crate::files;
-use crate::review::{Key, Opened, Sheet, Which};
+use crate::review::{Judged, Key, Opened, Sheet, Which, rubric};
 use anyhow::{Context, Result, ensure};
 use jiff::Timestamp;
-use lab_core::experiment::{Experiment, Role};
+use lab_core::experiment::{Decision, Experiment, Role};
 use lab_core::lab::Lab;
 use lab_core::run::RunRecord;
-use lab_core::{ExperimentId, RunId};
+use lab_core::{ExperimentId, RunId, TaskId};
 use lab_stats::{Interval, wilson};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,8 +36,14 @@ pub struct Of {
     /// Runs that delivered something and have no patch any more. Nobody can look at them.
     #[serde(default)]
     pub without_patch: Vec<RunId>,
+    /// What the experiment wants its work to be judged by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub criteria: Vec<String>,
     /// The run of each arm, by the name that its work has.
     pub runs: BTreeMap<String, [RunId; 2]>,
+    /// The task of each one, by the same name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tasks: BTreeMap<String, TaskId>,
 }
 
 impl Of {
@@ -72,6 +78,9 @@ pub struct Done {
     pub v: u32,
     /// Which review.
     pub review: String,
+    /// The fingerprint of the criteria that everybody judged by. Files from before there were any have none.
+    #[serde(default)]
+    pub rubric: String,
     /// Of which runs.
     pub of: Of,
     /// When it was opened.
@@ -115,6 +124,7 @@ pub fn keep(lab: &Lab, key: &Key, sheets: &[Sheet], opened: &Opened) -> Result<O
     let done = Done {
         v: VERSION,
         review: key.review.clone(),
+        rubric: key.rubric.clone(),
         of: of.clone(),
         at: Timestamp::now(),
         reviewers: sheets.iter().map(|sheet| sheet.reviewer.trim().to_owned()).collect(),
@@ -180,6 +190,8 @@ pub struct State {
     pub draws: usize,
     /// How often it was the other one, when one of them was better.
     pub preferred: Option<Interval>,
+    /// The mean score of each arm by each criterion, over the pairs that were looked at and not identical.
+    pub criteria: Vec<Judged>,
     /// How many people looked at most.
     pub reviewers: usize,
     /// Of which experiment they are.
@@ -188,12 +200,12 @@ pub struct State {
 }
 
 /// How far the review of these two arms has come with these runs. A pair counts with what the last review said of it,
-/// and only if it was of the same two runs.
+/// and only if it was of the same two runs and by the criteria of the experiment.
 pub fn state<'a>(
     runs: impl IntoIterator<Item = &'a RunRecord>,
     arms: &[String; 2],
     done: &[Done],
-    confidence: f64,
+    decision: &Decision,
 ) -> State {
     let mut runs: Vec<&RunRecord> = runs.into_iter().filter(|run| delivered(run).is_ok()).collect();
     // As `collect` does: of two with the same name, the last one.
@@ -205,7 +217,9 @@ pub fn state<'a>(
         }
     }
     let [baseline, other] = &work;
-    let of_these: Vec<&Done> = done.iter().filter(|done| done.of.arms == *arms).collect();
+    let criteria = decision.criteria();
+    let by = rubric(&criteria);
+    let of_these: Vec<&Done> = done.iter().filter(|done| done.of.arms == *arms && done.rubric == by).collect();
     let gone: BTreeSet<&RunId> = of_these.iter().flat_map(|done| &done.of.without_patch).collect();
     let mut state = State {
         arms: arms.clone(),
@@ -216,9 +230,11 @@ pub fn state<'a>(
         candidate_better: 0,
         draws: 0,
         preferred: None,
+        criteria: Vec::new(),
         reviewers: 0,
         experiment: runs.first().and_then(|run| run.experiment.clone()),
     };
+    let mut scores: Vec<&Vec<[f64; 2]>> = Vec::new();
     for (name, one) in baseline {
         let Some(two) = other.get(name) else { continue };
         state.pairs += 1;
@@ -227,6 +243,8 @@ pub fn state<'a>(
         match found {
             Some((done, better)) => {
                 state.reviewers = state.reviewers.max(done.reviewers.len());
+                let place = done.opened.packets.iter().position(|(packet, _)| packet == name);
+                scores.extend(place.and_then(|place| done.opened.scores.get(place)));
                 match better {
                     Better::Baseline => state.baseline_better += 1,
                     Better::Candidate => state.candidate_better += 1,
@@ -238,7 +256,15 @@ pub fn state<'a>(
         }
     }
     let decided = state.candidate_better + state.baseline_better;
-    state.preferred = wilson(state.candidate_better as u64, decided as u64, confidence);
+    state.preferred = wilson(state.candidate_better as u64, decided as u64, decision.confidence);
+    for (at, criterion) in criteria.into_iter().enumerate() {
+        let of = |side: usize| scores.iter().filter_map(|pair| Some(pair.get(at)?[side])).collect::<Vec<_>>();
+        let [baseline, candidate] = [of(0), of(1)];
+        if !baseline.is_empty() {
+            let [baseline, candidate] = [baseline, candidate].map(|side| lab_stats::describe::mean(&side));
+            state.criteria.push(Judged { criterion, baseline, candidate, difference: None });
+        }
+    }
     state
 }
 
@@ -292,6 +318,11 @@ impl State {
                 );
             }
             text += ".";
+            if !self.criteria.is_empty() {
+                let each = |one: &Judged| format!("{} {:.1} and {:.1}", one.word(), one.baseline, one.candidate);
+                let each: Vec<_> = self.criteria.iter().map(each).collect();
+                text += &format!(" From 1 to 5, `{baseline}` and `{other}`: {}.", each.join(", "));
+            }
         }
         if let Some(command) = self.command() {
             text += &format!(" Next: `{command}`");
@@ -324,6 +355,7 @@ mod tests {
         folder: tempfile::TempDir,
         lab: Lab,
         runs: Vec<RunRecord>,
+        decision: Decision,
     }
 
     impl Home {
@@ -331,7 +363,7 @@ mod tests {
         fn new(blocks: u32) -> Self {
             let folder = tempfile::tempdir().unwrap();
             let lab = Lab::open(folder.path()).unwrap();
-            let mut home = Self { folder, lab, runs: Vec::new() };
+            let mut home = Self { folder, lab, runs: Vec::new(), decision: Decision::default() };
             (0..blocks).for_each(|block| home.block(block, Some("bad"), Some("good")));
             home
         }
@@ -354,7 +386,7 @@ mod tests {
 
         fn state(&self) -> State {
             let done = kept(&self.lab, &"EXP-0002".into()).unwrap();
-            state(&self.runs, &ARMS.map(str::to_owned), &done, 0.95)
+            state(&self.runs, &ARMS.map(str::to_owned), &done, &self.decision)
         }
 
         /// The whole way: `collect`, `make`, somebody who likes what is good, and `open`.
@@ -368,7 +400,10 @@ mod tests {
             let mut sheet: Sheet = lab_core::read_toml(&at("packets/sheet.toml")).unwrap();
             for row in &mut sheet.packets {
                 let one = std::fs::read_to_string(at(&format!("packets/packets/{:03}/one/work.patch", row.number)));
-                row.better = if one.unwrap().starts_with("good") { "one" } else { "two" }.to_owned();
+                let good = one.unwrap().starts_with("good");
+                row.better = if good { "one" } else { "two" }.to_owned();
+                assert_eq!(row.task, "EP-01");
+                row.scores.iter_mut().for_each(|by| (by.one, by.two) = if good { (5.0, 3.0) } else { (3.0, 5.0) });
             }
             let opened = review::open(&key, &[sheet.clone()], 0.95).unwrap();
             keep(&self.lab, &key, &[sheet], &opened).unwrap().unwrap()
@@ -390,6 +425,11 @@ mod tests {
         assert!(done.is_done() && done.command().is_none());
         assert_eq!((done.candidate_better, done.baseline_better, done.draws, done.reviewers), (8, 0, 1, 1));
         assert!(done.say().contains("`it's C` is preferred"), "{}", done.say());
+        assert!(done.say().contains("`A` and `it's C`: correct 3.0 and 5.0, complete 3.0 and 5.0"), "{}", done.say());
+        // Somebody wants other criteria, so what was judged by the ones of before does not answer it.
+        home.decision.criteria = vec!["short".into()];
+        assert_eq!((home.state().missing.len(), home.state().looked()), (9, 0));
+        home.decision.criteria.clear();
 
         // Another block, and one whose work is not there any more.
         home.block(9, Some("bad"), Some("good"));
