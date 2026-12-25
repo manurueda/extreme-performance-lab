@@ -98,6 +98,19 @@ What to know before believing them:
 - **Scale.** It says by which sign it stopped: the processor, how late what was written is, or that the system does not give more terminals. On Linux, `programs_memory_bytes` counts what they share once for each one. **These are synthetic sessions and not agents.** An agent builds, searches and waits for a model, and a native subagent of Claude Code does not even have a terminal of its own.
 - **Render.** The terminal in this comparison reads and draws nothing, so what a real one saves by drawing less is not there. `probe terminals --open-windows --ways pass,render` says that.
 
+## A window for whole tasks
+
+[`window::Window`](src/window.rs) opens a real terminal, or tmux or Zellij in a terminal of ours, and shows there what somebody else runs. `cc-bench` uses it for whole tasks of Claude Code: `terminal = "ghostty"` in an arm.
+
+```text
+Claude Code ── its terminal, ours ── a socket ── our program in the window ── the terminal, or tmux in one of ours
+```
+
+- **It is one hop more than in reality.** Each piece goes through a socket and through our program, and a person has neither. It is the same for every terminal. How long it takes alone, nobody has measured.
+- **What is written waits for the window.** The next piece is not read until this one has gone, so a slow terminal holds Claude Code as it does in reality. In between there is room for the few kilobytes of the socket, on top of what a terminal holds.
+- **Claude Code gets what the window says**: its size when it opened, and the variables that tell which terminal it is. What the window answers and what somebody types there goes to Claude Code.
+- **Nobody is left.** Our program ends when whoever opened it does, also if that one was killed, and the window closes with it. A person who opens another window of the same program meanwhile keeps it.
+
 ## For other programs
 
 [`pty::Session`](src/pty.rs) runs a program inside of a terminal that is ours: it leads a session of its own, and when it ends, or when we do, everything in that session does too.
