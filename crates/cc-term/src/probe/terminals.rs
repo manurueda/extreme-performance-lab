@@ -20,7 +20,9 @@ use crate::signals;
 use lab_core::measure::{Measure, Unit};
 use rustix::process::Pid;
 use std::fmt;
+use std::fs::DirBuilder;
 use std::io::{self, Read};
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
@@ -636,7 +638,7 @@ impl Ours {
         Ok(command)
     }
 
-    /// Where Alacritty listens.
+    /// Where Alacritty listens, and the server of the Tern of Stencil.
     fn socket(&self) -> PathBuf {
         self.folder.join("s")
     }
@@ -692,6 +694,11 @@ impl Ours {
             }
             Kind::TernStencil => {
                 command = Command::new(self.path.join("Contents/MacOS").join(self.executable()));
+                // Without its own settings, sessions and place to meet others of it, it would bring back those of its
+                // owner. It only meets in a folder that is closed to everybody else.
+                let meets = self.folder.join("t");
+                DirBuilder::new().recursive(true).mode(0o700).create(&meets)?;
+                command.env("TERN_CONFIG_DIR", &conf).env("TERN_DAEMON_SOCKET", self.socket()).env("TMPDIR", meets);
                 command.arg("-e").args(inside);
             }
             Kind::Alacritty => {
