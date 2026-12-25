@@ -283,7 +283,7 @@ fn load_grows_until_programs_fail() {
     // With more than two at once somebody is there already, and then it fails. A folder is made by one of them only.
     lab.write(
         "few.sh",
-        "for seat in 1 2; do if mkdir seat-$seat 2>/dev/null; then sleep 0.2; rmdir seat-$seat; exit 0; fi; done; sleep 0.05; exit 1\n",
+        "for seat in 1 2; do if (set -C; : > seat-$seat) 2>/dev/null; then sleep 0.2; rm seat-$seat; exit 0; fi; done; sleep 0.05; exit 1\n",
     );
     experiment(
         &lab,

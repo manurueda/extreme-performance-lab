@@ -935,9 +935,9 @@ fn who_can_take_more_does_not_lose_for_it() {
     experiment(&lab, "EXP-0001", TWO_ARMS);
     let mut runs = Vec::new();
     for block in 0..8 {
-        // In the last two blocks A could not go on after one alone. B did, and all of it went wrong.
+        // In the last two blocks A could not go on after one alone. C did, and all of it went wrong.
         let bad = block >= 6;
-        for (arm, copies) in [("A", 1), ("B", 1), ("A", 2), ("B", 2), ("B", 4)] {
+        for (arm, copies) in [("A", 1), ("C", 1), ("A", 2), ("C", 2), ("C", 4)] {
             for n in 0..copies {
                 let mut one = run(&format!("r-{arm}-{block}-{copies}-{n}"), "EXP-0001", arm, block, 600_000.0);
                 (one.copies, one.repetition) = (copies, n);

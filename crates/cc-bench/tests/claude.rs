@@ -37,6 +37,9 @@ done
 printf '%s' "$prompt" > "$SAW/prompt.$$"
 session="${session:-11111111-1111-4111-8111-111111111111}"
 fast=off; say="Done."; subtype=success; error=false; code=0
+# Only the first one that asks for a name gets it. `mkdir` is not for this: that of Ubuntu can say yes to two that come
+# at once.
+takes() { (set -C; : > "$SAW/$1") 2>/dev/null; }
 case "$prompt" in *"numbered facts"*) DOES=remember ;; *"which failed"*|*"checks failed"*) DOES=good ;; esac
 case "$DOES" in
   good|forgets) echo hello > hello.txt ;;
@@ -45,12 +48,12 @@ case "$DOES" in
   crash) echo "Error: something of the lab" >&2; exit 1 ;;
   error) subtype=error_during_execution; error=true; code=1 ;;
   broke) subtype=error_max_budget_usd; error=true; code=1 ;;
-  half) if mkdir "$SAW/half" 2>/dev/null; then subtype=error_max_budget_usd; error=true; code=1; else echo hello > hello.txt; fi ;;
+  half) if takes half; then subtype=error_max_budget_usd; error=true; code=1; else echo hello > hello.txt; fi ;;
   # The first three find a place, and nobody else.
-  few) for place in 1 2 3; do mkdir "$SAW/place-$place" 2>/dev/null && { echo hello > hello.txt; break; }; done
+  few) for place in 1 2 3; do takes "place-$place" && { echo hello > hello.txt; break; }; done
     grep -q hello hello.txt || { echo "Error: there is no room" >&2; exit 1; } ;;
   # The first one works, and the others fill the machine.
-  fills) if mkdir "$SAW/first" 2>/dev/null; then echo hello > hello.txt; else touch "$SAW/full"; sleep 600; fi ;;
+  fills) if takes first; then echo hello > hello.txt; else touch "$SAW/full"; sleep 600; fi ;;
   hooks) echo hello > hello.txt; for who in hook harness; do
     echo "{\"v\":1,\"mono_ns\":1,\"utc\":\"2026-12-24T00:00:00Z\",\"source\":\"$who\",\"kind\":\"note\",\"text\":\"said by $who\"}"
     done >> "$CC_LAB_EVENTS" ;;
