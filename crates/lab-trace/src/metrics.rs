@@ -438,17 +438,19 @@ fn by_kind(parts: &Parts, looks: Option<Looks>, put: &mut impl FnMut(&str, Obser
     };
     // Without any server there is nothing to guess.
     let guessed = parts.all.servers() != Some(false);
+    let crowded = parts.programs.is_some_and(|programs| programs.crowded);
     let doubts = |kind: ProgramKind, unseen_ms: f64| -> Vec<String> {
         let guess = "nobody says which processes are servers, so they are those that Claude Code started without a shell \
                      and that are none of its usual tools";
-        let unseen = format!("{unseen_ms:.0} ms are of processes that ended before anybody saw what they were");
+        let guess = guessed.then(|| guess.to_owned());
+        let unseen = (unseen_ms > 0.0).then(|| format!("{unseen_ms:.0} ms are of processes that nobody could name"));
+        let crowded = crowded.then(|| "there were too many programs to tell all of them apart".to_owned());
         match kind {
             ProgramKind::Itself => Vec::new(),
-            ProgramKind::Compilers => Vec::from_iter((unseen_ms > 0.0).then_some(unseen)),
-            ProgramKind::Mcp => Vec::from_iter(guessed.then(|| guess.to_owned())),
-            ProgramKind::Others => {
-                guessed.then(|| guess.to_owned()).into_iter().chain((unseen_ms > 0.0).then_some(unseen)).collect()
-            }
+            ProgramKind::Compilers => unseen.into_iter().chain(crowded).collect(),
+            // Without a server, nothing of it can be missing.
+            ProgramKind::Mcp => guess.into_iter().flat_map(|guess| [Some(guess), crowded.clone()]).flatten().collect(),
+            ProgramKind::Others => guess.into_iter().chain(unseen).chain(crowded).collect(),
         }
     };
     let say = |value: f64, doubts: Vec<String>| {

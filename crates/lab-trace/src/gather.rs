@@ -272,7 +272,17 @@ impl Gathered {
         let mut all = Self::default();
         for event in events {
             all.sources.insert(event.source);
-            all.has_logs |= event.source == Source::Otel && !matches!(event.body, Body::Metric(_) | Body::Span(_));
+            // A span is told as these too, and spans say nothing of servers.
+            let is_no_log = matches!(
+                event.body,
+                Body::Metric(_)
+                    | Body::Span(_)
+                    | Body::RequestStarted { .. }
+                    | Body::RequestFirstEvent
+                    | Body::ToolStarted { .. }
+                    | Body::PermissionAsked { .. }
+            );
+            all.has_logs |= event.source == Source::Otel && !is_no_log;
             all.runs.extend(event.run_id.as_ref().map(|id| id.as_str().to_owned()));
             all.sim_names_agents |= event.source == Source::Sim && event.agent_id.is_some();
             all.has_agents |= agent_of(event).is_some()

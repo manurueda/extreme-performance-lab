@@ -3,6 +3,8 @@
 use super::parse::{self, field};
 use super::text;
 use crate::tree::{Process, Usage};
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 
 /// Whether what a process read and wrote is added to its parent when it ends. The kernel does it, in the same numbers.
@@ -32,7 +34,15 @@ pub(crate) fn start(pid: u32) -> Option<u64> {
 
 /// The file that it runs. Only for the owner of the process.
 pub(crate) fn file(pid: u32) -> Option<PathBuf> {
-    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok().map(without_mark)
+}
+
+/// The kernel adds a word to the path of a file that is not there any more, as when a build writes a new one.
+fn without_mark(path: PathBuf) -> PathBuf {
+    match path.as_os_str().as_bytes().strip_suffix(b" (deleted)") {
+        Some(path) => OsStr::from_bytes(path).into(),
+        None => path,
+    }
 }
 
 /// What it has used since it started.
@@ -60,6 +70,12 @@ pub(crate) fn usage(pid: u32) -> Option<Usage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_that_was_replaced_is_called_as_before() {
+        assert_eq!(without_mark("/t/deps/a-0a1b (deleted)".into()), PathBuf::from("/t/deps/a-0a1b"));
+        assert_eq!(without_mark("/t/deps/a-0a1b".into()), PathBuf::from("/t/deps/a-0a1b"));
+    }
 
     #[test]
     fn we_are_there_and_our_parent_too() {
