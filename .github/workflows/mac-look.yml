@@ -63,6 +63,17 @@ jobs:
               cp -R "$at/disk"/*.app ~/Applications/ && hdiutil detach -quiet "$at/disk"
           }
           for one in alacritty/alacritty kaiwencui/tern; do image "$one" || echo "::warning::no $one"; done
+      - name: Claude Code, without a login, for a whole task in each terminal
+        run: |
+          version="$(sed -n 's/^  PINNED: //p' .github/workflows/e2e.yml)"
+          releases="https://downloads.claude.ai/claude-code-releases/$version"
+          get() { curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$@"; }
+          sha="$(get "$releases/manifest.json" | jq -er '.platforms["darwin-arm64"].checksum')"
+          mkdir -p "$RUNNER_TEMP/claude"
+          get -o "$RUNNER_TEMP/claude/claude" "$releases/darwin-arm64/claude"
+          echo "$sha  $RUNNER_TEMP/claude/claude" | shasum -a 256 --check
+          chmod +x "$RUNNER_TEMP/claude/claude"
+          echo "CC_LOOK_CLAUDE=$RUNNER_TEMP/claude" >> "$GITHUB_ENV"
       - name: What they say
         env:
           WHICH: ${{ inputs.which }}

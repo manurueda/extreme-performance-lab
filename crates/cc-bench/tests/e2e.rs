@@ -149,6 +149,42 @@ fn interactive() {
     }
 }
 
+/// The same in a real terminal or multiplexer, only where `CC_E2E_TERMINALS` says that they are all there.
+fn in_the_terminal(name: &str) {
+    if std::env::var_os("CC_E2E_TERMINALS").is_none() {
+        eprintln!("skipped: CC_E2E_TERMINALS does not say that {name} is here");
+        return;
+    }
+    let more = format!("terminal = \"{name}\"");
+    let scenario = include_str!("scenarios/hello.toml");
+    let Some((lab, code)) = play_with("interactive", &more, scenario, &format!("in-{name}")) else { return };
+    assert_eq!(code, Some(0));
+    is_right(&lab, "interactive");
+    for record in lab.records() {
+        let terminal = record.environment.claude.as_ref().unwrap().terminal.clone().unwrap();
+        assert_eq!(terminal.name, name);
+        assert!(terminal.version.is_some_and(|version| version.contains('.')), "{name}");
+        // It drew something, and that is not for nothing.
+        assert!(*record.metrics["terminal_cpu_ms"].measured().unwrap() > 0.0, "{name}");
+        assert!(*record.metrics["terminal_memory_bytes"].measured().unwrap() > 1e5, "{name}");
+    }
+}
+
+#[test]
+fn interactive_in_tmux() {
+    in_the_terminal("tmux");
+}
+
+#[test]
+fn interactive_in_zellij() {
+    in_the_terminal("zellij");
+}
+
+#[test]
+fn interactive_in_a_window_of_alacritty() {
+    in_the_terminal("alacritty");
+}
+
 /// Only the answer goes to a file, and all that is known comes from a hook of ours and the telemetry.
 #[test]
 fn text() {

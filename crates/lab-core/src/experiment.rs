@@ -1116,9 +1116,11 @@ mod tests {
         assert!(one(r#"plugins = [], mode = "json""#)[0].contains("only the modes"));
         assert!(one(r#"plugins = [], arguments = ["--plugin-dir", "p"]"#)[0].contains("by hand too"));
         assert_eq!(one(r#"mode = "text""#), Vec::<String>::new());
+        assert_eq!(one(r#"mode = "interactive", terminal = "tern-stencil""#), Vec::<String>::new());
+        assert!(one(r#"terminal = "tmux""#)[0].contains("only the mode interactive"));
         // What a setup of before says is written as before: its text is in fingerprints.
         let plain = serde_json::to_string(&Claude::default()).unwrap();
-        assert!(!plain.contains("plugins") && !plain.contains("process"), "{plain}");
+        assert!(!["plugins", "process", "terminal"].iter().any(|name| plain.contains(name)), "{plain}");
     }
 
     #[test]

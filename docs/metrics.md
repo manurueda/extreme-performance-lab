@@ -48,6 +48,8 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `facts_wrong_ratio`, `facts_missing_ratio` | Of all the facts that were planted, how many came back with a value that they never had, or with two, and how many did not come back |
 | `offered_uses` | How many times something that the arm `offers` was used: a command that starts the program, a call to a tool of the server, or a worktree that a hook gave with all that it was to have. Only there if the arm offers something, and unknown in a terminal. With 0 in all the runs of an arm, its numbers say nothing about what was offered |
 | `team_members` | Members of a team that did some work. Teams are only there in the mode `interactive`, so the others do not have it |
+| `terminal_cpu_ms` | Processor that the terminal or the multiplexer around Claude Code used while the clock ran, by all of its processes. Only there if the arm says a `terminal`. What the system does to put a window on the screen is not in it, nor our own programs in between. Of tmux and Zellij it is their server and whoever looks at it, and not the terminal outside, which is ours |
+| `terminal_memory_bytes` | The memory of those same processes when the clock stopped. On a Mac it is their footprint, and on Linux what they have in memory, with what they share counted once for each one |
 | `team_messages` | How many times an agent wrote to another one. Not what it said, and not how long the other one took to read it |
 | `duplicate_tools` | Uses of a tool with exactly the same input as an earlier one by another agent |
 

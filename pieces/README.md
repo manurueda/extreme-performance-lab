@@ -28,7 +28,8 @@ A lab inside of the lab, for what costs no money: what a piece takes, such as a 
 | [EXP-P22](experiments/EXP-P22.toml) | Two programs for release, made here or shared with another machine | build | `wall_ms` |
 | [EXP-P23](experiments/EXP-P23.toml) | Two programs with LTO, made here or shared with another machine | build | `wall_ms` |
 | [EXP-P24](experiments/EXP-P24.toml) | Two programs as every day, made here or shared with another machine | build | `wall_ms` |
+| [EXP-P25](experiments/EXP-P25.toml) | A task in our terminal, in tmux, in Zellij, or in a real window | terminal | `tvc_ms` |
 
-EXP-P10 to EXP-P16 and EXP-P19 to EXP-P21 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
+EXP-P10 to EXP-P16, EXP-P19 to EXP-P21 and EXP-P25 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
 
 EXP-P22 to EXP-P24 need another machine, in `hosts.toml` of this lab. [`half.sh`](../.github/measure/half.sh) makes two of one with Linux, for whoever has only one.
