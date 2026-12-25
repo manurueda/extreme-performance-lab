@@ -553,6 +553,13 @@ pub fn report(
             arms.collect::<Vec<_>>().join(", ")
         ));
     }
+    if levels::uneven(&runs) {
+        notes.push(
+            "not all arms went equally far up, so what is said of all the runs of each one is not of the same levels. \
+             The verdicts are, and so is each line of the table by how many ran at once"
+                .to_owned(),
+        );
+    }
     let reviews = reviews(definition, &runs, &judged.reviews);
     notes.extend(reviews.iter().map(done::State::say));
     let mut more = secondary;
@@ -855,10 +862,20 @@ pub fn verdicts(
     splits
         .into_iter()
         .map(|split| {
-            let of = |runs: &[&'_ RunRecord]| -> Vec<RunRecord> {
+            let of = |runs: &[&RunRecord]| -> Vec<RunRecord> {
                 runs.iter().filter(|run| run.split == split).map(|run| (*run).clone()).collect()
             };
-            (split, lab_stats::decide(&of(baseline), &of(candidate), metrics, &decision, bootstrap))
+            let (baseline, candidate) = (of(baseline), of(candidate));
+            let all = [baseline.iter().collect(), candidate.iter().collect()];
+            let ([baseline, candidate], alone) = levels::both_tried(all);
+            let mut found = lab_stats::decide(baseline, candidate, metrics, &decision, bootstrap);
+            if let (Ok(found), 1..) = (&mut found, alone) {
+                found.notes.push(format!(
+                    "only one of the two went that far up in its block, so nothing is compared of {}",
+                    say::many(alone, "run")
+                ));
+            }
+            (split, found)
         })
         .collect()
 }

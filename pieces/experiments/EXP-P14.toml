@@ -1,5 +1,6 @@
 # Cost: 1512 runs of Claude Code with a task of nothing, of at most 2 min each. No tokens. It needs the same as
-# EXP-P07, and some 400 MB for each one that is there at once. If you have the memory, add 64 and 100.
+# EXP-P07, and some 400 MB for each one that is there at once. If you have the memory, add 64 and 100. It stops before
+# when more at once do not get more done.
 # Synthetic: the provider, which is ours and answers at once. What is left is what the real Claude Code does by itself
 # on this computer: nothing here says how long a model takes. That so many sessions begin at once is our choice.
 id = "EXP-P14"

@@ -429,6 +429,7 @@
       figure.append(details("machine", "How the machine was", () => machineTable(report)));
     }
     if (report.at_once.length) figure.append(details("at-once", "By how many ran at once", () => atOnceTable(report)));
+    if (report.ends.length) figure.append(details("ends", "Where more at once were not tried", () => endsTable(report)));
     return [figure];
   }
 
@@ -455,6 +456,11 @@
     report.at_once.map((one) => [one.arm, one.copies, `${one.accepted} of ${one.runs}`, observed("goodput_per_h", one.goodput_per_h),
       number(report.metric, one.median), ...(model ? [observed("tps_together", one.tps_together), observed("request_ms", one.request_ms.p50), far("request_ms", one.request_ms),
         observed("ttft_ms", one.ttft_ms.p50), far("ttft_ms", one.ttft_ms)] : []), ...others.map((name) => number(name, one.others[name]))]), { label: "By how many ran at once" });
+  }
+
+  function endsTable(report) {
+    return table([{ name: "Arm" }, { name: "Task" }, { name: "At once", n: true }, { name: "Blocks", n: true }, { name: "Why", long: true }],
+      report.ends.map((one) => [one.arm, one.task, one.copies, one.blocks, one.why]), { stack: true, label: "Where more at once were not tried" });
   }
 
   function armsTable(report) {

@@ -67,6 +67,9 @@ pub struct End {
     pub blocks: usize,
 }
 
+/// What the runs say that somebody left where a climb was over: with how many at once that was seen.
+const ENDED: &str = "climb_ended_at_copies";
+
 /// What tells who has no more to give: the service or the machine.
 const FULL: [&str; 7] = [
     "throttled",
@@ -181,7 +184,7 @@ pub fn at_once(
 pub fn ends(runs: &[RunRecord]) -> Vec<End> {
     let mut found = BTreeMap::<End, BTreeSet<u32>>::new();
     for run in runs {
-        let at = run.metrics.get("climb_ended_at_copies").and_then(Observed::value);
+        let at = run.metrics.get(ENDED).and_then(Observed::value);
         if let (Some(at), Outcome::Stopped { why }) = (at, &run.outcome) {
             let task = TaskKey { copies: 1, ..TaskKey::of(run) }.to_string();
             let end = End { arm: run.arm.clone(), task, copies: *at as u32, why: why.clone(), blocks: 0 };
@@ -189,6 +192,48 @@ pub fn ends(runs: &[RunRecord]) -> Vec<End> {
         }
     }
     found.into_iter().map(|(end, blocks)| End { blocks: blocks.len(), ..end }).collect()
+}
+
+/// One climb of an arm: what it did, with everything but how many at once, and in which block.
+type Place = (TaskKey, u32);
+
+/// The first level that nobody tried in each climb that was over before its last one.
+fn not_tried<'a>(runs: impl IntoIterator<Item = &'a RunRecord>) -> BTreeMap<Place, u32> {
+    let mut found = BTreeMap::new();
+    for run in runs.into_iter().filter(|run| run.metrics.contains_key(ENDED)) {
+        let first = found.entry(place(run)).or_insert(run.copies);
+        *first = run.copies.min(*first);
+    }
+    found
+}
+
+fn place(run: &RunRecord) -> Place {
+    (TaskKey { copies: 1, ..TaskKey::of(run) }, run.block)
+}
+
+/// What two arms did in the levels that both of them tried in the same block, and how many runs that leaves out.
+///
+/// One arm goes no further where the machine or the service is at its worst. If the other one went on there, that bad
+/// moment would count only against the one that can take more.
+pub fn both_tried(arms: [Vec<&RunRecord>; 2]) -> ([Vec<&RunRecord>; 2], usize) {
+    let over = not_tried(arms.iter().flatten().copied());
+    let mut alone = 0;
+    let both = arms.map(|mut runs| {
+        runs.retain(|run| {
+            let tried = over.get(&place(run)).is_none_or(|first| run.copies < *first);
+            alone += usize::from(!tried && run.valid());
+            tried
+        });
+        runs
+    });
+    (both, alone)
+}
+
+/// Whether some arm went further up than another one, so that all the runs of each are not of the same levels.
+pub fn uneven(runs: &[RunRecord]) -> bool {
+    let arms: BTreeSet<&str> = runs.iter().filter(|run| run.valid()).map(|run| run.arm.as_str()).collect();
+    let ends: Vec<_> = arms.iter().map(|arm| not_tried(runs.iter().filter(|run| run.arm == *arm))).collect();
+    ends.windows(2).any(|two| two[0] != two[1])
 }
 
 /// What all the runs that went at once wrote, by the time from when the first one began until the last one ended. The

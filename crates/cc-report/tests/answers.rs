@@ -874,6 +874,53 @@ fn more_at_once_is_only_better_while_more_gets_done() {
 }
 
 #[test]
+fn who_can_take_more_does_not_lose_for_it() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let mut runs = Vec::new();
+    for block in 0..8 {
+        // In the last two blocks A could not go on after one alone. B did, and all of it went wrong.
+        let bad = block >= 6;
+        for (arm, copies) in [("A", 1), ("B", 1), ("A", 2), ("B", 2), ("B", 4)] {
+            for n in 0..copies {
+                let mut one = run(&format!("r-{arm}-{block}-{copies}-{n}"), "EXP-0001", arm, block, 600_000.0);
+                (one.copies, one.repetition) = (copies, n);
+                if copies == 2 && bad {
+                    (one.outcome, one.tvc_ms) = (Outcome::Rejected { failed: vec!["tests".into()] }, None);
+                }
+                let over = arm == "A" && copies == 2 && bad;
+                if over {
+                    one.outcome = Outcome::Stopped { why: "that is enough".into() };
+                    one.metrics.insert("climb_ended_at_copies".into(), lab_core::Observed::Known(1.0));
+                }
+                if n == 0 || !over {
+                    runs.push(one);
+                }
+            }
+        }
+        if !bad {
+            let mut one = run(&format!("r-A-{block}-4"), "EXP-0001", "A", block, 1.0);
+            (one.copies, one.outcome, one.tvc_ms) = (4, Outcome::Stopped { why: "that is enough".into() }, None);
+            one.metrics.insert("climb_ended_at_copies".into(), lab_core::Observed::Known(2.0));
+            runs.push(one);
+        }
+    }
+    write(&lab, &runs);
+    let found = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let verdict = &found["against"][0]["verdict"];
+    let compared = &verdict["comparison"];
+    // Eight alone, and two at once in six blocks: the same of both, and nothing with four at once.
+    assert_eq!((&compared["baseline"]["runs"], &compared["candidate"]["runs"]), (&20.into(), &20.into()), "{verdict}");
+    assert_eq!((&compared["candidate"]["accepted"], compared["alone"].as_array().unwrap().len()), (&20.into(), 0));
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    // Two at once in two blocks, and four at once in all eight.
+    assert!(
+        text.contains("nothing is compared of 36 runs") && text.contains("not all arms went equally far"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_level_says_what_all_of_them_wrote_together_and_its_slowest_requests() {
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);
