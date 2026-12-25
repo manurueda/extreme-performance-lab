@@ -100,7 +100,7 @@ How often, where the phases say how long. These are 0 only if somebody who would
 | `permissions_denied` | How many calls were denied, by anybody. A rule that denies is here |
 | `denied_by_person`, `denied_by_hook`, `denied_by_classifier`, `denied_by_rule`, `denied_by_nobody` | The same, by who did it. The first one has the tool of MCP that answers for a person. That of the classifier has what the mode `auto` denies because its classifier could not answer. The last one is that somebody had to be asked and nobody was there, as with `-p` |
 | `hooks_run` | How many times hooks ran, for each moment that calls them. If two hooks are called by the same moment, that is one |
-| `hooks_failed` | How many of those failed and stopped nothing |
+| `hooks_failed` | How many of those failed and stopped nothing. Nobody has looked yet at how Claude Code counts a hook with `async` that fails after nobody waits for it |
 | `hooks_blocked` | How many of those stopped what was going to happen |
 
 - The telemetry calls a rule and nobody being there by the same name, `config`, and only the stream tells them apart. Without the stream, and for a rule about a part of a command of `Bash`, `permissions_asked`, `denied_by_rule` and `denied_by_nobody` are estimates that say how many denials have no owner.
