@@ -57,6 +57,52 @@ fn an_experiment_says_who_won_and_shows_every_failure() {
 }
 
 #[test]
+fn a_task_is_not_lost_in_the_median_of_all_of_them() {
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", "[[arm]]\nname = \"A\"\nrole = \"baseline\"\n");
+    let mut runs = Vec::new();
+    for block in 0..3 {
+        // One where the model writes nearly all the time, and one that waits for its tools.
+        for (task, ms, writes, tools) in [("EP-01", 100_000.0, 0.9, 0.0), ("EP-07", 400_000.0, 0.4, 0.5)] {
+            let mut run = run(&format!("{task}-{block}"), "EXP-0001", "A", block, ms + 1000.0 * f64::from(block));
+            run.task = Some(task.into());
+            let whole = run.tvc_ms.unwrap();
+            run.metrics.insert("phase_generation_ms".into(), Observed::Known(whole * writes));
+            run.metrics.insert("phase_tools_ms".into(), Observed::Known(whole * tools));
+            run.metrics.insert("phase_hooks_ms".into(), Observed::Known(0.0));
+            runs.push(run);
+        }
+    }
+    let lost = run("EP-07-late", "EXP-0001", "A", 3, 1.0);
+    let mut lost = failed(lost, Outcome::Rejected { failed: vec!["work".into()] });
+    lost.task = Some("EP-07".into());
+    runs.push(lost);
+    write(&lab, &runs);
+
+    let text = said(&lab, &["experiment", "EXP-0001", "--markdown"], 0);
+    let rows = |heading: &str| -> Vec<Vec<String>> {
+        let (_, table) = text.split_once(heading).unwrap_or_else(|| panic!("no `{heading}` in\n{text}"));
+        let rows = table.trim_start().lines().skip(2).take_while(|line| line.starts_with('|'));
+        rows.map(|line| line.trim_matches('|').split('|').map(|cell| cell.trim().to_owned()).collect()).collect()
+    };
+    let each = rows("### Each task, by tvc\\_ms\n");
+    assert_eq!(each.len(), 2, "{text}");
+    assert_eq!((each[0][0].as_str(), each[0][2].as_str(), each[0][4].as_str()), ("EP-01", "3 of 3", "1m 40s"));
+    assert!(each[0][3].starts_with("1m 41s"), "{text}");
+    // What failed is in what an accepted one cost, and in no time.
+    assert_eq!((each[1][2].as_str(), each[1][5].as_str(), each[1][6].as_str()), ("3 of 4", "6m 42s", "\\$1.33"));
+    assert!(text.contains("| task | arm | generation | tools | the rest |"), "without what nobody had:\n{text}");
+    let parts = rows("### Where the time of accepted runs went, in the mean\n");
+    assert_eq!(parts, [["EP-01", "A", "90%", "0%", "10%"], ["EP-07", "A", "40%", "50%", "10%"]]);
+
+    // With one task the first tables say it all.
+    write(&lab, &half("EXP-0002"));
+    experiment(&lab, "EXP-0002", TWO_ARMS);
+    let one = said(&lab, &["experiment", "EXP-0002"], 0);
+    assert!(!one.contains("Each task") && !one.contains("Where the time"), "{one}");
+}
+
+#[test]
 fn a_review_that_is_wanted_is_missing_until_somebody_does_it() {
     use cc_prompt::done::{Better, Done, Of};
     use cc_prompt::review::{Key, Sheet, open, rubric};

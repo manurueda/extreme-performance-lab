@@ -35,6 +35,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 
 - The arms are compared by [`lab_stats::decide`](../lab-stats), with the thresholds that were written before measuring. `cc-bench` leaves the experiment in the folder of each run. If its file says other thresholds or another metric now, the old ones decide, and the answer says what changed.
 - A run made somewhere else, or with other versions than most, is left out and listed with what was different. What the experiment changes on purpose goes in its `varies`.
+- If there are several tasks, a table has each one by itself, because the median of all of them is of none. Another one says what each phase was of the time of the accepted runs, in the mean: writing, waiting for the model, tools, and so on.
 - With several candidates, each one has to be surer, so that all of them together are as sure as was asked (Bonferroni). Every candidate that the experiment has counts, also those that have not run.
 - Tasks to develop with and tasks kept apart have a verdict each. An arm is only to be adopted if both say so.
 - [`cc-lab`](../cc-lab) decides in the same way. It also leaves out what ran before the experiment was proposed, which only its register knows, and where this leaves out the runs that differ, it refuses all of them.

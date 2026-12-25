@@ -313,6 +313,17 @@ pub const SHOWN: [&str; 40] = [
     "cost_usd",
 ];
 
+/// The parts of the time of a run that have a column of their own, by their metric. All others are the rest.
+const PARTS: [(&str, &str); 7] = [
+    ("phase_generation_ms", ">generation"),
+    ("phase_waiting_ms", ">waiting"),
+    ("phase_tools_ms", ">tools"),
+    ("phase_build_ms", ">build"),
+    ("phase_mcp_ms", ">mcp"),
+    ("phase_hooks_ms", ">hooks"),
+    ("validation_ms", ">validation"),
+];
+
 impl RunRow {
     /// The row of a run, with the metrics of [`SHOWN`] and these.
     pub fn of(run: &RunRecord, more: &[String]) -> Self {
@@ -973,6 +984,8 @@ impl ExperimentReport {
         doc.list(self.notes.clone());
         doc.table(&self.heading(&format!("Arms, by {}", self.metric)), self.arms_table());
         doc.table(&self.heading("How spread they are, and what they cost"), self.spread_table());
+        doc.table(&self.heading(&format!("Each task, by {}", self.metric)), self.tasks_table());
+        doc.table(&self.heading("Where the time of accepted runs went, in the mean"), self.parts_table());
         for one in &self.against {
             if let Some(verdict) = &one.verdict {
                 let name = self.heading(&format!("{} against the baseline{}, task by task", one.arm, split(one.split)));
@@ -1076,6 +1089,88 @@ impl ExperimentReport {
                 say::observed("goodput_per_h", &arm.goodput_per_h),
                 outcomes.join(", "),
             ]);
+        }
+        table
+    }
+
+    /// Each task in each arm that ran it. The arms of one task are next to each other.
+    fn by_task(&self) -> Vec<(&TaskKey, &ArmReport, &Side)> {
+        let mut all = Vec::new();
+        for arm in &self.arms {
+            all.extend(arm.tasks.iter().map(|(key, side)| (key, arm, side)));
+        }
+        all.sort_by_key(|(key, ..)| *key);
+        all
+    }
+
+    /// The runs that count of a task in an arm, and that were accepted.
+    fn accepted_of(&self, arm: &ArmReport, key: &TaskKey) -> Vec<&RunRow> {
+        let (arm, task) = (&arm.name, key.to_string());
+        let these = |run: &&RunRow| run.valid && run.outcome == "accepted" && run.arm == *arm && run.task == task;
+        self.results.iter().filter(these).collect()
+    }
+
+    /// Each task by itself. Nothing if there is only one: a median of several is the one of none of them.
+    fn tasks_table(&self) -> Table {
+        let mut table = Table::new(&[
+            "task",
+            "arm",
+            ">accepted",
+            "median",
+            ">min",
+            ">max",
+            ">cost/accepted",
+            ">tokens written, median",
+        ]);
+        if self.arms.iter().all(|arm| arm.tasks.len() < 2) {
+            return table;
+        }
+        for (key, arm, side) in self.by_task() {
+            let of = |pick: fn(&lab_stats::Summary) -> f64| {
+                let summary = side.summary.as_ref();
+                summary.map_or_else(|| say::UNKNOWN.to_owned(), |one| say::number(&self.metric, pick(one)))
+            };
+            let runs = self.accepted_of(arm, key);
+            let written: Vec<f64> = runs.iter().filter_map(|run| run.values.get("output_tokens").copied()).collect();
+            let written = lab_stats::median(&written);
+            table.row(vec![
+                key.to_string(),
+                arm.name.clone(),
+                format!("{} of {}", side.accepted, side.runs),
+                self.median(side),
+                of(|one| one.min),
+                of(|one| one.max),
+                say::observed("cost_usd", &side.cost_per_accepted_usd),
+                written.map_or_else(|| say::UNKNOWN.to_owned(), |tokens| say::number("output_tokens", tokens)),
+            ]);
+        }
+        table
+    }
+
+    /// What each phase is of the time of a run. Nothing if nobody looked at the phases.
+    fn parts_table(&self) -> Table {
+        let shares = |run: &RunRow| {
+            let whole = run.values.get("tvc_ms").copied().filter(|whole| *whole > 0.0)?;
+            run.values.get(PARTS[0].0)?;
+            Some(PARTS.map(|(metric, _)| run.values.get(metric).map_or(0.0, |part| part / whole)))
+        };
+        let mut rows = Vec::new();
+        for (key, arm, _) in self.by_task() {
+            let runs: Vec<_> = self.accepted_of(arm, key).into_iter().filter_map(shares).collect();
+            if !runs.is_empty() {
+                let mean = |part| runs.iter().map(|run| run[part]).sum::<f64>() / runs.len() as f64;
+                rows.push((key, arm, std::array::from_fn::<f64, { PARTS.len() }, _>(mean)));
+            }
+        }
+        // What no run had gets no column.
+        let there: Vec<usize> =
+            (0..PARTS.len()).filter(|&part| rows.iter().any(|(.., means)| means[part] > 0.0)).collect();
+        let names = there.iter().map(|&part| PARTS[part].1);
+        let mut table = Table::new(&["task", "arm"].into_iter().chain(names).chain([">the rest"]).collect::<Vec<_>>());
+        for (key, arm, means) in rows {
+            let rest = (1.0 - means.iter().sum::<f64>()).max(0.0);
+            let cells = there.iter().map(|&part| means[part]).chain([rest]).map(say::percent);
+            table.row([key.to_string(), arm.name.clone()].into_iter().chain(cells).collect());
         }
         table
     }

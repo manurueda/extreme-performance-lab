@@ -22,6 +22,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-mcp probe obeys` says whether a server stops when a call is cancelled, what it does when nobody waits any more, and whether the same call twice gives the same answer. `cc-mcp audit` names the tools that nobody may try again when an answer is lost, and those that contradict themselves.
 - **Each run has an empty lab of its own**, with its cache and its services. Those that run at once share only the turns for builds, and `queue_ms` is known when a build asks for one.
 - `cc-report run` has a table with what each agent took, asked and wrote, and another with the commands that failed and their return codes. It says for how long the machine was hot or short of memory.
+- `cc-report experiment` has a table with each task by itself, if there are several, and one with where the time of the accepted runs went.
 - `cc-report experiment` says the tokens per second of all that run at once, and the slowest requests, at each level. It warns when two arms did not have the same plan, and says which checks said no and how often, so that work that was nearly right can be told from work that was all wrong.
 - `cc-net probe route` says the way to a server, hop by hop, with the `traceroute` of the system.
 - `isp` in `lab.toml` says who gives each connection, and two of them can be compared ([EXP-0049](experiments/EXP-0049.toml)).
