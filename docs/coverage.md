@@ -180,7 +180,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Taking out or moving one instruction for each arm | `cc-prompt ablate`, and `cc-bench` runs what it writes | **works**: `the_experiment_can_run_and_points_to_the_variants` |
 | Goals and criteria without a number of agents | [EXP-0002](../experiments/EXP-0002.toml) | **to measure** |
-| Reviews without knowing whose the work is | `cc-prompt review collect`, `make`, `open` | **works**: `what_both_delivered_is_there_and_the_rest_is_said`, `nothing_that_the_reviewer_gets_says_whose_it_is`. A person has to look |
+| Reviews without knowing whose the work is | `cc-prompt review collect`, `make`, `open` | **works**: `what_both_delivered_is_there_and_the_rest_is_said`, `nothing_that_the_reviewer_gets_says_whose_it_is`. One that was begun before there were criteria is opened too, and says that it does not count for an experiment: `a_review_from_before_there_were_criteria_opens_and_does_not_answer_an_experiment`. A person has to look |
 | A review that an experiment cannot do without | `review` in `[decision]`, [EXP-B09](../experiments/EXP-B09.toml) | **works**: `an_experiment_that_wants_a_review_is_not_whole_without_it`. Nobody has reviewed anything yet |
 | Tasks to develop with, and tasks kept apart | `cc-prompt split`, `split` in a task | **works**: `each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict` |
 | Versions, changes and the way back | `cc-prompt version`, `cc-lab rollback` | **works**: `a_version_goes_there_and_back`, `from_an_idea_to_its_place_and_back` |
@@ -264,6 +264,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | A person approves, and no program does | `cc-lab approve` | **works**: `an_agent_does_not_approve` |
 | What touches security, the network or the whole computer, with a yes of its own | [`touches`](../crates/cc-lab/src/touches.rs), `cc-lab approve` | **works**: `what_touches_more_than_it_seems_wants_a_yes_of_its_own` |
 | What nobody has looked at, with a yes of its own: no critical check took part, or something else is in place and was not measured together with it | [`unseen`](../crates/cc-lab/src/unseen.rs), `cc-lab approve`, `cc-lab adopt` | **works**: `whoever_approves_knows_that_no_critical_check_looked`, `what_is_in_place_and_was_not_measured_with_it_wants_a_yes_too` |
+| What is in place counts as measured together only if the runs read the folder where it is | [`unseen`](../crates/cc-lab/src/unseen.rs), and `claude.user_folder` in each run | **works**: `runs_that_read_another_folder_did_not_have_what_is_in_place`, `together_is_only_what_the_runs_really_had`, `a_run_says_which_folder_of_the_user_claude_code_was_given`, `a_folder_of_the_user_is_known_by_its_real_path_and_does_not_say_it` |
 | Putting it in place, and going back | `cc-lab adopt`, `rollback` | **works**: `there_and_back`, `somebody_pulled_the_plug_halfway` |
 | What did not work stays | `cc-lab experiments list --state rejected` | **works**: `a_bad_answer_is_kept_and_cannot_be_approved` |
 | The phases, and what each one lacks | [programme.md](programme.md), `cc-lab status` | **works**: `an_empty_lab_has_everything_to_do` |
