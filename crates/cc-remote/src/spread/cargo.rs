@@ -78,6 +78,9 @@ pub(crate) struct Workspace {
     pub packages: Vec<Package>,
     pub workspace_root: PathBuf,
     pub target_directory: PathBuf,
+    /// Where Cargo has what nobody else needs. Only a new one says it.
+    #[serde(default)]
+    pub build_directory: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -191,9 +194,9 @@ impl Workspace {
         paths.filter(|path| !path.starts_with(&self.workspace_root)).collect()
     }
 
-    /// Reads the files of the workspace, under the name `w/`. What Git ignores, what Cargo makes and what somebody says
-    /// stay here.
-    pub fn tree(&self, leave_out: &[String]) -> Result<Vec<Input>> {
+    /// Which files of the workspace may leave this machine. What Git ignores, what Cargo makes and what somebody says stay
+    /// here.
+    pub fn leaves(&self, leave_out: &[String]) -> Result<Patterns> {
         let mut patterns = vec![".".to_owned()];
         if let Ok(target) = self.target_directory.strip_prefix(&self.workspace_root) {
             let target = target.to_str().context("the name of the target folder is not text")?;
@@ -201,9 +204,19 @@ impl Workspace {
         }
         patterns.extend(ignored(&self.workspace_root)?.iter().map(|path| format!("!{}", plain(path))));
         patterns.extend(leave_out.iter().map(|one| format!("!{}", one.trim_start_matches('!'))));
-        let found = Patterns::new(&patterns)?.read(&self.workspace_root).context("the files of the workspace")?;
+        Patterns::new(&patterns)
+    }
+
+    /// Reads files of the workspace, under the name `w/`.
+    pub fn read(&self, patterns: &Patterns) -> Result<Vec<Input>> {
+        let found = patterns.read(&self.workspace_root).context("the files of the workspace")?;
         let under = |file: Input| Input { path: format!("w/{}", file.path), ..file };
         Ok(found.files.into_iter().map(under).collect())
+    }
+
+    /// Reads all that may leave.
+    pub fn tree(&self, leave_out: &[String]) -> Result<Vec<Input>> {
+        self.read(&self.leaves(leave_out)?)
     }
 }
 
@@ -352,7 +365,9 @@ warning: somebody else talks
             std::fs::create_dir_all(at.join(path).parent().unwrap()).unwrap();
             std::fs::write(at.join(path), text).unwrap();
         }
-        let space = Workspace { packages: vec![], workspace_root: at.to_owned(), target_directory: at.join("target") };
+        let target_directory = at.join("target");
+        let space =
+            Workspace { packages: vec![], workspace_root: at.to_owned(), target_directory, build_directory: None };
         let names = |space: &Workspace| -> Vec<String> {
             space.tree(&["notes".to_owned()]).unwrap().into_iter().map(|file| file.path).collect()
         };

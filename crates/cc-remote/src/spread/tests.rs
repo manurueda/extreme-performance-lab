@@ -4,7 +4,7 @@ use super::cargo::{Made, Workspace, hear, made};
 use super::machines::{Machine, Need, gather, variables};
 use super::share::Attempt;
 use super::work::{Ran, Work, end_of};
-use super::{Begin, Done, Options, Part, Report, Share, Task, Who, go, sane};
+use super::{Begin, Done, Options, Part, Report, Share, Task, Who, in_parts, sane};
 use crate::run::{Times, ms};
 use anyhow::{Context, Result, bail};
 use cc_cache::files::{Input, Patterns};
@@ -113,8 +113,8 @@ pub fn tests(options: &Options, how: &TestOptions) -> Result<Report> {
         let archive = if alone { Vec::new() } else { Patterns::new(&["a".to_owned()])?.read(stage.path())?.files };
         let parts = how.parts.map_or(machines.len() * 3, |many| many as usize);
         let prepare_ms = looked + ms(pack);
-        let begin = Begin { what: "tests", how: "nextest", machines, refused, notes, build_ms, prepare_ms };
-        return go(options, &Nextest { common, archive, parts }, begin);
+        let begin = Begin { what: "tests", how: "nextest", refused, notes, build_ms, prepare_ms };
+        return in_parts(options, &Nextest { common, archive, parts }, &machines, begin);
     }
 
     if how.nextest_profile.is_some() || how.parts.is_some() {
@@ -128,7 +128,8 @@ pub fn tests(options: &Options, how: &TestOptions) -> Result<Report> {
     let made = made(&String::from_utf8(said).context("Cargo says something that is not text")?);
     let programs = Plain::new(common, made)?;
     let prepare_ms = looked + ms(pack);
-    go(options, &programs, Begin { what: "tests", how: "plain", machines, refused, notes, build_ms, prepare_ms })
+    let begin = Begin { what: "tests", how: "plain", refused, notes, build_ms, prepare_ms };
+    in_parts(options, &programs, &machines, begin)
 }
 
 fn version_here() -> String {

@@ -4,7 +4,7 @@ use super::cargo::{Target, Workspace, hear, made};
 use super::machines::{Machine, Need, gather, variables};
 use super::share::Attempt;
 use super::work::{Ran, Work};
-use super::{Begin, Done, Options, Part, Report, Share, Task, Who, go, sane};
+use super::{Begin, Done, Options, Part, Report, Share, Task, Who, in_parts, sane};
 use crate::run::{Times, ms};
 use anyhow::{Context, Result, bail};
 use cc_cache::files::{Input, Patterns, sha_of};
@@ -70,7 +70,6 @@ pub fn build(options: &Options, how: &BuildOptions) -> Result<Report> {
     let mut tree = if options.hosts.is_empty() { Vec::new() } else { space.tree(&options.leave_out)? };
     let (machines, refused) = gather(&options, &space.workspace_root, stage.path(), &tree, Need::Build)?;
     if machines.iter().any(|one| one.host.is_some()) {
-        notes.push(super::WHY_NOT_CRATES.to_owned());
         // The other machine finds out with this what has changed since the last time.
         let line = |file: &Input| {
             let path = file.path.strip_prefix("w/").unwrap_or(&file.path);
@@ -97,12 +96,11 @@ pub fn build(options: &Options, how: &BuildOptions) -> Result<Report> {
     std::fs::create_dir_all(&to).with_context(|| to.display().to_string())?;
     let target = if cold { Some(tempfile::tempdir()?) } else { None };
     let task = Build { options: &options, space: &space, units, stage: stage.path(), tree, root, key, to, target };
-    let others = machines.clone();
     let prepare_ms = ms(start);
-    let begin = Begin { what: "build", how: "cargo", machines, refused, notes, build_ms: 0.0, prepare_ms };
-    let report = go(&options, &task, begin);
+    let begin = Begin { what: "build", how: "cargo", refused, notes, build_ms: 0.0, prepare_ms };
+    let report = in_parts(&options, &task, &machines, begin);
     if cold {
-        for machine in &others {
+        for machine in &machines {
             // A machine that died does not answer now either, and forgets it by itself in 30 days.
             if let Some(host) = &machine.host {
                 let args = vec![task.key.clone()];

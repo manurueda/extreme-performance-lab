@@ -13,14 +13,26 @@ use std::time::Duration;
 /// How long a machine has to say which tools it has. rustup may have to bring one.
 const PATIENCE: Duration = Duration::from_secs(600);
 
+/// The files of a workspace that choose the toolchain, and its settings.
+pub(crate) const FIRST: [&str; 4] = ["rust-toolchain", "rust-toolchain.toml", ".cargo/config", ".cargo/config.toml"];
+
+/// Where a toolchain has the source of the standard library, if somebody has installed it.
+const STD: &str = "lib/rustlib/src/rust";
+
 /// A machine that takes part.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Machine {
     pub name: String,
     /// Nothing: this one.
     pub host: Option<Host>,
     /// The version of nextest that it has.
     pub nextest: String,
+    /// How many processors it has.
+    pub cores: u32,
+    /// Its compiler itself, without rustup in between.
+    pub compiler: String,
+    /// What to tell that one, so that it calls the source of the standard library as we do.
+    pub std: String,
 }
 
 /// What it is needed for.
@@ -30,6 +42,8 @@ pub(crate) enum Need {
     Run,
     /// To make what runs here.
     Build,
+    /// To make libraries for a build of here, with the macros that are made here.
+    Crates,
 }
 
 /// What the script `info.sh` finds.
@@ -40,6 +54,9 @@ struct Tools {
     nextest: String,
     config: String,
     native: bool,
+    sysroot: String,
+    /// Whether it has the source of the standard library.
+    source: bool,
 }
 
 fn read(text: &str) -> Tools {
@@ -53,6 +70,8 @@ fn read(text: &str) -> Tools {
             "nextest" => tools.nextest = value,
             "config" => tools.config = value,
             "native" => tools.native = true,
+            "sysroot" => tools.sysroot = value,
+            "source" => tools.source = true,
             _ => {}
         }
     }
@@ -121,11 +140,11 @@ pub(crate) fn gather(
         bail!("there is no Cargo here");
     }
     let about = here(&[])?;
-    // Whoever chooses the toolchain, and the settings of the workspace. The rest is not needed yet.
-    let first = ["w/rust-toolchain", "w/rust-toolchain.toml", "w/.cargo/config", "w/.cargo/config.toml"];
-    let files: Vec<_> = tree.iter().filter(|file| first.contains(&file.path.as_str())).cloned().collect();
+    // The rest is not needed yet.
+    let is_first = |file: &&Input| file.path.strip_prefix("w/").is_some_and(|path| FIRST.contains(&path));
+    let files: Vec<_> = tree.iter().filter(is_first).cloned().collect();
 
-    let look = |host: &Host| -> Result<String> {
+    let look = |name: &str, host: &Host| -> Result<Machine> {
         if ours.native {
             bail!("`target-cpu=native` is another thing on each machine");
         }
@@ -134,14 +153,14 @@ pub(crate) fn gather(
             bail!("it has no {}", their.lacks.join(", "));
         }
         let (from, to, says) = match need {
-            Need::Run => (&about, &their, "what is made here does not run there"),
+            Need::Run | Need::Crates => (&about, &their, "what is made here does not run there"),
             Need::Build => (&their, &about, "what is made there does not run here"),
         };
         match fit(from, to) {
             Fit::Yes => {}
             Fit::Perhaps(_) if options.perhaps => {}
             // The words of `check` are for what is made there.
-            Fit::Perhaps(_) if need == Need::Run => {
+            Fit::Perhaps(_) if need != Need::Build => {
                 bail!(
                     "what is made here may not run there, because the system there is older or of another kind: \
                        --perhaps tries it"
@@ -156,12 +175,27 @@ pub(crate) fn gather(
             bail!("it cannot say which tools it has");
         }
         let theirs = read(&ran.text("info")?);
+        let short = |text: &str| text.split(';').next().unwrap_or_default().to_owned();
+        if need == Need::Crates {
+            if theirs.rustc.is_empty() || theirs.sysroot.is_empty() {
+                bail!("it has no rustc where `path` and `env` of hosts.toml say: CARGO_HOME, RUSTUP_HOME");
+            }
+            if theirs.rustc != ours.rustc {
+                bail!("its compiler is another one: {}, and here {}", short(&theirs.rustc), short(&ours.rustc));
+            }
+            // The compiler looks into it for some messages, and then the same library gets another hash.
+            if theirs.source != ours.source {
+                let who = if ours.source { "there" } else { "here" };
+                bail!(
+                    "only one of the two has the source of the standard library: `rustup component add rust-src` {who}"
+                );
+            }
+        }
         if need == Need::Build {
             if theirs.rustc.is_empty() || theirs.cargo.is_empty() {
                 bail!("it has no Cargo where `path` and `env` of hosts.toml say: CARGO_HOME, RUSTUP_HOME");
             }
             if (&theirs.rustc, &theirs.cargo) != (&ours.rustc, &ours.cargo) {
-                let short = |text: &str| text.split(';').next().unwrap_or_default().to_owned();
                 bail!("its toolchain is another one: {}, and here {}", short(&theirs.rustc), short(&ours.rustc));
             }
             let other = other_flags(&host.env, &flags());
@@ -172,11 +206,18 @@ pub(crate) fn gather(
                 bail!("its flags are others: the `config.toml` of Cargo there says something else of builds");
             }
         }
-        Ok(theirs.nextest)
+        Ok(Machine {
+            name: name.to_owned(),
+            host: Some(host.clone()),
+            nextest: theirs.nextest,
+            cores: their.cores.unwrap_or(1),
+            compiler: format!("{}/bin/rustc", theirs.sysroot),
+            std: format!("--remap-path-prefix={}/{STD}={}/{STD}", theirs.sysroot, ours.sysroot),
+        })
     };
     let look = &look;
     let found: Vec<_> = std::thread::scope(|scope| {
-        let threads: Vec<_> = options.hosts.iter().map(|(_, host)| scope.spawn(move || look(host))).collect();
+        let threads: Vec<_> = options.hosts.iter().map(|(name, host)| scope.spawn(move || look(name, host))).collect();
         threads
             .into_iter()
             .map(|thread| thread.join().unwrap_or_else(|_| bail!("this program has a mistake")))
@@ -186,13 +227,13 @@ pub(crate) fn gather(
     let (mut machines, mut refused) = (Vec::new(), BTreeMap::new());
     for ((name, host), found) in options.hosts.iter().zip(found) {
         match found {
-            Ok(nextest) => machines.push(Machine { name: name.clone(), host: Some(host.clone()), nextest }),
+            Ok(machine) => machines.push(machine),
             // Reports travel, and call a machine by its name.
             Err(why) => drop(refused.insert(name.clone(), format!("{why:#}").replace(&host.address, name))),
         }
     }
     if options.here {
-        machines.insert(0, Machine { name: "here".to_owned(), host: None, nextest: ours.nextest });
+        machines.insert(0, Machine { name: "here".to_owned(), nextest: ours.nextest, ..Default::default() });
     }
     if machines.is_empty() {
         let why: Vec<_> = refused.iter().map(|(name, why)| format!("{name}: {why}")).collect();
@@ -237,6 +278,8 @@ mod tests {
         let nothing = info("", "");
         assert_eq!(nothing.config.len(), 64);
         assert!(!nothing.native && !nothing.rustc.is_empty());
+        assert!(Path::new(&nothing.sysroot).join("bin/rustc").exists(), "{nothing:?}");
+        assert_eq!(Path::new(&nothing.sysroot).join(STD).join("library/std").exists(), nothing.source);
         let other =
             "[registries.x]\ntoken = \"secret\"\n# a word\n[build]\njobs = 3\ntarget-dir = \"/t\"\n[net]\nretry = 1\n";
         assert_eq!(info(other, "").config, nothing.config);

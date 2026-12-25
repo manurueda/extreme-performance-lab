@@ -34,4 +34,7 @@ parts() {
   printf 'config %s\n' "$(parts | $SUM | cut -c1-64)"
   if parts | grep target-cpu=native >/dev/null; then echo 'native yes'; fi
   case "${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}" in *target-cpu=native*) echo 'native yes' ;; esac
+  S=$(rustc --print sysroot 2>/dev/null </dev/null)
+  printf 'sysroot %s\n' "$S"
+  if [ -d "$S/lib/rustlib/src/rust/library/std" ]; then echo 'source yes'; fi
 } >"$OUT"

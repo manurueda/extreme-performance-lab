@@ -154,8 +154,8 @@ impl Patterns {
     }
 }
 
-/// Reads one file, and looks that nobody changes it meanwhile.
-fn read(folder: &Path, path: &str) -> Result<Input> {
+/// Reads one file of a folder, and looks that nobody changes it meanwhile.
+pub fn read(folder: &Path, path: &str) -> Result<Input> {
     let full = folder.join(path);
     let context = || full.display().to_string();
     let link = match std::fs::read_link(&full) {

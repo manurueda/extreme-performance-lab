@@ -16,6 +16,8 @@ use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// What the other side runs: it reads a script, as long as the first line says, and becomes it.
@@ -29,11 +31,13 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(300);
 pub struct Ssh {
     /// Usually `ssh`.
     pub program: PathBuf,
+    /// Whoever sets this ends what runs on another machine, and it goes away there.
+    pub stop: Option<Arc<AtomicBool>>,
 }
 
 impl Default for Ssh {
     fn default() -> Self {
-        Self { program: PathBuf::from("ssh") }
+        Self { program: PathBuf::from("ssh"), stop: None }
     }
 }
 
@@ -88,8 +92,10 @@ impl Ssh {
         let mut command = Command::new(&self.program);
         command.args(Self::arguments(host)?);
         let there = format!("{} does not answer", host.address);
-        Talk::begin(command, script, live, there)
-            .with_context(|| format!("`{}` does not start", self.program.display()))
+        let mut talk = Talk::begin(command, script, live, there)
+            .with_context(|| format!("`{}` does not start", self.program.display()))?;
+        talk.stop = self.stop.clone();
+        Ok(talk)
     }
 }
 
@@ -112,6 +118,7 @@ pub(crate) struct Talk {
     ended: bool,
     errors: Option<std::thread::JoinHandle<Vec<u8>>>,
     word: String,
+    stop: Option<Arc<AtomicBool>>,
     silence: Duration,
     /// How much has come, all together.
     pub received: u64,
@@ -166,6 +173,7 @@ impl Talk {
             ended: false,
             errors: Some(errors),
             word,
+            stop: None,
             silence: PATIENCE,
             received: 0,
             there,
@@ -183,8 +191,22 @@ impl Talk {
 
     /// Sends all of it.
     pub fn send_all(&mut self, from: &mut impl Read) -> Result<()> {
-        let stdin = self.stdin.as_mut().context("we have already said goodbye")?;
-        std::io::copy(from, stdin).and_then(|_| stdin.flush()).with_context(|| self.there.clone())
+        loop {
+            self.go_on()?;
+            let stdin = self.stdin.as_mut().context("we have already said goodbye")?;
+            let sent = std::io::copy(&mut from.by_ref().take(1 << 20), stdin).with_context(|| self.there.clone())?;
+            if sent == 0 {
+                return stdin.flush().with_context(|| self.there.clone());
+            }
+        }
+    }
+
+    /// Whether somebody still needs this.
+    fn go_on(&self) -> Result<()> {
+        if self.stop.as_ref().is_some_and(|stop| stop.load(Ordering::Relaxed)) {
+            bail!("nobody needs it any more");
+        }
+        Ok(())
     }
 
     /// How long the other side may say nothing from now on.
@@ -199,9 +221,14 @@ impl Talk {
         }
         let until = Instant::now() + self.silence;
         loop {
-            let left = until.saturating_duration_since(Instant::now());
+            self.go_on()?;
+            let mut left = until.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 bail!("{}: it has said nothing for {} seconds", self.there, self.silence.as_secs());
+            }
+            if self.stop.is_some() {
+                // Whoever stops us does not wake us up.
+                left = left.min(Duration::from_millis(100));
             }
             let wait = Timespec { tv_sec: left.as_secs() as i64, tv_nsec: left.subsec_nanos().into() };
             match poll(&mut [PollFd::new(&self.stdout, PollFlags::IN)], Some(&wait)) {
@@ -302,7 +329,7 @@ impl Read for Talk {
 impl Drop for Talk {
     fn drop(&mut self) {
         // The other side hears that nobody is here, and cleans up. It gets a moment to say goodbye.
-        self.stdin = None;
+        (self.stdin, self.stop) = (None, None);
         let until = Instant::now() + Duration::from_secs(5);
         while matches!(self.child.try_wait(), Ok(None)) {
             if Instant::now() > until {
@@ -386,5 +413,23 @@ mod tests {
         let mut silent = talk_here("sleep 60").unwrap();
         silent.wait_at_most(Duration::from_millis(100));
         assert!(silent.hear(&mut Vec::new()).unwrap_err().to_string().contains("said nothing"));
+    }
+
+    #[test]
+    fn nobody_waits_for_what_nobody_needs() {
+        let mut talk = talk_here("sleep 60").unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        talk.stop = Some(stop.clone());
+        let start = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                stop.store(true, Ordering::Relaxed);
+            });
+            assert!(talk.hear(&mut Vec::new()).unwrap_err().to_string().contains("nobody needs it"));
+        });
+        assert!(talk.send(b"more").is_err());
+        drop(talk);
+        assert!(start.elapsed() < Duration::from_secs(30));
     }
 }

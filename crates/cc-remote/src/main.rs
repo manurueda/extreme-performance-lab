@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, bail};
 use cc_remote::check::{About, Fit, fit, here, there};
 use cc_remote::compare::{Comparison, Verdict, compare};
-use cc_remote::spread::{self, BuildOptions, Report, Runner, Select, TestOptions, Who};
+use cc_remote::spread::{self, BuildOptions, CratesOptions, Report, Runner, Select, TestOptions, Who};
 use cc_remote::{Host, Hosts, Job, Ssh, probe};
 use clap::{Parser, Subcommand};
 use lab_core::Observed;
@@ -68,7 +68,7 @@ enum What {
         #[arg(last = true, required = true, value_name = "COMMAND")]
         command: Vec<String>,
     },
-    /// Share the tests or the programs of a Cargo workspace among several machines
+    /// Share the tests, the programs or the libraries of a Cargo workspace among several machines
     Spread {
         #[command(subcommand)]
         what: Spread,
@@ -123,6 +123,25 @@ enum Spread {
         #[command(flatten)]
         select: Select,
     },
+    /// Build here as always, while the others make the code of some libraries. It ends with 1 if it does not compile
+    Crates {
+        #[command(flatten)]
+        machines: Machines,
+        /// Make the test programs too
+        #[arg(long)]
+        tests: bool,
+        /// How many compilers work here at once. One for each processor if nobody says
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..=1024))]
+        jobs: Option<u32>,
+        /// Make everything here, from nothing, and compare all the code byte by byte with what the others make
+        #[arg(long, conflicts_with = "no_here")]
+        check: bool,
+        /// Build on this machine alone too, both from nothing, and say what was saved. What it makes goes nowhere
+        #[arg(long, conflicts_with = "check")]
+        compare: bool,
+        #[command(flatten)]
+        select: Select,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -151,6 +170,7 @@ enum ProbeWhat {
 enum Shared {
     Tests,
     Build,
+    Crates,
 }
 
 /// Who takes part, and what they get.
@@ -159,7 +179,7 @@ struct Machines {
     /// One of the machines. All of hosts.toml if nobody says
     #[arg(long = "host", value_name = "NAME")]
     hosts: Vec<String>,
-    /// This machine takes no part, and only builds the tests
+    /// This machine takes no part: it only builds the tests, or what the others cannot make
     #[arg(long)]
     no_here: bool,
     /// Files that do not leave this machine, besides those that Git ignores: a file, a folder, `docs/**`
@@ -230,6 +250,9 @@ fn seconds(time: f64) -> Result<Duration> {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = spread::instead() {
+        return code;
+    }
     match go(Cli::parse()) {
         Ok(code) => code,
         Err(why) => {
@@ -259,7 +282,7 @@ fn chosen(hosts: &Hosts, one: Option<&String>) -> Result<Vec<String>> {
 
 fn go(cli: Cli) -> Result<ExitCode> {
     let hosts = Hosts::read(&Lab::find(cli.lab.as_deref())?)?;
-    let ssh = Ssh { program: cli.ssh };
+    let ssh = Ssh { program: cli.ssh, ..Default::default() };
     match cli.what {
         What::Check { host, tools } => {
             let ours = here(&tools)?;
@@ -347,6 +370,10 @@ fn go(cli: Cli) -> Result<ExitCode> {
                     let options = machines.options(&hosts, ssh, select, who(compare))?;
                     spread::build(&options, &BuildOptions { tests, to, cold })?
                 }
+                Spread::Crates { machines, tests, jobs, check, compare, select } => {
+                    let options = machines.options(&hosts, ssh, select, who(compare))?;
+                    spread::crates(&options, &CratesOptions { tests, jobs, check, cold: false })?
+                }
             };
             if cli.json {
                 say(&report)?;
@@ -365,13 +392,19 @@ fn go(cli: Cli) -> Result<ExitCode> {
             // What a probe makes goes nowhere.
             let place = tempfile::tempdir()?;
             let programs = BuildOptions { to: Some(place.path().to_owned()), cold: true, ..Default::default() };
-            let (name, machines) = (if what == Shared::Tests { "tests" } else { "build" }, options.hosts.clone());
+            let libraries = CratesOptions { cold: true, ..Default::default() };
+            let (name, machines) = match what {
+                Shared::Tests => ("tests", options.hosts.clone()),
+                Shared::Build => ("build", options.hosts.clone()),
+                Shared::Crates => ("crates", options.hosts.clone()),
+            };
             let measure = spread::probe(name, who, &machines, samples, |sample| {
                 // Who goes first changes, so that what changes slowly is not always of the same one.
                 options.here_first = sample % 2 == 1;
                 match what {
                     Shared::Tests => spread::tests(&options, &tests),
                     Shared::Build => spread::build(&options, &programs),
+                    Shared::Crates => spread::crates(&options, &libraries),
                 }
             });
             measure.print()?;
@@ -459,7 +492,8 @@ fn show_spread(report: &Report) {
     for (name, why) in &report.refused {
         eprintln!("cc-remote: {name} did not take part: {why}");
     }
-    for part in &report.parts {
+    // Of hundreds of libraries, only those that are not as they should be.
+    for part in report.parts.iter().filter(|part| report.what != "crates" || !part.done.fine) {
         let done = &part.done;
         let word = if done.fine { "ok" } else { "FAILED" };
         let tests = match (done.passed, done.failed) {
@@ -500,10 +534,12 @@ fn show_spread(report: &Report) {
         Observed::Estimated { value, method } => println!("here alone    ~{value:.0} ms: {method}"),
         Observed::Unknown(why) => println!("here alone    unknown: {why}"),
     }
+    if let (Some(here), Some(wall)) = (report.here_ms.value(), report.wall_ms) {
+        let word = if *here > wall { "it saves     " } else { "it costs more" };
+        println!("{word} {:.0} ms", (here - wall).abs());
+    }
     if let Some(verdict) = &report.verdict {
         println!("the way       {:.0} ms without what was sent", verdict.fixed_ms);
-        let word = if verdict.saved_ms > 0.0 { "it saves     " } else { "it costs more" };
-        println!("{word} {:.0} ms", verdict.saved_ms.abs());
         show_worth(verdict);
     }
 }

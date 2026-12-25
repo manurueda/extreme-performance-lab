@@ -4,10 +4,11 @@
 //! machine. Whoever is free takes the next part. If a machine dies, another one gets its part, and each part has one
 //! result that counts.
 //!
-//! Crates are not shared one by one. [`WHY_NOT_CRATES`] says why.
+//! [`crates()`] is another way: Cargo builds here as always, and the others make the code of some of its libraries.
 
 mod build;
 mod cargo;
+mod crates;
 mod machines;
 mod share;
 mod tests;
@@ -15,6 +16,7 @@ mod work;
 
 pub use build::{Artifact, BuildOptions, build};
 pub use cargo::Select;
+pub use crates::{CratesOptions, crates, instead};
 pub use tests::{Runner, TestOptions, tests};
 
 use crate::compare::{Verdict, verdict};
@@ -31,11 +33,6 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
-
-/// Why a machine makes whole programs and not single crates of the graph.
-pub const WHY_NOT_CRATES: &str = "single crates are not shared: Cargo has no way to take a library that another machine \
-    compiled. What it keeps between crates is internal to it, changes from one version to another, and is believed by \
-    the times of files and not by their content. So each machine makes whole programs, with the libraries that they need";
 
 /// Who does the work.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, clap::ValueEnum)]
@@ -143,7 +140,7 @@ impl Share {
 /// How all of it went.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
-    /// `tests` or `build`.
+    /// `tests`, `build` or `crates`.
     pub what: &'static str,
     /// `nextest`, or `plain` for the test programs themselves. For programs, `cargo`.
     pub how: &'static str,
@@ -191,15 +188,19 @@ trait Task: Sync {
 struct Begin {
     what: &'static str,
     how: &'static str,
-    machines: Vec<Machine>,
     refused: BTreeMap<String, String>,
     notes: Vec<String>,
     build_ms: f64,
     prepare_ms: f64,
 }
 
-/// Shares it, or does it here, or both, and says how it went.
-fn go(options: &Options, task: &dyn Task, begin: Begin) -> Result<Report> {
+/// Does it with the others, or on this machine alone, or both, and says how it went.
+fn go(
+    options: &Options,
+    begin: Begin,
+    alone: impl Fn() -> Result<f64>,
+    shared: impl Fn(&mut Report) -> Result<()>,
+) -> Result<Report> {
     let mut report = Report {
         what: begin.what,
         how: begin.how,
@@ -215,7 +216,7 @@ fn go(options: &Options, task: &dyn Task, begin: Begin) -> Result<Report> {
         here_ms: Observed::unknown("nobody measured it: --compare does"),
         verdict: None,
     };
-    let alone = |report: &mut Report| match task.alone() {
+    let alone = |report: &mut Report| match alone() {
         Ok(took) => report.here_ms = Observed::Known(took),
         Err(why) if options.who == Who::Here => {
             report.fine = false;
@@ -227,11 +228,17 @@ fn go(options: &Options, task: &dyn Task, begin: Begin) -> Result<Report> {
         alone(&mut report);
     }
     if options.who != Who::Here {
-        shared(task, &begin.machines, &mut report)?;
+        shared(&mut report)?;
     }
     if options.who == Who::Both && !options.here_first {
         alone(&mut report);
     }
+    Ok(report)
+}
+
+/// The same for something that has parts, of which each machine takes one after another.
+fn in_parts(options: &Options, task: &dyn Task, machines: &[Machine], begin: Begin) -> Result<Report> {
+    let mut report = go(options, begin, || task.alone(), |report| shared(task, machines, report))?;
     if options.who == Who::Spread
         && let Some(share) = report.machines.get("here")
     {
@@ -339,12 +346,12 @@ pub fn probe(
         measure.sample("sent_bytes", Unit::Bytes, shares().map(|one| one.sent_bytes as f64).sum());
         measure.sample("received_bytes", Unit::Bytes, shares().map(|one| one.received_bytes as f64).sum());
         measure.sample("machines_lost", Unit::Count, shares().filter(|one| one.gone.is_some()).count() as f64);
-        if let (Some(here), Some(verdict)) = (here, &report.verdict) {
+        if let (Some(here), Some(wall)) = (here, report.wall_ms) {
             measure.sample("here_ms", Unit::Ms, here);
-            measure.sample("saved_ms", Unit::Ms, verdict.saved_ms);
-            if let Some(from) = verdict.worth_from_ms.value() {
-                measure.sample("worth_from_ms", Unit::Ms, *from);
-            }
+            measure.sample("saved_ms", Unit::Ms, here - wall);
+        }
+        if let Some(from) = report.verdict.as_ref().and_then(|verdict| verdict.worth_from_ms.value()) {
+            measure.sample("worth_from_ms", Unit::Ms, *from);
         }
         for (name, why) in &report.refused {
             let note = format!("{name} did not take part: {why}");
