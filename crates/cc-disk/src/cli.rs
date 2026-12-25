@@ -161,7 +161,7 @@ struct HookArgs {
     #[arg(long = "in", value_name = "FOLDER")]
     inside: Option<PathBuf>,
     #[command(flatten)]
-    warm: WarmArgs,
+    has: HasArgs,
 }
 
 #[derive(Debug, Args)]
@@ -176,16 +176,16 @@ struct AddArgs {
     /// From this commit
     #[arg(long, value_name = "COMMIT")]
     from: Option<String>,
-    /// Only this folder. It can be said several times
-    #[arg(long, value_name = "FOLDER")]
-    sparse: Vec<String>,
     #[command(flatten)]
-    warm: WarmArgs,
+    has: HasArgs,
 }
 
-/// What a new worktree has already.
+/// What a new worktree has.
 #[derive(Debug, Args)]
-struct WarmArgs {
+struct HasArgs {
+    /// Only this folder, and the files that are in none. It can be said several times
+    #[arg(long, value_name = "FOLDER")]
+    sparse: Vec<String>,
     /// Bring this ignored folder, such as target or node_modules, if toolchain, lock files and configuration are the
     /// same. It can be said several times
     #[arg(long, value_name = "FOLDER")]
@@ -237,14 +237,8 @@ fn command(cli: Cli) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Worktree(Worktree::Add(args)) => {
-            let new = New {
-                branch: args.branch,
-                from: args.from,
-                sparse: args.sparse,
-                warm: args.warm.warm,
-                same: args.warm.same,
-                or_copy: args.warm.or_copy,
-            };
+            let HasArgs { sparse, warm, same, or_copy } = args.has;
+            let new = New { branch: args.branch, from: args.from, sparse, warm, same, or_copy };
             let made = worktree::add(&args.repo, &args.path, &new)?;
             if cli.json {
                 println!("{}", serde_json::to_string(&made)?);
@@ -301,9 +295,9 @@ fn command(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             Ok(ExitCode::from(u8::from(!answer.removed)))
         }
-        Command::Worktree(Worktree::Hook(HookArgs { inside, warm: WarmArgs { warm, same, or_copy } })) => {
+        Command::Worktree(Worktree::Hook(HookArgs { inside, has: HasArgs { sparse, warm, same, or_copy } })) => {
             let asked = hook::read(std::io::stdin().lock())?;
-            let new = New { warm, same, or_copy, ..New::default() };
+            let new = New { sparse, warm, same, or_copy, ..New::default() };
             match hook::answer(&asked, inside.as_deref(), &new)? {
                 hook::Answer::There(path) => println!("{}", path.display()),
                 hook::Answer::Gone => {}

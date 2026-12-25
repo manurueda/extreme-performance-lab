@@ -79,7 +79,7 @@ An agent with `isolation: worktree`, and `claude --worktree NAME`, get a worktre
 }
 ```
 
-It takes `--warm`, `--same` and `--or-copy` as `add` does. If a folder cannot be brought, the worktree is there without it and the reason is on standard error. If there can be no worktree, it ends with 2 and Claude Code says so.
+It takes `--warm`, `--same`, `--or-copy` and `--sparse` as `add` does. With `--sparse docs`, each of these worktrees has only `docs` and the files that are in no folder, so it is for a repository where all agents work in the same part: whoever needs another folder says `git sparse-checkout add FOLDER` there. If a folder cannot be brought, the worktree is there without it and the reason is on standard error. If there can be no worktree, it ends with 2 and Claude Code says so.
 
 - **Where.** In `project.worktrees/`, next to `project`, or `--in FOLDER`, from the root of the repository. Claude Code puts its own into `.claude/worktrees/`. There the configuration of the project counts twice, as its own and as that of a folder above, and then nothing is brought.
 - **From what.** From the commit where Claude Code works. By itself it begins at the main branch of the remote, if there is one.
