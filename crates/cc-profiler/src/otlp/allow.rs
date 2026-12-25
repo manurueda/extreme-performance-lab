@@ -28,6 +28,7 @@ const KEEP: &[&str] = &[
     "cache_ttl",
     "canonical_model",
     "category",
+    "classifier_verdict",
     "client_request_id",
     "context_window_size",
     "cost_usd",

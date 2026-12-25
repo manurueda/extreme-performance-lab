@@ -81,7 +81,10 @@ pub fn events(input: &Value, at: Stamp, sealer: Option<&Sealer>) -> Vec<Event> {
         "PostToolUse" => finished(true, &input["tool_response"]),
         "PostToolUseFailure" => finished(false, &input["error"]),
         "PermissionRequest" => Body::PermissionAsked { tool: tool() },
-        "PermissionDenied" => Body::PermissionAnswered { tool: tool(), allowed: false, by: None, waited_ms: None },
+        // Only the mode `auto` calls it.
+        "PermissionDenied" => {
+            Body::PermissionAnswered { tool: tool(), allowed: false, by: Some("classifier".into()), waited_ms: None }
+        }
         "SubagentStart" => Body::AgentStarted { agent_type: agent_type(), background: None },
         "SubagentStop" => {
             Body::AgentFinished { agent_type: agent_type(), ok: None, duration_ms: None, tool_uses: None, tokens: None }

@@ -37,6 +37,7 @@ secondary = [
   "cache_share",
   "first_request_ms",
   "phase_hooks_ms",
+  "hooks_run",
   "phase_runtime_ms",
   "skills_used",
 ]

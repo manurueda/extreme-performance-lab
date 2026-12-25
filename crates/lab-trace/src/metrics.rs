@@ -5,6 +5,7 @@ use crate::gather::Gathered;
 use crate::math::{covered, most_at_once, ms};
 use crate::path::Path;
 use crate::service::{Service, energy};
+use crate::thing::{Judge, Thing};
 use crate::timeline::{Built, Edge, Kind, Phase, Piece, Who};
 use crate::tokens::{Flow, Totals, first_events, gaps, input_speed, minutes, peak, spread};
 use lab_core::Observed;
@@ -40,6 +41,8 @@ pub(crate) fn of(parts: &Parts) -> Metrics {
     tokens(parts, &mut put);
     subagents(parts, &mut put);
     tools(parts, &mut put);
+    permissions(parts, &mut put);
+    hooks(parts, &mut put);
     phases(parts, &mut put);
     let service = parts.service;
     put("requests", service.requests.clone());
@@ -285,6 +288,67 @@ fn tools(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     for (name, share) in [("tool_ms_p50", 0.5), ("tool_ms_p95", 0.95), ("tool_ms_p99", 0.99)] {
         put(name, spread(&took, share, None, nobody));
     }
+}
+
+/// How many permissions somebody had to be asked for, how many were denied, and by whom. What a rule or the mode decides
+/// was asked of nobody.
+fn permissions(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
+    let tells = [Source::Cli, Source::Hook, Source::Otel];
+    let told = tells.iter().any(|source| parts.all.sources.contains(source));
+    let all: Vec<&Thing> = parts.all.things.of(Kind::Permission).map(|(_, thing)| thing).collect();
+    let calls = parts.built.timeline.of(Kind::Tool).count();
+    let silent = calls.saturating_sub(all.len());
+    let judge = |one: &Thing| one.sights.values().filter_map(|sight| sight.judge).max();
+    let denied: Vec<Option<Judge>> =
+        all.iter().filter(|one| one.best(|sight| sight.ok) == Some(false)).map(|one| judge(one)).collect();
+    let asked = all.iter().filter(|one| {
+        // That hook only runs when somebody has to be asked.
+        one.sights.keys().any(|channel| channel.source == Source::Hook) || judge(one) >= Some(Judge::Nobody)
+    });
+    let asked = asked.count();
+    // Only of what was denied: if it said yes by itself, it asked nobody.
+    let vague = denied.iter().filter(|by| **by <= Some(Judge::Itself)).count();
+    let vague = (vague > 0).then(|| {
+        format!("{vague} were denied, and no source says whether by a rule or because nobody was there to say yes")
+    });
+    let say = |count: usize, vague: Option<&String>| {
+        if !told {
+            Observed::unknown("no source tells of permissions")
+        } else if silent > 0 && silent == calls {
+            Observed::unknown("no source says who allowed the calls")
+        } else if silent > 0 {
+            Observed::estimated(count as f64, format!("nobody says who allowed {silent} of {calls} calls"))
+        } else {
+            known_or(count as f64, vague.map(String::as_str))
+        }
+    };
+    let by = |who: Judge| denied.iter().filter(|by| **by == Some(who)).count();
+    put("permissions_asked", say(asked, vague.as_ref()));
+    put("permissions_denied", say(denied.len(), None));
+    put("denied_by_person", say(by(Judge::Person), None));
+    put("denied_by_hook", say(by(Judge::Hook), None));
+    put("denied_by_classifier", say(by(Judge::Classifier), None));
+    put("denied_by_rule", say(by(Judge::Rule), vague.as_ref()));
+    put("denied_by_nobody", say(by(Judge::Nobody), vague.as_ref()));
+}
+
+/// How many times hooks ran, and how many of those failed or stopped something.
+fn hooks(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
+    let hooks = parts.all.hooks;
+    let told = parts.all.sources.contains(&Source::Otel);
+    let silent = hooks.run.saturating_sub(hooks.ended);
+    let say = |count: u64, silent: u64| {
+        if !told {
+            Observed::unknown("only the telemetry tells of all the hooks")
+        } else if silent > 0 {
+            Observed::estimated(count as f64, format!("nobody says how {silent} of {} ended", hooks.run))
+        } else {
+            Observed::Known(count as f64)
+        }
+    };
+    put("hooks_run", say(hooks.run, 0));
+    put("hooks_failed", say(hooks.failed, silent));
+    put("hooks_blocked", say(hooks.blocked, silent));
 }
 
 fn phases(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {

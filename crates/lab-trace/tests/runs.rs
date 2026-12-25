@@ -130,7 +130,12 @@ fn three_sources_of_one_run_are_one_run() {
     // The spans say how one of the two tools ended, and the others how both did.
     estimated(&one, "tool_errors", 0.0);
     measured(&three, "tool_errors", 0.0);
-    for (name, value) in one.metrics.iter().filter(|(name, _)| *name != "tool_errors") {
+    // Nor who allowed the first one, and only the hook says that somebody was asked about the other.
+    estimated(&one, "permissions_asked", 0.0);
+    estimated(&three, "permissions_asked", 1.0);
+    for (name, value) in
+        one.metrics.iter().filter(|(name, _)| !["tool_errors", "permissions_asked"].contains(&&***name))
+    {
         // Three clocks, and the one that we believe says the same as when it was alone.
         assert_eq!(value, &three.metrics[name], "{name}");
     }
@@ -876,6 +881,107 @@ fn no_calls_is_a_zero_only_if_somebody_would_have_seen_them() {
         unknown(&who_looks(Source::Sim), name);
         measured(&who_looks(Source::Cli), name, 0.0);
     }
+}
+
+/// Somebody decides about the use of a tool, as this source calls it.
+fn decided(at: u64, source: Source, id: &str, allowed: bool, by: Option<&str>) -> Event {
+    let by = by.map(str::to_owned);
+    saw(at, source, Body::PermissionAnswered { tool: "Bash".into(), allowed, by, waited_ms: None }).tool(id)
+}
+
+#[test]
+fn who_was_asked_and_who_denied_it() {
+    use Source::{Cli, Otel};
+    let said = [
+        // By the mode, and so nobody was asked.
+        ("t-1", true, vec![(Cli, Some("mode")), (Otel, Some("config"))]),
+        ("t-2", true, vec![(Otel, Some("classifier"))]),
+        ("t-3", true, vec![(Otel, Some("user_temporary"))]),
+        ("t-4", false, vec![(Cli, Some("rule")), (Cli, Some("config")), (Otel, Some("config"))]),
+        ("t-5", false, vec![(Otel, Some("hook"))]),
+        ("t-6", false, vec![(Otel, Some("user_reject"))]),
+        // The stream gives no reason when nobody was there to say yes.
+        ("t-7", false, vec![(Cli, None), (Cli, Some("config")), (Otel, Some("config"))]),
+        ("t-8", false, vec![(Otel, Some("classifier"))]),
+    ];
+    let mut events = vec![prompt()];
+    for (n, (id, allowed, by)) in said.into_iter().enumerate() {
+        let at = 5_000 * (n as u64 + 1);
+        events.push(started(at, Cli, id, "Bash"));
+        events.extend(by.into_iter().map(|(source, by)| decided(at + 10, source, id, allowed, by)));
+        events.push(ended(at + 20, Cli, id, "Bash"));
+    }
+    events.push(accepted(60_000));
+    let trace = Trace::of(&events);
+    for (name, times) in [
+        ("tool_calls", 8.0),
+        ("permissions_asked", 6.0),
+        ("permissions_denied", 5.0),
+        ("denied_by_person", 1.0),
+        ("denied_by_hook", 1.0),
+        ("denied_by_classifier", 1.0),
+        ("denied_by_rule", 1.0),
+        ("denied_by_nobody", 1.0),
+    ] {
+        measured(&trace, name, times);
+    }
+
+    // The telemetry alone does not say whether a rule denied it or nobody was there.
+    let alone = [prompt(), started(10, Cli, "t", "Bash"), decided(20, Otel, "t", false, Some("config")), accepted(100)];
+    let trace = Trace::of(&alone);
+    measured(&trace, "permissions_denied", 1.0);
+    measured(&trace, "denied_by_hook", 0.0);
+    for name in ["permissions_asked", "denied_by_rule", "denied_by_nobody"] {
+        estimated(&trace, name, 0.0);
+    }
+}
+
+#[test]
+fn nobody_was_asked_is_a_zero_only_if_somebody_would_have_seen_it() {
+    let names = ["permissions_asked", "permissions_denied", "denied_by_nobody", "hooks_run", "hooks_blocked"];
+    let who_looks = |source| Trace::of(&[prompt(), finished(500, source, "req_1", [10, 5, 0, 0]), accepted(1000)]);
+    for name in names {
+        unknown(&who_looks(Source::Sim), name);
+        measured(&who_looks(Source::Otel), name, 0.0);
+    }
+    // The stream shows the hooks of the beginning and not those of a tool.
+    unknown(&who_looks(Source::Cli), "hooks_run");
+    // There was a call, and nobody says who allowed it.
+    let calls = [prompt(), started(10, Source::Cli, "t", "Bash"), ended(20, Source::Cli, "t", "Bash"), accepted(100)];
+    unknown(&Trace::of(&calls), "permissions_asked");
+}
+
+#[test]
+fn a_hook_that_fails_is_not_one_that_stops_something() {
+    let hook = |at, source, end: Option<(bool, bool)>| {
+        let (hook_event, name) = ("PreToolUse".to_owned(), None);
+        saw(
+            at,
+            source,
+            match end {
+                None => Body::HookStarted { hook_event, name },
+                Some((ok, blocked)) => {
+                    Body::HookFinished { hook_event, name, duration_ms: None, ok: Some(ok), blocked: Some(blocked) }
+                }
+            },
+        )
+    };
+    let mut events = vec![prompt(), hook(5, Source::Cli, None), hook(6, Source::Cli, Some((true, false)))];
+    for (n, end) in [(true, false), (false, false), (false, true)].into_iter().enumerate() {
+        let at = 5_000 * (n as u64 + 1);
+        events.extend([hook(at, Source::Otel, None), hook(at + 10, Source::Otel, Some(end))]);
+    }
+    events.push(accepted(60_000));
+    let trace = Trace::of(&events);
+    // What the stream shows too is not counted again.
+    for (name, times) in [("hooks_run", 3.0), ("hooks_failed", 1.0), ("hooks_blocked", 1.0)] {
+        measured(&trace, name, times);
+    }
+    // One that decides about a permission never says that it has ended.
+    events.push(hook(50_000, Source::Otel, None));
+    let trace = Trace::of(&events);
+    measured(&trace, "hooks_run", 4.0);
+    estimated(&trace, "hooks_failed", 1.0);
 }
 
 #[test]

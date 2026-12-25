@@ -447,7 +447,10 @@ impl Parser {
                 let body = Body::PermissionAnswered {
                     tool: tool.clone(),
                     allowed: decision["decision"] == "accept",
-                    by: name(&decision["source"]),
+                    // `config` is whatever nobody was asked about, and there it says why.
+                    by: name(&decision["reason_type"])
+                        .filter(|_| decision["source"] == "config")
+                        .or_else(|| name(&decision["source"])),
                     waited_ms: None,
                 };
                 out.push(names.event(at, Source::Cli, body));

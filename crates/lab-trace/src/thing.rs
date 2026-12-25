@@ -39,6 +39,40 @@ impl Channel {
     }
 }
 
+/// Who decided about a permission. The last in this order says most: one source can call a decision that somebody took
+/// `config`, and another one say who it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Judge {
+    /// Claude Code by itself. If it said no, nobody says whether that was a rule or that nobody was there to say yes.
+    Itself,
+    /// A rule, or the mode.
+    Rule,
+    /// Nobody was there to say yes.
+    Nobody,
+    /// The classifier of the mode `auto`.
+    Classifier,
+    /// A hook.
+    Hook,
+    /// A person, or the tool of MCP that is there in their place.
+    Person,
+}
+
+impl Judge {
+    /// By what a source calls it.
+    pub(crate) fn of(by: &str) -> Self {
+        match by {
+            "asyncAgent" => Self::Nobody,
+            "rule" | "mode" => Self::Rule,
+            "classifier" => Self::Classifier,
+            "hook" => Self::Hook,
+            "permissionPromptTool" => Self::Person,
+            by if by.starts_with("user_") => Self::Person,
+            // `config`, and reasons to ask that are reasons to deny too, such as `subcommandResults`.
+            _ => Self::Itself,
+        }
+    }
+}
+
 /// A try that failed.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Failure {
@@ -71,6 +105,8 @@ pub(crate) struct Sight {
     pub(crate) server: Option<String>,
     pub(crate) build: bool,
     pub(crate) input: Option<String>,
+    // A permission.
+    pub(crate) judge: Option<Judge>,
     // A command: a tool, a build or a check.
     pub(crate) exit_code: Option<Observed<i32>>,
     // An agent.
@@ -117,6 +153,7 @@ impl Sight {
             (Some(a), Some(b)) => Some(a || b),
             (a, b) => a.or(b),
         };
+        self.judge = self.judge.max(other.judge);
         self.model = self.model.take().or(other.model);
         self.exit_code = self.exit_code.take().or(other.exit_code);
         self.usage = match (self.usage, other.usage) {

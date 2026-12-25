@@ -24,7 +24,7 @@ settings = { fastMode = false }
 
 [metrics]
 primary = "tvc_ms"
-secondary = ["success_rate", "phase_hooks_ms", "phase_tools_ms", "phase_runtime_ms"]
+secondary = ["success_rate", "phase_hooks_ms", "hooks_run", "hooks_failed", "phase_tools_ms", "phase_runtime_ms"]
 
 [decision]
 min_improvement = 0.05

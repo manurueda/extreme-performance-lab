@@ -32,6 +32,9 @@ secondary = [
   "tokens_per_accepted",
   "agents_peak",
   "phase_permission_ms",
+  "permissions_asked",
+  "permissions_denied",
+  "denied_by_classifier",
 ]
 
 [decision]

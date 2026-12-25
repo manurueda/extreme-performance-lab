@@ -87,6 +87,23 @@ Only of an experiment that kills Claude Code in the middle of a task (`cuts` in 
 | `tool_ms_p50`, `tool_ms_p95`, `tool_ms_p99` | What one use of a tool took, with the wait for its permission. Those that launch an agent are not in it, and those that were denied are |
 | `skills_used` | How many times Claude loaded a skill by itself. Not which one: its name can be private |
 
+## Permissions and hooks
+
+How often, where the phases say how long. These are 0 only if somebody who would have seen them was looking. If not, they are unknown and say why.
+
+| Name | What it is |
+|---|---|
+| `permissions_asked` | For how many calls somebody had to be asked: a person, a tool of MCP in their place, a hook that gave the answer, the classifier of the mode `auto`, or nobody, because nobody was there to say yes. What a rule or the mode decides is asked of nobody, so it is not here, whether it was allowed or denied |
+| `permissions_denied` | How many calls were denied, by anybody. A rule that denies is here |
+| `denied_by_person`, `denied_by_hook`, `denied_by_classifier`, `denied_by_rule`, `denied_by_nobody` | The same, by who did it. The first one has the tool of MCP that answers for a person. The last one is that somebody had to be asked and nobody was there, as with `-p` |
+| `hooks_run` | How many times hooks ran, for each moment that calls them. If two hooks are called by the same moment, that is one |
+| `hooks_failed` | How many of those failed and stopped nothing |
+| `hooks_blocked` | How many of those stopped what was going to happen |
+
+- The telemetry calls a rule and nobody being there by the same name, `config`, and only the stream tells them apart. Without the stream, and for a rule about a part of a command of `Bash`, `permissions_asked`, `denied_by_rule` and `denied_by_nobody` are estimates that say how many denials have no owner.
+- For most files that a rule does not let read or edit, the telemetry says nothing of the denial. If nobody says who decided about a call, all of these are estimates.
+- Hooks are only counted from the telemetry: the stream shows those of the beginning of a session and not those of a tool. Our own are in it: in the modes `text`, `json` and `interactive`, `cc-bench` has some of its own to know when the work ends, and the profiler has more.
+
 ## Sessions of many hours
 
 Of a session that gets one piece of work after another. Each number is of the whole session, and `pieces.jsonl` in the folder of the run has a line for each piece.

@@ -206,7 +206,10 @@ fn of_log(log: &LogRecord, anchor: Anchor, out: &mut Vec<Event>) {
         }
         "tool_decision" => {
             let allowed = attributes.text("decision").as_deref() == Some("accept");
-            let by = attributes.text("source");
+            // It calls `config` whatever nobody was asked about, and says apart if the classifier of `auto` looked at it.
+            let looked = attributes.text("classifier_verdict").is_some();
+            let by =
+                attributes.text("source").map(|by| if looked && by == "config" { "classifier".into() } else { by });
             say(at, Body::PermissionAnswered { tool: attributes.tool(), allowed, by, waited_ms: None });
         }
         "subagent_completed" => say(
