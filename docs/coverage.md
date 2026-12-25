@@ -182,7 +182,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Taking out or moving one instruction for each arm | `cc-prompt ablate`, and `cc-bench` runs what it writes | **works**: `the_experiment_can_run_and_points_to_the_variants` |
 | Goals and criteria without a number of agents | [EXP-0002](../experiments/EXP-0002.toml) | **to measure** |
-| Asking for agents, without saying how many | [EXP-0064](../experiments/EXP-0064.toml) | **to measure** |
+| Asking for agents, without saying how many | [EXP-0064](../experiments/EXP-0064.toml) | **To measure**. [One run with the real model](../results/2026-12-real-model/README.md#asking-for-agents-one-look) launched five |
 | Reviews without knowing whose the work is | `cc-prompt review collect`, `make`, `open` | **works**: `what_both_delivered_is_there_and_the_rest_is_said`, `nothing_that_the_reviewer_gets_says_whose_it_is`. One that was begun before there were criteria is opened too, and says that it does not count for an experiment: `a_review_from_before_there_were_criteria_opens_and_does_not_answer_an_experiment`. A person has to look |
 | A review that an experiment cannot do without | `review` in `[decision]`, [EXP-B09](../experiments/EXP-B09.toml) | **works**: `an_experiment_that_wants_a_review_is_not_whole_without_it`. Nobody has reviewed anything yet |
 | Tasks to develop with, and tasks kept apart | `cc-prompt split`, `split` in a task | **works**: `each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict` |

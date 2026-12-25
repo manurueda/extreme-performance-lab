@@ -1,10 +1,12 @@
 # Cost: 40 runs of Claude Code, each as long as its task allows. 20 of them are of reserved tasks, and only run with
-# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001: 2.46 USD for each one of EP-10
-# alone. What agents cost there nobody knows yet, so begin with one run of that arm and look at it.
+# `--reserved`. The money is these runs times what they cost before: in EP-10, 2.46 USD for whoever works alone, and
+# 5.04 for the only run that there was with agents. So five blocks of it are some 35 USD.
 # Synthetic: the paragraph, which we wrote for this. The tasks and the service are real.
-# It comes from the first runs with the real model (results/2026-12-real-model): Claude launched no agent in any of them,
-# not even for the forty formats of EP-10, that need nothing from each other. EXP-0002 asks for goals and dependencies,
-# and leaves it to Claude whether there are agents. This one asks for them, and leaves it to Claude how many.
+# It comes from the first runs with the real model (results/2026-12-real-model): Claude launched no agent in any of
+# them, not even for the forty formats of EP-10, that need nothing from each other. EXP-0002 asks for goals and
+# dependencies, and leaves it to Claude whether there are agents. This one asks for them, and leaves it to Claude how many.
+# The paragraph is the second one. Before measuring anything we looked at one run with the first, and changed it for
+# what took long there. That run is with the results, and it is none of those of this experiment.
 id = "EXP-0064"
 title = "Asking for agents where the parts need nothing from each other"
 line = "prompts"

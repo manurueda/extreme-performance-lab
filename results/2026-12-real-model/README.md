@@ -6,6 +6,7 @@ On 25 December 2026 the real Claude Code did [tasks of ours](../../docs/tasks.md
 |---|---|---|
 | [EXP-0063](../../experiments/EXP-0063.toml) | [One line at the end in place of a summary](#one-line-in-place-of-a-summary), in two short tasks, ten times each | They take 15 % less (9 to 19 %). Every run was accepted, and that it does not fail more often is not shown yet |
 | [EXP-0001](../../experiments/EXP-0001.toml) | [Where the time goes](#where-the-time-goes), in five tasks, three times each | Four fifths of it are the model writing. Every run was accepted |
+| [EXP-0064](../../experiments/EXP-0064.toml) | [Asking for agents](#asking-for-agents-one-look), in the large task, once | Nothing is measured yet. That run took 7m 24s, and not some 11 minutes, and twice the money |
 
 ## One line in place of a summary
 
@@ -38,7 +39,7 @@ This is the arm `standard` of EXP-0001. **There is one arm, so nothing of it say
 - **The model writes for most of the time**: 78 to 95 % of a task. Only `EP-07` is different, with 42 to 75 %. There, commands take 16 to 53 %: Claude compares its fast program with slow ones, and waits for them.
 - **Apart from the commands of `EP-07`, how long a task takes is how much the model writes.** In all of them it wrote 126 to 149 tokens a second. What changes is how many: 8,373 in `EP-05` and 81,572 in `EP-10`, in the median. Of what it writes, 24 to 49 % is reasoning.
 - **One or two answers have most of the work.** Claude reads what there is, writes, tries it and ends. In the two short tasks the longest answer alone is 47 to 81 % of the time. In `EP-10` there was one of 57,548 tokens, that took 7m 05s.
-- **It never launched an agent**, neither here nor in the trials, and it could: the tool was there. Not even for the forty formats of `EP-10`, that need nothing from each other. So for minutes one writes, and nothing else goes on. What happens when the instructions say that parts can go at the same time is for [EXP-0002](../../experiments/EXP-0002.toml).
+- **It never launched an agent**, neither here nor in the trials, and it could: the tool was there. Not even for the forty formats of `EP-10`, that need nothing from each other. So for minutes one writes, and nothing else goes on. [If the instructions ask for agents](#asking-for-agents-one-look), it launches them. What happens when they only say that parts can go at the same time is for [EXP-0002](../../experiments/EXP-0002.toml).
 - **The last answer takes 6.5 to 9.5 s, whatever the task is.** It tells what was done, when all of it is done: some 800 tokens, and 9 to 11 % of the two short tasks. [If it is one line](#one-line-in-place-of-a-summary), they take less.
 - **All the rest is little in tasks like these.** Apart from `EP-07`, commands take 0.3 to 11.1 % of the time and our checks 1 to 5 %. Claude Code itself works 0.5 to 3.3 s in a whole run. What takes long in those commands is compiling and testing, so a quicker shell, terminal or search would hardly be seen. These are small programs, that compile in a second or two. In a large repository it can be otherwise, and nobody has measured it.
 - **The first word of an answer comes after 1.1 s** in the median, and all the waiting is 1 to 14 % of a task. In eight of the fifteen runs the last answer came all at once, when it was finished, so that these tables count its writing as waiting. Which part of it is a queue, nobody can tell from here: `cc-report waiting` tries, and says itself that its answer is not valid with these requests, because how much there is to read explains 4 % of the differences.
@@ -63,6 +64,28 @@ Three blocks are too few for an interval, so there is none. Where that time went
 | EP-05 | 87% | 7% | 0.4% | 0% | 4.6% | 1% |
 | EP-07 | 53.9% | 3.2% | 39.4% | 0% | 3.2% | 0.2% |
 | EP-10 | 89.4% | 2.5% | 4.7% | 0% | 3.3% | 0.1% |
+
+## Asking for agents: one look
+
+Alone, Claude writes the forty formats of `EP-10` one after another. [EXP-0064](../../experiments/EXP-0064.toml) asks for agents. Before paying for it we looked at one run of that arm, so **this is one run, on another machine and at another hour, and compares nothing**. It had this in its `CLAUDE.md`:
+
+> When the work has parts that need nothing from each other, and all of them together are a lot to write, do not write them one after another: launch agents that write them at the same time. First read what the parts have in common, and decide how to group them. Launch all the agents in one message. Tell each one its goal, what it needs of what you have read, which files are its own, and how to know that it is done. An agent that was given a group writes all of it itself, and launches nobody. When all of them have finished, check the whole and mend what fails.
+
+| `EP-10` | Alone, three runs of EXP-0001 | Asked for agents, one run |
+|---|---:|---:|
+| Time | 10m 34s, 10m 50s and 13m 11s | 7m 24s |
+| What it cost | 2.17, 2.38 and 2.84 USD | 5.04 USD |
+| Tokens written | 77,545, 81,572 and 100,146 | 155,184 |
+| Tests in the work | 45, 43 and 42 | 146 |
+| Accepted | 3 of 3 | 1 of 1 |
+
+- **It launched five agents**, with the same model. No request was refused.
+- **They began late.** For 1m 43s the main one read all the pages, thought, and wrote what several formats share. Then it wrote what each agent had to know, some 3 KB for each one, and that is one after another too. The last agent began after 2m 41s.
+- **They wrote almost twice as much.** The task asks for a test for each format. Whoever works alone wrote one, and the agents three or four.
+- **The end is not divided.** From the last agent to the delivery there were 48 s, in which the main one compiled and tested the whole, and our checks took 27 s more.
+- So the 4 minutes that come out if the writing is only divided by four were too good to be true.
+
+EXP-0064 has another paragraph now. It says to launch them soon, with a few lines for each one, to put the parts that would share code in the same group, and to do no more than what was asked. Nobody has seen yet what comes out of it.
 
 ## What a comparison would cost
 
@@ -101,7 +124,7 @@ Before this there were two trials. They cost 2.82 and 4.88 USD, and they are in 
 ## What is in here
 
 - `EXP-0001.jsonl` and `EXP-0063.jsonl` have each run in a line. `EXP-0001.md` and `EXP-0063.md` are what `cc-report` answers about them, the first with tables that we made after seeing its runs. `limits.md` says how much faster the five tasks would be if one part of them were.
-- `trials/` has the records of the two trials.
+- `trials/` has the records of the two trials, and `51835734054.jsonl`, the one run with agents.
 - They ran on GitHub: [EXP-0001](https://github.com/manurueda/extreme-performance-lab/actions/runs/51783212928) at `2f4aa75` and [EXP-0063](https://github.com/manurueda/extreme-performance-lab/actions/runs/51794105221) at `98f0a81`, on an Intel Xeon 6973P-C with 16 GB, Ubuntu 26.04.1 with Linux 7.0, Rust 1.100.1 and Git 2.56.1. What a run cost is what Claude Code says that it cost. The name of the machine is a fingerprint. What Claude wrote and what was said is not in here: only numbers, labels and versions.
 
 To do it again, start [`real-model.yml`](../../.github/workflows/real-model.yml) by hand, with a login of yours and a limit in dollars. The three blocks of EXP-0001 took 68 minutes and 13.48 USD.
