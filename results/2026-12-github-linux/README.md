@@ -202,6 +202,7 @@ There was a first round of everything at `681685a`, and only EXP-0018 is publish
 - **EXP-P02 had no number that decides**, because its probe gives several and the experiment did not say which. It says it now, and for `cc-bench` a run of a probe without that number is now a failure that says so.
 - **EXP-0028 had `env` as "the program itself"**, and that starts two programs. It took longer than a shell. Now it is `true`.
 - **EXP-P09 did not start**, for a name that two programs wanted for themselves.
+- **EXP-0018 and EXP-P14 had their numbers of copies in a random order** in each block. Now `cc-bench` begins with one and goes up, and stops when more of them get no more done, so whoever repeats them may not get to the largest ones.
 
 ## What is in here
 
