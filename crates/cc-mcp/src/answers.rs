@@ -81,7 +81,8 @@ pub fn cut(name: &str, tool: Option<&Tool>, uses: &Uses) -> Vec<Finding> {
         };
         let what = format!(
             "{some} had more than about {limit} characters, and the largest one {largest}: of such a text the model sees \
-             only the name of a file that has all of it{unless}. Of a picture that is not so, and the records do not say which they are. {help}"
+             only the name of a file that has all of it{unless}. Of a picture that is not so, and the \
+             records do not say which they are. {help}"
         );
         found.push(finding(level, "cut", name, what));
     } else if largest > limit / 5 * 4 {
