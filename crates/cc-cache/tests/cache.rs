@@ -53,7 +53,9 @@ impl Place {
     }
 
     fn write(&self, path: &str, text: &str) {
-        std::fs::write(self.work.join(path), text).unwrap();
+        let path = self.work.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
     }
 
     /// A program that writes in `started` that somebody started it.

@@ -1104,13 +1104,14 @@ fn user_folders(lab: &Lab) -> Vec<Option<UserFolder>> {
 
 #[test]
 fn a_run_says_which_folder_of_the_user_claude_code_was_given() {
-    let lab = lab(&["good"], &workload("", "", 1));
+    let lab = lab(&["good", "wrong"], &workload("", "", 1));
     let work = lab.write("work/settings.json", "{}").parent().unwrap().to_owned();
-    let mut command = lab.command(&PAY);
-    assert_eq!(command.env("CLAUDE_CONFIG_DIR", &work).output().unwrap().status.code(), Some(0));
+    let output = lab.command(&PAY).env("CLAUDE_CONFIG_DIR", &work).output().unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
     assert!(saw(&lab, "env.").contains(&format!("CLAUDE_CONFIG_DIR={}\n", work.display())));
     let sealer = lab_core::lab::Lab::open(lab.path()).unwrap().sealer().unwrap();
-    assert_eq!(user_folders(&lab), [Some(UserFolder::at(&work, &sealer).unwrap())]);
+    let there = Some(UserFolder::at(&work, &sealer).unwrap());
+    assert_eq!(user_folders(&lab), [there.clone(), there]);
     assert!(!lab.file_of(&lab.records()[0], "run.json").contains(work.to_str().unwrap()));
 }
 
