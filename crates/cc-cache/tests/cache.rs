@@ -165,6 +165,57 @@ fn a_tool_is_its_file_and_what_it_says() {
 }
 
 #[test]
+fn what_cargo_starts_is_in_the_key_without_a_name() {
+    let place = place();
+    for folder in ["bin", ".cargo", "home/.cargo/bin"] {
+        std::fs::create_dir_all(place.work.join(folder)).unwrap();
+    }
+    let program = |name: &str, text: &str| {
+        place.write(name, &format!("#!/bin/sh\n{text}\n"));
+        std::fs::set_permissions(place.work.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    for name in ["cargo", "rustc", "cc", "clang", "cargo-nextest"] {
+        program(&format!("bin/{name}"), "cat \"$0.version\"");
+        place.write(&format!("bin/{name}.version"), "1.0");
+    }
+    program("link.sh", "echo 1.0");
+    place.write(
+        ".cargo/config.toml",
+        "alias.nt = 'nextest run'\n[target.x]\nlinker = 'cc'\n[target.y]\nlinker = './link.sh'\n",
+    );
+    let ask = |words: &[&str]| {
+        let all = [&["run", "--check-every", "0", "--input", "src", "--", "cargo"], words].concat();
+        let mut command = place.command(&all);
+        // Neither the tools of this computer nor what its variables say.
+        for name in ["CXX", "CARGO_HOME", "SDKROOT", "DEVELOPER_DIR"] {
+            command.env_remove(name);
+        }
+        command.env("PATH", format!("{}:/usr/bin:/bin", place.work.join("bin").display()));
+        command.env("CC", "clang -m64").env("HOME", place.work.join("home")).output().unwrap()
+    };
+    let nextest = ["nt"];
+    is(&ask(&nextest), "miss");
+    is(&ask(&nextest), "hit");
+    for name in ["cc", "clang", "cargo-nextest"] {
+        place.write(&format!("bin/{name}.version"), "1.1");
+        let newer = ask(&nextest);
+        is(&newer, "miss");
+        assert!(err(&newer).contains(&format!("version of {name} changed")), "{}", err(&newer));
+    }
+    program("link.sh", "echo 1.1");
+    let linker = ask(&nextest);
+    assert!(err(&linker).contains("program ./link.sh changed"), "{}", err(&linker));
+    // Cargo takes the one in its own folder before one of the PATH.
+    program("home/.cargo/bin/cargo-nextest", "echo 2.0");
+    assert!(err(&ask(&nextest)).contains("program cargo-nextest changed"));
+    // Another command has nothing to do with it.
+    is(&ask(&["build"]), "miss");
+    place.write("bin/cargo-nextest.version", "1.2");
+    program("home/.cargo/bin/cargo-nextest", "echo 2.1");
+    is(&ask(&["build"]), "hit");
+}
+
+#[test]
 fn another_commit_is_another_key_unless_somebody_says() {
     let place = place();
     let git = |arguments: &[&str]| {

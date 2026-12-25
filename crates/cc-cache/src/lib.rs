@@ -14,6 +14,7 @@ mod key;
 pub mod probe;
 pub mod process;
 mod run;
+mod rust;
 mod shelf;
 mod tools;
 
