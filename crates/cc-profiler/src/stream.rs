@@ -16,7 +16,7 @@
 //! - An answer without room for its end, or that the model refused, comes as an error of the turn. No request failed.
 
 use crate::moment::{Anchor, before, between, duration};
-use crate::words::{Names, exit_code, mcp_server, name, seal};
+use crate::words::{Names, exit_code, mcp_server, name, seal, seal_answer};
 use jiff::Timestamp;
 use lab_core::event::{
     Body, ChunkOf, Event, RequestFailed, RequestFinished, SessionFinished, SessionStarted, Source, Usage,
@@ -461,7 +461,7 @@ impl Parser {
                 tool,
                 ok: Some(!failed),
                 duration_ms: None,
-                output: Some(seal(self.sealer.as_ref(), &block["content"])),
+                output: Some(seal_answer(self.sealer.as_ref(), &block["content"])),
             };
             out.push(names.event(at, Source::Cli, body));
             self.agent_came_back(&id, &line["tool_use_result"], at, out);

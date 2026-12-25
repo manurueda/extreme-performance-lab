@@ -215,6 +215,26 @@ fn an_audit_knows_what_a_load_found() {
     assert_eq!(audit(&[]).status.code(), Some(2));
 }
 
+/// The measure would have the name of a number of calls that there never were at once.
+#[test]
+fn a_load_has_as_many_calls_as_it_says_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let log = home.path().join("log");
+    let config = config(home.path(), &[("one", &["test-server", "--writes-to", log.to_str().unwrap()])]);
+    for more in [&["--at-once", "128,256"][..], &["--calls", "5", "--at-once", "1,8"], &["--at-once", "0"]] {
+        let done = run(&[&["load", "one", "--config", &config], more].concat());
+        assert_eq!((done.status.code(), done.stdout.len()), (Some(2), 0), "{more:?}: {done:?}");
+        assert!(!log.exists(), "{more:?}");
+    }
+    let done = run(&["load", "one", "--config", &config, "--at-once", "128,256"]);
+    assert!(String::from_utf8_lossy(&done.stderr).contains("`--calls 256`"), "{done:?}");
+    let cases = home.path().join("cases.toml");
+    std::fs::write(&cases, "[[case]]\ntool = 'count'").unwrap();
+    let just = ["load", "one", "--config", &config, "--cases", cases.to_str().unwrap(), "--only-cases"];
+    let done = run(&[&just[..], &["--calls", "8", "--at-once", "8"]].concat());
+    assert_eq!((done.status.code(), lines::<Measure>(&done).len()), (Some(0), 1), "{done:?}");
+}
+
 #[test]
 fn one_in_place_of_another() {
     let home = tempfile::tempdir().unwrap();

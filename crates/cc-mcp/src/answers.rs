@@ -128,8 +128,9 @@ fn asks_for_less(schema: &Value) -> Vec<String> {
         ["first", "last", "top", "head", "tail", "skip", "take", "count", "size", "lines", "depth", "bytes", "length"];
     // Both together are a range. One alone can be anything.
     const BOTH: [(&str, &str); 3] = [("start", "end"), ("from", "to"), ("after", "before")];
-    // `page_id` is a page of a wiki.
+    // `page_id` is a page of a wiki. But `max_content_length` is a limit, whatever it is of.
     const A_THING: [&str; 7] = ["id", "ids", "url", "uri", "name", "title", "content"];
+    const A_LIMIT: [&str; 3] = ["limit", "max", "maximum"];
     let mut all = Vec::new();
     properties(schema, &mut all);
     let all: Vec<(&str, Vec<String>, &Value)> =
@@ -140,7 +141,7 @@ fn asks_for_less(schema: &Value) -> Vec<String> {
         let has = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
         let range = BOTH.iter().any(|(a, b)| has(&[a, b]) && somebody_has(a) && somebody_has(b));
         let less = has(&ALWAYS) || (has(&IF_A_NUMBER) && is_number(inside)) || range;
-        if less && !has(&A_THING) && !found.iter().any(|one| one == name) {
+        if less && (has(&A_LIMIT) || !has(&A_THING)) && !found.iter().any(|one| one == name) {
             found.push((*name).to_owned());
         }
     }
@@ -197,6 +198,8 @@ mod tests {
             ("limit", json!({})),
             ("maxResults", number()),
             ("page_size", number()),
+            ("max_content_length", number()),
+            ("content_limit", number()),
             ("nextCursor", json!({"type": "string"})),
             ("head", json!({"anyOf": [{"type": "integer"}, {"type": "null"}]})),
             ("last", json!({"type": ["number", "null"]})),

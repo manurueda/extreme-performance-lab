@@ -20,6 +20,21 @@ pub fn seal(sealer: Option<&Sealer>, value: &Value) -> Sealed {
     }
 }
 
+/// What a tool answered. Its size is that of what it says: when that comes in blocks, neither their fields nor the bars
+/// before quotes and new lines are of the answer. The fingerprint is of all of it, as for anything else.
+pub fn seal_answer(sealer: Option<&Sealer>, answer: &Value) -> Sealed {
+    let mut sealed = seal(sealer, answer);
+    if let Some(blocks) = answer.as_array().filter(|all| all.iter().all(|one| one["type"].is_string())) {
+        let size = |one: &Value| match one["text"].as_str().filter(|_| one["type"] == "text") {
+            Some(text) => text.len(),
+            // A picture or something else, as it comes.
+            None => canonical(one).len(),
+        };
+        sealed.bytes = blocks.iter().map(size).sum::<usize>() as u64;
+    }
+    sealed
+}
+
 /// The same value always as the same text: a text as it is, and the fields of an object by their name. The stream and
 /// the hooks write them in different orders, and the fingerprints have to be the same.
 pub fn canonical(value: &Value) -> String {
@@ -122,6 +137,25 @@ mod tests {
         assert_eq!(canonical(&one), r#"{"a":2.5,"b":[1,{"x":null,"y":"\""}]}"#);
         assert_eq!(canonical(&json!("as it is")), "as it is");
         assert_eq!(seal(None, &json!("four")), Sealed::size_only(4));
+    }
+
+    #[test]
+    fn an_answer_is_as_large_as_what_it_says() {
+        let text = "{\"a\":\n1}".repeat(1000);
+        let block = json!({"type": "text", "text": text});
+        let size = |answer: &Value| seal_answer(None, answer).bytes;
+        assert!(canonical(&json!([block])).len() > 11_000);
+        assert_eq!((size(&json!(text)), size(&json!([block])), size(&json!([block, block]))), (8000, 8000, 16_000));
+        let picture = json!({"type": "image", "data": "abcd"});
+        assert_eq!(size(&json!([block, picture])), 8000 + canonical(&picture).len() as u64);
+        // What is no list of blocks has the size that it always had.
+        for other in [json!({"stdout": "a\"b"}), json!([1, "two"])] {
+            assert_eq!(size(&other), canonical(&other).len() as u64);
+        }
+        // Two sources see the same answer by its fingerprint, and that does not change.
+        let sealer = Sealer::new([1; 32]);
+        let whole = json!([block]);
+        assert_eq!(seal_answer(Some(&sealer), &whole).fingerprint, seal(Some(&sealer), &whole).fingerprint);
     }
 
     #[test]
