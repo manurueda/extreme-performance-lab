@@ -10,7 +10,8 @@ case "$(uname -s)" in
     ;;
   *) say "version $(uname -r)" ;;
 esac
-say "cores $(getconf _NPROCESSORS_ONLN 2>/dev/null)"
+# Of those that it has, only some can be for us. A Mac has no nproc, and gives all of them.
+say "cores $(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null)"
 case "$BASE" in
   '~/'*) BASE="$HOME/${BASE#??}" ;;
 esac

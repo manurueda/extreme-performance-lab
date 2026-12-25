@@ -29,6 +29,7 @@ env = { CARGO_HOME = "/Users/ada/.cargo", RUSTUP_HOME = "/Users/ada/.rustup" }
 | `run --host H --compare … -- COMMAND` | Runs it here and there, one after the other, and says what is saved. It ends with 1 if going there is not worth it |
 | `spread tests` | Builds the tests of a Cargo workspace once, here, and runs them in parts on several machines. It ends with 1 if some test fails |
 | `spread build` | Makes the programs of a workspace, each one whole on one machine, and brings them back checked. It ends with 1 if one does not compile |
+| `spread crates` | Builds a workspace here, as `cargo build` does, while other machines make the code of its libraries. It ends with 1 if it does not compile |
 | `probe spread` | Measures what sharing gives, as `remote.spread` |
 | `probe` | Measures the way: `remote.connect` and `remote.round_trip` (`wall_ms`), and `remote.send` (`sent_bytes_per_s`) |
 
@@ -39,6 +40,8 @@ cc-remote run --host mini --compare --samples 5 --input . --input '!target' -- c
 cc-remote probe --host mini --bytes 10000000
 cc-remote spread tests --host mini --host maxi --compare
 cc-remote spread build --host mini --release --to dist
+cc-remote spread crates --host mini --release
+cc-remote spread crates --host mini --release --check
 cc-remote probe spread --what build --samples 5
 ```
 
@@ -66,7 +69,7 @@ A command that takes longer than `--timeout` is ended with all that it started.
 
 ## Several machines at once
 
-`spread` runs in a folder of a Cargo workspace and shares its work among the machines of `--host`, or all of `hosts.toml`, and this one, unless you say `--no-here`. Whoever is free takes the next part. If a machine dies, its part goes to another one and it gets no more. Each part has one result, the first and only one that arrives whole. A part that was lost can have run twice, so tests that change something outside of their folder have to stand that. It ends with 2 if a part has no result at all.
+`spread` runs in a folder of a Cargo workspace and shares its work among the machines of `--host`, or all of `hosts.toml`, and this one, unless you say `--no-here`: its tests, its programs, or the libraries of one build. Whoever is free takes the next part. If a machine dies, its part goes to another one and it gets no more. Each part has one result, the first and only one that arrives whole. A part that was lost can have run twice, so tests that change something outside of their folder have to stand that. It ends with 2 if a part has no result at all.
 
 It moves tools and never agents.
 
@@ -89,17 +92,47 @@ What comes back is compared with its hash, and the paths of the other machine ar
 
 Each machine keeps a folder for the workspace, in `targets/`, so the next time it compiles only what changed. It is one run at a time: another one begins from nothing in a folder of its own. It goes when nobody has used it for 30 days. `--cold` neither uses it nor leaves anything. `CARGO_HOME` and `RUSTUP_HOME` have to be in `env` of `hosts.toml`, because a command there has a new `HOME`. Libraries come from the registry, through the other machine, or from what it has with `--offline`.
 
-### Why not single crates
+### Libraries
 
-A graph of crates has far more to share than a list of programs, and we do not do it. Cargo has no way to take a library that another machine compiled. What it keeps between crates is in a layout that [it calls internal and that changes](https://doc.rust-lang.org/cargo/reference/build-cache.html), and it believes it by paths and by the times of files, and not by content. To put something there by hand can end in a program that is wrong and that nobody notices. The place where it can be done well is around the compiler, and [`sccache`](https://github.com/mozilla/sccache) does it there: set `RUSTC_WRAPPER` in `env` of a machine and `spread` uses it. The price is that libraries which several programs need are compiled on every machine.
+`spread crates` is for one build that you wait for. Cargo runs here, in its own folder, and at the end everything is there as `cargo build` leaves it: the next one finds nothing to do.
+
+1. Cargo calls this program in the place of rustc. It asks for the libraries in its usual order, those of the registry too.
+2. This machine compiles each library until its metadata is done, because that is what the ones that need it wait for. Then it goes on with the next one.
+3. What is left of it is its code. Another machine compiles the whole library again, with the same compiler and the same files, and sends back the code. If a processor is free here, this machine makes it too, and the first one counts.
+4. The code of another machine gets its place only if it has inside the same metadata as ours, byte for byte. That has a hash of all that the library is, so both have compiled the same thing. If it is not the same, or the machine dies, or something does not compile there, this machine makes it. So errors and warnings are always those of the compiler of here.
+
+A machine takes part only if:
+
+- `check` says that what is made here runs there, because macros are made here and run there (`--perhaps` also takes those that only may),
+- `rustc -vV` says the same as here in the workspace,
+- both have the source of the standard library or neither has it (`rustup component add rust-src`): with only one, the same library gets another hash,
+- nobody has asked for `target-cpu=native`.
+
+Here it needs Cargo 1.100 or newer, that says which libraries each one needs. With an older one all of it is made here, and it says so.
+
+What only this machine makes, and at the end it says how much there was of each:
+
+- macros, build scripts, programs and tests: they have a linker, or run while others compile,
+- libraries with C inside,
+- libraries that take less than a quarter of a second until their metadata, that have little code,
+- with the profile `dev`, the packages of the workspace, because Cargo builds them in parts and keeps those that did not change. With `CARGO_INCREMENTAL=0` or with `--release` they are shared too,
+- whatever has read something that may not leave, and all that needs it.
+
+If you have a `RUSTC_WRAPPER`, such as [`sccache`](https://github.com/mozilla/sccache), it does nothing in this build. For one that is only on another machine, `spread build` uses it.
+
+`--check` makes everything here, from nothing, and has the others make all the libraries again: it compares the code byte for byte, and ends with 1 if one is not the same. Do it once with a new machine. A normal build only looks at the metadata, so it finds what is wrong by accident, and not a machine that wants to deceive you.
 
 ### What leaves this machine
 
-The files of the workspace, except those that Git ignores, the target folder and `--leave-out`. Without Git, all of them.
+- For tests: the programs, and the files of the workspace.
+- For programs: the files of the workspace, without the target folder.
+- For each library that another machine makes: its sources, also those that Cargo has brought; the metadata of the libraries that it needs; the macros, as programs; and what Cargo and the build scripts tell the compiler.
+
+Files that Git ignores never do, nor those that `--leave-out` names. For libraries this counts too for what is inside of their metadata: if one has read such a file, or a variable of yours that `--env` does not name, neither it nor those that need it go anywhere. What a build script has made does go, and nobody knows what that one has read.
 
 ### Whether it was worth it
 
-`--compare` does the same on this machine alone, and for programs everybody begins from nothing. It says what was saved, what the way cost, from how much work it would be worth it, and how much could be sent. The work is that of the machine that worked for longest, and all the rest of the time is the way. Without `--compare`, the time of this machine alone is an estimate for tests, from the parts that ran here, and unknown for programs.
+`--compare` does the same on this machine alone, and for programs and libraries everybody begins from nothing. It says what was saved. For tests and programs also what the way cost, from how much work it would be worth it, and how much could be sent: the work is that of the machine that worked for longest, and all the rest of the time is the way. Without `--compare`, the time of this machine alone is an estimate for tests, from the parts that ran here, and unknown for the others.
 
 `probe spread` prints one measure, `remote.spread`, with the labels `what`, `how` and `hosts`:
 

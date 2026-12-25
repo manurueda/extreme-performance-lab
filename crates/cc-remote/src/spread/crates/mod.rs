@@ -38,8 +38,8 @@ use tempfile::TempDir;
 use there::Other;
 use turns::Rules;
 
-/// A library that takes less than this until its metadata is done is made here. In a build of this repository, a third of
-/// the libraries have 96 % of the code, and all of those take longer.
+/// A library that takes less than this until its metadata is done is made here. In builds of this repository on GitHub,
+/// four of ten libraries took longer, and they had more than nine tenths of the code.
 const LEAST: Duration = Duration::from_millis(250);
 
 /// How many files we want to have open at once. A Mac gives 256 if nobody asks for more.

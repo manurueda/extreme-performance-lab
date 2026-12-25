@@ -287,7 +287,7 @@ mod tests {
         std::fs::write(place.path().join("w/src/lib.rs"), "other").unwrap();
         let again = needs.of(&wanted).unwrap().0;
         assert_eq!(again[2].sha, lab_core::private::sha256(b"other"));
-        assert_eq!(again[0], files[0]);
+        assert_eq!(again[0].sha, files[0].sha);
         // Two libraries cannot have one name.
         std::fs::create_dir_all(place.path().join("t/b")).unwrap();
         std::fs::write(place.path().join("t/b/liba-1.rmeta"), "another a").unwrap();

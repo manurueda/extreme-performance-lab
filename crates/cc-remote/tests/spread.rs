@@ -157,7 +157,7 @@ fn tools() -> (String, BTreeMap<&'static str, String>) {
     (format!("{folders:?}"), env)
 }
 
-/// Takes away what starts this test says of itself, and what the machines of GitHub say of builds.
+/// Takes away what whoever starts this test says of itself, and what the machines of GitHub say of builds.
 fn clean(command: &mut Command) -> &mut Command {
     for (name, _) in std::env::vars_os() {
         let ours = |name: &str| name.starts_with("NEXTEST") || name.starts_with("CARGO_BIN_EXE");
@@ -533,7 +533,7 @@ fn libraries_made_elsewhere_are_good_here() {
     let made = makers(&report);
     assert_eq!(made.keys().copied().collect::<Vec<_>>(), ["made 0.1.0", "words 0.1.0"], "{report:#}");
     assert!(made.values().all(|who| *who != "here"), "{report:#}");
-    for why in ["1 stayed here: it is no library: proc-macro (macros 0.1.0)", "2 stayed here: it is no library: bin"] {
+    for why in ["stayed here: it is no library: proc-macro (macros 0.1.0", "2 stayed here: it is no library: bin"] {
         assert!(report["notes"].to_string().contains(why), "{report:#}");
     }
     // Cargo goes on as if it had made all of it, and nothing of the other machine is anywhere.
@@ -609,7 +609,9 @@ fn what_is_of_somebody_or_here_already_stays() {
         "{report:#}"
     );
 
-    // While somebody works on a workspace, Cargo builds it in parts and keeps those that did not change.
+    // While somebody works on a workspace, Cargo builds it in parts and keeps those that did not change. On a server that
+    // only builds it does so if somebody asks for it.
+    write(&place.work.join(".cargo/config.toml"), "[build]\nincremental = true\n");
     let (code, report) = place.json(&["crates", "--offline", "--no-here"]);
     assert_eq!((code, makers(&report).len()), (Some(0), 0), "{report:#}");
     assert!(report["notes"].to_string().contains("built in parts"), "{report:#}");

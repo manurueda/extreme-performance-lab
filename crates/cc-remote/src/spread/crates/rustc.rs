@@ -344,7 +344,7 @@ mod tests {
             ("dep-info,metadata,link", "dep-info,metadata,link,asm", "metadata first"),
             ("artifacts,", "", "metadata first"),
             ("-C extra-filename=-0123456789abcdef", "", "another way"),
-            ("/w/build/itoa/2/out", "/w/build/serde/1/out", "one folder"),
+            ("/w/build/itoa/2/out", "/w/build/serde/1/out", "too old"),
         ] {
             assert!(SERDE.contains(from), "{from}");
             match read(&SERDE.replace(from, to)) {
