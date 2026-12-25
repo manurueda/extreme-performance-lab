@@ -278,7 +278,7 @@ Those that [`feed.py`](../deploy/feed.py) sends, from what our own programs say:
 ## Rules for publishing
 
 - A percentile needs samples beyond it. We show p95 from 20 samples and p99 from 100, because with fewer it is only the largest one.
-- Every median comes with its interval, the number of runs, and how many failed.
+- Every median comes with its interval, the number of runs, and how many failed. With fewer than five blocks there is no interval, and that is said.
 - A ratio between arms is worked out task by task, and then as a geometric mean.
 - Nobody adds the improvements of two experiments. Whoever wants both measures both together.
 - p50, p95 and the others are of accepted runs, and always next to the success rate.

@@ -8,6 +8,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- [The first measurement with the real model](results/2026-12-real-model/README.md): five tasks, three times each, with a clean Claude Code. It says how long they take, where the time goes and what a comparison costs.
 - [`real-model`](.github/workflows/real-model.yml) runs experiments with the real model on a machine of GitHub. A person starts it, with a login of theirs and a limit in dollars. What the first block says is there before the others end.
 - `cc-bench run --blocks 1` runs one block, to look at it. `--resume` goes on with the others.
 - Every run says how much processor and memory Claude Code itself, compilers, servers of MCP and the rest used: `itself_*`, `compilers_*`, `mcp_*`, `others_*`. `cc-report run` has a table by program. Also new for a run: `memory_compressed_bytes`, `cpu_performance_ratio`, `cpu_efficiency_ratio` and `page_faults`. Runs of before do not have them.

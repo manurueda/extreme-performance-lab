@@ -1,6 +1,7 @@
 # Cost: 180 runs of Claude Code, each as long as its task allows. 80 of them are of reserved tasks, and only run with
 # `--reserved`. This is the baseline that every other experiment needs, so its `cost_usd` is what the rest will be
-# estimated with. Begin with one block (`--blocks 1`) and look at it.
+# estimated with. Begin with one block (`--blocks 1`) and look at it. In December 2026 one block of the arm `standard`,
+# without the reserved tasks, took 23 minutes and cost 4.49 USD: results/2026-12-real-model.
 # Synthetic: nothing. These are whole tasks with the real service.
 id = "EXP-0001"
 title = "What the configuration of today costs, against a standard installation"

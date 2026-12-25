@@ -11,7 +11,7 @@ Not tokens per second, and not how many agents there are: the time from handing 
 
 <sub>Invented data, as the page itself says. It took 12 minutes in place of 31 and the answer is still *not enough to tell*: ten runs do not show that the work is as good.</sub>
 
-> **Status: the first version, and very young.** Every part is written and tested on Linux, with the real Claude Code against [a provider that we simulate](crates/cc-sim). [What costs nothing is measured on Linux](results/2026-12-github-linux/README.md), and what is only for a Mac was [seen on a virtual one](results/2026-12-github-mac/README.md). Nobody has published a measurement with the real provider yet, and [some things only a real Mac can prove](docs/mac.md). [What there is and what is missing](docs/coverage.md), one by one.
+> **Status: the first version, and very young.** Every part is written and tested on Linux, with the real Claude Code against [a provider that we simulate](crates/cc-sim). [What costs nothing is measured on Linux](results/2026-12-github-linux/README.md), and what is only for a Mac was [seen on a virtual one](results/2026-12-github-mac/README.md). [Five tasks with the real model](results/2026-12-real-model/README.md) say how long they take, where the time goes and what a comparison costs. No change has been compared with it yet, and [some things only a real Mac can prove](docs/mac.md). [What there is and what is missing](docs/coverage.md), one by one.
 
 ## What makes it different
 

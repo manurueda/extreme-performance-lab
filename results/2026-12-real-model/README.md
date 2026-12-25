@@ -1,0 +1,78 @@
+# December 2026, the real model, on a Linux machine of GitHub
+
+On 25 December 2026 the real Claude Code did five of [our tasks](../../docs/tasks.md) with the real model, three times each. It is the first time that this lab asks a real provider. **There is one arm, so nothing here says what makes Claude Code faster.** It says how long these tasks take, where the time goes, how much two runs of the same thing differ, and so what it costs to see a difference.
+
+It is the arm `standard` of [EXP-0001](../../experiments/EXP-0001.toml): Claude Code 2.1.358 with `claude-opus-5-6` and effort `medium`, fast mode off, everything allowed, and nobody's configuration. One run went after another, on a virtual machine with four processors that others share.
+
+## What it says
+
+- **All fifteen were accepted.** With so few, that only says that at least 80 % would be.
+- **The model writes for most of the time**: 78 to 95 % of a task. Only `EP-07` is different, with 42 to 75 %. There, commands take 16 to 53 %: Claude compares its fast program with slow ones, and waits for them.
+- **Apart from the commands of `EP-07`, how long a task takes is how much the model writes.** In all of them it wrote 126 to 149 tokens a second. What changes is how many: 8,373 in `EP-05` and 81,572 in `EP-10`, in the median. Of what it writes, 24 to 49 % is reasoning.
+- **One or two answers have most of the work.** Claude reads what there is, writes, tries it and ends. In the two short tasks the longest answer alone is 47 to 81 % of the time. In `EP-10` there was one of 57,548 tokens, that took 7m 05s.
+- **It never launched an agent**, neither here nor in the trials, and it could: the tool was there. Not even for the forty formats of `EP-10`, that need nothing from each other. So for minutes one writes, and nothing else goes on. What happens when the instructions say that parts can go at the same time is for [EXP-0002](../../experiments/EXP-0002.toml).
+- **The last answer takes 6.5 to 9.5 s, whatever the task is.** It tells what was done, when all of it is done: some 800 tokens, and 9 to 11 % of the two short tasks. [EXP-0063](../../experiments/EXP-0063.toml) asks what happens if it is one line.
+- **All the rest is little in tasks like these.** Apart from `EP-07`, commands take 0.3 to 11.1 % of the time and our checks 1 to 5 %. Claude Code itself works 0.5 to 3.3 s in a whole run. What takes long in those commands is compiling and testing, so a quicker shell, terminal or search would hardly be seen. These are small programs, that compile in a second or two. In a large repository it can be otherwise, and nobody has measured it.
+- **The first word of an answer comes after 1.1 s** in the median, and all the waiting is 1 to 14 % of a task. In eight of the fifteen runs the last answer came all at once, when it was finished, so that these tables count its writing as waiting. Which part of it is a queue, nobody can tell from here: `cc-report waiting` tries, and says itself that its answer is not valid with these requests, because how much there is to read explains 4 % of the differences.
+- **None of the 83 requests failed or was refused.** How much of a limit of the account they used is unknown: Claude Code does not show what the provider says about it.
+
+## The five tasks
+
+| task | accepted | median | min | max | cost/accepted | tokens written, median |
+|---|---:|---|---:|---:|---:|---:|
+| EP-01 | 3 of 3 | 2m 42s | 2m 33s | 3m 09s | \$0.6822 | 19,747 |
+| EP-03 | 3 of 3 | 1m 20s | 1m 14s | 1m 23s | \$0.3750 | 8,729 |
+| EP-05 | 3 of 3 | 1m 10s | 1m 07s | 1m 10s | \$0.2898 | 8,373 |
+| EP-07 | 3 of 3 | 5m 50s | 3m 59s | 7m 29s | \$0.6838 | 22,572 |
+| EP-10 | 3 of 3 | 10m 50s | 10m 34s | 13m 11s | \$2.46 | 81,572 |
+
+Three blocks are too few for an interval, so there is none. Where that time went, in the mean of the runs:
+
+| task | generation | waiting | tools | build | validation | the rest |
+|---|---:|---:|---:|---:|---:|---:|
+| EP-01 | 90.9% | 3.6% | 3.3% | 0% | 1.7% | 0.4% |
+| EP-03 | 79% | 9.5% | 6.4% | 0.1% | 3.8% | 1.3% |
+| EP-05 | 87% | 7% | 0.4% | 0% | 4.6% | 1% |
+| EP-07 | 53.9% | 3.2% | 39.4% | 0% | 3.2% | 0.2% |
+| EP-10 | 89.4% | 2.5% | 4.7% | 0% | 3.3% | 0.1% |
+
+## What a comparison would cost
+
+Two runs of the same thing are not equal, and the more they differ, the more it takes to see what a change does. From how much they differ (one standard deviation) and what each one cost, this is what it would take to see a difference of so much between two arms, four times of five if it is there, with an interval of 95 %. It is arithmetic, and no measurement.
+
+| What runs | Two runs differ by | A block of two arms | To see 5 % | To see 10 % | To see 20 % |
+|---|---:|---:|---:|---:|---:|
+| `EP-05` | 2.3 % | 0.58 USD | 6 blocks, 3 USD | 5 blocks, 3 USD | 5 blocks, 3 USD |
+| `EP-03` | 6.0 % | 0.72 USD | 27 blocks, 19 USD | 9 blocks, 6 USD | 5 blocks, 4 USD |
+| `EP-03` and `EP-05` | 4.6 % | 1.30 USD | 9 blocks, 12 USD | 5 blocks, 6 USD | 5 blocks, 6 USD |
+| `EP-01` | 10.9 % | 1.34 USD | 81 blocks, 109 USD | 23 blocks, 31 USD | 8 blocks, 11 USD |
+| `EP-10` | 12.1 % | 4.75 USD | 99 blocks, 471 USD | 28 blocks, 133 USD | 9 blocks, 43 USD |
+| `EP-07` | 31.9 % | 1.37 USD | 673 blocks, 924 USD | 178 blocks, 244 USD | 50 blocks, 69 USD |
+
+- Three runs say little about how much a task differs, so this only tells 10 USD from 500. In the ten runs of the first trial `EP-05` differed by 4.6 %, and here by 2.3 %. If the first is right, to see 5 % takes 17 blocks.
+- An interval needs five blocks, so nothing is less than that.
+- `EP-07` is no good to see small changes. It took from 3m 59s to 7m 29s, because its commands took from 38 to 220 s, as Claude chose to compare with more or with less.
+- That is only for the time. **To adopt something it also has to be seen that it does not fail more often**, and for the 5 % that we ask for that takes 73 runs of each arm, if none ever fails.
+
+## What went wrong, and what we changed
+
+Before this there were two trials. They cost 2.82 and 4.88 USD, and they are in [`trials/`](trials) with what the tasks said then. Nothing of them is in the numbers above, apart from where it says so.
+
+| Trial | What | Accepted |
+|---|---|---|
+| [The first one](https://github.com/manurueda/extreme-performance-lab/actions/runs/51773309960) | `EP-05`, ten times | 10 of 10, in 1m 07s [1m 06s to 1m 11s]. They differ by 4.6 % |
+| [The second one](https://github.com/manurueda/extreme-performance-lab/actions/runs/51776047880) | The five tasks once, and `EP-03` again. We stopped it there | 5 of 6. `EP-10` was rejected |
+
+- **The checks of eight of our ten tasks looked at things that the task did not say.** In the second trial 37 of the 40 formats of `EP-10` were right, and the pages of the other three did not say what their checks wanted. So four agents that had not written them went through every check of the ten tasks, and eight have other words now. [Whoever writes a task has that step too](../../docs/tasks.md).
+- **A report of several tasks had one median for all of them**, which is of none. Now it has a table with each task, and one with where its time went. The two above are those.
+- **A median of two runs had an interval**, and we called it one of 95 %, when it is right half of the times. Now there is none with fewer than five blocks.
+- **What was kept of the work of a run had up to 9 MB that our checks had compiled.** Now it has only the work.
+- **If somebody stopped a paid measurement, nobody wrote down what the last run had cost.** The one of the second trial is not in its records: it was less than 0.20 USD. Now it is.
+
+## What is in here
+
+- `EXP-0001.jsonl` has each run in a line. `EXP-0001.md` is what `cc-report` answers about them, with the tables that we made after seeing them, and `limits.md` how much faster the whole would be if one part of it were.
+- `trials/` has the records of the two trials.
+- It ran [on GitHub](https://github.com/manurueda/extreme-performance-lab/actions/runs/51783212928), at `2f4aa75`, on an Intel Xeon 6973P-C with 16 GB, Ubuntu 26.04.1 with Linux 7.0, Rust 1.100.1 and Git 2.56.1. What a run cost is what Claude Code says that it cost. The name of the machine is a fingerprint. What Claude wrote and what was said is not in here: only numbers, labels and versions.
+
+To do it again, start [`real-model.yml`](../../.github/workflows/real-model.yml) by hand, with a login of yours and a limit in dollars. Three blocks took 68 minutes and 13.48 USD.
