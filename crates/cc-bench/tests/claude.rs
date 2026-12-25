@@ -5,6 +5,7 @@ mod common;
 
 use common::{Lab, built};
 use lab_core::Observed;
+use lab_core::environment::UserFolder;
 use lab_core::event::{Body, Event, Source};
 use lab_core::run::{Dataset, Outcome, RuleWas, RunRecord};
 use std::fs;
@@ -1096,6 +1097,23 @@ fn an_experiment_that_wants_a_review_ends_with_how_to_begin_it() {
     assert!(!without.bench(&PAY).1.contains("cc-prompt"));
 }
 
+/// The folder of the user that each run says.
+fn user_folders(lab: &Lab) -> Vec<Option<UserFolder>> {
+    lab.records().into_iter().map(|record| record.environment.claude.unwrap().user_folder).collect()
+}
+
+#[test]
+fn a_run_says_which_folder_of_the_user_claude_code_was_given() {
+    let lab = lab(&["good"], &workload("", "", 1));
+    let work = lab.write("work/settings.json", "{}").parent().unwrap().to_owned();
+    let mut command = lab.command(&PAY);
+    assert_eq!(command.env("CLAUDE_CONFIG_DIR", &work).output().unwrap().status.code(), Some(0));
+    assert!(saw(&lab, "env.").contains(&format!("CLAUDE_CONFIG_DIR={}\n", work.display())));
+    let sealer = lab_core::lab::Lab::open(lab.path()).unwrap().sealer().unwrap();
+    assert_eq!(user_folders(&lab), [Some(UserFolder::at(&work, &sealer).unwrap())]);
+    assert!(!lab.file_of(&lab.records()[0], "run.json").contains(work.to_str().unwrap()));
+}
+
 #[test]
 fn a_simulated_run_costs_nothing_and_says_what_it_is() {
     let lab = lab(&["good", "wrong"], &workload(", simulate = \"scenario.toml\"", "", 1));
@@ -1107,6 +1125,7 @@ fn a_simulated_run_costs_nothing_and_says_what_it_is() {
     let env = saw(&lab, "env.");
     assert!(env.contains("ANTHROPIC_BASE_URL=http://127.0.0.1:") && env.contains("CLAUDE_CONFIG_DIR="), "{env}");
     assert!(!env.contains("a-real-one") && !env.contains("CLAUDE_CODE_EFFORT_LEVEL"), "{env}");
+    assert!(user_folders(&lab).iter().all(|read| *read == Some(UserFolder::Made)));
 }
 
 #[test]
