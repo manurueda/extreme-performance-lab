@@ -36,10 +36,20 @@ END
     IFS=, read -ra names <<< "${ONLY-}"
     for name in ${names[@]+"${names[@]}"}; do experiments+=(--only "$name"); done
     # When the time is over this is a Ctrl-C, so that the last run is written down too. GitHub would only kill it.
-    code=0
-    timeout --signal=INT --kill-after=3m "$seconds" \
-      cc-bench run "${experiments[@]}" "$@" --spend --limit-usd "$left" --without-permissions 2>&1 \
-      | tee -a "$out/said.log" || code=$?
+    (
+      timeout --signal=INT --kill-after=3m "$seconds" \
+        cc-bench run "${experiments[@]}" "$@" --spend --limit-usd "$left" --without-permissions 2>&1 \
+        | tee -a "$out/said.log"
+    ) &
+    running=$! code=0
+    # If somebody cancels, GitHub tells this shell alone, and some seconds later it kills everybody. With a Ctrl-C,
+    # cc-bench writes down the run that it was in, and what it cost.
+    trap 'pkill -INT -x cc-bench || true' INT
+    trap '' TERM
+    wait "$running" || code=$?
+    # The signal ends that wait, and not the runs.
+    while kill -0 "$running" 2> /dev/null; do wait "$running" || code=$?; done
+    trap - INT TERM
     # That there is no more money or time is how this ends, and nobody's mistake. 124 is the time.
     if [ "$code" -ne 0 ]; then
       why="$(grep 'it ended early: ' "$out/said.log" | tail -n 1)" || true
@@ -68,8 +78,9 @@ END
         exit 1
       fi
     done
-    # The numbers of each run, and the work that it delivered. The conversations went when each run ended.
-    tar -czf "$out/runs.tar.gz" data/runs
+    # The numbers of each run, and the work that it delivered. The conversation of a run goes when it ends, and one
+    # that was killed still has its own. So that one stays here.
+    tar -czf "$out/runs.tar.gz" "${records[@]%/run.json}"
     ;;
   *) echo "real.sh: run or keep, and not $what" >&2; exit 2 ;;
 esac

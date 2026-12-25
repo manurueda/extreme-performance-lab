@@ -109,12 +109,13 @@ jobs:
             df -hT /
             rustc -V; cargo -V; git --version; claude --version
           } | tee "$OUT/machine.txt"
-      # Whoever pays can look at the first block while the others run, and stop them.
+      # Whoever pays can look at the first block while the others run, and stop them with `gh run cancel`. The `exec` is
+      # for that to reach the script.
       - name: One block, that somebody pays
         env: &login
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        run: .github/measure/real.sh run "$OUT" --blocks 1
+        run: exec .github/measure/real.sh run "$OUT" --blocks 1
       - name: What came out of it
         id: first
         if: always()
@@ -129,7 +130,7 @@ jobs:
       - name: The others, until there is no more money or time
         if: inputs.blocks != '1'
         env: *login
-        run: .github/measure/real.sh run "$OUT" ${BLOCKS:+--blocks "$BLOCKS"} --resume
+        run: exec .github/measure/real.sh run "$OUT" ${BLOCKS:+--blocks "$BLOCKS"} --resume
       # Also if somebody stops it halfway: what there is has been paid.
       - name: What came out of all of them
         id: all
