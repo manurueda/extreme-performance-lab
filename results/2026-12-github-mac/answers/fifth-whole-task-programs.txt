@@ -1,14 +1,14 @@
-{"compilers_cpu_ms":{"estimated":{"value":0.0,"method":"596 ms are of processes that nobody could name"}},"compilers_rss_bytes":{"estimated":{"value":0.0,"method":"596 ms are of processes that nobody could name"}},"cpu_efficiency_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_performance_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_ratio":{"known":0.6264075129928788},"itself_cpu_ms":{"known":1177.187166},"itself_rss_bytes":{"known":228261888.0},"mcp_cpu_ms":{"known":0.0},"mcp_rss_bytes":{"known":0.0},"memory_compressed_bytes":{"known":434765824.0},"others_cpu_ms":{"estimated":{"value":792.3036670000001,"method":"596 ms are of processes that nobody could name"}},"others_rss_bytes":{"known":84344832.0},"page_faults":{"known":23562.0}}
-{"compilers_cpu_ms":{"estimated":{"value":0.0,"method":"550 ms are of processes that nobody could name"}},"compilers_rss_bytes":{"estimated":{"value":0.0,"method":"550 ms are of processes that nobody could name"}},"cpu_efficiency_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_performance_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_ratio":{"known":0.7687262958280657},"itself_cpu_ms":{"known":998.460875},"itself_rss_bytes":{"known":241991680.0},"mcp_cpu_ms":{"known":0.0},"mcp_rss_bytes":{"known":0.0},"memory_compressed_bytes":{"known":434552832.0},"others_cpu_ms":{"estimated":{"value":593.4583739999998,"method":"550 ms are of processes that nobody could name"}},"others_rss_bytes":{"known":36012032.0},"page_faults":{"known":19739.0}}
-{"compilers_cpu_ms":{"estimated":{"value":0.0,"method":"633 ms are of processes that nobody could name"}},"compilers_rss_bytes":{"estimated":{"value":0.0,"method":"633 ms are of processes that nobody could name"}},"cpu_efficiency_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_performance_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_ratio":{"known":0.6792635658914729},"itself_cpu_ms":{"known":741.88225},"itself_rss_bytes":{"known":233029632.0},"mcp_cpu_ms":{"known":0.0},"mcp_rss_bytes":{"known":0.0},"memory_compressed_bytes":{"known":433799168.0},"others_cpu_ms":{"estimated":{"value":727.0526240000002,"method":"633 ms are of processes that nobody could name"}},"others_rss_bytes":{"known":89112576.0},"page_faults":{"known":23359.0}}
-[SIMULATED] Run r-20261225T070909-2c3d49a7
+{"compilers_cpu_ms":{"estimated":{"value":0.0,"method":"857 ms are of processes that nobody could name"}},"compilers_rss_bytes":{"estimated":{"value":0.0,"method":"857 ms are of processes that nobody could name"}},"cpu_efficiency_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_performance_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_ratio":{"known":0.7047843825207463},"itself_cpu_ms":{"known":2084.075707},"itself_rss_bytes":{"known":238272512.0},"mcp_cpu_ms":{"known":0.0},"mcp_rss_bytes":{"known":0.0},"memory_compressed_bytes":{"known":429604864.0},"others_cpu_ms":{"estimated":{"value":1145.681042,"method":"857 ms are of processes that nobody could name"}},"others_rss_bytes":{"known":85803008.0},"page_faults":{"known":23838.0}}
+{"compilers_cpu_ms":{"estimated":{"value":0.0,"method":"791 ms are of processes that nobody could name"}},"compilers_rss_bytes":{"estimated":{"value":0.0,"method":"791 ms are of processes that nobody could name"}},"cpu_efficiency_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_performance_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_ratio":{"known":0.739022560729329},"itself_cpu_ms":{"known":1893.034375},"itself_rss_bytes":{"known":239255552.0},"mcp_cpu_ms":{"known":0.0},"mcp_rss_bytes":{"known":0.0},"memory_compressed_bytes":{"known":429015040.0},"others_cpu_ms":{"estimated":{"value":939.432041,"method":"791 ms are of processes that nobody could name"}},"others_rss_bytes":{"known":79282176.0},"page_faults":{"known":22970.0}}
+{"compilers_cpu_ms":{"estimated":{"value":0.0,"method":"844 ms are of processes that nobody could name"}},"compilers_rss_bytes":{"estimated":{"value":0.0,"method":"844 ms are of processes that nobody could name"}},"cpu_efficiency_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_performance_ratio":{"unknown":"this machine does not say which of its cores are of which kind"},"cpu_ratio":{"known":0.8792544337944097},"itself_cpu_ms":{"known":1716.67125},"itself_rss_bytes":{"known":239370240.0},"mcp_cpu_ms":{"known":0.0},"mcp_rss_bytes":{"known":0.0},"memory_compressed_bytes":{"known":428294144.0},"others_cpu_ms":{"estimated":{"value":943.762291,"method":"844 ms are of processes that nobody could name"}},"others_rss_bytes":{"known":24657920.0},"page_faults":{"known":19311.0}}
+[SIMULATED] Run r-20261225T083602-20d4747b
 ==========================================
 !! SIMULATED: our own provider answered in the place of the model. This says nothing about the quality of the work or the speed of the model.
 
 - experiment: EXP-P25
 - arm: ours, that draws nothing
 - task: SIM-01
-- began: 2026-12-25T07:09:09.745429Z
+- began: 2026-12-25T08:36:02.490531Z
 - outcome: accepted
 - on: macOS 26.7.3 (25G342)
 - Claude Code: 2.1.358
@@ -17,39 +17,41 @@
 
 [SIMULATED] Timeline by agent
 -----------------------------
-main                   |OOOOOOOOOOOOOOOOOOOOOOOOOHOOGTTTTTOTGOTTGOTTWWOTWTTTGTGWWOTTTTTTWWOOOOOO|
-                        0                                                                 1.73 s
-In capitals, the critical path. h hooks, t tools, w waiting, g generation, o runtime
+main                   |OOOOOOOOOOOOOOOOOOOOOOOOOOHWOOOGTTTTPGWTWTTWTWTTTWOTTOTGTTTPTTPTTTTWOOOO|
+                        0                                                                 3.48 s
+In capitals, the critical path. p permission, h hooks, t tools, w waiting, g generation, o runtime
 
 [SIMULATED] Agents, the longest lives first
 -------------------------------------------
 agent  launched by  runs as       lived  tool calls   tools  waiting  generating  tokens written  tokens/s, writing
-main                own process  1.73 s          20  534 ms   187 ms      146 ms             281            1,919/s
+main                own process  3.48 s          20  1.09 s   296 ms      239 ms             281            1,176/s
 
 What an agent does can go on at once, so its times do not add up to its life.
 
 [SIMULATED] Where the time went, along the critical path
 --------------------------------------------------------
 phase           time  of the whole
-runtime     871.2 ms         50.3%  ####################
-tools       504.4 ms         29.1%  ############
-waiting     187.0 ms         10.8%  ####
-generation  101.5 ms          5.9%  ##
-permission   29.4 ms          1.7%  #
-hooks        28.0 ms          1.6%  #
-validation    9.8 ms          0.6%
-all            1.7 s          100%
+runtime        1.9 s         55.7%  ######################
+tools          1.0 s         29.2%  ############
+waiting     296.0 ms          8.5%  ###
+generation  123.7 ms          3.6%  #
+permission   77.1 ms          2.2%  #
+hooks        17.0 ms          0.5%
+validation   12.7 ms          0.4%
+all            3.5 s          100%
 
 [SIMULATED] What each program used
 ----------------------------------
 program                              kind         processor  most memory  most at once
-claude                               Claude Code     975 ms      220 MiB             1
-(ended unseen, and claude waited)    others          604 ms      unknown       unknown
-(ended unseen, and cc-bench waited)  others         83.8 ms      unknown       unknown
-cc-bench                             others         14.8 ms     8.09 MiB             1
-bash                                 others         9.57 ms     3.05 MiB             2
-caffeinate                           others         4.89 ms      5.8 MiB             1
-git                                  others         2.84 ms     4.17 MiB             1
+claude                               Claude Code     2.35 s      226 MiB             1
+(ended unseen, and claude waited)    others          1.03 s      unknown       unknown
+gh                                   others          148 ms     24.6 MiB             1
+cc-bench                             others         52.8 ms      8.2 MiB             1
+bash                                 others         10.4 ms     3.16 MiB             2
+caffeinate                           others         7.85 ms     5.78 MiB             1
+git                                  others         4.01 ms     1.31 MiB             1
+(ended unseen, and cc-bench waited)  others         2.03 ms      unknown       unknown
+ps                                   others         unknown      unknown             1
 
 The times are of each one alone, and add up to `claude_cpu_ms`. The memory is the most that all of one name had at once. Which ones are servers of MCP is an estimate.
 
@@ -62,62 +64,60 @@ backoff_ms                    0 ms  measured
 cache_read_tokens          115,000  measured
 cache_share                    98%  measured
 cache_write_tokens               0  measured
-claude_cpu_ms                1.7 s  measured
+claude_cpu_ms                3.6 s  measured
 compaction_ms                 0 ms  measured
 compactions                      0  measured
-compilers_cpu_ms             ~0 ms  estimated: 688 ms are of processes that nobody could name
-compilers_rss_bytes           ~0 B  estimated: 688 ms are of processes that nobody could name
+compilers_cpu_ms             ~0 ms  estimated: 1030 ms are of processes that nobody could name
+compilers_rss_bytes           ~0 B  estimated: 1030 ms are of processes that nobody could name
 cost_usd                   $0.0378  measured
-cpu_ratio                    42.9%  measured
+cpu_ratio                    74.4%  measured
 denied_by_classifier             0  measured
 denied_by_hook                   0  measured
 denied_by_nobody                 0  measured
 denied_by_person                 0  measured
 denied_by_rule                   0  measured
 disk_waiting_ratio              0%  measured
-first_delivery_ms           1.57 s  measured
-first_request_ms            619 ms  measured
+first_delivery_ms           3.25 s  measured
+first_request_ms             1.3 s  measured
 hidden_replaced                  0  measured
 hooks_blocked                    0  measured
 hooks_failed                     0  measured
 hooks_run                        2  measured
 input_tokens                 2,300  measured
-input_tps                627,273/s  measured
-io_read_bytes              644 KiB  measured
+input_tps                396,284/s  measured
+io_read_bytes              180 KiB  measured
 io_write_bytes            23.3 MiB  measured
 itpm_peak                    2,300  measured
-itself_cpu_ms               975 ms  measured
-itself_rss_bytes           220 MiB  measured
-max_rss_bytes              238 MiB  measured
+itself_cpu_ms               2.35 s  measured
+itself_rss_bytes           226 MiB  measured
+max_rss_bytes              235 MiB  measured
 mcp_cpu_ms                    0 ms  measured
 mcp_rss_bytes                  0 B  measured
-memory_compressed_bytes    424 MiB  measured
+memory_compressed_bytes    437 MiB  measured
 memory_pressure_ratio           0%  measured
 memory_pressure_worst       normal  measured
-memory_used_bytes            4 GiB  measured
-others_cpu_ms              ~720 ms  estimated: 688 ms are of processes that nobody could name
-others_rss_bytes          18.1 MiB  measured
+memory_used_bytes         3.75 GiB  measured
+others_cpu_ms              ~1.25 s  estimated: 1030 ms are of processes that nobody could name
+others_rss_bytes          32.4 MiB  measured
 otpm_peak                      281  measured
 output_tokens                  281  measured
-page_faults                 17,924  measured
+page_faults                 19,775  measured
 parent_wait_ms                0 ms  measured
 permissions_asked                0  measured
 permissions_denied               0  measured
 phase_backoff_ms              0 ms  measured
 phase_compaction_ms           0 ms  measured
-phase_generation_ms         101 ms  measured
-phase_hooks_ms               28 ms  measured
+phase_generation_ms         124 ms  measured
+phase_hooks_ms               17 ms  measured
 phase_mcp_ms                  0 ms  measured
-phase_permission_ms        29.4 ms  measured
-phase_runtime_ms            871 ms  measured
-phase_tools_ms              504 ms  measured
+phase_permission_ms        77.1 ms  measured
+phase_runtime_ms            1.94 s  measured
+phase_tools_ms              1.02 s  measured
 phase_unknown_ms              0 ms  measured
-phase_validation_ms        9.76 ms  measured
-phase_waiting_ms            187 ms  measured
+phase_validation_ms        12.7 ms  measured
+phase_waiting_ms            296 ms  measured
 requests                        23  measured
 requests_failed                  0  measured
 retries                          0  measured
 rpm_peak                        23  measured
 sent_back                        0  measured
-skills_used                      0  measured
-swap_used_bytes                0 B  measured

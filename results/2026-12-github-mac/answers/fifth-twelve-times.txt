@@ -1,0 +1,25 @@
+term.terminals  terminal=tern-stencil  version=1.0.4  way=pass
+    cpu_ms                         362 ms   from 281 ms to 432 ms, 12 times
+    drain_ms                       181 ms   from 126 ms to 277 ms, 12 times
+    memory_after_bytes            264 MiB   from 259 MiB to 271 MiB, 12 times
+    memory_before_bytes           240 MiB   from 236 MiB to 246 MiB, 12 times
+    start_ms                        1.9 s   from 1.36 s to 2.64 s, 12 times
+    throughput_bytes_per_s     26.3 MiB/s   from 17.2 MiB/s to 37.9 MiB/s, 12 times
+    Its window had 128x41 and not 120x40, so it is not the same work as in the others.
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 998250. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.205 ms   from 0.109 ms to 1.12 ms, 60 times
+term.terminals.latency  load=busy  question=dsr  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.235 ms   from 0.084 ms to 0.955 ms, 60 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.184 ms   from 0.085 ms to 2.25 ms, 60 times
+term.terminals.latency  load=busy  question=cursor  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.223 ms   from 0.075 ms to 0.803 ms, 60 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.202 ms   from 0.091 ms to 0.912 ms, 60 times
+term.terminals.latency  load=busy  question=da1  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.212 ms   from 0.057 ms to 5.65 ms, 60 times
+    Each question is behind 32 KiB of output.

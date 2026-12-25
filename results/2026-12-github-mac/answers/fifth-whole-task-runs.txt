@@ -1,10 +1,10 @@
-{"arm":"alacritty","outcome":{"is":"accepted"},"tvc_ms":3025.734,"terminal":{"name":"alacritty","version":"0.17.0"},"cpu":{"known":218.9105},"memory":{"known":41781696.0},"problems":[]}
-{"arm":"tern","outcome":{"is":"accepted"},"tvc_ms":1879.571,"terminal":{"name":"tern","version":"0.0.1"},"cpu":{"known":163.723292},"memory":{"known":32114880.0},"problems":[]}
-{"arm":"zellij","outcome":{"is":"accepted"},"tvc_ms":1629.781,"terminal":{"name":"zellij","version":"0.46.1"},"cpu":{"known":96.892874},"memory":{"known":44435840.0},"problems":[]}
-{"arm":"tmux","outcome":{"is":"accepted"},"tvc_ms":2099.312,"terminal":{"name":"tmux","version":"3.8a"},"cpu":{"known":8.384708},"memory":{"known":5391744.0},"problems":[]}
-{"arm":"apple-terminal","outcome":{"is":"accepted"},"tvc_ms":3206.296,"terminal":{"name":"apple-terminal","version":"2.15"},"cpu":{"known":446.446375},"memory":{"known":81758464.0},"problems":[]}
-{"arm":"ghostty","outcome":{"is":"accepted"},"tvc_ms":2214.6110000000003,"terminal":{"name":"ghostty","version":"1.4.0"},"cpu":{"known":271.792417},"memory":{"known":46287488.0},"problems":[]}
-{"arm":"rio","outcome":{"is":"accepted"},"tvc_ms":2645.7929999999997,"terminal":{"name":"rio","version":"0.5.32"},"cpu":{"known":138.798375},"memory":{"known":43387392.0},"problems":[]}
-{"arm":"tern-stencil","outcome":{"is":"accepted"},"tvc_ms":2181.6330000000003,"terminal":{"name":"tern-stencil","version":"1.0.4"},"cpu":{"known":166.454626},"memory":{"known":256022592.0},"problems":[]}
-{"v":1,"mono_ns":1002886873000,"utc":"2026-12-25T07:09:04.886873Z","source":"harness","run_id":"r-20261225T070858-27384201","host_id":"h-addff23d268393f2","kind":"note","text":"tern-stencil gave it 128x41 and not 120x40, so it draws something else"}
-{"arm":"ours, that draws nothing","outcome":{"is":"accepted"},"tvc_ms":1731.204,"terminal":null,"cpu":null,"memory":null,"problems":[]}
+{"arm":"alacritty","outcome":{"is":"accepted"},"tvc_ms":4544.024,"terminal":{"name":"alacritty","version":"0.17.0"},"cpu":{"known":298.72970799999996},"memory":{"known":41634176.0},"problems":[]}
+{"arm":"tern","outcome":{"is":"accepted"},"tvc_ms":2707.592,"terminal":{"name":"tern","version":"0.0.1"},"cpu":{"known":304.304459},"memory":{"known":32131264.0},"problems":[]}
+{"arm":"zellij","outcome":{"is":"accepted"},"tvc_ms":2480.238,"terminal":{"name":"zellij","version":"0.46.1"},"cpu":{"known":186.647209},"memory":{"known":44140928.0},"problems":[]}
+{"arm":"tmux","outcome":{"is":"accepted"},"tvc_ms":2407.722,"terminal":{"name":"tmux","version":"3.8a"},"cpu":{"known":11.11275},"memory":{"known":5441024.0},"problems":[]}
+{"arm":"apple-terminal","outcome":{"is":"accepted"},"tvc_ms":3123.561,"terminal":{"name":"apple-terminal","version":"2.15"},"cpu":{"known":461.463542},"memory":{"known":81938752.0},"problems":[]}
+{"arm":"ghostty","outcome":{"is":"accepted"},"tvc_ms":3994.913,"terminal":{"name":"ghostty","version":"1.4.0"},"cpu":{"known":466.24120899999997},"memory":{"known":46451264.0},"problems":[]}
+{"arm":"rio","outcome":{"is":"accepted"},"tvc_ms":3652.056,"terminal":{"name":"rio","version":"0.5.32"},"cpu":{"known":195.14295900000002},"memory":{"known":34998848.0},"problems":[]}
+{"arm":"tern-stencil","outcome":{"is":"accepted"},"tvc_ms":3543.307,"terminal":{"name":"tern-stencil","version":"1.0.4"},"cpu":{"known":227.424959},"memory":{"known":254957952.0},"problems":[]}
+{"v":1,"mono_ns":1342285116000,"utc":"2026-12-25T08:35:55.285116Z","source":"harness","run_id":"r-20261225T083547-bd9753b0","host_id":"h-addff23d268393f2","kind":"note","text":"tern-stencil gave it 128x41 and not 120x40, so it draws something else"}
+{"arm":"ours, that draws nothing","outcome":{"is":"accepted"},"tvc_ms":3478.098,"terminal":null,"cpu":null,"memory":null,"problems":[]}
