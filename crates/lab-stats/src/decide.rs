@@ -180,7 +180,7 @@ fn data(found: &Comparison, say: &mut impl FnMut(About, Holds, String)) {
     say(
         About::Data,
         if enough { Holds::Yes } else { Holds::Unsure },
-        format!("{blocks} blocks have runs that count{needs}"),
+        format!("blocks with runs that count: {blocks}{needs}"),
     );
     if found.tasks.is_empty() {
         say(About::Data, Holds::Unsure, "there is nothing that both arms did".to_owned());
@@ -295,7 +295,7 @@ fn critical(
             say(
                 About::CriticalChecks,
                 holds,
-                format!("`{check}` fails in none of the {times} runs that got to the checks"),
+                format!("`{check}` fails in none of the runs that got to the checks: {times}"),
             );
         }
     }
