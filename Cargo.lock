@@ -714,6 +714,7 @@ dependencies = [
  "anyhow",
  "cc-cache",
  "clap",
+ "jobserver",
  "lab-core",
  "memchr",
  "proptest",

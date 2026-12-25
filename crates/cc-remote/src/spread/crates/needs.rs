@@ -41,11 +41,11 @@ pub(super) struct Needs {
     /// A folder with a link `r` to `/`, so that every path of this machine is one of a file that goes, and with a folder
     /// `d` for links to the libraries and the macros.
     pub stage: PathBuf,
-    /// The folder of the workspace, and which of its files may leave.
-    pub root: PathBuf,
+    /// The folder of the workspace, as Cargo calls it and as it is without links, and which of its files may leave.
+    roots: [PathBuf; 2],
     pub leaves: Patterns,
-    /// Folders whose files may leave: what Cargo makes, and what it has brought.
-    pub free: Vec<PathBuf>,
+    /// Folders whose files may leave, in both ways too: what Cargo makes, and what it has brought.
+    free: Vec<PathBuf>,
     /// The variables of ours that somebody has named.
     pub named: Vec<String>,
     read: Mutex<HashMap<String, Input>>,
@@ -92,6 +92,15 @@ fn straight(path: &Path) -> PathBuf {
     out
 }
 
+/// The same path without links, also if its end is not there yet.
+fn real(path: &Path) -> PathBuf {
+    match (std::fs::canonicalize(path), path.parent(), path.file_name()) {
+        (Ok(path), ..) => path,
+        (Err(_), Some(parent), Some(name)) => real(parent).join(name),
+        _ => path.to_owned(),
+    }
+}
+
 /// Whether a variable always goes: what Cargo says of the library, and what changes what a compiler makes.
 fn always(name: &str) -> bool {
     let more = ["CARGO_CRATE_NAME", "CARGO_BIN_NAME", "CARGO_PRIMARY_PACKAGE", "OUT_DIR", "RUSTC_BOOTSTRAP"];
@@ -100,8 +109,10 @@ fn always(name: &str) -> bool {
 }
 
 impl Needs {
-    pub fn new(stage: PathBuf, root: PathBuf, leaves: Patterns, free: Vec<PathBuf>, named: Vec<String>) -> Self {
-        Self { stage, root, leaves, free, named, read: Mutex::default(), looked: Mutex::default() }
+    pub fn new(stage: PathBuf, root: PathBuf, leaves: Patterns, mut free: Vec<PathBuf>, named: Vec<String>) -> Self {
+        free.extend(free.iter().map(|folder| real(folder)).collect::<Vec<_>>());
+        let roots = [real(&root), root];
+        Self { stage, roots, leaves, free, named, read: Mutex::default(), looked: Mutex::default() }
     }
 
     /// The files and the variables of this library, or why it stays here.
@@ -141,7 +152,7 @@ impl Needs {
             let name = name.strip_prefix("lib").unwrap_or(name);
             let told = self.may_leave(path).and_then(|()| read_told(&path.with_file_name(format!("{name}.d"))));
             // What is not of the workspace says whole paths.
-            let why = told.and_then(|told| self.may_all_leave(&told, &self.root)).err();
+            let why = told.and_then(|told| self.may_all_leave(&told, &self.roots[1])).err();
             let why = why.map(|why| {
                 let name = name.rsplit_once('-').map_or(name, |(name, _)| name);
                 format!("{name}, which it needs, cannot leave: {why:#}")
@@ -191,10 +202,17 @@ impl Needs {
     }
 
     fn may_leave(&self, path: &Path) -> Result<()> {
+        self.is_free(path)?;
+        // A link can have a good name and lead to something else.
+        let real = std::fs::canonicalize(path).with_context(|| path.display().to_string())?;
+        if real == path { Ok(()) } else { self.is_free(&real) }
+    }
+
+    fn is_free(&self, path: &Path) -> Result<()> {
         if self.free.iter().any(|folder| path.starts_with(folder)) {
             return Ok(());
         }
-        let Ok(inside) = path.strip_prefix(&self.root) else {
+        let Some(inside) = self.roots.iter().find_map(|root| path.strip_prefix(root).ok()) else {
             bail!("it reads {}, and only the workspace goes to other machines", path.display())
         };
         if !inside.to_str().is_some_and(|inside| self.leaves.takes(inside)) {
@@ -226,6 +244,11 @@ mod tests {
         assert_eq!(told.files, ["src/lib.rs", "/w/a b.txt"]);
         assert_eq!(told.asks.into_iter().collect::<Vec<_>>(), ["CARGO_PKG_VERSION", "HERE", "NOT_SET"]);
         assert_eq!(straight(Path::new("/w/src/../../a/./b")), Path::new("/a/b"));
+        let place = tempfile::tempdir().unwrap();
+        let at = std::fs::canonicalize(place.path()).unwrap();
+        std::os::unix::fs::symlink("there", at.join("link")).unwrap();
+        std::fs::create_dir(at.join("there")).unwrap();
+        assert_eq!(real(&at.join("link/not/yet")), at.join("there/not/yet"));
     }
 
     /// A library in a workspace, with what its compiler says that it read.
@@ -301,10 +324,18 @@ mod tests {
     fn what_is_of_somebody_stays() {
         let place = tempfile::tempdir().unwrap();
         let needs = needs(place.path());
+        std::fs::create_dir_all(place.path().join("w/src")).unwrap();
+        for (name, to) in [("more", "../notes"), ("one.rs", "../secret"), ("far", "../../other")] {
+            std::os::unix::fs::symlink(to, place.path().join("w/src").join(name)).unwrap();
+        }
         for (reads, why) in [
             ("src/lib.rs:\nsecret:\n", "secret, which Git ignores"),
             ("src/lib.rs:\nsrc/../notes/x:\n", "notes/x, which Git ignores"),
             ("src/lib.rs:\n../other/x.rs:\n", "only the workspace"),
+            // Links with a good name.
+            ("src/lib.rs:\nsrc/more/x:\n", "notes/x, which Git ignores"),
+            ("src/lib.rs:\nsrc/one.rs:\n", "secret, which Git ignores"),
+            ("src/lib.rs:\nsrc/far/x.rs:\n", "other/x.rs, and only the workspace"),
             ("src/lib.rs:\n\n# env-dep:HOME=x\n", "which is yours: --env HOME"),
         ] {
             let mut wanted = library(place.path(), reads);

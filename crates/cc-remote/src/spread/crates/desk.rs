@@ -3,16 +3,22 @@
 use super::needs::Wanted;
 use super::turns::{Order, Rules, Turns};
 use crate::spread::work::Ran;
+use anyhow::{Context, Result};
+use jobserver::Client;
 use rustix::process::{Pid, Signal, kill_process};
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
 use std::io::Write;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How often somebody looks whether a library has worked for long enough to be worth the way.
 const LOOK: Duration = Duration::from_millis(50);
+
+/// How many turns there are at the end for those who still wait for one. Whoever takes them back waits among others.
+const LAST: u32 = 64;
 
 /// The code of a library that another machine has made, and that is good here.
 pub(super) struct Theirs {
@@ -53,6 +59,9 @@ struct State {
     /// Libraries that are done here, and that another machine makes again to compare them.
     again: VecDeque<Arc<Wanted>>,
     over: bool,
+    /// How many turns more than processors Cargo should have, and how many it has got.
+    more: u32,
+    given: u32,
     /// How long all the processors of here together have had work, until the last change.
     worked: Duration,
     changed: Duration,
@@ -64,6 +73,8 @@ pub(super) struct Desk {
     change: Condvar,
     start: Instant,
     processors: u32,
+    /// The turns that Cargo shares with build scripts and with what those start, as GNU make has them.
+    cargo: Client,
 }
 
 /// Something that Cargo wants. It ends when this goes away.
@@ -73,18 +84,55 @@ pub(super) struct Turn<'a> {
 }
 
 impl Desk {
-    pub fn new(rules: Rules) -> Self {
+    pub fn new(rules: Rules) -> Result<Self> {
         let state = State {
             turns: Turns::new(rules),
             units: BTreeMap::new(),
             next: 0,
             again: VecDeque::new(),
             over: false,
+            more: 0,
+            given: 0,
             worked: Duration::ZERO,
             changed: Duration::ZERO,
         };
         let processors = rules.processors.max(1);
-        Self { state: Mutex::new(state), change: Condvar::new(), start: Instant::now(), processors }
+        // Everybody has one that they never ask for. The pipe has no name, because an older make gives up if it has one.
+        let cargo = Client::new(processors as usize - 1).context("the turns of Cargo")?;
+        Ok(Self { state: Mutex::new(state), change: Condvar::new(), start: Instant::now(), processors, cargo })
+    }
+
+    /// Tells Cargo where its turns are.
+    pub fn turns_for(&self, cargo: &mut Command) {
+        self.cargo.configure(cargo);
+    }
+
+    /// Gives Cargo the turns that it should have.
+    fn give(&self, state: &mut State) {
+        while state.given < state.more && self.cargo.release_raw().is_ok() {
+            state.given += 1;
+        }
+    }
+
+    /// Takes back those that Cargo has too many of, until it ends. It has them in its hands until something is done, so
+    /// somebody has to wait for them.
+    pub fn take_back(&self) {
+        let mut state = self.lock();
+        while !state.over {
+            if state.given <= state.more {
+                state = self.wait(state);
+                continue;
+            }
+            drop(state);
+            let taken = self.cargo.acquire_raw();
+            state = self.lock();
+            if taken.is_err() {
+                return;
+            }
+            state.given -= 1;
+            // Meanwhile it can need it again.
+            self.give(&mut state);
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -115,6 +163,8 @@ impl Desk {
                 Order::More(many) => drop(unit.threads.write_all(&vec![b'+'; many as usize])),
             }
         }
+        state.more = state.turns.more();
+        self.give(&mut state);
         drop(state);
         self.change.notify_all();
         result
@@ -155,6 +205,9 @@ impl Desk {
                 state.again.clear();
             }
         });
+        for _ in 0..LAST {
+            let _ = self.cargo.release_raw();
+        }
     }
 
     pub fn is_over(&self) -> bool {
@@ -292,6 +345,51 @@ impl Drop for Turn<'_> {
             if let Some(unit) = state.units.remove(&self.id) {
                 unit.stop.store(true, Ordering::Relaxed);
             }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cargo_has_turns_for_what_can_wait_and_gives_them_back() {
+        let rules = Rules { processors: 3, here: true, least: Duration::ZERO, lines: 2 };
+        let desk = Desk::new(rules).unwrap();
+        let free = || desk.cargo.available().unwrap();
+        let soon = |many| {
+            let start = Instant::now();
+            while free() != many {
+                assert!(start.elapsed() < Duration::from_secs(30), "{} and not {many}", free());
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(|| desk.take_back());
+            assert_eq!(free(), 2);
+            let wanted = Arc::new(Wanted { library: Default::default(), folder: String::new(), env: BTreeMap::new() });
+            let turns: Vec<_> = (0..3).map(|_| desk.arrive(tempfile::tempfile().unwrap(), false)).collect();
+            for (turn, many) in turns.iter().zip([3, 4, 4]) {
+                turn.offer(wanted.clone());
+                turn.coded();
+                assert_eq!(free(), many);
+            }
+            // Cargo has all of them in its hands, and gives them back one by one.
+            (0..4).for_each(|_| desk.cargo.acquire_raw().unwrap());
+            drop(turns);
+            for many in [0, 0, 1, 2] {
+                desk.cargo.release_raw().unwrap();
+                soon(many);
+            }
+            // Whoever waits for one hears that all is over.
+            let turn = desk.arrive(tempfile::tempfile().unwrap(), false);
+            turn.offer(wanted);
+            turn.coded();
+            soon(3);
+            (0..3).for_each(|_| desk.cargo.acquire_raw().unwrap());
+            drop(turn);
+            desk.over(true);
         });
     }
 }

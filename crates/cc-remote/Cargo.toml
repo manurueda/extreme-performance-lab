@@ -15,6 +15,7 @@ workspace = true
 anyhow = { workspace = true }
 cc-cache = { workspace = true }
 clap = { workspace = true }
+jobserver = { workspace = true }
 lab-core = { workspace = true }
 memchr = { workspace = true }
 rustix = { workspace = true }

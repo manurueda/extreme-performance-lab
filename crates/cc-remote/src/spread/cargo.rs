@@ -216,7 +216,23 @@ impl Workspace {
 
     /// Reads all that may leave.
     pub fn tree(&self, leave_out: &[String]) -> Result<Vec<Input>> {
-        self.read(&self.leaves(leave_out)?)
+        let leaves = self.leaves(leave_out)?;
+        let tree = self.read(&leaves)?;
+        let root = std::fs::canonicalize(&self.workspace_root)?;
+        for link in tree.iter().filter(|file| file.link.is_some()) {
+            // It goes as the file that it leads to, so that one has to be free to leave too.
+            let path = link.path.strip_prefix("w/").unwrap_or(&link.path);
+            let real = std::fs::canonicalize(root.join(path)).with_context(|| path.to_owned())?;
+            if let Ok(inside) = real.strip_prefix(&root)
+                && !inside.to_str().is_some_and(|inside| leaves.takes(inside))
+            {
+                bail!(
+                    "{path} is a link to {}, which Git ignores or somebody leaves out: --leave-out {path} leaves it out too",
+                    inside.display()
+                );
+            }
+        }
+        Ok(tree)
     }
 }
 
@@ -375,5 +391,13 @@ warning: somebody else talks
         assert!(Command::new("git").args(["init", "-q"]).current_dir(at).status().unwrap().success());
         // `[1]` is a class of letters for Git, and so it ignores the other folder.
         assert_eq!(names(&space), ["w/.gitignore", "w/Cargo.toml", "w/data [1]/x"]);
+        // A link does not take out what stays.
+        let link = |to: &str| {
+            let _ = std::fs::remove_file(at.join("link"));
+            std::os::unix::fs::symlink(to, at.join("link")).unwrap();
+            space.tree(&[]).map(|tree| tree.len()).map_err(|why| why.to_string())
+        };
+        assert_eq!(link("Cargo.toml"), Ok(5));
+        assert!(link("a.secret").unwrap_err().contains("link is a link to a.secret, which Git ignores"));
     }
 }

@@ -70,8 +70,18 @@ fn workspace(work: &Path) {
     write(&work.join("crates/place/src/main.rs"), main);
 }
 
-/// Another workspace: a program and what it is made of. One library has a file inside, one a macro and code that a build
-/// script makes, and as many as somebody wants take half a second until others can go on.
+/// A library with this has work left for a while when its metadata is done, so there is no doubt about who makes its code.
+fn long(text: &str) -> String {
+    let one = |n| {
+        format!(
+            "pub fn f{n}(all: &[u64]) -> u64 {{ all.iter().fold({n}, |a: u64, b| (a ^ b).rotate_left(a as u32 % 63).wrapping_mul(b | 1)) }}\n"
+        )
+    };
+    text.to_owned() + &(0..200).map(one).collect::<String>()
+}
+
+/// Another workspace: a program and what it is made of. One library has a file inside and a warning, one a macro and code
+/// that a build script makes, and as many as somebody wants take half a second until others can go on.
 fn graph(work: &Path, slow: usize) {
     std::fs::remove_dir_all(work).unwrap();
     let slow: Vec<_> = (1..=slow).map(|one| format!("slow{one}")).collect();
@@ -96,19 +106,22 @@ fn graph(work: &Path, slow: usize) {
         }
         write(&work.join(format!("crates/{name}/Cargo.toml")), &text);
         if name.starts_with("slow") {
-            let text = "macros::slow!();\npub fn slow() -> u32 { 1 }\n";
-            write(&work.join(format!("crates/{name}/src/lib.rs")), text);
+            let text = long("macros::slow!();\npub fn slow() -> u32 { 1 }\n");
+            write(&work.join(format!("crates/{name}/src/lib.rs")), &text);
         }
     }
     let calls: String = slow.iter().map(|name| format!("{name}::slow(), ")).collect();
     let main = format!(
         "fn main() {{\n    let slow: &[u32] = &[{calls}];\n    println!(\"{{}} {{}}\", made::made(), slow.iter().sum::<u32>());\n}}\n"
     );
+    let words = "pub fn word() -> &'static str { include_str!(\"word\").trim_end() }\nfn nobody() {}\n";
+    let made = "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\npub fn made() -> String {\n\
+                \x20   format!(\"{} {} {MADE} {}\", words::word(), macros::answer!(), env!(\"SAID\"))\n}\n";
     for (path, text) in [
         ("Cargo.toml", "[workspace]\nresolver = \"3\"\nmembers = [\"crates/*\"]\n"),
         ("Cargo.lock", &lock),
         ("crates/app/src/main.rs", &main),
-        ("crates/words/src/lib.rs", "pub fn word() -> &'static str { include_str!(\"word\").trim_end() }\n"),
+        ("crates/words/src/lib.rs", &long(words)),
         ("crates/words/src/word", "first\n"),
         (
             "crates/macros/src/lib.rs",
@@ -119,14 +132,11 @@ fn graph(work: &Path, slow: usize) {
         (
             "crates/made/build.rs",
             "fn main() {\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n\
-             \x20   std::fs::write(out + \"/made.rs\", \"pub const MADE: u32 = 7;\").unwrap();\n\
+             \x20   std::fs::write(out.clone() + \"/made.rs\", \"pub const MADE: u32 = 7;\").unwrap();\n\
+             \x20   std::fs::write(out + \"/jobs\", std::env::var(\"NUM_JOBS\").unwrap()).unwrap();\n\
              \x20   println!(\"cargo::rustc-env=SAID=said\");\n    println!(\"cargo::rerun-if-changed=build.rs\");\n}\n",
         ),
-        (
-            "crates/made/src/lib.rs",
-            "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\npub fn made() -> String {\n\
-             \x20   format!(\"{} {} {MADE} {}\", words::word(), macros::answer!(), env!(\"SAID\"))\n}\n",
-        ),
+        ("crates/made/src/lib.rs", &long(made)),
     ] {
         write(&work.join(path), text);
     }
@@ -220,8 +230,8 @@ impl Place {
         command.arg("--lab").arg(&self.lab).arg("--ssh").arg(&self.ssh).args(arguments).output().unwrap()
     }
 
-    /// The program of the workspace with libraries, if Cargo finds that nothing has to be made again.
-    fn app(&self) -> String {
+    /// What Cargo says of the workspace with libraries when it finds that nothing has to be made again.
+    fn fresh(&self) -> String {
         let mut command = Command::new("cargo");
         let ask = ["build", "--release", "--workspace", "--locked", "--offline", "--message-format", "json"];
         let output = clean(&mut command).args(ask).current_dir(&self.work).output().unwrap();
@@ -229,6 +239,12 @@ impl Place {
         let said = String::from_utf8(output.stdout).unwrap();
         let again: Vec<_> = said.lines().filter(|line| line.contains("\"fresh\":false")).collect();
         assert!(again.is_empty() && said.contains("\"fresh\":true"), "{again:#?}");
+        said
+    }
+
+    /// The program of that workspace, if nothing has to be made again.
+    fn app(&self) -> String {
+        self.fresh();
         say(&self.work.join("target/release/app"))
     }
 
@@ -536,8 +552,9 @@ fn libraries_made_elsewhere_are_good_here() {
     for why in ["stayed here: it is no library: proc-macro (macros 0.1.0", "2 stayed here: it is no library: bin"] {
         assert!(report["notes"].to_string().contains(why), "{report:#}");
     }
-    // Cargo goes on as if it had made all of it, and nothing of the other machine is anywhere.
+    // Cargo goes on as if it had made all of it, with its warnings, and nothing of the other machine is anywhere.
     assert_eq!(place.app(), "first 42 7 said 0\n");
+    assert!(place.fresh().contains("function `nobody` is never used"));
     for path in files(&place.work.join("target")) {
         let bytes = std::fs::read(&path).unwrap();
         assert!(!String::from_utf8_lossy(&bytes).contains("kept here"), "{}", path.display());
@@ -571,6 +588,10 @@ fn both_make_libraries_at_once() {
     let made: Vec<_> = files(&place.work.join("target/release/build")).into_iter().filter(slow).collect();
     let kinds = |kind: &str| made.iter().filter(|path| path.extension().is_some_and(|one| one == kind)).count();
     assert_eq!((kinds("d"), kinds("rmeta"), kinds("rlib"), made.len()), (6, 6, 6, 18), "{made:#?}");
+    // A build script has as many turns as without the others.
+    let jobs: Vec<_> =
+        files(&place.work.join("target")).into_iter().filter(|path| path.ends_with("out/jobs")).collect();
+    assert_eq!(jobs.iter().map(|path| std::fs::read_to_string(path).unwrap()).collect::<Vec<_>>(), ["1"], "{jobs:?}");
 }
 
 #[test]
@@ -590,8 +611,8 @@ fn what_is_of_somebody_or_here_already_stays() {
     }
 
     // Whoever says so keeps more, and a variable of theirs only goes if they say its name.
-    write(&place.work.join("crates/words/src/lib.rs"), "pub fn word() -> &'static str { env!(\"RAN_LOG\") }\n");
-    write(&place.work.join("crates/slow1/src/lib.rs"), "pub fn slow() -> u32 { 2 }\n");
+    write(&place.work.join("crates/words/src/lib.rs"), &long("pub fn word() -> &'static str { env!(\"RAN_LOG\") }\n"));
+    write(&place.work.join("crates/slow1/src/lib.rs"), &long("pub fn slow() -> u32 { 2 }\n"));
     let leave_out = ["--leave-out", "crates/slow1"];
     let (code, report) = place.json(&[&CRATES[..], &leave_out].concat());
     assert_eq!((code, makers(&report)), (Some(0), all("here")), "{report:#}");
@@ -601,7 +622,7 @@ fn what_is_of_somebody_or_here_already_stays() {
         assert!(report["notes"].to_string().contains(why), "{report:#}");
     }
     let text = "pub fn word() -> &'static str { concat!(env!(\"RAN_LOG\"), \"!\") }\n";
-    write(&place.work.join("crates/words/src/lib.rs"), text);
+    write(&place.work.join("crates/words/src/lib.rs"), &long(text));
     let (code, report) = place.json(&[&CRATES[..], &["--env", "RAN_LOG"]].concat());
     assert_eq!(
         (code, makers(&report)["words 0.1.0"], makers(&report)["made 0.1.0"]),
@@ -632,7 +653,7 @@ fn what_does_not_come_back_well_is_made_here() {
     assert!(!notes.contains(".example"), "{report:#}");
     std::fs::remove_file(place.home("mini").join("dies")).unwrap();
 
-    write(&words, "pub fn word() -> &'static str { env!(\"CARGO_MANIFEST_DIR\") }\n");
+    write(&words, &long("pub fn word() -> &'static str { env!(\"CARGO_MANIFEST_DIR\") }\n"));
     let (code, report) = place.json(&CRATES);
     assert_eq!(code, Some(0), "{report:#}");
     assert!(report["notes"].to_string().contains("a path of that machine inside"), "{report:#}");
@@ -657,6 +678,12 @@ fn whoever_compares_libraries_sees_a_difference() {
     assert_eq!((code, makers(&report).len()), (Some(0), 2), "{report:#}");
     assert!(makers(&report).values().all(|who| *who == "mini"), "{report:#}");
     assert!(!place.work.join("target").exists());
+    // It says what is and what goes there, and then it dies with each library. Nobody has compared them.
+    write(&place.home("mini").join("dies"), "2\n");
+    let (code, report) = place.json(&ask);
+    assert_eq!((code, makers(&report).len()), (Some(2), 0), "{report:#}");
+    assert!(report["problems"][0].as_str().unwrap().contains("left to compare 2 libraries"), "{report:#}");
+    std::fs::remove_file(place.home("mini").join("dies")).unwrap();
 
     // This one adds something, and nobody who only looks at the metadata would see it.
     let adds =
@@ -667,6 +694,8 @@ fn whoever_compares_libraries_sees_a_difference() {
     assert!(report["parts"][0]["said"].as_str().unwrap().contains("not the same as here"), "{report:#}");
     // This one makes something else, and that is seen always.
     place.compiler("mini", "case \"$*\" in *--out-dir*) set -- \"$@\" -Cmetadata=other ;; esac\nexec \"$REAL\" \"$@\"");
+    let (code, report) = place.json(&ask);
+    assert_eq!((code, report["parts"][0]["fine"].as_bool()), (Some(1), Some(false)), "{report:#}");
     let (code, report) = place.json(&CRATES);
     assert_eq!((code, place.app()), (Some(0), "first 42 7 said 0\n".into()), "{report:#}");
     assert!(report["notes"].to_string().contains("its metadata is not the same"), "{report:#}");
@@ -680,6 +709,23 @@ fn whoever_has_another_compiler_makes_no_library() {
     place.hosts(&["mini"], "RUSTFLAGS = \"-Cdebuginfo=1\"");
     let (code, report) = place.json(&CRATES);
     assert_eq!((code, makers(&report)["words 0.1.0"]), (Some(0), "mini"), "{report:#}");
+    // But the compiler reads this one by itself, and nobody would see in the metadata that it did.
+    place.compiler(
+        "mini",
+        "case \"$*\" in *--out-dir*) [ -z \"$MACOSX_DEPLOYMENT_TARGET\" ] || exit 9 ;; esac\nexec \"$REAL\" \"$@\"",
+    );
+    let hosts = std::fs::read_to_string(place.lab.join("hosts.toml")).unwrap();
+    write(&place.lab.join("hosts.toml"), &hosts.replace("env = { ", "env = { MACOSX_DEPLOYMENT_TARGET = \"99.0\", "));
+    write(&place.work.join("crates/words/src/word"), "second\n");
+    let (code, report) = place.json(&CRATES);
+    assert_eq!((code, makers(&report)["words 0.1.0"]), (Some(0), "mini"), "{report:#}");
+
+    // One that never ends does not hold the build.
+    place.compiler("mini", "case \"$*\" in *--out-dir*) exec sleep 600 ;; esac\nexec \"$REAL\" \"$@\"");
+    write(&place.work.join("crates/words/src/word"), "third\n");
+    let (code, report) = place.json(&[&CRATES[..], &["--package", "words", "--timeout", "40"]].concat());
+    assert_eq!((code, makers(&report)["words 0.1.0"]), (Some(0), "here"), "{report:#}");
+    assert!(report["notes"].to_string().contains("its time was over"), "{report:#}");
 
     place.compiler("mini", "echo 'rustc 1.0.0'");
     let output = place.remote(&[&["spread"], &CRATES[..]].concat());

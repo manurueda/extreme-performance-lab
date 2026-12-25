@@ -9,6 +9,8 @@
 //! - Another machine gets work only while no processor is free here. If one is, the way costs and gives nothing.
 //! - What takes little until its metadata has little code, and is not worth the way.
 //! - If both make the same code, the first one counts.
+//! - Cargo does as many things at once as there are processors, and one more for each library that can stand still: build
+//!   scripts and their compilers of C do not ask us, so it cannot have more than that.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -39,6 +41,8 @@ pub(super) struct Rules {
     pub here: bool,
     /// What takes less than this until its metadata is made here.
     pub least: Duration,
+    /// How many libraries all the others make at once.
+    pub lines: u32,
 }
 
 /// Something that Cargo wants compiled.
@@ -89,6 +93,13 @@ impl Turns {
     /// How many threads there are here for all of them.
     pub fn threads(&self) -> u32 {
         self.units.values().filter(|unit| unit.works).map(|unit| unit.threads).sum()
+    }
+
+    /// How many things Cargo can begin besides as many as there are processors. Those that stand still have their threads
+    /// and their memory all the same, so there are never many more than others can make.
+    pub fn more(&self) -> u32 {
+        let can_wait = self.units.values().filter(|unit| unit.can_wait()).count();
+        self.rules.lines.min(can_wait as u32)
     }
 
     /// Cargo wants this compiled. If it `stays`, nobody will say when its metadata is done.
@@ -203,7 +214,7 @@ mod tests {
     use super::*;
 
     fn turns(processors: u32, here: bool) -> Turns {
-        Turns::new(Rules { processors, here, least: ms(100) })
+        Turns::new(Rules { processors, here, least: ms(100), lines: 2 })
     }
 
     fn ms(ms: u64) -> Duration {
@@ -239,6 +250,26 @@ mod tests {
             turns.end(id);
         }
         assert_eq!((turns.deal(ms(700)), turns.threads()), (vec![], 0));
+    }
+
+    #[test]
+    fn cargo_begins_more_only_if_something_can_wait() {
+        let mut turns = turns(4, true);
+        arrive(&mut turns, 1..=4);
+        assert_eq!(turns.more(), 0);
+        for id in 1..=4 {
+            turns.offer(id);
+            // Until its metadata is done it cannot, and what took little stays here.
+            assert_eq!(turns.more(), u32::from(id > 2) + u32::from(id > 3));
+            turns.coded(id, ms(if id == 1 { 50 } else { 200 }));
+        }
+        assert_eq!(turns.more(), 2);
+        turns.take(ms(200));
+        turns.failed(2);
+        turns.end(3);
+        assert_eq!(turns.more(), 1);
+        turns.alone();
+        assert_eq!(turns.more(), 0);
     }
 
     #[test]

@@ -12,7 +12,8 @@ use anyhow::{Context, Result, bail};
 use cc_cache::process::Guard;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsFd;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -151,6 +152,8 @@ impl Talk {
         else {
             bail!("a child has no pipes")
         };
+        // If the other side reads nothing, we do not wait in the system, where nobody could tell us to stop.
+        rustix::io::ioctl_fionbio(&stdin, true)?;
         let errors = std::thread::spawn(move || {
             let (mut last, mut piece) = (Vec::new(), [0; 1 << 13]);
             while let Ok(read @ 1..) = stderr.read(&mut piece) {
@@ -191,12 +194,50 @@ impl Talk {
 
     /// Sends all of it.
     pub fn send_all(&mut self, from: &mut impl Read) -> Result<()> {
+        let mut piece = vec![0; 1 << 16];
+        loop {
+            let mut left = match from.read(&mut piece) {
+                Ok(0) => return Ok(()),
+                Ok(read) => &piece[..read],
+                Err(problem) if problem.kind() == ErrorKind::Interrupted => continue,
+                Err(problem) => return Err(problem.into()),
+            };
+            while !left.is_empty() {
+                self.go_on()?;
+                let stdin = self.stdin.as_mut().context("we have already said goodbye")?;
+                match stdin.write(left) {
+                    Ok(written) => left = &left[written..],
+                    Err(problem) if problem.kind() == ErrorKind::Interrupted => {}
+                    Err(problem) if problem.kind() == ErrorKind::WouldBlock => self.wait(PollFlags::OUT)?,
+                    Err(problem) => return Err(problem).with_context(|| self.there.clone()),
+                }
+            }
+        }
+    }
+
+    /// Waits until the other side has said something (`IN`), or listens again (`OUT`).
+    fn wait(&self, what: PollFlags) -> Result<()> {
+        let until = Instant::now() + self.silence;
         loop {
             self.go_on()?;
-            let stdin = self.stdin.as_mut().context("we have already said goodbye")?;
-            let sent = std::io::copy(&mut from.by_ref().take(1 << 20), stdin).with_context(|| self.there.clone())?;
-            if sent == 0 {
-                return stdin.flush().with_context(|| self.there.clone());
+            let mut left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                let has = if what == PollFlags::OUT { "taken" } else { "said" };
+                bail!("{}: it has {has} nothing for {} seconds", self.there, self.silence.as_secs());
+            }
+            if self.stop.is_some() {
+                // Whoever stops us does not wake us up.
+                left = left.min(Duration::from_millis(100));
+            }
+            let left = Timespec { tv_sec: left.as_secs() as i64, tv_nsec: left.subsec_nanos().into() };
+            let pipe = match &self.stdin {
+                Some(stdin) if what == PollFlags::OUT => stdin.as_fd(),
+                _ => self.stdout.as_fd(),
+            };
+            match poll(&mut [PollFd::from_borrowed_fd(pipe, what)], Some(&left)) {
+                Ok(0) | Err(rustix::io::Errno::INTR) => {}
+                Ok(_) => return Ok(()),
+                Err(problem) => return Err(problem.into()),
             }
         }
     }
@@ -219,23 +260,8 @@ impl Talk {
         if self.ended {
             return Ok(false);
         }
-        let until = Instant::now() + self.silence;
         loop {
-            self.go_on()?;
-            let mut left = until.saturating_duration_since(Instant::now());
-            if left.is_zero() {
-                bail!("{}: it has said nothing for {} seconds", self.there, self.silence.as_secs());
-            }
-            if self.stop.is_some() {
-                // Whoever stops us does not wake us up.
-                left = left.min(Duration::from_millis(100));
-            }
-            let wait = Timespec { tv_sec: left.as_secs() as i64, tv_nsec: left.subsec_nanos().into() };
-            match poll(&mut [PollFd::new(&self.stdout, PollFlags::IN)], Some(&wait)) {
-                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
-                Ok(_) => {}
-                Err(problem) => return Err(problem.into()),
-            }
+            self.wait(PollFlags::IN)?;
             let mut piece = [0; 1 << 16];
             match self.stdout.read(&mut piece) {
                 Ok(0) => {
@@ -247,7 +273,7 @@ impl Talk {
                     self.received += read as u64;
                     return Ok(true);
                 }
-                Err(problem) if problem.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(problem) if problem.kind() == ErrorKind::Interrupted => {}
                 Err(problem) => return Err(problem.into()),
             }
         }
@@ -431,5 +457,31 @@ mod tests {
         assert!(talk.send(b"more").is_err());
         drop(talk);
         assert!(start.elapsed() < Duration::from_secs(30));
+    }
+
+    #[test]
+    fn whoever_does_not_listen_does_not_hold_us() {
+        let start = Instant::now();
+        let mut deaf = talk_here("sleep 60").unwrap();
+        deaf.wait_at_most(Duration::from_millis(100));
+        let said = deaf.send_all(&mut std::io::repeat(b'x')).unwrap_err().to_string();
+        assert!(said.contains("taken nothing"), "{said}");
+        // Or somebody needs it no more, while there is still time.
+        deaf.wait_at_most(PATIENCE);
+        deaf.stop = Some(Arc::new(AtomicBool::new(false)));
+        let stop = deaf.stop.clone().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(50));
+                stop.store(true, Ordering::Relaxed);
+            });
+            assert!(deaf.send(b"more").unwrap_err().to_string().contains("nobody needs it"));
+        });
+        drop(deaf);
+        assert!(start.elapsed() < Duration::from_secs(30));
+        // All of it arrives, however slowly somebody reads.
+        let mut slow = talk_here("sleep 0.2; echo \"$N $(($(head -c 1000000 | wc -c)))\"").unwrap();
+        slow.send(&vec![b'x'; 1_000_000]).unwrap();
+        assert_eq!(slow.hear(&mut Vec::new()).unwrap(), "1000000");
     }
 }

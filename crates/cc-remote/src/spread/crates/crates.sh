@@ -24,6 +24,9 @@ while [ "$left" -gt 0 ]; do
   case "$one" in *@ROOT@*) one=${one%%@ROOT@*}$ROOT${one#*@ROOT@} ;; esac
   set -- "$@" "$one"
 done
+# The compiler reads these by itself, and does not say so in the metadata. Those of whoever asks are among the words.
+unset RUSTC_BOOTSTRAP MACOSX_DEPLOYMENT_TARGET IPHONEOS_DEPLOYMENT_TARGET TVOS_DEPLOYMENT_TARGET \
+  WATCHOS_DEPLOYMENT_TARGET XROS_DEPLOYMENT_TARGET
 env CARGO_MAKEFLAGS='-j --jobserver-auth=fifo:../cc-remote-threads' "$@" --out-dir "$OUT" 2>"$OUT/said" || exit
 # Whoever asks has made these two.
 rm -f "${OUT:?}"/*.rmeta "${OUT:?}"/*.d

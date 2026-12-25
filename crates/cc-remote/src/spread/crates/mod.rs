@@ -192,9 +192,8 @@ fn some(names: &[String], most: usize, between: &str) -> String {
 }
 
 impl Crates<'_> {
-    /// Runs Cargo, and says what it took. `place` is where the program is that it calls in the place of rustc, and `jobs`
-    /// how many it calls at once.
-    fn cargo(&self, target: Option<&Path>, place: Option<&Path>, jobs: Option<u32>) -> Result<f64> {
+    /// Runs Cargo, and says what it took. On a `floor` it calls this program in the place of rustc.
+    fn cargo(&self, target: Option<&Path>, floor: Option<&Floor<'_>>) -> Result<f64> {
         let select = &self.options.select;
         let mut took = 0.0;
         let kinds: [&[&str]; 2] = [&["build"], &["test", "--no-run"]];
@@ -204,15 +203,16 @@ impl Crates<'_> {
             if let Some(target) = target {
                 command.env("CARGO_TARGET_DIR", target).env("CARGO_BUILD_BUILD_DIR", target);
             }
-            if let Some(place) = place {
-                command.env("RUSTC_WRAPPER", place.join(hand::NAME));
-            }
-            if let Some(jobs) = jobs {
+            if let Some(jobs) = self.how.jobs {
                 command.env("CARGO_BUILD_JOBS", jobs.to_string());
             }
             // Whoever started us does not know of the other machines.
             for name in ["CARGO_MAKEFLAGS", "MAKEFLAGS", "MFLAGS"] {
                 command.env_remove(name);
+            }
+            if let Some(floor) = floor {
+                command.env("RUSTC_WRAPPER", floor.place.join(hand::NAME));
+                floor.desk.turns_for(&mut command);
             }
             took += hear(&mut command, self.options.time, self.options.who == Who::Spread)?.1;
         }
@@ -222,7 +222,7 @@ impl Crates<'_> {
     /// As somebody without other machines would do it, from nothing.
     fn alone(&self) -> Result<f64> {
         let target = tempfile::tempdir()?;
-        self.cargo(Some(target.path()), None, self.how.jobs)
+        self.cargo(Some(target.path()), None)
     }
 
     /// With the others.
@@ -239,9 +239,9 @@ impl Crates<'_> {
         let all = std::thread::available_parallelism().map_or(1, |all| all.get() as u32);
         let processors = self.how.jobs.unwrap_or(all).max(1);
         let here = self.options.here;
-        let rules = Rules { processors, here, least: if here { LEAST } else { Duration::ZERO } };
+        let rules = Rules { processors, here, least: if here { LEAST } else { Duration::ZERO }, lines };
         let floor = Floor {
-            desk: Desk::new(rules),
+            desk: Desk::new(rules)?,
             needs: &self.needs,
             options: self.options,
             check: self.how.check,
@@ -255,6 +255,7 @@ impl Crates<'_> {
         let left = AtomicU32::new(lines);
         let cargo = std::thread::scope(|scope| {
             scope.spawn(|| floor.door(scope, &listener));
+            scope.spawn(|| floor.desk.take_back());
             for other in &others {
                 for _ in 0..other.lines() {
                     scope.spawn(|| {
@@ -265,8 +266,7 @@ impl Crates<'_> {
                     });
                 }
             }
-            // Those that stand still, or wait for another machine, are calls of Cargo too.
-            let cargo = self.cargo(target.as_deref(), Some(place.path()), Some(processors + lines));
+            let cargo = self.cargo(target.as_deref(), Some(&floor));
             floor.desk.over(cargo.is_ok());
             cargo
         });
