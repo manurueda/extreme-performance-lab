@@ -88,8 +88,9 @@ fn an_orphan_is_still_of_the_program() {
 
 #[test]
 fn each_program_has_its_name_and_says_where_it_comes_from() {
-    let mut child = Command::new("sh")
-        .args(["-c", "sleep 60 & sh -c 'sleep 60 & read x; kill $!' ; kill $!; wait"])
+    // By its path: on a Mac `sh` is a small program that becomes another one.
+    let mut child = Command::new("/bin/bash")
+        .args(["-c", "sleep 60 & /bin/bash -c 'sleep 60 & read x; kill $!' ; kill $!; wait"])
         .stdin(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()

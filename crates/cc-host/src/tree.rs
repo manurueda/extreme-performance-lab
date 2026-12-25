@@ -12,14 +12,14 @@
 //! waited. Both together are always the whole.
 
 use crate::sys;
-use lab_core::event::{ProcessSample, ProgramSample};
+use lab_core::event::{OTHER_PROGRAMS, ProcessSample, ProgramSample};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-/// How many programs are told apart. What comes later is of [`OTHERS`].
-const PROGRAMS: usize = 64;
-const OTHERS: &str = "(others)";
+/// How many programs are told apart. What comes later is of [`OTHER_PROGRAMS`]. A large workspace has more than a hundred
+/// programs of tests, and this many are some 20 KB in the last sample, which says all of them.
+const PROGRAMS: usize = 256;
 
 /// Somebody who is there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -238,6 +238,9 @@ impl TreeSampler {
             }
             now = self.look(table);
         }
+        if now.wrapped && !self.wrapped {
+            self.unwrap_programs();
+        }
         self.wrapped = now.wrapped;
         self.settle(&now.seen, table.waited_io());
 
@@ -267,6 +270,18 @@ impl TreeSampler {
         };
         self.known = now.seen;
         sample
+    }
+
+    /// The program itself has just come, so until now there was only whoever started it, with what that started. The
+    /// old entries stay with nothing, so that they are said again.
+    fn unwrap_programs(&mut self) {
+        for (one, nanos) in self.programs.clone() {
+            let apart = Program { own: false, branch: None, ..one.clone() };
+            if apart != one && nanos.is_some() {
+                self.programs.insert(one, Some(0));
+                self.credit(apart, nanos);
+            }
+        }
     }
 
     /// Who is of the program now, and what each one has used.
@@ -348,7 +363,10 @@ impl TreeSampler {
         // Until we know better, and so that a circle ends.
         places.insert(pid, Place::Apart);
         let Some(seen) = look.seen.get(&pid) else { return Place::Apart };
-        let before = self.known.get(&pid).filter(|before| before.start == seen.start).map(|before| &before.place);
+        // What we saw before the program itself came was not started by it.
+        let is_new = look.wrapped && !self.wrapped;
+        let before = self.known.get(&pid).filter(|before| before.start == seen.start && !is_new);
+        let before = before.map(|before| &before.place);
         let place = if pid == self.root {
             if look.wrapped { Place::Apart } else { Place::Own }
         } else if self.is_called(&seen.name) {
@@ -358,8 +376,12 @@ impl TreeSampler {
             place.clone()
         } else if let Some(parent) = look.seen.get(&seen.parent) {
             match self.place_of(seen.parent, look, places) {
-                // It runs the same file: it does a part of the work, or is not yet what it is going to be.
-                Place::Own if seen.file.is_some() && seen.file == parent.file => Place::Own,
+                // It runs the same file: it does a part of the work, or is not yet what it is going to be. We read the
+                // file after the name, so with the name of its parent it can have another file already. The next look
+                // has both.
+                Place::Own if seen.name == parent.name || (seen.file.is_some() && seen.file == parent.file) => {
+                    Place::Own
+                }
                 Place::Own => Place::Under(seen.name.clone()),
                 other => other,
             }
@@ -414,7 +436,7 @@ impl TreeSampler {
     /// Adds this time to a program, and says to which one: there is a last one for all that are too many.
     fn credit(&mut self, one: Program, nanos: Option<u64>) -> Program {
         let full = self.programs.len() >= PROGRAMS && !one.own && !self.programs.contains_key(&one);
-        let one = if full { Program { name: Some(OTHERS.to_owned()), ..Program::default() } } else { one };
+        let one = if full { Program { name: Some(OTHER_PROGRAMS.to_owned()), ..Program::default() } } else { one };
         keep(self.programs.entry(one.clone()).or_default(), nanos);
         one
     }
@@ -541,6 +563,8 @@ mod tests {
     struct Fake {
         all: BTreeMap<u32, (u32, u32, u64, Usage)>,
         names: BTreeMap<u32, &'static str>,
+        /// The file of a process, if it is not called like that.
+        files: BTreeMap<u32, &'static str>,
         waited_io: bool,
     }
 
@@ -566,7 +590,7 @@ mod tests {
 
         /// Each program has one file.
         fn file(&self, pid: u32) -> Option<PathBuf> {
-            self.names.get(&pid).map(|name| Path::new("/bin").join(name))
+            self.files.get(&pid).or(self.names.get(&pid)).map(|name| Path::new("/bin").join(name))
         }
 
         fn waited_io(&self) -> bool {
@@ -720,18 +744,48 @@ mod tests {
     }
 
     #[test]
+    fn what_was_used_before_the_program_came_is_of_whoever_started_it() {
+        let (mut table, mut known) = (Fake::default(), Known::new());
+        table.call(10, "node", 1, 40, 0);
+        table.call(13, "watcher", 10, 2, 0);
+        let mut tree = TreeSampler::of(&table, "claude".into(), 10);
+        look(&mut tree, &table, &mut known);
+        assert_eq!(at(&known, "node", "itself", ""), (1, 40.0, 10));
+        table.call(10, "node", 1, 45, 0);
+        table.call(11, "claude", 10, 100, 0);
+        look(&mut tree, &table, &mut known);
+        assert_eq!((at(&known, "node", "itself", ""), at(&known, "node", "", "")), ((0, 0.0, 0), (1, 45.0, 10)));
+        assert_eq!((at(&known, "watcher", "watcher", ""), at(&known, "watcher", "", "")), ((0, 0.0, 0), (1, 2.0, 10)));
+        assert_eq!(at(&known, "claude", "itself", ""), (1, 100.0, 10));
+    }
+
+    #[test]
+    fn who_changes_between_its_name_and_its_file_has_not_changed_yet() {
+        let (mut table, mut known) = (Fake::default(), Known::new());
+        table.call(10, "claude", 1, 100, 0);
+        table.call(11, "claude", 10, 0, 0);
+        table.files.insert(11, "python3");
+        let mut tree = TreeSampler::of(&table, "shells".into(), 10);
+        look(&mut tree, &table, &mut known);
+        assert_eq!(at(&known, "claude", "itself", ""), (2, 100.0, 20));
+        table.call(11, "python3", 10, 7, 0);
+        look(&mut tree, &table, &mut known);
+        assert_eq!(at(&known, "python3", "python3", ""), (1, 7.0, 10));
+    }
+
+    #[test]
     fn too_many_programs_are_one() {
         let (mut table, mut known) = (Fake::default(), Known::new());
         table.call(10, "claude", 1, 100, 0);
         table.call(11, "bash", 10, 1, 0);
-        for pid in 100..300 {
+        for pid in 100..500 {
             let name: &'static str = format!("test-{pid}").leak();
             table.call(pid, name, 11, 1, 0);
         }
         let mut tree = TreeSampler::of(&table, "claude".into(), 10);
         let sample = look(&mut tree, &table, &mut known);
         assert_eq!(sample.programs.len(), PROGRAMS + 1);
-        assert_eq!(at(&known, OTHERS, "", "").0 as usize, 202 - PROGRAMS);
+        assert_eq!(at(&known, OTHER_PROGRAMS, "", "").0 as usize, 402 - PROGRAMS);
     }
 
     #[test]

@@ -653,6 +653,9 @@ pub struct ProcessSample {
     pub programs: Vec<ProgramSample>,
 }
 
+/// The name of all the programs together that were too many to tell apart in a [`ProcessSample`].
+pub const OTHER_PROGRAMS: &str = "(others)";
+
 /// What all the processes of one name use, of those that a program has started. `name`, `own`, `branch` and `waited_by`
 /// tell one from another. The name can be private.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

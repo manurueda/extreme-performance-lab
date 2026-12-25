@@ -1,7 +1,7 @@
 //! What each program used, of those that Claude Code starts, and which kind of program it is.
 
 use crate::gather::Gathered;
-use lab_core::event::ProgramSample;
+use lab_core::event::{OTHER_PROGRAMS, ProgramSample};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -51,6 +51,8 @@ pub(crate) struct Programs {
     pub(crate) kinds: BTreeMap<ProgramKind, Sum>,
     /// How much of the time is of processes that nobody can tell the kind of.
     pub(crate) unseen_ms: f64,
+    /// Whether there were too many programs to tell all of them apart.
+    pub(crate) crowded: bool,
 }
 
 /// What Claude Code starts without a shell in between and is no server: shells, what it uses by itself, what a sandbox
@@ -94,9 +96,9 @@ fn kind(one: &ProgramSample, servers: bool) -> ProgramKind {
     }
 }
 
-/// Cargo also waits for tests, and for whatever a build script is.
+/// Cargo also waits for tests, and for whatever a build script is, and rustdoc for the examples that it tests.
 fn starts_anything(name: &str) -> bool {
-    name.starts_with("cargo") || matches!(name, "chispa" | "sccache")
+    name.starts_with("cargo") || matches!(name, "chispa" | "sccache" | "rustdoc")
 }
 
 /// Adds them up. Nothing if nobody said what each program used.
@@ -107,12 +109,23 @@ pub(crate) fn of(all: &Gathered) -> Option<Programs> {
     let mut found = Programs::default();
     let mut programs: BTreeMap<_, Program> = BTreeMap::new();
     for samples in claude() {
+        // Until Claude Code came, there was only whoever started it, and nobody knew that yet.
+        let is_claude = |one: &ProgramSample| one.own && one.name.as_deref() == Some("claude");
+        let came = samples.iter().position(|(_, sample)| sample.programs.iter().any(is_claude)).unwrap_or(0);
         // Each sample only says what has changed.
         let mut now = BTreeMap::new();
-        for (_, sample) in samples.iter().filter(|(_, sample)| !sample.programs.is_empty()) {
+        for (at, (_, sample)) in samples.iter().enumerate().filter(|(_, (_, sample))| !sample.programs.is_empty()) {
             for one in &sample.programs {
-                let kind = kind(one, servers);
-                now.insert((&one.name, one.own, &one.branch, &one.waited_by), (kind, one));
+                let key = (&one.name, one.own, &one.branch, &one.waited_by);
+                found.crowded |= one.name.as_deref() == Some(OTHER_PROGRAMS);
+                let is_empty = one.processes == 0 && one.cpu_ms == Some(0.0);
+                let kind = match now.get(&key) {
+                    // What it had was given to somebody else, and it is still what it was.
+                    Some((before, _)) if is_empty => *before,
+                    _ if at < came => ProgramKind::Others,
+                    _ => kind(one, servers),
+                };
+                now.insert(key, (kind, one));
             }
             let mut kinds: BTreeMap<ProgramKind, Option<u64>> = BTreeMap::new();
             let mut each: BTreeMap<_, (Option<u64>, u32)> = BTreeMap::new();
@@ -147,7 +160,8 @@ pub(crate) fn of(all: &Gathered) -> Option<Programs> {
             if let Some(program) = programs.get_mut(&(&one.name, &one.waited_by, *kind)) {
                 *program.cpu_ms.get_or_insert(0.0) += time;
             }
-            if one.name.is_none() && *kind == ProgramKind::Others {
+            let is_nobodys = one.name.as_deref().is_none_or(|name| name == OTHER_PROGRAMS);
+            if is_nobodys && *kind == ProgramKind::Others {
                 found.unseen_ms += time;
             }
         }
@@ -194,6 +208,8 @@ mod tests {
         }
         assert_eq!(kind_of(None, "bash", Some("rustc")), ProgramKind::Compilers);
         assert_eq!(kind_of(None, "bash", Some("cargo")), ProgramKind::Others);
+        // It starts the examples of the documents itself.
+        assert_eq!(kind_of(None, "bash", Some("rustdoc")), ProgramKind::Others);
     }
 
     #[test]

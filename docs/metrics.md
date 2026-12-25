@@ -203,6 +203,22 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `climb_ended_at_copies` | With more and more at once, programs or runs of Claude Code: with how many it was given up in this block, because more of them did not get more done, none of them could work, or the machine was full. The levels after it did not run. The first of those has one run that was stopped, with the reason, and so does each run of a level that was cut in the middle |
 | `failed_ratio` | Of the programs under load, or of the tries of a probe, how many failed. Their times are in no other number |
 
+### Kinds of program
+
+Each look at the processes says what each program used, by its name, and `cc-report run` has a table of them. To compare arms there are always the same four kinds:
+
+| Kind | Which processes |
+|---|---|
+| `itself` | Claude Code, by its file and its name: also when it starts itself again, to search or as another session |
+| `mcp` | Servers of MCP, with all that they start, compilers too. **Always an estimate** if there was any server, because nobody says which processes they are. It is what Claude Code started without a shell in between and that is no shell, compiler, server of a language or known tool such as `git` and `rg`. So a hook that starts without a shell counts as a server, and a server that is started with a shell does not. If its stream says that it has no servers, or its telemetry tells of none, it is 0 |
+| `compilers` | Compilers, linkers and Cargo, by their names, whoever started them apart from a server. Not the tests nor the build scripts that Cargo starts |
+| `others` | All the rest: shells, tests, tools, and whoever starts Claude Code in our place, such as Node.js with the Agent SDK. Also the time that nobody can give to a program |
+
+- We look four times a second. What a process used between our last look and its end, or a process that nobody saw, is only in the time of whoever waited for it. That time is never given to a name: the table has it in a line of its own that says who waited. If that was a compiler, it is of `compilers`, and if it was a server, of `mcp`. If not, it is in `others`, and `compilers_cpu_ms` is an estimate that says how much that was, because some of it can be of compilers.
+- After 256 programs in one process of Claude Code with all that it started, the next ones are together as `(others)`. They are in `others`, and then `compilers_*` and `mcp_*` can be too low, so they are estimates that say so.
+- Memory that several processes share counts once for each one, as in `max_rss_bytes`.
+- A name can be private, so it stays in the events and in the reports of this computer. No metric has it.
+
 ## Builds beside agents
 
 `cc-resources probe beside` has these. Its own `wall_ms` is until everybody has ended.
@@ -266,18 +282,3 @@ Those that [`feed.py`](../deploy/feed.py) sends, from what our own programs say:
 - A ratio between arms is worked out task by task, and then as a geometric mean.
 - Nobody adds the improvements of two experiments. Whoever wants both measures both together.
 - p50, p95 and the others are of accepted runs, and always next to the success rate.
-
-### Kinds of program
-
-Each look at the processes says what each program used, by its name, and `cc-report run` has a table of them. To compare arms there are always the same four kinds:
-
-| Kind | Which processes |
-|---|---|
-| `itself` | Claude Code, by its file and its name: also when it starts itself again, to search or as another session |
-| `mcp` | Servers of MCP, with all that they start, compilers too. **Always an estimate** if there was any server, because nobody says which processes they are. It is what Claude Code started without a shell in between and that is no shell, compiler, server of a language or known tool such as `git` and `rg`. So a hook that starts without a shell counts as a server, and a server that is started with a shell does not. If its stream says that it has no servers, or its telemetry tells of none, it is 0 |
-| `compilers` | Compilers, linkers and Cargo, by their names, whoever started them apart from a server. Not the tests nor the build scripts that Cargo starts |
-| `others` | All the rest: shells, tests, tools, and whoever starts Claude Code in our place, such as Node.js with the Agent SDK. Also the time that nobody can give to a program |
-
-- We look four times a second. What a process used between our last look and its end, or a process that nobody saw, is only in the time of whoever waited for it. That time is never given to a name: the table has it in a line of its own that says who waited. If that was a compiler, it is of `compilers`, and if it was a server, of `mcp`. If not, it is in `others`, and `compilers_cpu_ms` is an estimate that says how much that was, because some of it can be of compilers.
-- Memory that several processes share counts once for each one, as in `max_rss_bytes`.
-- A name can be private, so it stays in the events and in the reports of this computer. No metric has it.

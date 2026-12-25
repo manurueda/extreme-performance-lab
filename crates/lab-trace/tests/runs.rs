@@ -824,7 +824,17 @@ fn each_kind_of_program_has_its_processor_and_its_memory() {
 
     // The telemetry tells of each server, and here of none. Of one of this machine it says so.
     let mut told = events.clone();
-    told.push(saw(60, Source::Otel, Body::RequestStarted { model: None }));
+    for body in [
+        Body::RequestStarted { model: None },
+        Body::RequestFirstEvent,
+        Body::ToolStarted { tool: "Bash".into(), mcp_server: None, input: None },
+        Body::PermissionAsked { tool: "Bash".into() },
+    ] {
+        // These come from spans, that tell of no server when there is one.
+        told.push(saw(60, Source::Otel, body));
+        estimated(&Trace::of(&told), "mcp_cpu_ms", 9.0);
+    }
+    told.push(finished(65, Source::Otel, "req_1", [1, 1, 0, 0]));
     measured(&Trace::of(&told), "mcp_cpu_ms", 0.0);
     let connected = |transport: &str| {
         let (status, transport) = ("connected".to_owned(), Some(transport.to_owned()));
@@ -855,6 +865,54 @@ fn each_kind_of_program_has_its_processor_and_its_memory() {
     for name in ["itself_cpu_ms", "compilers_rss_bytes", "mcp_rss_bytes", "others_cpu_ms"] {
         assert!(format!("{:?}", trace.metrics[name]).contains("each program"), "{:?}", trace.metrics[name]);
     }
+}
+
+/// A run in which each of these looks was the only one to say something.
+fn looked(looks: &[(u64, u32, Vec<ProgramSample>)]) -> Trace {
+    let look = |(at, processes, programs): &(u64, u32, Vec<ProgramSample>)| {
+        let (label, cpu_ms) = ("claude".to_owned(), Some(500.0));
+        let (processes, programs) = (*processes, programs.clone());
+        let sample = ProcessSample { label, pid: 1, processes, cpu_ms, programs, ..Default::default() };
+        saw(*at, Source::Host, Body::ProcessSample(sample))
+    };
+    let session = SessionStarted { mcp_servers: Some(0), ..Default::default() };
+    let around = [prompt(), saw(50, Source::Cli, Body::SessionStarted(session)), accepted(500)];
+    Trace::of(&around.into_iter().chain(looks.iter().map(look)).collect::<Vec<_>>())
+}
+
+#[test]
+fn programs_that_were_too_many_leave_a_doubt_in_each_kind() {
+    let others = |processes, cpu_ms, rss| ProgramSample {
+        own: false,
+        ..program(lab_core::event::OTHER_PROGRAMS, None, processes, cpu_ms, rss)
+    };
+    let claude = || program("claude", None, 1, 50.0, 300);
+    let rustc = || program("rustc", Some("bash"), 1, 20.0, 70);
+    let trace = looked(&[(100, 3, vec![claude(), rustc(), others(1, 30.0, 40)]), (200, 0, vec![others(0, 30.0, 0)])]);
+    estimated(&trace, "compilers_cpu_ms", 20.0);
+    estimated(&trace, "compilers_rss_bytes", 70.0);
+    estimated(&trace, "others_cpu_ms", 30.0);
+    measured(&trace, "itself_cpu_ms", 50.0);
+    // Without them, all of it was seen.
+    let trace = looked(&[(100, 2, vec![claude(), rustc()]), (200, 0, vec![rustc()])]);
+    measured(&trace, "compilers_cpu_ms", 20.0);
+    measured(&trace, "compilers_rss_bytes", 70.0);
+}
+
+#[test]
+fn who_started_claude_code_is_not_claude_code_before_it_came_either() {
+    let apart = |processes, cpu_ms, rss| ProgramSample { own: false, ..program("node", None, processes, cpu_ms, rss) };
+    let trace = looked(&[
+        (100, 1, vec![program("node", None, 1, 40.0, 900)]),
+        (200, 2, vec![program("node", None, 0, 0.0, 0), apart(1, 45.0, 800), program("claude", None, 1, 100.0, 300)]),
+        (300, 0, vec![program("node", None, 0, 0.0, 0), apart(0, 45.0, 0), program("claude", None, 0, 100.0, 0)]),
+    ]);
+    measured(&trace, "itself_cpu_ms", 100.0);
+    measured(&trace, "itself_rss_bytes", 300.0);
+    measured(&trace, "others_cpu_ms", 45.0);
+    measured(&trace, "others_rss_bytes", 900.0);
+    let kinds: Vec<_> = trace.programs.iter().map(|one| (one.name.as_deref().unwrap(), one.kind)).collect();
+    assert_eq!(kinds, [("claude", ProgramKind::Itself), ("node", ProgramKind::Others)]);
 }
 
 #[test]
