@@ -9,3 +9,6 @@ __pycache__/
 *.local.*
 /pieces/data/
 /pieces/private/
+# Your other machines, with their addresses.
+/hosts.toml
+/pieces/hosts.toml

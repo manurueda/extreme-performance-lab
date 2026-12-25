@@ -5,7 +5,7 @@
 #   scripts/try.sh NAME+stack     in its place, the stack of deploy/, if it changed since the last time
 #   scripts/try.sh NAME+release   in its place, building and packing the programs
 #   scripts/try.sh NAME+e2e       in its place, the real Claude Code against the simulated provider
-#   scripts/try.sh NAME+real      in its place, cc-mcp and cc-index with real servers and real tools
+#   scripts/try.sh NAME+real      in its place, cc-mcp, cc-index and cc-remote with servers, tools and libraries of others
 #   scripts/try.sh NAME+measure   in its place, everything that can be measured there for nothing. It takes hours
 #   scripts/try.sh NAME+look      in its place, what the programs say on a Mac. Those are few, so as seldom as possible.
 #                                 NAME+look-windows--keys asks only those two questions of .github/mac-look.sh

@@ -1,13 +1,19 @@
 name: real-tools
 
 # cc-mcp and cc-index with what they are for: the reference servers of MCP, of both ages of the protocol, and the tools that
-# others search code with. Everything is pinned, needs no account and talks to nobody. A branch that is not ready asks for it
-# with `scripts/try.sh NAME+real`.
+# others search code with. And cc-remote, with hundreds of libraries of others. Everything is pinned, needs no account and
+# talks to nobody. A branch that is not ready asks for it with `scripts/try.sh NAME+real`.
 on:
   push:
     # The plus sign means something else there without the bar.
     branches: [main, 'try/**\+real']
-    paths: ["crates/cc-mcp/**", "crates/cc-index/**", ".github/real-tools/**", ".github/workflows/real-tools.yml"]
+    paths:
+      - "crates/cc-mcp/**"
+      - "crates/cc-index/**"
+      - "crates/cc-remote/**"
+      - ".github/real-tools/**"
+      - ".github/measure/half.sh"
+      - ".github/workflows/real-tools.yml"
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
@@ -72,3 +78,25 @@ jobs:
             ${{ runner.temp }}/said
             !${{ runner.temp }}/said/lab
           retention-days: 14
+
+  # Every library of this repository, made here and by another machine: is it the same, byte for byte?
+  shared-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - name: Ours, as it is released
+        run: cargo --config .github/cargo.toml build --release --locked -p cc-remote; cargo fetch --locked
+      - name: Two machines of this one
+        run: .github/measure/half.sh .
+      # It ends with 1 if one is not the same, and with 2 if nobody was left to compare all of them.
+      - name: Every library twice
+        run: taskset -c "$HALF" target/release/cc-remote spread crates --host half --offline --check
