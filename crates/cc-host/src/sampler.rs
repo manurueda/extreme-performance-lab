@@ -215,9 +215,9 @@ mod tests {
         assert_eq!(look(0, 100.0), None);
         // One at a time, or less, waits for nobody.
         assert_eq!(look(2, 101.0), Some(0.0));
-        // Five at once from here on: at the beginning half of the ten seconds were quiet.
+        // What the operations of ten seconds took is 40 s: four at once on average, and three of them waited.
         assert_eq!(look(5, 101.0), Some(0.0));
-        assert_eq!(look(10, 141.0), Some(0.75));
+        assert_eq!(look(10, 140.0), Some(0.75));
         assert_eq!(look(15, 151.0), Some(0.8));
         // After a long while without a look it counts from the last one.
         assert_eq!(look(115, 151.0), Some(0.0));
