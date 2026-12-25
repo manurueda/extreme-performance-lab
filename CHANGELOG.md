@@ -6,6 +6,10 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
+The first version. What is under "Changed" and "Fixed" is for whoever used `main` before it.
+
 ### Added
 
 - [The first measurement with the real model](results/2026-12-real-model/README.md): five tasks, three times each, with a clean Claude Code. It says how long they take, where the time goes and what a comparison costs.
@@ -117,4 +121,5 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-mcp` said that a variable was missing although it had a default.
 - `cc-mcp shim` gave up if it came in while the daemon was ending. Now it asks the next one.
 
-[Unreleased]: https://github.com/manurueda/extreme-performance-lab/commits/main
+[Unreleased]: https://github.com/manurueda/extreme-performance-lab/compare/v0.1.0...main
+[0.1.0]: https://github.com/manurueda/extreme-performance-lab/releases/tag/v0.1.0
