@@ -1,0 +1,58 @@
+# Cost: 30 runs of the probe, of at most 30 min each. No tokens. It needs another machine in hosts.toml of this lab, with
+# the same toolchain, and `cargo fetch` on both.
+# Everybody begins from nothing each time. Two programs over many libraries that they share, as they are released. The
+# first arm is one `cargo build` of both, as anybody does it. Whole programs are made one by one, also on one machine.
+# Without another machine, `.github/measure/half.sh pieces` makes two of one with Linux, and says which half is ours: then
+# `taskset -c "$HALF" cc-bench --lab pieces run EXP-P22`. Both share the memory and the disk, so a real one gives less.
+# Synthetic: everything. No model takes part, so it says what a build costs and not what a task gains.
+id = "EXP-P22"
+title = "Two programs made here, or shared with another machine, whole or one library at a time"
+line = "build"
+hypothesis = "With another machine as good as this one, a build that begins from nothing is a third faster if it makes the code of the libraries. If each one makes a whole program, both make the libraries that the two share, so it gains less."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures, and the other machine forgets what it made."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-remote",
+  "probe",
+  "spread",
+  "--what",
+  "{what}",
+  "--who",
+  "{who}",
+  "--samples",
+  "1",
+  "--release",
+  "--offline",
+  "--package",
+  "cc-net",
+  "--package",
+  "cc-mcp",
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["way_ms", "sent_bytes", "received_bytes", "machines_lost"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 1800.0
+
+[[arm]]
+name = "this machine"
+role = "baseline"
+vars = { who = "here", what = "crates" }
+
+[[arm]]
+name = "both, whole programs"
+vars = { who = "spread", what = "build" }
+
+[[arm]]
+name = "both, one library at a time"
+vars = { who = "spread", what = "crates" }

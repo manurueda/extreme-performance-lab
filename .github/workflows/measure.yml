@@ -143,6 +143,11 @@ jobs:
             zsh --version; bash --version | head -1; dpkg-query -W dash fish tmux btrfs-progs
             nu --version; tmux -V; zellij --version; sccache --version; rg --version | head -1; fd --version; ast-grep --version
           } | tee "$OUT/machine-${{ matrix.name }}.txt"
+      - name: Two machines of this one
+        if: matrix.half
+        env:
+          LAB: ${{ matrix.half }}
+        run: .github/measure/half.sh "$LAB" | tee -a "$OUT/machine-${{ matrix.name }}.txt"
       - name: The task of nothing is a good one
         if: matrix.name == 'claude'
         run: cc-bench --lab pieces check SIM-01
@@ -160,7 +165,8 @@ jobs:
           LAB_NOBODY_ELSE: 1
         run: |
           read -ra which <<< "$WHICH"
-          .github/measure/measure.sh "$OUT" pieces "${which[@]}"
+          # Where there are two machines, this is the first one.
+          ${HALF:+taskset -c "$HALF"} .github/measure/measure.sh "$OUT" pieces "${which[@]}"
       - name: Nobody is left
         if: ${{ !cancelled() }}
         run: cc-mcp --lab pieces proxy stop || true; ps -eo pid,ppid,etimes,args --sort=etimes | grep -E 'cc-|claude|node |sccache|tmux|zellij' | grep -v grep || true

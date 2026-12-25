@@ -5,7 +5,7 @@
 #
 #   half.sh LAB
 #
-# They still share the memory, the disk and what the system has read, so it says more than a real machine would.
+# They still share the memory, the disk and the heat, so two real machines say something else.
 set -euo pipefail
 lab="${1:?which lab}"
 at="$(mktemp -d)"

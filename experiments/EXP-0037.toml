@@ -1,6 +1,7 @@
 # Cost: 30 runs of the probe, of at most 1 h each. Run it from the root of this repository, after `cargo fetch` on every
 # machine, with other machines in hosts.toml of the lab that have the same toolchain: `cc-remote check` says whether what
-# they make runs here. Everybody begins from nothing each time. No tokens.
+# they make runs here. Everybody begins from nothing each time. The first arm is `cargo build` of the whole workspace, as
+# anybody does it. No tokens.
 # Synthetic: everything. No model takes part, so it says what a build costs and not what a task gains.
 id = "EXP-0037"
 title = "The programs of a workspace, made on one machine or on several"
@@ -30,7 +31,7 @@ timeout_s = 3600.0
 [[arm]]
 name = "this machine"
 role = "baseline"
-vars = { who = "here", what = "build" }
+vars = { who = "here", what = "crates" }
 
 [[arm]]
 name = "all of them, whole programs"
