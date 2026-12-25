@@ -33,12 +33,14 @@ git push --quiet --force origin "HEAD:refs/heads/try/$name" 2> >(grep -v '^remot
 
 run=""
 # GitHub does not know a new workflow until it has started it once, and that is no reason to stop.
-for _ in $(seq 30); do
+for turn in $(seq 30); do
   run="$(gh api -X GET "repos/$repo/actions/workflows/$workflow/runs" -f head_sha="$sha" -f branch="try/$name" -F per_page=1 \
     --jq '.workflow_runs[0].id // empty' 2> /dev/null || true)"
   # What `gh` prints when there is an error is not a number.
   [[ "$run" =~ ^[0-9]+$ ]] && break
   run=""
+  # Some start only when certain files change, or when a commit is new there. But somebody has asked for this one.
+  if [ "$turn" = 10 ]; then gh workflow run "$workflow" --ref "try/$name" > /dev/null 2>&1 || true; fi
   sleep 4
 done
 [ -n "$run" ] || { echo "GitHub has not started anything for $sha" >&2; exit 2; }
