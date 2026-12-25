@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use jiff::Timestamp;
 use lab_core::ExperimentId;
 use lab_core::environment::Environment;
-use lab_core::experiment::{Claude, Role};
+use lab_core::experiment::{Arm, Claude, Role};
 use lab_core::lab::Lab;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -108,7 +108,7 @@ fn compare(one: Option<&Registered>, then: &Environment, today: &Environment) ->
     now.claude = then.claude.clone().map(|mut setup| {
         setup.version = version;
         // The model is the one that the experiment asks for today.
-        let asks = setup_of(one);
+        let asks = setup_of(one, |arm| arm.role == Role::Baseline);
         setup.model = asks.model.or(setup.model);
         setup.effort = asks.effort.or(setup.effort);
         setup
@@ -133,12 +133,12 @@ fn compare(one: Option<&Registered>, then: &Environment, today: &Environment) ->
     }
 }
 
-/// How the baseline sets Claude Code up.
-fn setup_of(one: &Registered) -> Claude {
+/// How an arm sets Claude Code up: the first one that is this one.
+pub(crate) fn setup_of(one: &Registered, is: impl Fn(&Arm) -> bool) -> Claude {
     let Some(claude) = one.experiment.workload.claude() else { return Claude::default() };
     let arms = lab_stats::design::arms(&one.experiment).unwrap_or_default();
-    let baseline = arms.iter().find(|one| one.arm.role == Role::Baseline);
-    baseline.map_or_else(|| claude.clone(), |one| claude.with(&one.arm.claude))
+    let arm = arms.iter().find(|one| is(&one.arm));
+    arm.map_or_else(|| claude.clone(), |one| claude.with(&one.arm.claude))
 }
 
 #[cfg(test)]

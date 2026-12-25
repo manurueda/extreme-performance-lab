@@ -13,7 +13,7 @@ use lab_core::environment::Environment;
 use lab_core::experiment::Experiment;
 use lab_core::folder::Folder;
 use lab_core::lab::Lab;
-use lab_core::run::{Dataset, RunRecord};
+use lab_core::run::{Dataset, Outcome, RunRecord};
 use lab_core::{HostId, RunId};
 use lab_stats::decide::FEWEST_BLOCKS;
 use lab_stats::interval::shared_confidence;
@@ -289,8 +289,14 @@ fn evidence(
         environment.isp = Some(format!("sealed {}", &print[..16]));
     }
     let blocks: BTreeSet<_> = valid.iter().map(|run| run.block).collect();
+    let began = runs.iter().map(|run| run.started.utc).min();
+    // Where nothing was delivered, no check looked.
+    let checked = |run: &&&RunRecord| matches!(run.outcome, Outcome::Accepted | Outcome::Rejected { .. });
+    let named =
+        valid.iter().filter(checked).flat_map(|run| run.critical.iter().chain(&experiment.decision.critical_checks));
+    let critical = Some(named.collect::<BTreeSet<_>>().len());
     let hosts: BTreeSet<HostId> = valid.iter().filter_map(|run| run.environment.host.clone()).collect();
-    Ok(Evidence { dataset, hosts, environment, runs: marks, blocks: blocks.len(), notes })
+    Ok(Evidence { dataset, hosts, environment, runs: marks, blocks: blocks.len(), began, critical, notes })
 }
 
 /// Adds what is not the same, once for each thing.

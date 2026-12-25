@@ -5,7 +5,7 @@ use crate::ledger::{Comparison, Life, Stand, Step, same_person};
 use crate::register::{self, Checked, New, Register, Registered};
 use crate::status::{Is, Known};
 use crate::touches::{self, Homes, Touches};
-use crate::{Refused, adopt, card, change, doctor, init, person, siblings, stale, status};
+use crate::{Refused, adopt, card, change, doctor, init, person, siblings, stale, status, unseen};
 use anyhow::{Context, Result, bail};
 use clap::{Args, Parser, Subcommand};
 use jiff::Timestamp;
@@ -444,6 +444,8 @@ fn ready(life: &Life, one: &Registered, what: &str) -> Result<()> {
             environment: Default::default(),
             runs: Vec::new(),
             blocks: 0,
+            began: None,
+            critical: None,
             notes: Vec::new(),
         },
     };
@@ -537,12 +539,15 @@ fn approve(lab: &Lab, id: &str, target: Option<PathBuf>, by: &str, note: &str, j
         Step::Measured(found) => Some(found.clone()),
         _ => None,
     });
-    let step = |touches: BTreeSet<Touches>| Step::Approved {
+    let step = |touches: BTreeSet<Touches>, unchecked: bool, apart: BTreeSet<ExperimentId>| Step::Approved {
         arm: measured.as_ref().map(|found| found.arm.clone()).unwrap_or_default(),
         change: set.as_ref().map(|set| set.sha256.clone()).unwrap_or_default(),
         touches,
+        unchecked,
+        apart,
     };
-    let mut missing = life.missing_for(&step(BTreeSet::new()), by, &one.experiment.id, &one.fixed);
+    let nothing = step(BTreeSet::new(), false, BTreeSet::new());
+    let mut missing = life.missing_for(&nothing, by, &one.experiment.id, &one.fixed);
     if set.is_none() {
         missing.push(format!("it has no change set, so nobody knows what they approve: `cc-lab change {id}`"));
     }
@@ -585,8 +590,22 @@ fn approve(lab: &Lab, id: &str, target: Option<PathBuf>, by: &str, note: &str, j
         tell(&format!("\nThis touches {}, and that wants a yes of its own:\n  {}", what.words(), why.join("\n  ")));
         person::asks_for(&format!("{} of {id}", what.word()))?;
     }
+    let unchecked = unseen::unchecked(&life);
+    if let Some(why) = unchecked {
+        tell(&format!("\n{why}. So nobody looked at security with this change, and that wants a yes of its own."));
+        person::asks_for(&format!("unchecked of {id}"))?;
+    }
+    let apart = unseen::apart(lab, &one, &life)?;
+    if !apart.is_empty() {
+        let each: String = apart.iter().map(|(id, why)| format!("\n  {id}: {why}")).collect();
+        tell(&format!(
+            "\nThis is in place already, and nobody has shown that this change was measured together with it. What two \
+             changes win does not add up, and that wants a yes of its own:{each}"
+        ));
+        person::asks_for(&format!("combination of {id}"))?;
+    }
     person::asks_for(&format!("approve {id}"))?;
-    let step = step(touched.into_keys().collect());
+    let step = step(touched.into_keys().collect(), unchecked.is_some(), apart.into_keys().collect());
     write_down(lab, &one, &mut life, step, &Who { by: Some(by.to_owned()), note: note.to_owned() }, json)
 }
 

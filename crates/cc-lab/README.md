@@ -36,9 +36,9 @@ proposed → baseline → measured → reproduced → approved → adopted → r
 | `cc-lab measured EXP` | The baseline, and the blind review if the experiment wants one (`review = true` in `[decision]`). It writes down what comes out, good or bad |
 | `cc-lab reproduced EXP --by NAME` | Other runs, on another computer or by another person, and their review if it wants one |
 | `cc-lab change EXP --target ~/.claude --from new/` | Nothing. It makes the change set: only what is different, with SHA-256 before and after |
-| `cc-lab approve EXP --by NAME --target ~/.claude` | Both comparisons say `adopt` with real numbers, there was a run over the reserved tasks and it does not say `reject`, there is a change set, and a person of `approvers` in `lab.toml` writes `approve EXP` at a terminal, and before it `security of EXP`, `network of EXP` or `computer of EXP` if it touches that |
+| `cc-lab approve EXP --by NAME --target ~/.claude` | Both comparisons say `adopt` with real numbers, there was a run over the reserved tasks and it does not say `reject`, there is a change set, and a person of `approvers` in `lab.toml` writes `approve EXP` at a terminal, and before it `security of EXP`, `network of EXP` or `computer of EXP` if it touches that, and `unchecked of EXP` or `combination of EXP` if [nobody has looked](#what-nobody-has-looked-at) |
 | `cc-lab reject EXP --by NAME --why "…"` | The same person, at any moment before it is adopted. It is for good |
-| `cc-lab adopt EXP --target ~/.claude` | An approval of exactly this change set and of all that it touches there, with nothing measured since |
+| `cc-lab adopt EXP --target ~/.claude` | An approval of exactly this change set, of all that it touches there and of what is in place already, with nothing measured since |
 | `cc-lab rollback EXP --why "…"` | That it is adopted, on this computer |
 
 If a step is missing, it says which ones and ends with 1. `--since` and `--host` choose runs, and how many they leave out is written down. With several candidates, `--arm` says which one, and each interval has to be surer.
@@ -52,6 +52,15 @@ What wants a yes of its own, by the names of files and settings that we know ([`
 - **computer**: what is for more than one project, such as `~/.claude`, and what every shell begins with.
 
 A program can do anything, so a change without any of these is not proven to be harmless. Whoever approves sees all of it.
+
+### What nobody has looked at
+
+Two more things want a yes of their own. They forbid nothing: whoever approves has to know them.
+
+- **unchecked**: no critical check took part, neither in the measurement nor in the reproduction. A task says `critical = true` in a check, or the experiment names it in `critical_checks`. A check that fails stops a change before anybody is asked. If there was none, nobody looked.
+- **combination**: another change is in place already, and nobody has shown that this one was measured together with it. It says which, and why. One counts as measured together only if all the runs of the measurement, or all those of the reproduction, began after it was put into `~/.claude`, on this computer, with warm caches, and the arm reads the settings of the user (`setting_sources`). Of a change that is somewhere else, no run says whether it read it, so nobody knows. `cc-lab adopt` looks again, because something else can have been put in place since.
+
+What was written down by an older `cc-lab` does not say when its runs began or how many critical checks there were. It is read as before, and then that is not known either.
 
 Each step is a file, `decisions/EXP-0001/0003.json`, that is never written again and has the SHA-256 of the one before. Commit them: they are what others review. When they are read, every step is checked again.
 

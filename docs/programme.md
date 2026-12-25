@@ -50,7 +50,7 @@ Only where phase 1 shows that a part is on the critical path, and that nothing t
 | Finished when | It is shown by |
 |---|---|
 | What wins alone also wins with the others | [A design with every combination](../experiments/EXP-0017.toml) |
-| It wins too in tasks that nobody looked at | `cc-bench run EXP --reserved`, once |
+| It wins too in tasks that nobody looked at | `cc-bench run EXP --reserved`, once. Every experiment of whole tasks that proposes something has at least one |
 | Nothing got worse, and nothing critical fails | [B12](../suites/B12.toml) |
 | Somebody else gets the same | `cc-lab reproduced EXP`, with runs from another computer or by another person |
 | It can go back, and somebody has tried it | `cc-lab rollback EXP` |
@@ -69,6 +69,6 @@ It never finishes. `cc-audit diff` says what changed between two inventories. Th
 | Those who are in `approvers`, in [`lab.toml`](../crates/lab-core/src/lab.rs) | See the change, the numbers, the risks and the way back, and say yes or no, with `cc-lab approve` or `cc-lab reject` |
 | Claude Code | How many agents, which ones and for what. Nobody here does that for it |
 
-No program adopts anything by itself, and no agent may approve in the place of a person. [What stops it, and what does not](../crates/cc-lab/README.md#what-this-protects-from-and-what-not), is written down. What touches security, the network or the configuration of a whole computer needs a yes of its own: `cc-lab approve` says what it is and asks for each, and `cc-lab adopt` puts nothing in place that nobody said yes to.
+No program adopts anything by itself, and no agent may approve in the place of a person. [What stops it, and what does not](../crates/cc-lab/README.md#what-this-protects-from-and-what-not), is written down. What touches security, the network or the configuration of a whole computer needs a yes of its own: `cc-lab approve` says what it is and asks for each, and `cc-lab adopt` puts nothing in place that nobody said yes to. The same goes for [what nobody has looked at](../crates/cc-lab/README.md#what-nobody-has-looked-at): a change that no critical check saw, and one that was not measured together with what is in place already.
 
 The criterion is always the same: whole tasks are faster by at least what was written before, with the whole interval beyond it; the quality is not worse by more than what was written before; no critical check fails; and an accepted task does not cost more than what was written before. Tokens per second, or a bench of one piece, never decide.
