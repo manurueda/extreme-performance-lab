@@ -51,6 +51,7 @@ fn an_experiment_says_who_won_and_shows_every_failure() {
     let text = said(&lab, &["experiment", "EXP-0001"], 0);
     assert!(text.contains("8 of 9") && text.contains("fails hidden tests"), "{text}");
     assert!(text.contains("8 of 20 runs"), "a p95 needs 20 runs:\n{text}");
+    assert!(text.contains("Checks that said no") && text.contains("1 of 9") && text.contains("0 of 8"), "{text}");
     let markdown = said(&lab, &["experiment", "EXP-0001", "--markdown"], 0);
     assert!(markdown.starts_with("## EXP-0001") && markdown.contains("|---|"), "{markdown}");
 }

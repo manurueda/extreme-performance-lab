@@ -30,6 +30,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0052](EXP-0052.toml) | Turns for the builds of several sessions at once | build | medium | `tvc_ms` |
 | [EXP-0053](EXP-0053.toml) | Less to read of what builds and tests say | tools | medium | `tvc_ms` |
 | [EXP-0054](EXP-0054.toml) | An index of the code that is there, against the tools that Claude Code brings | mcp | medium | `tvc_ms` |
+| [EXP-0060](EXP-0060.toml) | Four ways to find something in the code, with the same tasks | tools | medium | `tvc_ms` |
 | [EXP-0055](EXP-0055.toml) | A worktree that is already warm, for each agent that has one | filesystem | medium | `tvc_ms` |
 | [EXP-0020](EXP-0020.toml) | What measuring costs: Claude Code with cc-profiler and without it | observability | medium | `wall_ms` |
 | [EXP-0041](EXP-0041.toml) | A small task in a large repository that is not ours to rearrange | observability | medium | `tvc_ms` |
@@ -48,13 +49,15 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0024](EXP-0024.toml) | A build with less priority | hardware | low | `wall_ms` |
 | [EXP-0025](EXP-0025.toml) | A folder that Spotlight does not read | filesystem | low | `wall_ms` |
 | [EXP-0026](EXP-0026.toml) | The compiler, with and without what others compiled | build | low | `wall_ms` |
+| [EXP-0058](EXP-0058.toml) | The build after a small change, in parts or whole | build | low | `wall_ms` |
+| [EXP-0059](EXP-0059.toml) | Back to code that was compiled before | build | low | `wall_ms` |
 | [EXP-0027](EXP-0027.toml) | Which terminal reads fastest | terminal | low | `drain_ms` |
 | [EXP-0028](EXP-0028.toml) | What a shell takes to begin | terminal | low | `wall_ms` |
 | [EXP-0029](EXP-0029.toml) | Looking for text in a repository | tools | low | `wall_ms` |
 | [EXP-0038](EXP-0038.toml) | Finding a file by its name | tools | low | `wall_ms` |
 | [EXP-0030](EXP-0030.toml) | A connection that is used again | network | low | `wall_ms` |
 | [EXP-0031](EXP-0031.toml) | Who turns names into addresses | network | low | `resolve_ms` |
-| [EXP-0032](EXP-0032.toml) | The way out: cable or Wi-Fi | network | low | `rtt_ms` |
+| [EXP-0032](EXP-0032.toml) | The way out: cable, Wi-Fi or a VPN | network | low | `rtt_ms` |
 | [EXP-0042](EXP-0042.toml) | The first token, by the way out and by the place | network | low | `ttft_ms_p50` |
 | [EXP-0049](EXP-0049.toml) | Two ways out with two providers | network | low | `rtt_ms` |
 | [EXP-0033](EXP-0033.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |

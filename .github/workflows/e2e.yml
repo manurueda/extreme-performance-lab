@@ -83,6 +83,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cargo --config .github/cargo.toml build -p cc-resources -p cc-mcp -p cc-disk --bins --locked
+          rustup component add rust-analyzer
           echo "$PWD/target/debug" >> "$GITHUB_PATH"
       - name: The experiments about them, set up as they are
         if: ${{ !cancelled() }}

@@ -2,7 +2,7 @@
 //! arm is set up, what it offers is there, and the run says whether it was used.
 //!
 //! Only the task, the number of blocks and copies, and the provider are others. It needs `CC_E2E_CLAUDE`, and
-//! `cc-resources`, `cc-mcp` and `cc-disk` in the PATH, as `.github/workflows/e2e.yml` has them.
+//! `cc-resources`, `cc-mcp`, `cc-disk` and `rust-analyzer` in the PATH, as `.github/workflows/e2e.yml` has them.
 
 mod common;
 
@@ -113,6 +113,17 @@ fn the_index_is_there_and_answers() {
     let records = lab.records();
     assert_eq!(uses(of(&records, "the tools that it brings")), None);
     assert_eq!(uses(of(&records, "and an index")), Some(1.0));
+}
+
+#[test]
+fn each_way_to_search_is_there_and_answers() {
+    let Some(lab) = play("EXP-0060", include_str!("scenarios/search.toml"), |_| {}) else { return };
+    let records = lab.records();
+    assert_eq!(uses(of(&records, "the shell")), None);
+    // The scenario takes the best that the model has in front, and goes on only if that finds the word.
+    for arm in ["Grep and Glob", "rust-analyzer", "an index"] {
+        assert_eq!(uses(of(&records, arm)), Some(1.0), "{arm}");
+    }
 }
 
 #[test]

@@ -1,0 +1,52 @@
+# Cost: 40 runs of the command, of at most 30 min each, and before each one two builds that nobody measures. From
+# the root of this repository after `cargo fetch`, with sccache installed. No tokens. Four copies of this repository, with
+# what they compiled, stay in `target/edited`.
+# Synthetic: the change, which is one number in a text. No model takes part, so it says what a piece costs and not what a
+# task gains.
+id = "EXP-0059"
+title = "Back to code that was compiled before"
+line = "build"
+hypothesis = "Whoever goes back to another branch, or takes a change out, wants what was there before. Cargo only keeps the last result of each crate, so it compiles again. sccache still has the old one, if the crates are compiled whole: that is where it should win."
+impact = "low"
+owner = "manurueda"
+risks = ["Two versions of one file: between two branches there is usually more"]
+rollback = "rm -r target/edited"
+
+[workload]
+kind = "command"
+prepare = ["experiments/files/edited.sh", "ready", "{copy}", "back"]
+command = ["experiments/files/edited.sh", "build", "{copy}", "back"]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+rest_s = 5.0
+timeout_s = 1800.0
+
+[[arm]]
+name = "in parts"
+role = "baseline"
+vars = { copy = "in-parts" }
+env = { CARGO_INCREMENTAL = "1" }
+
+[[arm]]
+name = "whole"
+vars = { copy = "whole" }
+env = { CARGO_INCREMENTAL = "0" }
+
+# What somebody has who only sets the wrapper: sccache leaves alone whatever is compiled in parts.
+[[arm]]
+name = "sccache, in parts"
+vars = { copy = "sccache-in-parts" }
+env = { CARGO_INCREMENTAL = "1", RUSTC_WRAPPER = "sccache" }
+
+[[arm]]
+name = "sccache, whole"
+vars = { copy = "sccache-whole" }
+env = { CARGO_INCREMENTAL = "0", RUSTC_WRAPPER = "sccache" }

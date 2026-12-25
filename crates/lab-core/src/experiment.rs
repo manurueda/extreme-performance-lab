@@ -482,9 +482,10 @@ pub struct Arm {
     /// have. A combination of factors is so if one of its levels is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub if_asked: bool,
-    /// What this arm puts within reach of Claude Code, that is free to use it or not: the name of a program, or
-    /// `mcp__SERVER` for a server of its `mcp_config`. It has to be installed before anything runs, and each run says how
-    /// often it was used. Only for the kind `claude`: `offers = ["cc-cache"]`.
+    /// What this arm puts within reach of Claude Code, that is free to use it or not: the name of a program,
+    /// `mcp__SERVER` for a server of its `mcp_config`, or `tool:NAME` for a tool that Claude Code itself brings. It has to
+    /// be there before anything runs, and each run says how often it was used. Only for the kind `claude`:
+    /// `offers = ["cc-cache"]`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<String>,
 }
@@ -677,7 +678,7 @@ impl Experiment {
             }
         }
         for arm in self.setups() {
-            for one in arm.offers.iter().filter(|one| !is_one_word(one)) {
+            for one in arm.offers.iter().filter(|one| !is_one_word(one.strip_prefix(TOOL).unwrap_or(one))) {
                 problems.push(format!("the arm `{}` offers `{one}`, and that is no name of a program", arm.name));
             }
         }
@@ -851,6 +852,9 @@ impl Claude {
 }
 
 /// Whether it can be the name of a program or of a server, as somebody writes it in a command.
+/// How an offer begins that is a tool of Claude Code itself, such as `tool:Grep`. A program can have the same name.
+pub const TOOL: &str = "tool:";
+
 fn is_one_word(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|one| one.is_ascii_alphanumeric() || "_-.".contains(one))
 }
@@ -948,8 +952,8 @@ mod tests {
             .problems()
         };
         let claude = "kind = 'claude'\ntasks = ['EP-01']\nclaude = { model = 'claude-opus-5-6', effort = 'medium' }";
-        assert_eq!(with(claude, "['cc-cache', 'mcp__code']"), Vec::<String>::new());
-        for wrong in ["['']", "['cc-cache run']", "['/usr/bin/cc-cache']"] {
+        assert_eq!(with(claude, "['cc-cache', 'mcp__code', 'tool:Grep']"), Vec::<String>::new());
+        for wrong in ["['']", "['cc-cache run']", "['/usr/bin/cc-cache']", "['tool:']"] {
             assert!(with(claude, wrong)[0].contains("no name of a program"), "{wrong}");
         }
         assert!(with("kind = 'command'\ncommand = ['true']", "['cc-cache']")[0].contains("for the kind claude"));

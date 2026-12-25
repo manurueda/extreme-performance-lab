@@ -1,13 +1,15 @@
 # Cost: 20 runs of the probe, of at most 5 min each. No credential and no tokens. `cc-net how` says what your
-# interfaces are called: write them here. For a VPN, or another city, do the same.
+# interfaces are called: write them here. For another city, do the same.
+# With a VPN on, `--with VPN` puts it in the same blocks. The name of its tunnel changes, so look at it that day. If it
+# lets nothing go around it, the arms cannot take turns: EXP-0049 says what is left.
 # Synthetic: nothing of the network. But no model takes part.
 id = "EXP-0032"
-title = "The way out: cable or Wi-Fi"
+title = "The way out: cable, Wi-Fi or a VPN"
 line = "network"
-hypothesis = "A cable has less jitter and loses less than Wi-Fi. A request is small, so what counts is the distance and the bad moments. It is the tail that should get better, and not the median."
+hypothesis = "A cable has less jitter and loses less than Wi-Fi. A request is small, so what counts is the distance and the bad moments. It is the tail that should get better, and not the median. A VPN goes through a machine of somebody else first, so it should add its distance to every round trip."
 impact = "low"
 owner = "manurueda"
-rollback = "Pull out the cable."
+rollback = "Pull out the cable, or turn the VPN off."
 varies = ["network", "isp"]
 
 [workload]
@@ -33,3 +35,8 @@ vars = { interface = "en0" }
 [[arm]]
 name = "cable"
 vars = { interface = "en7" }
+
+[[arm]]
+name = "VPN"
+if_asked = true
+vars = { interface = "utun4" }

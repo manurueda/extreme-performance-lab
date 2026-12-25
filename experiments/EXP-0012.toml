@@ -32,6 +32,7 @@ secondary = [
   "phase_tools_ms",
   "requests",
   "tool_calls",
+  "offered_uses",
 ]
 
 [decision]
@@ -47,6 +48,7 @@ claude = { tools = ["Agent", "Bash", "Edit", "Read", "Write"] }
 
 [[arm]]
 name = "Grep and Glob too"
+offers = ["tool:Grep", "tool:Glob"]
 claude = { tools = ["Agent", "Bash", "Edit", "Read", "Write", "Grep", "Glob"] }
 
 # Yours, in the same blocks, if you ask for it: --with "as it is today"

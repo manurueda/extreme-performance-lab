@@ -1,0 +1,44 @@
+# Looks for the word with whatever the arm has for it, and goes on only if the answer is about the right file.
+seed = 1
+
+[defaults]
+first_event_ms = 20
+tokens_per_second = 2000
+
+[[rule]]
+name = "it is done"
+expected = true
+when = { agent = "main", after_tool = "Bash", tool_result = 'finished', tool_failed = false }
+answer = [{ text = "It is done." }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "found"
+expected = true
+when = { agent = "main", turn = 2, tool_result = 'word', tool_failed = false }
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && echo finished''', description = "Work", timeout = 120000 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "ask the index"
+when = { agent = "main", turn = 1, has_tool = "mcp__code__symbols" }
+answer = [{ tool = "mcp__code__symbols", input = { name = "word" } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "ask the language server"
+when = { agent = "main", turn = 1, has_tool = "LSP" }
+answer = [{ tool = "LSP", input = { operation = "documentSymbol", filePath = "src/lib.rs", line = 1, character = 8 } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "look with Grep"
+when = { agent = "main", turn = 1, has_tool = "Grep" }
+answer = [{ tool = "Grep", input = { pattern = "fn word", output_mode = "content" } }]
+usage = { input = 100, cache_write = 2000 }
+
+[[rule]]
+name = "look with the shell"
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Bash", input = { command = "grep -rn word src", description = "Look" } }]
+usage = { input = 100, cache_write = 2000 }

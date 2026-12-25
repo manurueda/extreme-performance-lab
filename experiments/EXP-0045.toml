@@ -62,3 +62,19 @@ before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversat
 then = "compact"
 facts = 20
 changed = 8
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today". The whole conversation, with your
+# settings: they say when it is summarised, and what it remembers.
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+
+[arm.claude]
+setting_sources = ["user", "project", "local"]
+
+[arm.claude.session]
+before = ["files/conversation-1.md", "files/conversation-2.md", "files/conversation-3.md", "files/conversation-4.md"]
+then = "resume"
+facts = 20
+changed = 8

@@ -7,7 +7,7 @@
 use super::servers::{self, plain};
 use anyhow::{Context, Result, bail};
 use lab_core::event::{Body, Event, Source};
-use lab_core::experiment::{Arm, Claude};
+use lab_core::experiment::{Arm, Claude, TOOL};
 use lab_core::{Observed, jsonl};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -32,6 +32,12 @@ pub(super) fn installed(arm: &Arm, claude: &Claude) -> Result<()> {
     let there = |program: &str| cc_profiler::setup::find(program.as_ref()).is_some();
     let name = &arm.name;
     for offer in &arm.offers {
+        if let Some(tool) = offer.strip_prefix(TOOL) {
+            if claude.tools.as_ref().is_some_and(|tools| !tools.iter().any(|one| one == tool)) {
+                bail!("the arm `{name}` offers the tool `{tool}`, and its `tools` leave it out");
+            }
+            continue;
+        }
         let Some(server) = server(offer) else {
             if !there(offer) {
                 bail!("the arm `{name}` offers `{offer}`, and there is no such program in the PATH");
@@ -54,10 +60,28 @@ pub(super) fn installed(arm: &Arm, claude: &Claude) -> Result<()> {
     Ok(())
 }
 
-/// The servers that were offered and were not there.
+/// The servers and the tools that were offered and were not there.
 pub(super) fn missing(offers: &[String], events: &[Event]) -> Vec<String> {
     let names: Vec<String> = offers.iter().filter_map(|offer| server(offer)).map(str::to_owned).collect();
-    servers::missing("the arm offers", &names, events)
+    let mut all = servers::missing("the arm offers", &names, events);
+    let said: BTreeSet<&str> = events
+        .iter()
+        .filter_map(|event| match &event.body {
+            Body::SessionStarted(session) => Some(session.tool_names.iter().map(String::as_str)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    // A session that does not name its tools, such as one in a terminal, says nothing of those that it has not.
+    let gone = |tool: &&str| !said.is_empty() && !said.contains(tool);
+    all.extend(
+        offers
+            .iter()
+            .filter_map(|offer| offer.strip_prefix(TOOL))
+            .filter(gone)
+            .map(|tool| format!("the arm offers the tool `{tool}`, and the session did not have it")),
+    );
+    all
 }
 
 /// What Claude Code asked its tools to do.
@@ -101,8 +125,8 @@ fn take(line: &Value, uses: &mut BTreeMap<String, (String, Option<String>)>) {
     }
 }
 
-/// How many times something of it was used: a command that starts one of the programs, a call to a tool of one of the
-/// servers, or a hook that is one of the programs and did its work.
+/// How many times something of it was used: a command that starts one of the programs, a call to one of the tools or to
+/// one of a server, or a hook that is one of the programs and did its work.
 pub(super) fn uses(offers: &[String], seen: &Seen, events: &[Event]) -> Observed<f64> {
     let offers: BTreeSet<&str> = offers.iter().map(String::as_str).collect();
     let is_hook = |event: &&Event| {
@@ -113,8 +137,11 @@ pub(super) fn uses(offers: &[String], seen: &Seen, events: &[Event]) -> Observed
     match seen {
         Seen::Uses(all) => {
             let is_one = |(tool, command): &&(String, Option<String>)| {
-                let of_a_server = |offer: &&str| server(offer).is_some() && tool.starts_with(&format!("{offer}__"));
-                offers.iter().any(of_a_server)
+                let is_it = |offer: &&str| match offer.strip_prefix(TOOL) {
+                    Some(one) => tool == one,
+                    None => server(offer).is_some() && tool.starts_with(&format!("{offer}__")),
+                };
+                offers.iter().any(is_it)
                     || command.as_deref().is_some_and(|command| offers.iter().any(|offer| starts(command, offer)))
             };
             Observed::Known((all.values().filter(is_one).count() + hooks) as f64)
@@ -162,6 +189,7 @@ fn is_variable(name: &str) -> bool {
 mod tests {
     use super::*;
     use lab_core::clock::{Clock, ManualClock};
+    use lab_core::event::SessionStarted;
     use serde_json::json;
 
     #[test]
@@ -208,7 +236,8 @@ mod tests {
         };
         let cached = || used("1", "Bash", json!({"command": "cc-cache run -- cargo test"}));
         write("claude.stream.jsonl", &[cached(), cached(), used("2", "Bash", json!({"command": "cargo test"}))]);
-        write("claude-01.stream.jsonl", &[used("3", "mcp__code__search", json!({"text": "a"}))]);
+        let grep = used("5", "Grep", json!({"pattern": "a"}));
+        write("claude-01.stream.jsonl", &[used("3", "mcp__code__search", json!({"text": "a"})), grep]);
         write("before-01.stream.jsonl", &[used("4", "Bash", json!({"command": "cc-cache stats"}))]);
         let empty = tempfile::tempdir().unwrap();
         assert!(matches!(Seen::in_streams(empty.path()).unwrap(), Seen::Unknown(_)));
@@ -220,6 +249,9 @@ mod tests {
         assert_eq!(of(&["cc-cache"], &seen, &[]), Observed::Known(1.0));
         assert_eq!(of(&["cc-cache", "mcp__code"], &seen, &[]), Observed::Known(2.0));
         assert_eq!(of(&["mcp__cod", "cc-disk"], &seen, &[]), Observed::Known(0.0));
+        // The program `Grep` would be another one.
+        assert_eq!(of(&["tool:Grep", "tool:Glob"], &seen, &[]), Observed::Known(1.0));
+        assert_eq!(of(&["Grep"], &seen, &[]), Observed::Known(0.0));
         assert!(of(&["cc-cache"], &Seen::Unknown("why"), &[]).value().is_none());
 
         let hook = |source, name: &str, ok| {
@@ -238,6 +270,19 @@ mod tests {
     }
 
     #[test]
+    fn a_tool_that_the_session_did_not_have_is_a_problem() {
+        let said = |names: &[&str]| {
+            let tool_names = names.iter().map(|&one| one.to_owned()).collect();
+            let session = SessionStarted { tool_names, ..SessionStarted::default() };
+            let events = [Event::new(ManualClock::new().now(), Source::Cli, Body::SessionStarted(session))];
+            missing(&["tool:LSP".to_owned(), "rust-analyzer".to_owned()], &events)
+        };
+        assert_eq!(said(&["Bash", "LSP"]), Vec::<String>::new());
+        assert_eq!(said(&["Bash"]), ["the arm offers the tool `LSP`, and the session did not have it"]);
+        assert_eq!(said(&[]), Vec::<String>::new(), "nobody said which ones there were");
+    }
+
+    #[test]
     fn what_is_not_installed_is_said_before_anything_runs() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("servers.json");
@@ -248,13 +293,16 @@ mod tests {
             installed(&arm, claude).map_err(|problem| problem.to_string())
         };
         let (none, with) = (Claude::default(), Claude { mcp_config: Some(file), ..Claude::default() });
+        let few = Claude { tools: Some(vec!["Bash".to_owned(), "Grep".to_owned()]), ..Claude::default() };
         assert_eq!(look("sh", &none), Ok(()));
         assert_eq!(look("mcp__code", &with), Ok(()));
+        assert_eq!((look("tool:LSP", &none), look("tool:Grep", &few)), (Ok(()), Ok(())));
         for (offer, claude, why) in [
             ("no-such-program", &none, "no such program in the PATH"),
             ("mcp__code", &none, "no `mcp_config`"),
             ("mcp__other", &with, "it is not in"),
             ("mcp__lost", &with, "needs `no-such-program`"),
+            ("tool:LSP", &few, "its `tools` leave it out"),
         ] {
             let said = look(offer, claude).unwrap_err();
             assert!(said.contains(why), "{said}");

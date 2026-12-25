@@ -47,3 +47,10 @@ role = "baseline"
 [[arm]]
 name = "Agent SDK"
 claude = { mode = "sdk", sdk = { folder = "../private/sdk", version = "0.3.358" } }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

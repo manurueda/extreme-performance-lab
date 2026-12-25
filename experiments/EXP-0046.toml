@@ -1,9 +1,9 @@
-# Cost: 240 runs of the probe, most of a minute or two and of at most 30 min each. Only on a Mac. **It opens up to 25
+# Cost: 300 runs of the probe, most of a minute or two and of at most 30 min each. Only on a Mac. **It opens up to 25
 # windows at once that take the keyboard**: do not type meanwhile. No tokens. A terminal that is not installed is left
 # out, and the experiment says so. For one of them alone, `--only ghostty`. This Tern is the one of Kai Wen Cui: for the
-# other one, change its name to `tern-stencil`.
+# other one, `--with tern-stencil`.
 # With 50 and 100 windows it only runs if you ask: `--with "50 windows" --with "100 windows"`, or `--with "rio + 100
-# windows"`. All of that is 120 runs more. In Rio, Tern and Ghostty each window here is a process of its own, and one took
+# windows"`. All of that is 150 runs more. In Rio, Tern and Ghostty each window here is a process of its own, and one took
 # from 43 to 71 MiB on the Mac of GitHub (results/2026-12-github-mac): with 100 that is from 4 to 7 GiB, and more with a
 # larger screen. When the machine gets short of memory the run stops there and says so.
 # Synthetic: the output, which is invented and always the same. They are windows, and not agents.
@@ -66,7 +66,9 @@ levels = [
   { name = "ghostty", vars = { terminal = "ghostty" } },
   { name = "rio", vars = { terminal = "rio" } },
   { name = "tern", vars = { terminal = "tern" } },
+  { name = "alacritty", vars = { terminal = "alacritty" } },
   { name = "apple-terminal", vars = { terminal = "apple-terminal" } },
+  { name = "tern-stencil", vars = { terminal = "tern-stencil" }, if_asked = true },
 ]
 
 [[factor]]

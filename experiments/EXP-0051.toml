@@ -53,3 +53,10 @@ claude = { process = "each" }
 [[arm]]
 name = "one that stays"
 claude = { process = "one" }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today". One process, with your settings.
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { process = "one", setting_sources = ["user", "project", "local"] }

@@ -213,6 +213,9 @@ pub struct RunRow {
     pub valid: bool,
     /// Why it cannot be compared with the others, if it cannot.
     pub left_out: Vec<String>,
+    /// The checks that said no, by their names.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub said_no: Vec<String>,
     /// The version of Claude Code, if it took part.
     pub claude: Option<String>,
     /// The metrics that a table or a chart may want. What is not known is not here: the report of the run says why.
@@ -293,6 +296,10 @@ impl RunRow {
             horizon_ms: run.horizon_ms,
             valid: run.valid(),
             left_out: run.problems.clone(),
+            said_no: match &run.outcome {
+                Outcome::Rejected { failed } => failed.clone(),
+                _ => Vec::new(),
+            },
             claude: run.environment.claude.as_ref().and_then(|claude| claude.version.clone()),
             values,
             estimated,
@@ -907,6 +914,8 @@ impl ExperimentReport {
                 doc.table(&name, comparison_table(&verdict.comparison));
             }
         }
+        let said_no = "Checks that said no, and in how many of the runs that were checked";
+        doc.table(&self.heading(said_no), self.checks_table());
         doc.table(&self.heading("How the machine was"), self.machine_table());
         doc.table(&self.heading("By how many ran at once"), levels::table(&self.at_once, &self.metric));
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
@@ -1000,6 +1009,33 @@ impl ExperimentReport {
                 say::observed("goodput_per_h", &arm.goodput_per_h),
                 outcomes.join(", "),
             ]);
+        }
+        table
+    }
+
+    /// It tells work that was nearly right from work that was all wrong, such as one question of seven. Nothing if every
+    /// check passed.
+    fn checks_table(&self) -> Table {
+        let of = |arm: &ArmReport| {
+            let is_checked = |run: &&RunRow| run.valid && ["accepted", "rejected"].contains(&run.outcome);
+            self.results.iter().filter(|run| run.arm == arm.name).filter(is_checked).collect::<Vec<_>>()
+        };
+        let arms: Vec<(String, Vec<&RunRow>)> =
+            self.arms.iter().map(|arm| (format!(">{}", arm.name), of(arm))).collect();
+        let names = arms.iter().map(|(name, _)| name.as_str());
+        let mut table = Table::new(&["task", "check"].into_iter().chain(names).collect::<Vec<_>>());
+        // With many arms this would be too wide for anybody.
+        if arms.len() > 8 {
+            return table;
+        }
+        let all = arms.iter().flat_map(|(_, runs)| runs);
+        let which: BTreeSet<_> = all.flat_map(|run| run.said_no.iter().map(|check| (&run.task, check))).collect();
+        for (task, check) in which {
+            let cell = |(_, runs): &(String, Vec<&RunRow>)| {
+                let here: Vec<_> = runs.iter().filter(|run| run.task == *task).collect();
+                format!("{} of {}", here.iter().filter(|run| run.said_no.contains(check)).count(), here.len())
+            };
+            table.row([task.clone(), check.clone()].into_iter().chain(arms.iter().map(cell)).collect());
         }
         table
     }

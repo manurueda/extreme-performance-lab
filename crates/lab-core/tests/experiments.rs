@@ -1,6 +1,6 @@
 //! The experiments and the suites that are in this repository can run as they are written, and say what they cost.
 
-use lab_core::experiment::{Arm, Experiment, Level, Workload};
+use lab_core::experiment::{Arm, Experiment, Level, Role, Workload};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -171,6 +171,18 @@ fn whole_tasks_have_the_same_model_and_effort_and_count_what_is_on_the_list() {
         for metric in experiment.metrics.secondary.iter().chain([&experiment.metrics.primary]) {
             assert!(list.contains(&format!("`{metric}`")), "{name}: {metric} is not in docs/metrics.md");
         }
+    }
+}
+
+#[test]
+fn whole_tasks_can_be_put_against_what_somebody_has_today() {
+    for (path, _, experiment) in everything() {
+        // The arms of a factorial are combinations, and that is not one of them.
+        if experiment.workload.claude().is_none() || !experiment.factors.is_empty() {
+            continue;
+        }
+        let mut today = experiment.arms.iter().filter(|arm| arm.role == Role::Current);
+        assert!(today.any(|arm| arm.name == "as it is today"), "{}", path.display());
     }
 }
 

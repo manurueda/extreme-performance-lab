@@ -35,6 +35,8 @@ secondary = [
   "agents_peak",
   "input_tokens",
   "max_rss_bytes",
+  "tool_calls",
+  "offered_uses",
 ]
 
 [decision]
@@ -50,4 +52,12 @@ role = "baseline"
 
 [[arm]]
 name = "rust-analyzer"
+offers = ["tool:LSP", "rust-analyzer"]
 claude = { files = { ".lab/rust/.claude-plugin/plugin.json" = "files/rust-analyzer-plugin.json", ".lab/rust/.lsp.json" = "files/rust-analyzer-lsp.json" }, arguments = ["--plugin-dir", ".lab/rust"] }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

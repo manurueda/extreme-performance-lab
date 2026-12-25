@@ -55,3 +55,10 @@ claude = { files = { "CLAUDE.md" = "files/guide-pointer.md", ".claude/skills/gui
 [[arm]]
 name = "as a rule for its files"
 claude = { files = { ".claude/rules/guide.md" = "files/guide-rule.md" } }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

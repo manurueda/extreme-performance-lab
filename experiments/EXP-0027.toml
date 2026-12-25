@@ -1,5 +1,5 @@
-# Cost: 60 runs of the probe, of at most 5 min each. Only on a Mac. **It opens windows that take the keyboard**, for
-# some minutes. No tokens. Take out the terminals that you do not have.
+# Cost: 70 runs of the probe, of at most 5 min each. Only on a Mac. **It opens windows that take the keyboard**, for
+# some minutes. No tokens. A terminal that is not installed is left out, and the experiment says so.
 # Synthetic: the output, which is invented and always the same.
 id = "EXP-0027"
 title = "Which terminal reads fastest"
@@ -27,6 +27,7 @@ command = [
   "--seed",
   "1",
 ]
+needs = ["cc-term", "probe", "terminals", "--installed", "--only", "{terminal}"]
 
 [metrics]
 primary = "drain_ms"
@@ -59,6 +60,11 @@ vars = { terminal = "rio", way = "pass" }
 [[arm]]
 name = "Tern"
 vars = { terminal = "tern", way = "pass" }
+
+# It has the same name, and nothing to do with the other one.
+[[arm]]
+name = "Tern of Stencil"
+vars = { terminal = "tern-stencil", way = "pass" }
 
 [[arm]]
 name = "Alacritty"

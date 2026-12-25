@@ -1,5 +1,5 @@
 # Cost: 40 runs of the command, of at most 2 min each. Each run is one short request. `cc-net how` says what your
-# interfaces are called: write them here. For a VPN, do the same.
+# interfaces are called: write them here. With a VPN on, `--with VPN` puts it in the same blocks.
 # For another city, run it there too with the same computer and another `site` in lab.toml. Then
 # `cc-report regressions --metric ttft_ms_p50 --by site --experiment EXP-0042` puts one city against the other.
 # Synthetic: the request, which nobody needs. The service is real.
@@ -59,3 +59,9 @@ vars = { interface = "en0" }
 [[arm]]
 name = "cable"
 vars = { interface = "en7" }
+
+# The name of its tunnel changes, so look at it that day.
+[[arm]]
+name = "VPN"
+if_asked = true
+vars = { interface = "utun4" }

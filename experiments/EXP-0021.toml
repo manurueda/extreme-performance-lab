@@ -57,3 +57,10 @@ claude = { mode = "json" }
 [[arm]]
 name = "in a terminal"
 claude = { mode = "interactive" }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today". In a terminal, with your settings.
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { mode = "interactive", setting_sources = ["user", "project", "local"] }

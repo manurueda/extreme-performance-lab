@@ -51,3 +51,10 @@ env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW = "200000" }
 [[arm]]
 name = "at 1,000,000 tokens"
 env = { CLAUDE_CODE_AUTO_COMPACT_WINDOW = "1000000" }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }

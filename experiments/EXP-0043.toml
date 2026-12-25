@@ -54,3 +54,11 @@ env = { PRESS_PACE_MS = "15000" }
 name = "interrupted twice"
 env = { PRESS_PACE_MS = "15000" }
 cuts = [{ file = "shop/ledger.log", lines = 60 }, { file = "shop/ledger.log", lines = 160 }]
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today". Nobody interrupts it.
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+env = { PRESS_PACE_MS = "15000" }
+claude = { setting_sources = ["user", "project", "local"] }
