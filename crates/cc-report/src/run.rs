@@ -620,6 +620,11 @@ impl RunReport {
             add("Claude Code", claude.and_then(|claude| claude.version.clone()));
             add("model", claude.and_then(|claude| claude.model.clone()));
             add("effort", claude.and_then(|claude| claude.effort.clone()));
+            let terminal = claude.and_then(|claude| claude.terminal.as_ref());
+            add(
+                "terminal",
+                terminal.map(|one| format!("{} {}", one.name, one.version.as_deref().unwrap_or("of unknown version"))),
+            );
         }
         doc.list(about);
         doc.list(self.notes.clone());

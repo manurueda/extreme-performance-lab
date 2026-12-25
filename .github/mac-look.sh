@@ -83,7 +83,28 @@ ask windows 1800 cc-term probe terminals --open-windows --windows 1,5,10 --round
 ask keys 300 cc-term probe keys --open-windows --only ghostty,alacritty,apple-terminal --rounds 1 --times 30
 kill "$shots" 2> /dev/null
 wait "$shots" 2> /dev/null
-ps -Ao pid,ppid,etime,command | grep -E 'Bench.app|cc-term|cc-host' | grep -v grep > "$out/left-behind.txt"
+# The real Claude Code with a task of nothing and our provider, once in each terminal and multiplexer that is here:
+# EXP-P25 as it is written, but once and with all of its arms. Without a login and without a cent.
+if [[ -n "${CC_LOOK_CLAUDE:-}" && ("$only" == "  " || "$only" == *" whole-task "*) ]]; then
+  mkdir -p "$HOME/look/pieces"
+  cp -R pieces/. "$HOME/look/pieces"
+  rm -rf "$HOME/look/pieces/data"
+  sed -e 's/^blocks = .*/blocks = 1/' -e 's/^warmup = .*/warmup = 0/' -e '/^if_asked = true$/d' \
+    pieces/experiments/EXP-P25.toml > "$HOME/look/pieces/experiments/EXP-P25.toml"
+  (for shot in $(seq -w 1 30); do sleep 5; screencapture -x -t jpg "$out/whole-task-$shot.jpg" 2> /dev/null; done) &
+  shots=$!
+  PATH="$CC_LOOK_CLAUDE:$PATH" ask whole-task 1500 cc-bench --lab "$HOME/look/pieces" --json run EXP-P25
+  kill "$shots" 2> /dev/null
+  wait "$shots" 2> /dev/null
+  # What each run ended with, its metrics, and what was said of its window.
+  for run in "$HOME/look/pieces/data/runs"/*/; do
+    [ -f "$run/run.json" ] || continue
+    jq -c '{arm, outcome, tvc_ms, terminal: .environment.claude.terminal, cpu: .metrics.terminal_cpu_ms,
+      memory: .metrics.terminal_memory_bytes, problems}' "$run/run.json"
+    grep '"kind":"note"' "$run/events.jsonl"
+  done | tee "$out/whole-task-runs.txt"
+fi
+ps -Ao pid,ppid,etime,command | grep -E 'Bench.app|cc-term|cc-host|cc-bench|tmux|zellij' | grep -v grep > "$out/left-behind.txt"
 rm -rf "$HOME/look"
 echo
 cat "$out/summary.txt"

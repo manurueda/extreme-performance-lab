@@ -221,7 +221,8 @@ fn the_pieces_can_run_as_they_are_written_and_nobody_pays() {
             Workload::Claude { copies, .. } | Workload::Load { copies, .. } => copies.iter().sum::<u32>(),
             _ => 1,
         };
-        let runs = experiment.arms.len() * (experiment.schedule.blocks * copies) as usize;
+        let arms = experiment.arms.iter().filter(|arm| !arm.if_asked).count();
+        let runs = arms * (experiment.schedule.blocks * copies) as usize;
         assert!(text.starts_with(&format!("# Cost: {runs} ")), "{id} has {runs} runs");
         assert!(experiment.schedule.blocks >= 5, "{id}");
         let common = experiment.workload.claude();

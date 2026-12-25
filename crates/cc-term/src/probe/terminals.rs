@@ -23,9 +23,11 @@ use std::fmt;
 use std::fs::DirBuilder;
 use std::io::{self, Read};
 use std::os::unix::fs::DirBuilderExt as _;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long a terminal can take with everything. A dialog that waits for somebody looks like this too.
@@ -39,6 +41,9 @@ const TO_OPEN: Duration = Duration::from_secs(30);
 
 /// How much of what a program says when it fails is of use.
 const LAST_WORDS: u64 = 400;
+
+/// Where a terminal that stays with us writes its errors.
+const SAID: &str = "said";
 
 /// If no window comes for so long, those that are missing are asked for again.
 const QUIET: Duration = Duration::from_secs(3);
@@ -435,6 +440,7 @@ fn write_down(measure: &mut Measure, latency: &mut Vec<Measure>, launched: u64, 
 }
 
 /// A terminal that is ready to be started as often as we want, away from the one of its owner.
+#[derive(Debug)]
 pub(crate) struct Ours {
     pub(crate) kind: Kind,
     /// The application or the program to start.
@@ -469,7 +475,9 @@ impl Ours {
         done(quiet("/bin/cp").args(["-c", "-R"]).arg(&one.path).arg(&copy), "it could not be copied")
             .or_else(|_| done(quiet("/bin/cp").arg("-R").arg(&one.path).arg(&copy), "it could not be copied"))?;
         // Different each time, so that nothing of another run is remembered.
-        let identifier = format!("cc-term.bench.{name}.{}", std::process::id());
+        static ONE_MORE: AtomicU32 = AtomicU32::new(0);
+        let number = ONE_MORE.fetch_add(1, Ordering::Relaxed);
+        let identifier = format!("cc-term.bench.{name}.{}.{number}", std::process::id());
         let list = copy.join("Contents/Info.plist");
         let ours = Self {
             kind: one.kind,
@@ -509,7 +517,7 @@ impl Ours {
         place: &Path,
         jobs: &[Job],
         count_there: &mut dyn FnMut() -> usize,
-    ) -> io::Result<Opened<'_>> {
+    ) -> io::Result<Opened> {
         let is_mac = cfg!(target_os = "macos");
         if is_mac && !self.whose.pids().is_empty() {
             return Err(io::Error::other("it is running already, the last one or one of its owner"));
@@ -518,7 +526,7 @@ impl Ours {
         let inside = [ourselves()?, "inside".into(), place.to_owned()];
         let size = jobs.first().map_or(Size::USUAL, |job| job.size);
         let mut opened = Opened {
-            whose: &self.whose,
+            whose: self.whose.clone(),
             place: place.to_owned(),
             children: Vec::new(),
             launched_ns: now_ns(),
@@ -563,12 +571,14 @@ impl Ours {
     ///
     /// Alacritty 0.17 on a Mac hangs up on whoever has not said yet what it wants when it looks. Mostly that is an error of
     /// `alacritty msg`, and then it is asked again. When nobody is told, [`Ours::open`] sees that a window is missing.
-    fn ask(&self, opened: &mut Opened<'_>, mut command: Command, is_one_more: bool) -> io::Result<()> {
+    fn ask(&self, opened: &mut Opened, mut command: Command, is_one_more: bool) -> io::Result<()> {
         // `open` ends when the system has started the application. So they start one after another, as if a person did it,
         // and not all in the same moment. Whoever asks for one more window ends too. The program of Stencil may stay.
         let ends = (cfg!(target_os = "macos") || (is_one_more && self.kind.shares())) && self.kind != Kind::TernStencil;
-        let words = if ends { Stdio::piped() } else { Stdio::null() };
+        let words = if ends { Stdio::piped() } else { std::fs::File::create(opened.place.join(SAID))?.into() };
         as_if_alone(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(words);
+        // A Ctrl-C for us is not for it: we close it.
+        command.process_group(0);
         let limit = Instant::now() + TO_OPEN;
         loop {
             opened.children.push(command.spawn()?);
@@ -742,8 +752,9 @@ impl Drop for Ours {
 }
 
 /// Windows that are open, with everything that was started for them. When it is let go of, nobody is left.
-pub(crate) struct Opened<'a> {
-    whose: &'a Whose,
+#[derive(Debug)]
+pub(crate) struct Opened {
+    pub(crate) whose: Whose,
     /// Where the programs inside took their jobs.
     place: PathBuf,
     /// `open`, or the terminals themselves.
@@ -753,7 +764,7 @@ pub(crate) struct Opened<'a> {
     is_over: bool,
 }
 
-impl Opened<'_> {
+impl Opened {
     /// Waits for the last one that was started, and it is an error if it fails or takes longer than this.
     fn wait_last(&mut self, limit: Duration) -> io::Result<()> {
         let Some(child) = self.children.last_mut() else { return Ok(()) };
@@ -782,12 +793,45 @@ impl Opened<'_> {
         }
     }
 
+    /// Those of our children that have not ended.
+    fn those_there(&mut self) -> Vec<Pid> {
+        let there = self.children.iter_mut().filter_map(|child| child.try_wait().ok()?.is_none().then_some(child));
+        there.map(|child| Pid::from_child(child)).collect()
+    }
+
+    /// The processes of these terminals, without what runs in their windows.
+    pub(crate) fn pids(&mut self, inside: Pid) -> Vec<Pid> {
+        if cfg!(target_os = "macos") {
+            return self.whose.pids();
+        }
+        let not_theirs = processes::with_children(&[inside]);
+        let mut all = pids_of(&self.those_there());
+        all.retain(|pid| !not_theirs.contains(&pid.as_raw_nonzero().get()));
+        all
+    }
+
+    /// Why no window will come any more, if that is so.
+    pub(crate) fn has_ended(&mut self) -> Option<String> {
+        // There `open` ends at once, and the terminal is not our child.
+        if cfg!(target_os = "macos") || !self.those_there().is_empty() {
+            return None;
+        }
+        let said = std::fs::read_to_string(self.place.join(SAID)).unwrap_or_default();
+        let last = said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("it does not say why");
+        let last: String = lab_core::private::scrub(last).chars().take(LAST_WORDS as usize).collect();
+        Some(format!("it ended without opening a window: {last}"))
+    }
+
     /// Closes all. Whoever does not end by itself in this time is asked to, and then made to.
     pub(crate) fn end(&mut self, patience: Duration) {
         if std::mem::replace(&mut self.is_over, true) {
             return;
         }
-        self.whose.end(patience);
+        // Elsewhere the terminals are our children, and somebody can have started another one of the same program.
+        if cfg!(target_os = "macos") {
+            self.whose.end(patience);
+        }
+        processes::end(|| pids_of(&self.those_there()), patience);
         for child in &mut self.children {
             if !matches!(child.try_wait(), Ok(Some(_))) {
                 let _ = child.kill();
@@ -799,11 +843,19 @@ impl Opened<'_> {
     }
 }
 
-impl Drop for Opened<'_> {
+impl Drop for Opened {
     fn drop(&mut self) {
         // Something went wrong, or somebody wants us to end. There is nothing to wait for.
         self.end(Duration::from_millis(300));
     }
+}
+
+/// These processes and all that they started.
+fn pids_of(roots: &[Pid]) -> Vec<Pid> {
+    if roots.is_empty() {
+        return Vec::new();
+    }
+    processes::with_children(roots).into_iter().filter_map(Pid::from_raw).collect()
 }
 
 /// What a terminal has to run, as one line.

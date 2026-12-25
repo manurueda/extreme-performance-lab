@@ -328,6 +328,7 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
         mcp_config: None,
         simulate: None,
         plugins: None,
+        terminal: None,
         session,
         // Where it is does not matter, and which one it is does.
         sdk: claude.sdk.clone().map(|sdk| Sdk { folder: PathBuf::new(), ..sdk }),
@@ -378,8 +379,9 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
         mode: Some(mode.to_owned()),
         permission_mode: Some(claude.permission_mode.clone().unwrap_or_else(|| PERMISSION_MODE.to_owned())),
         configuration: Some(sealer.fingerprint(serde_json::to_string(&all)?.as_bytes())),
-        // Whoever has read them says which ones there are.
+        // Whoever has read them, or looked for it, says which ones there are.
         plugins: BTreeMap::new(),
+        terminal: None,
     })
 }
 

@@ -26,7 +26,7 @@ impl Stop {
             // SAFETY: it is made of numbers and a set of signals, and all of it can be zero.
             let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
             action.sa_sigaction = heard as extern "C" fn(libc::c_int) as libc::sighandler_t;
-            // SAFETY: `heard` takes what a handler without `SA_SIGINFO` gets, and only writes to an atomic.
+            // SAFETY: `heard` takes what a handler without `SA_SIGINFO` gets, and only writes to atomics and a pipe.
             if unsafe { libc::sigaction(signal, &action, std::ptr::null_mut()) } != 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -61,8 +61,10 @@ impl Stop {
     }
 }
 
-extern "C" fn heard(_: libc::c_int) {
+extern "C" fn heard(signal: libc::c_int) {
     SIGNALLED.store(true, Ordering::SeqCst);
+    // Whoever waits there for a window to open looks at its own.
+    cc_term::signals::tell(signal);
 }
 
 #[cfg(test)]

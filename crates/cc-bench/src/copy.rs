@@ -58,7 +58,18 @@ impl Places {
 
     /// A folder of ours that goes away with its owner.
     pub fn scratch(&self) -> Result<Scratch> {
-        let scratch = Scratch::new(&self.base)?;
+        self.scratch_in(&self.base)
+    }
+
+    /// The same with a short path, because the one of a socket cannot be long.
+    pub fn short_scratch(&self) -> Result<Scratch> {
+        let scratch = self.scratch_in(Path::new("/tmp"))?;
+        fs::set_permissions(scratch.path(), PermissionsExt::from_mode(0o700))?;
+        Ok(scratch)
+    }
+
+    fn scratch_in(&self, base: &Path) -> Result<Scratch> {
+        let scratch = Scratch::new(base)?;
         if let Some(list) = &self.list {
             lab_core::jsonl::Writer::open(list)?.write(&scratch.path())?;
         }

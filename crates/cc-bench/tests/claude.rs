@@ -10,7 +10,7 @@ use lab_core::run::{Dataset, Outcome, RunRecord};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -477,6 +477,199 @@ fn in_a_terminal_it_is_another_variant() {
     assert_eq!(fs::read_to_string(lab.path().join("saw/order")).unwrap(), "left\n");
     // Nothing told us which model it was, and that is said.
     assert_eq!(good.problems, ["nobody saw which model answered"]);
+}
+
+/// A terminal that nobody sees. It writes down its number and what is drawn, and does what `$WINDOW_DOES` says.
+const WINDOW: &str = r#"#!/usr/bin/env python3
+import fcntl, glob, os, pty, select, struct, sys, termios
+if sys.argv[1] == "--version":
+    print("rio 1.2.3")
+    sys.exit()
+saw, does = os.environ["WINDOW_SAW"], os.environ.get("WINDOW_DOES")
+with open(saw + "/window", "a") as file:
+    print(os.getpid(), sys.argv[-1], file=file)
+if does == "fails":
+    sys.exit("there is no display")
+pid, end = pty.fork()
+if pid == 0:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 100, 0, 0))
+    os.environ.update(TERM="xterm-strange", TERM_PROGRAM="strange")
+    os.execv(sys.argv[2], sys.argv[2:])
+with open(f"{saw}/drawn.{os.getpid()}", "wb", 0) as drawn:
+    while True:
+        # It dies when Claude Code is at work.
+        if does == "dies" and glob.glob(saw + "/prompt.*"):
+            os._exit(1)
+        if select.select([end], [], [], 0.05)[0]:
+            try:
+                piece = os.read(end, 65536)
+            except OSError:
+                break
+            if not piece:
+                break
+            drawn.write(piece)
+"#;
+
+/// A lab whose arms work in that terminal, and what it is started with. Nothing on a Mac, where it would open real
+/// windows.
+fn in_a_window(arms: &[&str], terminal: &str) -> Option<Lab> {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return None;
+    }
+    let lab = lab(arms, &workload(&format!(", mode = \"interactive\", terminal = \"{terminal}\""), "", 1));
+    let path = lab.write("programs/rio", WINDOW);
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    Some(lab)
+}
+
+fn with_that_window(lab: &Lab, words: &[&str], does: &str) -> std::process::Command {
+    let mut command = lab.command(words);
+    let path = format!("{}:{}", lab.path().join("programs").display(), std::env::var("PATH").unwrap());
+    command.env("PATH", path).env("DISPLAY", ":no-screen").env("TERM_PROGRAM", "of-who-measures");
+    command.env("WINDOW_SAW", lab.path().join("saw")).env("WINDOW_DOES", does);
+    command
+}
+
+/// Which terminals there were, and where each one had what was made for it.
+fn windows(lab: &Lab) -> Vec<(i32, PathBuf)> {
+    let text = fs::read_to_string(lab.path().join("saw/window")).unwrap();
+    let of = |line: &str| line.split_once(' ').map(|(pid, place)| (pid.parse().unwrap(), PathBuf::from(place)));
+    text.lines().map(|line| of(line).unwrap()).collect()
+}
+
+/// Waits until nobody has these numbers: the system takes away whoever has lost their parent, soon but not at once.
+fn nobody_is_left(pids: impl IntoIterator<Item = i32>) {
+    let start = Instant::now();
+    for pid in pids.into_iter().filter_map(rustix::process::Pid::from_raw) {
+        while rustix::process::test_kill_process(pid).is_ok() {
+            assert!(start.elapsed() < Duration::from_secs(30), "{pid:?} is still there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+fn no_window_is_left(lab: &Lab) {
+    for (pid, place) in windows(lab) {
+        nobody_is_left([pid]);
+        assert!(place.is_absolute() && !place.exists() && !place.parent().unwrap().exists(), "{place:?}");
+    }
+}
+
+#[test]
+fn a_real_terminal_shows_the_whole_task_and_the_record_says_which_one() {
+    let Some(lab) = in_a_window(&["good", "wrong"], "rio") else { return };
+    let plan = common::said(with_that_window(&lab, &["plan", "EXP-0001"], "").output().unwrap(), &["plan"]).1;
+    assert!(plan.contains("takes the keyboard"), "{plan}");
+    let words = [&PAY[..], &["--keep-conversation"]].concat();
+    assert_eq!(common::said(with_that_window(&lab, &words, "").output().unwrap(), &words).0, Some(0));
+    let records = lab.records();
+    assert_eq!(of(&records, "good").outcome, Outcome::Accepted);
+    assert!(matches!(of(&records, "wrong").outcome, Outcome::Rejected { .. }));
+    for record in &records {
+        let terminal = record.environment.claude.as_ref().unwrap().terminal.clone().unwrap();
+        assert_eq!((terminal.name.as_str(), terminal.version.as_deref()), ("rio", Some("1.2.3")));
+        assert!(record.metrics["terminal_cpu_ms"].measured().is_some(), "{record:?}");
+        assert!(*record.metrics["terminal_memory_bytes"].measured().unwrap() > 1e6);
+        assert!(lab.file_of(record, "claude.screen.bin").contains("I trust this folder"));
+        assert!(lab.file_of(record, "events.jsonl").contains("rio gave it 100x40 and not 120x40"));
+    }
+    assert_eq!(saw(&lab, "drawn.").matches("I trust this folder").count(), 2);
+    let env = saw(&lab, "env.");
+    assert_eq!(env.matches("TERM=xterm-strange").count(), 2, "{env}");
+    assert_eq!(env.matches("TERM_PROGRAM=strange").count(), 2, "{env}");
+    assert_eq!(windows(&lab).len(), 2);
+    no_window_is_left(&lab);
+}
+
+#[test]
+fn a_run_without_its_window_has_failed_and_was_not_rejected() {
+    for (does, arm, why) in [("dies", "late", "went away"), ("fails", "good", "rio did not open")] {
+        let Some(lab) = in_a_window(&[arm, "wrong"], "rio") else { return };
+        let words = [&PAY[..], &["--only", arm]].concat();
+        common::said(with_that_window(&lab, &words, does).output().unwrap(), &words);
+        let records = lab.records();
+        let Outcome::Failed { why: said } = &of(&records, arm).outcome else { panic!("{:?}", of(&records, arm)) };
+        assert!(said.contains(why), "{said}");
+        assert_eq!(does == "fails", said.contains("there is no display"), "{said}");
+        no_window_is_left(&lab);
+    }
+}
+
+#[test]
+fn an_arm_whose_terminal_is_not_here_is_left_out_before_anything_runs() {
+    let lab = lab(&["good", "wrong"], &workload(", mode = \"interactive\"", "", 1));
+    let path = lab.path().join("experiments/EXP-0001.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    let missing = if cfg!(target_os = "macos") { "tern-stencil" } else { "apple-terminal" };
+    fs::write(&path, format!("{text}claude = {{ terminal = \"{missing}\" }}\n")).unwrap();
+    let (code, said, err) = common::said(with_that_window(&lab, &PAY, "").output().unwrap(), &PAY);
+    assert_eq!(code, Some(0));
+    assert!(format!("{said}{err}").contains(&format!("{missing}: not installed")), "{said}{err}");
+    let records = lab.records();
+    assert_eq!(records.iter().map(|one| one.arm.as_str()).collect::<Vec<_>>(), ["good"]);
+    assert_eq!(records[0].environment.claude.as_ref().unwrap().terminal, None);
+    // Ours says nothing of the one where somebody measures.
+    assert!(!saw(&lab, "env.").contains("of-who-measures"));
+}
+
+#[test]
+fn nobody_is_left_of_a_window_if_somebody_ends_us() {
+    use rustix::process::{Pid, Signal, kill_process};
+    for signal in [Signal::INT, Signal::KILL] {
+        let Some(lab) = in_a_window(&["late", "wrong"], "rio") else { return };
+        let words = [&PAY[..], &["--only", "late"]].concat();
+        let mut us = with_that_window(&lab, &words, "").stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let start = Instant::now();
+        let at_work = || {
+            fs::read_dir(lab.path().join("saw"))
+                .unwrap()
+                .any(|one| one.unwrap().file_name().to_string_lossy().starts_with("prompt."))
+        };
+        while !at_work() {
+            assert!(start.elapsed() < Duration::from_secs(60), "it does not begin");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        kill_process(Pid::from_child(&us), signal).unwrap();
+        let code = us.wait().unwrap().code();
+        if signal == Signal::INT {
+            assert_eq!(code, Some(130));
+        } else {
+            // They end by themselves, and the next one takes away what was made for them.
+            nobody_is_left(windows(&lab).into_iter().map(|(pid, _)| pid));
+            let words = [&PAY[..], &["--only", "wrong"]].concat();
+            assert_eq!(common::said(with_that_window(&lab, &words, "").output().unwrap(), &words).0, Some(0));
+        }
+        no_window_is_left(&lab);
+    }
+}
+
+#[test]
+fn in_tmux_a_whole_task_is_the_same_and_the_session_goes_away() {
+    if !std::process::Command::new("tmux").arg("-V").output().is_ok_and(|output| output.status.success()) {
+        assert!(std::env::var_os("CI").is_none(), "the machines that test have tmux");
+        eprintln!("skipped: there is no tmux");
+        return;
+    }
+    let lab = lab(&["good", "wrong"], &workload(", mode = \"interactive\", terminal = \"tmux\"", "", 1));
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    assert_eq!(of(&records, "good").outcome, Outcome::Accepted);
+    assert!(matches!(of(&records, "wrong").outcome, Outcome::Rejected { .. }));
+    let good = of(&records, "good");
+    let terminal = good.environment.claude.as_ref().unwrap().terminal.clone().unwrap();
+    assert!(terminal.name == "tmux" && terminal.version.is_some(), "{terminal:?}");
+    assert!(*good.metrics["terminal_memory_bytes"].measured().unwrap() > 1e5);
+    // It is the tmux of this run, and not one of whoever measures.
+    let env = saw(&lab, "env.");
+    assert_eq!(env.matches("\nTMUX=").count(), 2, "{env}");
+    assert_eq!(env.matches("TERM_PROGRAM=tmux").count(), 2, "{env}");
+    // Its socket, its number, and which session.
+    for tmux in env.lines().filter_map(|line| line.strip_prefix("TMUX=")) {
+        let [socket, pid, _] = tmux.split(',').collect::<Vec<_>>()[..] else { panic!("{tmux}") };
+        nobody_is_left([pid.parse().unwrap()]);
+        assert!(!Path::new(socket).parent().unwrap().exists(), "{socket}");
+    }
 }
 
 #[test]

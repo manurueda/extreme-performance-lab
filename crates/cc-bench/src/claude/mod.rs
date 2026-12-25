@@ -26,9 +26,11 @@ use crate::{command, git, program};
 use anyhow::{Context, Result, anyhow, bail};
 use cc_profiler::{Finished, Input, Launch, Output, Recorder, Stopped, launch};
 use cc_prompt::recall;
+use cc_term::Size;
+use cc_term::window::{self, Used, Window};
 use cuts::Watch;
 use lab_core::clock::{Clock, SystemClock};
-use lab_core::environment::Environment;
+use lab_core::environment::{Environment, TerminalSetup};
 use lab_core::event::{Body, Event, Source, Usage};
 use lab_core::experiment::{Arm, Claude, Mode, Then, Workload};
 use lab_core::private::scrub;
@@ -82,6 +84,10 @@ pub(crate) fn slot(
     let turns = Turns::begin(here.places)?;
     let plugins = here.loaded.plugins(arm)?;
     plugins::note(&mut environment, &plugins);
+    let terminal = claude.terminal.map(window::find);
+    if let (Some(Ok(found)), Some(setup)) = (&terminal, &mut environment.claude) {
+        setup.terminal = Some(TerminalSetup { name: found.terminal.name().to_owned(), version: found.version.clone() });
+    }
     let together = Barrier::new(which.len());
     std::thread::scope(|scope| {
         let all: Vec<_> = which
@@ -92,6 +98,7 @@ pub(crate) fn slot(
                     arm: arm_of,
                     claude: &claude,
                     plugins: &plugins,
+                    terminal: terminal.as_ref(),
                     task,
                     send_back,
                     budget_usd: budget_usd.map(|budget| budget / which.copies as f64),
@@ -112,6 +119,8 @@ struct One<'a> {
     arm: &'a Arm,
     claude: &'a Claude,
     plugins: &'a [Plugin],
+    /// The real terminal that shows it, or why it cannot be opened.
+    terminal: Option<&'a Result<window::Found, String>>,
     task: &'a Task,
     send_back: u32,
     budget_usd: Option<f64>,
@@ -137,6 +146,15 @@ struct Ready {
     /// The files that say when to cut, if some arm is cut.
     watch: Option<RefCell<Watch>>,
     road: Road,
+    /// The window that shows it, open and empty.
+    window: Option<InWindow>,
+}
+
+/// A real terminal that is open for a run. It closes when this goes.
+struct InWindow {
+    window: Window,
+    /// What it needs, that goes after it.
+    _folder: files::Scratch,
 }
 
 /// What was spent somewhere, and whether all of it is known.
@@ -279,12 +297,34 @@ impl One<'_> {
         };
         let setup = Setup::new(self.claude, self.arm, &around)?;
         let before = Spent::default();
-        let mut ready = Ready { copy, own, setup, servers, env, server, runtime, key: None, before, watch, road };
+        let mut ready =
+            Ready { copy, own, setup, servers, env, server, runtime, key: None, before, watch, road, window: None };
         if let Err(outcome) = self.say_before(going, which, &mut ready)? {
             return Ok(Err(outcome));
         }
+        match self.open_window(going) {
+            Ok(window) => ready.window = window,
+            Err(problem) => return failed(scrub(&format!("{problem:#}"))),
+        }
         ready.road.look(&ready.runtime);
         Ok(Ok(ready))
+    }
+
+    /// Opens the terminal of the arm, if it says one, and writes down who is there, for the next one if we are killed.
+    fn open_window(&self, going: &Going) -> Result<Option<InWindow>> {
+        let Some(found) = self.terminal else { return Ok(None) };
+        let found = found.as_ref().map_err(|why| anyhow!("its terminal cannot be opened: {why}"))?;
+        let name = found.terminal.name();
+        let folder = self.here.places.short_scratch()?;
+        let window = Window::open(found, folder.path(), &|| self.here.stop.asked());
+        let mut window = window.with_context(|| format!("{name} did not open"))?;
+        let mut list = jsonl::Writer::open(self.here.lab.processes())?;
+        window.who().iter().try_for_each(|who| list.write(who))?;
+        if window.size() != Size::USUAL {
+            let text = format!("{name} gave it {} and not {}, so it draws something else", window.size(), Size::USUAL);
+            going.event(SystemClock.now(), Body::Note { text })?;
+        }
+        Ok(Some(InWindow { window, _folder: folder }))
     }
 
     /// What is said before the task. The clock does not run yet.
@@ -341,6 +381,7 @@ impl One<'_> {
         let events = EVENTS;
         let name = "claude";
         let say = Say { prompt, first, is_task: true, is_work: true, mode, limit: horizon, name, events };
+        let unused = ready.window.as_mut().map(|one| one.window.used());
         let (mut turn, started) = self.through_cuts(going, &mut ready, say)?;
         let until = Instant::now() + horizon.saturating_sub(SystemClock.now().since(started));
         let delivered = turn.delivered;
@@ -371,6 +412,7 @@ impl One<'_> {
             let say = Say { prompt, first: false, is_task: false, is_work: true, mode, limit, name: &name, events };
             (turn, _) = self.through_cuts(going, &mut ready, say)?;
         };
+        let used = unused.zip(ready.window.as_mut().map(|one| one.window.used()));
         going.event(ended, Body::RunFinished { outcome: outcome.clone() })?;
         ready.road.look(&ready.runtime);
         for path in &replaced {
@@ -449,6 +491,9 @@ impl One<'_> {
             let file = |round| ready.copy.next_to_it(&format!("{}.delivered", said(round)));
             let most = (0..=round).map(|round| terminal::members(&file(round))).max().unwrap_or(0);
             found.metric("team_members", most as f64);
+        }
+        if let Some((before, after)) = used {
+            found.metrics.extend(of_the_terminal(&before, &after));
         }
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
@@ -675,7 +720,11 @@ impl One<'_> {
         } else {
             let mut words: Vec<std::ffi::OsString> = vec!["inside-terminal".into(), "--delivered".into()];
             words.extend([delivered.clone().into(), "--screen".into()]);
-            words.extend([going.folder.join(format!("{}.screen.bin", say.name)).into(), "--".into()]);
+            words.push(going.folder.join(format!("{}.screen.bin", say.name)).into());
+            if let Some(one) = &ready.window {
+                words.extend(["--window".into(), one.window.socket().into()]);
+            }
+            words.push("--".into());
             words.push(setup.program.clone().into());
             words.extend(setup.turn(say.first, hooks_of_ours.as_ref()));
             // What comes after this is the prompt, whatever it begins with.
@@ -686,7 +735,11 @@ impl One<'_> {
             what
         };
         what.folder = Some(ready.copy.work.clone());
-        what.variables.clone_from(&setup.variables);
+        if say.mode == Mode::Interactive {
+            // What the terminal of whoever measures says about itself is not so here.
+            what.variables.extend(window::VARIABLES.map(|name| (name.into(), None)));
+        }
+        what.variables.extend(setup.variables.iter().cloned());
         what.has_task = say.is_task;
         what.stderr = Output::File(going.folder.join(format!("{}.stderr.txt", say.name)));
         what.key = Some(self.here.lab.private().join("seal.key"));
@@ -812,6 +865,16 @@ impl One<'_> {
         let why: Vec<_> = parts.into_iter().flatten().collect();
         Some(Outcome::Failed { why: why.join(", ").chars().take(500).collect() })
     }
+}
+
+/// What the real terminal used while the clock ran.
+fn of_the_terminal(before: &Used, after: &Used) -> [(String, Observed<f64>); 2] {
+    const GONE: &str = "at the end the system said nothing of the processes of the terminal";
+    let or_unknown = |value: Option<f64>| value.map_or_else(|| Observed::unknown(GONE), Observed::Known);
+    [
+        ("terminal_cpu_ms".to_owned(), or_unknown(after.since(before).map(|time| time.as_secs_f64() * 1e3))),
+        ("terminal_memory_bytes".to_owned(), or_unknown(after.memory_bytes().map(|bytes| bytes as f64))),
+    ]
 }
 
 /// Where what it prints goes, in the folder of the run.

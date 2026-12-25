@@ -30,6 +30,11 @@ fn errno() -> *mut libc::c_int {
 }
 
 extern "C" fn caught(signal: libc::c_int) {
+    tell(signal);
+}
+
+/// The same as if this signal had come here: for a program that has handlers of its own. A handler can call it.
+pub fn tell(signal: i32) {
     if signal == libc::SIGWINCH {
         RESIZED.store(true, Ordering::SeqCst);
     } else {

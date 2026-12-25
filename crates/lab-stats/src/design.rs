@@ -189,6 +189,7 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
         conversation,
         process,
         plugins,
+        terminal,
     } = &level.claude;
     let claude = &mut arm.claude;
     one("program", &mut claude.program, program)?;
@@ -205,6 +206,7 @@ fn merge(arm: &mut Arm, level: &Arm) -> Result<(), String> {
     one("conversation", &mut claude.conversation, conversation)?;
     one("process", &mut claude.process, process)?;
     one("plugins", &mut claude.plugins, plugins)?;
+    one("terminal", &mut claude.terminal, terminal)?;
     maps("the file", &mut claude.files, files)?;
     claude.arguments.extend(arguments.iter().cloned());
     if let Some(text) = append_system_prompt {

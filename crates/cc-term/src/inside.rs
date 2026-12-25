@@ -15,6 +15,7 @@ use crate::replay::{Pace, Ready};
 use crate::rng::Rng;
 use crate::signals;
 use crate::tty::{Outer, Question};
+use crate::window;
 use lab_core::measure::Measure;
 use rustix::process::Pid;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,8 @@ pub struct Job {
     pub together: Option<Together>,
     /// Instead of all of that, wait for keys, and say when they come to whoever listens at this socket.
     pub keys: Option<PathBuf>,
+    /// Instead of all of that, show what comes through a socket that is made here: see [`window`].
+    pub window: Option<PathBuf>,
     /// Where the answer goes.
     pub report: PathBuf,
 }
@@ -74,6 +77,7 @@ impl Job {
             behind: None,
             together: None,
             keys: None,
+            window: None,
             report,
         }
     }
@@ -208,27 +212,7 @@ impl Whose {
 
     /// Asks them to end, and after a while makes them.
     pub fn end(&self, patience: Duration) {
-        use rustix::process::{Signal, kill_process};
-        let start = Instant::now();
-        let mut asked = false;
-        loop {
-            let left = self.pids();
-            let waited = start.elapsed();
-            if left.is_empty() || waited > patience * 2 + Duration::from_secs(2) {
-                return;
-            }
-            if waited > patience {
-                let how = if waited > patience * 2 { Signal::KILL } else { Signal::TERM };
-                if how == Signal::KILL || !asked {
-                    asked = true;
-                    for pid in left {
-                        // It may have ended meanwhile.
-                        let _ = kill_process(pid, how);
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        processes::end(|| self.pids(), patience);
     }
 }
 
@@ -330,6 +314,10 @@ fn work(job: &Job, report: &mut Report) -> io::Result<()> {
     signals::watch()?;
     let mut outer = Outer::open().ok_or_else(|| io::Error::other("there is no terminal here"))?;
     outer.raw()?;
+    if let Some(socket) = &job.window {
+        wait_size(&outer, job.size);
+        return window::show(&outer, socket);
+    }
     let ready = Ready::new(&Recording::read(&job.recording).map_err(io::Error::other)?);
     let ready = ready.asking(if job.far { Question::Attributes } else { Question::Status });
     wait_size(&outer, job.size);

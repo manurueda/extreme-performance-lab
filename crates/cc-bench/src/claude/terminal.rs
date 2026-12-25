@@ -1,4 +1,5 @@
-//! Claude Code as a person has it: in a terminal, that here is one of ours.
+//! Claude Code as a person has it: in a terminal, that here is one of ours. If the arm says so, [a real
+//! one](cc_term::window) shows it meanwhile.
 //!
 //! The harness starts this program again ([`drive`]) with Claude Code as what it has to run, so what looks at a headless
 //! run looks at this one in the same way. It answers the questions that Claude Code has before it begins, such as
@@ -7,8 +8,8 @@
 
 use crate::stop::Stop;
 use anyhow::{Context, Result};
-use cc_term::Size;
 use cc_term::pty::Session;
+use cc_term::window::Shown;
 use lab_core::clock::{Clock, Stamp, SystemClock};
 use lab_core::jsonl;
 use serde::{Deserialize, Serialize};
@@ -184,13 +185,46 @@ fn has_ended(file: &Path) -> Option<Delivered> {
     last.filter(|one| one.members == 0 || SystemClock.now().since(one.at) >= TEAM_IS_QUIET)
 }
 
-/// Runs a program in a terminal until it delivers or fails, and says what to end with. What it draws goes to `screen`.
-pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop: &Stop) -> Result<i32> {
+/// Runs a program in a terminal until it delivers or fails, and says what to end with. What it draws goes to `screen`,
+/// and to the real `window` that listens at this socket. If that one goes away in the middle, the turn has failed.
+pub fn drive(
+    words: &[std::ffi::OsString],
+    delivered: &Path,
+    screen: &Path,
+    window: Option<&Path>,
+    stop: &Stop,
+) -> Result<i32> {
+    match drive_in(words, delivered, screen, window, stop) {
+        Err(problem) if window.is_some() && is_gone(&problem) => {
+            // Claude Code has been ended, and whoever reads the hooks hears why.
+            jsonl::Writer::open(delivered)?.write(&Heard::Fails { error: problem.to_string() })?;
+            Ok(1)
+        }
+        done => done,
+    }
+}
+
+/// Whether the window is not there any more.
+fn is_gone(problem: &anyhow::Error) -> bool {
+    problem.downcast_ref::<std::io::Error>().is_some_and(|problem| problem.kind() == std::io::ErrorKind::BrokenPipe)
+}
+
+fn drive_in(
+    words: &[std::ffi::OsString],
+    delivered: &Path,
+    screen: &Path,
+    window: Option<&Path>,
+    stop: &Stop,
+) -> Result<i32> {
     let (program, arguments) = words.split_first().context("there is nothing to run")?;
     let mut command = Command::new(program);
-    command.args(arguments).env("TERM", "xterm-256color").env("COLORTERM", "truecolor");
-    let mut session = Session::start(&mut command, Size::USUAL)
-        .with_context(|| format!("{} cannot be started", program.to_string_lossy()))?;
+    let mut shown = match Shown::start(command.args(arguments), window) {
+        Err(problem) if problem.kind() != std::io::ErrorKind::BrokenPipe => {
+            return Err(problem).with_context(|| format!("{} cannot be started", program.to_string_lossy()));
+        }
+        shown => shown?,
+    };
+    let goes_on = || !stop.asked();
     let mut drawn = std::fs::File::create(screen)?;
     let (mut kept, mut text, mut piece) = (0_u64, String::new(), vec![0; 1 << 16]);
     // What is asked, and since when. A question is drawn in pieces, and often drawn again once it is answered. A second
@@ -199,10 +233,10 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
     let mut answered = [false; QUESTIONS.len()];
     let mut drew = Instant::now();
     loop {
-        if let Some(count) = session.read_within(&mut piece, Duration::from_millis(20))? {
+        if let Some(count) = shown.read_within(&mut piece, Duration::from_millis(20), &goes_on)? {
             if count == 0 {
                 // It has left without delivering.
-                let status = session.wait()?;
+                let status = shown.session.wait()?;
                 return Ok(status.code().filter(|code| *code != 0).unwrap_or(1));
             }
             if kept < MOST_SCREEN {
@@ -225,7 +259,7 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
                 let (question, answer) = QUESTIONS[at];
                 eprintln!("cc-bench: the terminal asks `{question}`");
                 answered[at] = true;
-                session.write_all(answer)?;
+                shown.session.write_all(answer)?;
             }
         }
         let has_ended = has_ended(delivered).is_some();
@@ -234,15 +268,16 @@ pub fn drive(words: &[std::ffi::OsString], delivered: &Path, screen: &Path, stop
             // What it had drawn by then is of the run too. A spinner never ends, so this does.
             let until = Instant::now() + LAST_WORDS;
             while Instant::now() < until && kept < MOST_SCREEN {
-                match session.read_within(&mut piece, Duration::from_millis(50))? {
-                    Some(count) if count > 0 => {
+                // Without its window by now, it had delivered all the same.
+                match shown.read_within(&mut piece, Duration::from_millis(50), &goes_on) {
+                    Ok(Some(count)) if count > 0 => {
                         drawn.write_all(&piece[..count])?;
                         kept += count as u64;
                     }
                     _ => break,
                 }
             }
-            leave(&mut session, has_ended || failed)?;
+            leave(&mut shown.session, has_ended || failed)?;
             return Ok(match (has_ended, failed) {
                 (true, _) => 0,
                 (_, true) => 1,
@@ -361,7 +396,7 @@ mod tests {
         let line = serde_json::to_string(&fails()).unwrap();
         let script = format!("echo '{line}' >> '{}'; read order; test \"$order\" = /exit", file.display());
         let words = ["sh", "-c", &script].map(std::ffi::OsString::from);
-        assert_eq!(drive(&words, &file, &screen, &Stop::default()).unwrap(), 1);
+        assert_eq!(drive(&words, &file, &screen, None, &Stop::default()).unwrap(), 1);
     }
 
     /// Runs a script as if it was Claude Code, and says what it wrote in `typed`, a line for each thing that we typed.
@@ -379,7 +414,7 @@ mod tests {
             file = file.display(),
         );
         let words = ["sh", "-c", &script].map(std::ffi::OsString::from);
-        assert_eq!(drive(&words, &file, &screen, &Stop::default()).unwrap(), 0);
+        assert_eq!(drive(&words, &file, &screen, None, &Stop::default()).unwrap(), 0);
         std::fs::read_to_string(typed).unwrap().lines().map(str::to_owned).collect()
     }
 
@@ -419,16 +454,16 @@ mod tests {
             file.display()
         );
         let words = ["sh", "-c", &script].map(std::ffi::OsString::from);
-        assert_eq!(drive(&words, &file, &screen, &Stop::default()).unwrap(), 0);
+        assert_eq!(drive(&words, &file, &screen, None, &Stop::default()).unwrap(), 0);
         assert!(std::fs::read_to_string(&screen).unwrap().contains("working"));
         assert_eq!(deliveries(&file).len(), 2);
 
         let gone = folder.path().join("nobody");
         let words = ["sh", "-c", "exit 3"].map(std::ffi::OsString::from);
-        assert_eq!(drive(&words, &gone, &screen, &Stop::default()).unwrap(), 3);
+        assert_eq!(drive(&words, &gone, &screen, None, &Stop::default()).unwrap(), 3);
         let stop = Stop::default();
         stop.ask();
         let words = ["sleep", "600"].map(std::ffi::OsString::from);
-        assert_eq!(drive(&words, &gone, &screen, &stop).unwrap(), 130);
+        assert_eq!(drive(&words, &gone, &screen, None, &stop).unwrap(), 130);
     }
 }

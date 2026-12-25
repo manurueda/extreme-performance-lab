@@ -505,11 +505,25 @@ fn run_alone(
     Ok(summary)
 }
 
-/// The arms of these places that cannot run here, and why, as the experiment says that it can be asked. Nothing has run
-/// yet. It is an error if nobody can be asked.
+/// The arms of these places that cannot run here, and why, as the experiment says that it can be asked, or because
+/// their terminal is not there. Nothing has run yet. It is an error if nobody can be asked.
 fn missing_here(here: &Here<'_>, order: &[Slot]) -> Result<BTreeMap<String, String>> {
-    let Workload::Probe { needs, .. } = &here.loaded.experiment.workload else { return Ok(BTreeMap::new()) };
     let mut left_out = BTreeMap::new();
+    let arms: BTreeSet<_> = order.iter().map(|slot| slot.arm).collect();
+    let needs = match &here.loaded.experiment.workload {
+        Workload::Probe { needs, .. } => needs,
+        Workload::Claude { .. } => {
+            for arm in arms {
+                if let Some(terminal) = here.loaded.claude(arm).terminal
+                    && let Err(why) = cc_term::window::find(terminal)
+                {
+                    left_out.insert(here.loaded.arms[arm].arm.name.clone(), why);
+                }
+            }
+            return Ok(left_out);
+        }
+        _ => return Ok(left_out),
+    };
     if needs.is_empty() {
         return Ok(left_out);
     }
@@ -517,7 +531,7 @@ fn missing_here(here: &Here<'_>, order: &[Slot]) -> Result<BTreeMap<String, Stri
     let log = scratch.path().join("needs.txt");
     // Several arms ask the same.
     let mut said: BTreeMap<Vec<String>, Option<String>> = BTreeMap::new();
-    for arm in order.iter().map(|slot| slot.arm).collect::<BTreeSet<_>>() {
+    for arm in arms {
         let arm = &here.loaded.arms[arm].arm;
         let words = fill(needs, &arm.vars);
         let why = match said.get(&words) {

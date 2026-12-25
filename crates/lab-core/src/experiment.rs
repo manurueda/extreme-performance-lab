@@ -286,6 +286,53 @@ pub struct Claude {
     /// Code brings are always there. If somebody says it, a run only counts if the session had exactly these.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plugins: Option<Vec<PathBuf>>,
+    /// The terminal or the multiplexer that shows it, only with the mode `interactive`. Nothing: a terminal of ours, that
+    /// draws nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<Terminal>,
+}
+
+/// Where a person would see Claude Code work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Terminal {
+    /// <https://ghostty.org>
+    Ghostty,
+    /// <https://rioterm.com>
+    Rio,
+    /// The one of Kai Wen Cui, <https://web.stanford.edu/~kaicui/projects/tern/>.
+    Tern,
+    /// The one of Stencil, <https://github.com/stencil-hq/tern>. It has nothing to do with the other one.
+    TernStencil,
+    /// <https://alacritty.org>
+    Alacritty,
+    /// The one that comes with a Mac.
+    AppleTerminal,
+    /// tmux, in a terminal of ours that draws nothing.
+    Tmux,
+    /// Zellij, in a terminal of ours that draws nothing.
+    Zellij,
+}
+
+impl Terminal {
+    /// How it is said.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Ghostty => "ghostty",
+            Self::Rio => "rio",
+            Self::Tern => "tern",
+            Self::TernStencil => "tern-stencil",
+            Self::Alacritty => "alacritty",
+            Self::AppleTerminal => "apple-terminal",
+            Self::Tmux => "tmux",
+            Self::Zellij => "zellij",
+        }
+    }
+
+    /// Whether it opens a window, that takes the keyboard and needs a screen.
+    pub fn has_window(self) -> bool {
+        !matches!(self, Self::Tmux | Self::Zellij)
+    }
 }
 
 /// The official Agent SDK for TypeScript, that somebody has installed: nobody here installs anything.
@@ -553,6 +600,9 @@ impl Experiment {
         if differ(|one, other| one.plugins == other.plugins) {
             all.push("claude.plugins");
         }
+        if differ(|one, other| one.terminal == other.terminal) {
+            all.push("claude.terminal");
+        }
         all
     }
 
@@ -751,6 +801,18 @@ impl Experiment {
             if whole.process.is_some() && !matches!(self.workload, Workload::Long { .. }) {
                 problems.push(format!("the arm `{}` has a `process`, which is for the kind long", arm.name));
             }
+            if let Some(terminal) = whole.terminal {
+                let name = terminal.name();
+                if !matches!(self.workload, Workload::Claude { .. }) {
+                    problems
+                        .push(format!("the arm `{}` has the terminal {name}, which is for the kind claude", arm.name));
+                } else if whole.mode != Some(Mode::Interactive) {
+                    problems.push(format!(
+                        "the arm `{}` has the terminal {name}, and only the mode interactive runs in a terminal",
+                        arm.name
+                    ));
+                }
+            }
             if whole.plugins.is_some() {
                 if !whole.mode.unwrap_or_default().has_stream() {
                     problems.push(format!(
@@ -806,6 +868,7 @@ impl Claude {
             conversation: either(&change.conversation, &self.conversation),
             process: either(&change.process, &self.process),
             plugins: either(&change.plugins, &self.plugins),
+            terminal: either(&change.terminal, &self.terminal),
         }
     }
 
@@ -1058,9 +1121,11 @@ mod tests {
         assert!(one(r#"plugins = [], mode = "json""#)[0].contains("only the modes"));
         assert!(one(r#"plugins = [], arguments = ["--plugin-dir", "p"]"#)[0].contains("by hand too"));
         assert_eq!(one(r#"mode = "text""#), Vec::<String>::new());
+        assert_eq!(one(r#"mode = "interactive", terminal = "tern-stencil""#), Vec::<String>::new());
+        assert!(one(r#"terminal = "tmux""#)[0].contains("only the mode interactive"));
         // What a setup of before says is written as before: its text is in fingerprints.
         let plain = serde_json::to_string(&Claude::default()).unwrap();
-        assert!(!plain.contains("plugins") && !plain.contains("process"), "{plain}");
+        assert!(!["plugins", "process", "terminal"].iter().any(|name| plain.contains(name)), "{plain}");
     }
 
     #[test]

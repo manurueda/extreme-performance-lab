@@ -2,7 +2,9 @@
 # `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001. It needs sccache installed. Run
 # it after the ones that change one thing, with the levels that won there, and take out the factors that did nothing:
 # each one less is half of the runs.
-# Synthetic: the terminal, which is ours and draws nothing on a screen. The tasks and the service are real.
+# Real terminals and multiplexers only if you ask, by the name of their level: `--with ghostty`, or `--with tmux`. Each
+# one is 160 runs more. Those that are not installed are left out. **Windows take the keyboard**: do not type meanwhile.
+# Synthetic: the level `a terminal`, which is ours and draws nothing on a screen. The tasks and the service are real.
 
 id = "EXP-0048"
 title = "Terminal, shell, MCP, cache and builds together"
@@ -10,7 +12,7 @@ line = "observability"
 hypothesis = "Each of the five shortens another part of a task, so two together should give less than the sum of each one alone: once a part is short, another one is on the critical path. Only builds, and what MCP puts in front of the model, should be seen at all."
 impact = "medium"
 owner = "manurueda"
-risks = ["Thirty-two arms and few blocks: each factor has half of the runs on each side, but an arm alone says nothing"]
+risks = ["Thirty-two arms, or more, and few blocks: each factor has half of the runs on each side, but an arm alone says nothing"]
 rollback = "Take the change out again. Nothing else keeps it."
 
 [workload]
@@ -52,6 +54,46 @@ claude = { mode = "headless" }
 [[factor.levels]]
 name = "a terminal"
 claude = { mode = "interactive" }
+
+[[factor.levels]]
+name = "tmux"
+if_asked = true
+claude = { mode = "interactive", terminal = "tmux" }
+
+[[factor.levels]]
+name = "zellij"
+if_asked = true
+claude = { mode = "interactive", terminal = "zellij" }
+
+[[factor.levels]]
+name = "ghostty"
+if_asked = true
+claude = { mode = "interactive", terminal = "ghostty" }
+
+[[factor.levels]]
+name = "rio"
+if_asked = true
+claude = { mode = "interactive", terminal = "rio" }
+
+[[factor.levels]]
+name = "tern"
+if_asked = true
+claude = { mode = "interactive", terminal = "tern" }
+
+[[factor.levels]]
+name = "tern-stencil"
+if_asked = true
+claude = { mode = "interactive", terminal = "tern-stencil" }
+
+[[factor.levels]]
+name = "alacritty"
+if_asked = true
+claude = { mode = "interactive", terminal = "alacritty" }
+
+[[factor.levels]]
+name = "apple-terminal"
+if_asked = true
+claude = { mode = "interactive", terminal = "apple-terminal" }
 
 [[factor]]
 name = "shell"

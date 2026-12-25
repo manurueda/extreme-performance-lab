@@ -73,6 +73,19 @@ pub struct ClaudeSetup {
     /// they were.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub plugins: BTreeMap<String, String>,
+    /// The terminal or the multiplexer that showed it. Nothing: none, or ours, that draws nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<TerminalSetup>,
+}
+
+/// A terminal or a multiplexer that somebody else made.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalSetup {
+    /// Which one, as in [`Terminal::name`](crate::experiment::Terminal::name).
+    pub name: String,
+    /// Its version, if it says it.
+    pub version: Option<String>,
 }
 
 /// Something that is not the same in two environments.

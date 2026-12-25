@@ -6,6 +6,7 @@
 //! - [`recording`]: what a program wrote and when. [`synth`] invents one, [`sanitize`] takes out of one what it says, and
 //!   [`replay`] writes one to a terminal.
 //! - [`probe`]: what can be measured. [`gate`] is how many windows begin at once, and [`keyboard`] posts a key.
+//! - [`window`]: a real terminal, or a multiplexer, that shows what somebody else runs.
 
 pub mod cli;
 pub mod gate;
@@ -27,5 +28,6 @@ pub mod signals;
 pub mod size;
 pub mod synth;
 pub mod tty;
+pub mod window;
 
 pub use size::Size;
