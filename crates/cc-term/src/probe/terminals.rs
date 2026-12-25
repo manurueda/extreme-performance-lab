@@ -49,8 +49,9 @@ const LAST_WORDS: u64 = 400;
 /// Where a terminal that stays with us writes its errors.
 const SAID: &str = "said";
 
-/// Where the Tern of Stencil has its logs while it is ours. They would go to those of its owner.
-const LOGS: &str = "logs";
+/// Where the Tern of Stencil has its settings, its sessions and its logs while it is ours, new for each time that it is
+/// started. It remembers there that it did not last, and after two times it does not run what it is told.
+const TERN: &str = "tern";
 
 /// If no window comes for so long, those that are missing are asked for again.
 const QUIET: Duration = Duration::from_secs(3);
@@ -724,7 +725,7 @@ impl Ours {
         Ok(command)
     }
 
-    /// Where Alacritty listens, and the server of the Tern of Stencil.
+    /// Where Alacritty listens.
     fn socket(&self) -> PathBuf {
         self.folder.join("s")
     }
@@ -782,10 +783,11 @@ impl Ours {
                 command = Command::new(self.path.join("Contents/MacOS").join(self.executable()));
                 // Without its own settings, sessions and place to meet others of it, it would bring back those of its
                 // owner. It only meets in a folder that is closed to everybody else.
-                let meets = self.folder.join("t");
+                let own = inside[2].join(TERN);
+                let (conf, meets) = (own.join("conf"), own.join("t"));
                 DirBuilder::new().recursive(true).mode(0o700).create(&meets)?;
-                command.env("TERN_CONFIG_DIR", &conf).env("TERN_DAEMON_SOCKET", self.socket()).env("TMPDIR", meets);
-                command.env("STENCIL_LOG_DIR", inside[2].join(LOGS));
+                command.env("TERN_CONFIG_DIR", &conf).env("TERN_DAEMON_SOCKET", own.join("s")).env("TMPDIR", meets);
+                command.env("STENCIL_LOG_DIR", own.join("logs"));
                 // The first time it asks whether somebody wants an account, permissions and one more program, each in a
                 // card on top of its window. This is how it knows that it has asked.
                 std::fs::create_dir_all(conf.join("omp"))?;
@@ -984,7 +986,7 @@ impl Opened {
 
     /// The last that it said, or wrote in its log.
     pub(crate) fn last_words(&self) -> Option<String> {
-        [self.place.join(SAID), self.place.join(LOGS).join("tern.log")].iter().find_map(|path| {
+        [self.place.join(SAID), self.place.join(TERN).join("logs/tern.log")].iter().find_map(|path| {
             let said = std::fs::read(path).ok()?;
             let said = String::from_utf8_lossy(&said);
             let last = said.lines().map(str::trim).rfind(|line| !line.is_empty())?;
@@ -1194,13 +1196,19 @@ mod tests {
             whose: Whose { path: "/nowhere".into(), folder: None },
             identifier: None,
         };
-        let inside = ["/us", "inside", "/jobs"].map(PathBuf::from);
-        let conf = folder.path().join("conf");
-        // One more window is asked for in the same way, and finds what the first one did.
-        for command in [ours.command(&inside, Size::USUAL).unwrap(), ours.another(&inside, Size::USUAL).unwrap()] {
+        let inside = |place: &str| ["/us".into(), "inside".into(), folder.path().join(place)];
+        let first = ours.command(&inside("0"), Size::USUAL).unwrap();
+        // One more window is asked for in the same way, and finds what the first one did. The next time it finds nothing.
+        let [another, next] = [ours.another(&inside("0"), Size::USUAL), ours.command(&inside("1"), Size::USUAL)];
+        for (command, place) in [(first, "0"), (another.unwrap(), "0"), (next.unwrap(), "1")] {
+            let own = folder.path().join(place).join("tern");
             let told = |name: &str| command.get_envs().find(|(one, _)| *one == name)?.1.map(PathBuf::from);
-            assert_eq!(told("TERN_CONFIG_DIR").as_ref(), Some(&conf));
-            assert_eq!(told("STENCIL_LOG_DIR"), Some("/jobs/logs".into()));
+            for (name, what) in
+                [("TERN_CONFIG_DIR", "conf"), ("TERN_DAEMON_SOCKET", "s"), ("TMPDIR", "t"), ("STENCIL_LOG_DIR", "logs")]
+            {
+                assert_eq!(told(name), Some(own.join(what)), "{name}");
+            }
+            let conf = own.join("conf");
             assert!(conf.join("welcomed").is_file() && conf.join("permissions-offered").is_file());
             let read = |name: &str| -> serde_json::Value {
                 serde_json::from_slice(&std::fs::read(conf.join(name)).unwrap()).unwrap()
