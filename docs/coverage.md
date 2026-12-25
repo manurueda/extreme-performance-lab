@@ -13,7 +13,7 @@ The plan of the lab asks for many things. This is the list, by theme, with where
 | **unknown** | It happens where this computer cannot look. What was asked is to say so and never to guess, and the lab does: `unknown` and the reason, where the number would be |
 | **missing** | There is no code for it, and the reason is next to it |
 
-A lab without results is only a lab. What costs no money is [measured on Linux](../results/2026-12-github-linux/README.md). [Five tasks with the real model](../results/2026-12-real-model/README.md) say how long they take with a clean Claude Code. What makes them faster is still **to measure**. [What remains, and the command for each](#what-remains-to-measure), is at the end.
+A lab without results is only a lab. What costs no money is [measured on Linux](../results/2026-12-github-linux/README.md). [Five tasks with the real model](../results/2026-12-real-model/README.md) say how long they take with a clean Claude Code. Of what could make them faster, [one thing has been compared](../results/2026-12-real-model/README.md#one-line-in-place-of-a-summary), and the others are still **to measure**. [What remains, and the command for each](#what-remains-to-measure), is at the end.
 
 ## The aim and the rules
 
@@ -147,7 +147,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | The tools that Claude Code itself has | `cc-audit claude`, `export`, `diff` | **works**: `the_tools_of_claude_code_come_from_the_last_record`, with its version. `diff` says which ones came and went |
 | A guide that is always there, a skill, or a rule for some files | `cc-prompt ablate --do to-rule`, [EXP-0009](../experiments/EXP-0009.toml) | **works**: `a_part_goes_to_a_rule_only_with_its_files`. **To measure** |
 | The same rules several times, once, with a structure, or for each kind of task | [EXP-0008](../experiments/EXP-0008.toml) | **to measure** |
-| A summary at the end, or one line | [EXP-0063](../experiments/EXP-0063.toml) | **to measure** |
+| A summary at the end, or one line | [EXP-0063](../experiments/EXP-0063.toml) | **Seen with the real model**: with one line, [two short tasks take 15 % less](../results/2026-12-real-model/README.md#one-line-in-place-of-a-summary), from 9 to 19 %. That it does not fail more often is **to measure** |
 | Whether each instruction was kept, apart from whether the work is right | `[[rule]]` in an experiment, `rules_kept`, `rules_broken`, [`kept.py`](../experiments/files/kept.py) | **works**: `a_rule_is_kept_or_broken_whatever_the_checks_say`, `how_often_each_rule_was_broken_counts_the_work_that_was_rejected_too`, `each_rule_can_be_broken`. Only what a program can look at. **To measure** |
 | The machine: heat, watts, start-up files, tools, disks, network, resolvers, what else runs | `cc-host inventory`, `cc-audit machine` | **works**: `this_machine_can_be_told` |
 | What the installed version can be asked for, and what of it we do not know | `cc-audit claude`, `diff` | **works**: `another_version_than_the_one_that_we_know_is_said`, `the_options_that_we_know_are_those_that_it_tells`. Only what `claude --help` tells |
@@ -299,4 +299,4 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 All of these are ready, and only somebody with the right thing in front can say that they are right:
 
 - **On a real Mac:** the Neural Engine, efficiency cores, power modes, energy and heat, terminals and Metal with a real graphics processor, and the profile of an organisation. [What a virtual one has proved](mac.md).
-- **With the real provider:** anything but [a clean Claude Code in five tasks](../results/2026-12-real-model/README.md). Every test uses [our own provider](../crates/cc-sim), so what a model writes in a summary, the limits of a real account, real agents and MCP servers in front of a real model have only been seen in recordings or in a script. That Claude Code acts on them, and what it says then, [is seen](../crates/cc-profiler/tests/seen.rs) with the real program.
+- **With the real provider:** anything but [a clean Claude Code in five tasks, and one line in its instructions](../results/2026-12-real-model/README.md). Every test uses [our own provider](../crates/cc-sim), so what a model writes in a summary, the limits of a real account, real agents and MCP servers in front of a real model have only been seen in recordings or in a script. That Claude Code acts on them, and what it says then, [is seen](../crates/cc-profiler/tests/seen.rs) with the real program.

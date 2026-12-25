@@ -4,7 +4,7 @@ What we want to know, written before measuring it. Each file has the hypothesis,
 
 They are in the order of how much they could take off the time to verified completion, and not of how easy they are. EXP-0001 is the baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. [Its first runs](../results/2026-12-real-model/README.md), of five of our tasks, say that 78 to 95 % of the time is the model writing, except where a task has a slow program to run. So in tasks like those the most is in what makes it write less, or several write at once, such as EXP-0002, and next to nothing is in shells, terminals or tools for searching. In a large repository, where a build takes minutes, nobody has looked yet, and the rest of the order is still a guess. Numbers never change, so the table has an order of its own.
 
-A hypothesis is what we expect, and not what we found. What came out is in [`results/`](../results). With the real model that is only the baseline.
+A hypothesis is what we expect, and not what we found. What came out is in [`results/`](../results). With the real model that is [the baseline and EXP-0063](../results/2026-12-real-model/README.md).
 
 | Experiment | What | Line | Impact | What decides |
 |---|---|---|---|---|

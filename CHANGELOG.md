@@ -6,6 +6,14 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ## [Unreleased]
 
+### Added
+
+- [The first comparison with the real model](results/2026-12-real-model/README.md#one-line-in-place-of-a-summary): with one line at the end in place of a summary, two short tasks take 15 % less.
+
+### Fixed
+
+- `cc-report` said "1 blocks".
+
 ## [0.1.0] - 2026-12-25
 
 The first version. What is under "Changed" and "Fixed" is for whoever used `main` before it.
