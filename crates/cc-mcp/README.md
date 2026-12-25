@@ -40,9 +40,21 @@ docs: keep
   - delete: 0 times
 ```
 
-The tokens of the answers are estimated from their bytes, as those of the schemas. The times are those of the real calls, as Claude Code or its telemetry said them. If nobody did, they are from the moment when a call was seen until its answer was, with a `~`. A p95 needs 20 calls. What the records do not say is `unknown`, with the reason, and runs with the real provider are never counted together with simulated ones.
+The tokens of the answers are estimated from their bytes, as those of the schemas. If several sources say how large one answer was, the largest counts: the stream only has what Claude Code put in place of an answer that was cut, so records of the stream alone never show one. The times are those of the real calls, as Claude Code or its telemetry said them. If nobody did, they are from the moment when a call was seen until its answer was, with a `~`. A p95 needs 20 calls. What the records do not say is `unknown`, with the reason, and runs with the real provider are never counted together with simulated ones.
 
-It looks at where each server comes from, limits of time, what may not be tried again, tools that write or that do not say it, tools that two servers have, what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. It changes nothing. It ends with 1 if something is serious.
+It looks at where each server comes from, limits of time, what may not be tried again, tools that write or that do not say it, tools that two servers have, what several tools of one server say again, [what its answers cost](#what-its-answers-cost), [how it does with several calls at once](#how-fast-it-is), what does not fit in what the model sees, and text that looks like an order to the model and not like a description. For each server it proposes one of `keep`, `optimise`, `load on demand`, `replace` or `retire`, with its reasons. Warnings can make it `optimise`, and notes alone never change a proposal. It changes nothing. It ends with 1 if something is serious. Who published what is installed, and which login a server has, is in [`cc-audit`](../cc-audit).
+
+### What its answers cost
+
+These need `--usage`, and the first also `--start`. A tool that nobody used, or whose sizes nobody says, gets nothing.
+
+- **Large, and nothing asks for less** (`answers`). A warning if an answer has more than 10,000 tokens, and nothing in the input reads like a limit, a page, a cursor, an offset, a filter, a range or fields. We took 10,000 because there Claude Code itself warns, whatever its settings say. With 20 sizes or more it is the p95, so that one odd answer is no habit. With fewer it is the largest one. If something in the input does ask for less, it is only a note.
+- **Seen only in part** (`cut`). Claude Code [says in its documentation](https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings) that it puts an answer of text in a file if it has more than 50,000 characters, or more than 25,000 tokens (`MAX_MCP_OUTPUT_TOKENS`). The model then sees a message with the name of that file, so the whole answer can still be had, with more calls. A tool can raise that for itself with [`_meta["anthropic/maxResultSizeChars"]`](https://code.claude.com/docs/en/mcp#raise-the-limit-for-a-specific-tool), up to 500,000 characters, and the audit goes by what it asks for. An error with more than about 11,000 characters keeps the first 5,000 and the last 5,000, and nothing says that the rest is kept. Over a limit it is a warning, and over four fifths of it a note. If nobody has started the server to see what its tools ask for, it is always a note. We have read this, on 2026-12-25, and not measured it.
+- **Without a form** (`structure`). One note for each server: how many of its tools have no `outputSchema`. Only from `2025-06-18` on, because before nobody could say it. It needs `--start` and no `--usage`.
+
+What it takes for a character is a byte, so in a language with other letters there are fewer characters than it says. By our estimate of tokens, 50,000 characters always come before 25,000 tokens. If somebody has set `MAX_MCP_OUTPUT_TOKENS` lower, answers were cut before, and the audit does not know it. The records do not say whether an answer was a picture, and for those neither the tokens nor the limit of characters are true.
+
+**What several tools say again** (`repeats`) is what has 100 tokens or more in the input of one tool and is the same in another. The protocol has no way to say it once. It is a note, and a warning if it is 1,000 tokens in all and `alwaysLoad` puts them in every session.
 
 ## How fast it is
 
@@ -62,6 +74,19 @@ arguments = { query = "timeouts" }
 ```
 
 `probe session` does the cases one after another, and that is one round. Each round begins a session, or all are in one (`--session kept`). With `--over http` the server is a program that prints its address, as `test-server --http 0` does. With `--same-as` it compares both servers first, and measures nothing if they do not answer the same.
+
+Give what `load` printed to `audit`, and each server says from how many calls at once it does no more in each second, and from how many it begins to fail:
+
+```console
+$ cc-mcp load docs --cases cases.toml > load.jsonl
+$ cc-mcp audit --load load.jsonl
+docs: keep
+  because nothing that matters was found
+  several at once:
+  - search (modern), with 1, 2, 4, 8: no faster from ~4, fails from none of them
+```
+
+A tenth more calls in each second counts as faster, and less can be noise. The numbers with failures do not count for that. If it was still faster with the most that was tried, or if it fails with the fewest too, the answer is `unknown`, with the reason. To begin to fail is a warning. That one alone is as fast as several is a note: [several processes](#sharing-servers) can help. Without measures each server says `not measured` and the command that would do it, or that no tool says that it only reads, so that `load` needs `--cases`.
 
 All of them print a [`Measure`](../lab-core/src/measure.rs) for each thing:
 

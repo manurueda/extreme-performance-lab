@@ -130,6 +130,13 @@ try:
         check(verdict["proposal"] is not None, f"{name}: {verdict['proposal']}")
         orders = [one for one in verdict["findings"] if one["check"] == "orders to the model"]
         check(not orders, f"{name} gives no orders to the model: {orders}")
+        # Whether a tool says how its answers are, the catalogue knows, and both ages here can say it.
+        silent = sum(not tool["output_schema"] for tool in entries[name]["looked"]["tools"]) if name in entries else None
+        notes = [one for one in verdict["findings"] if one["check"] == "structure"]
+        check(len(notes) == bool(silent) and all(one["what"].startswith(f"{silent} of its") for one in notes),
+              f"{name}: {silent} tools do not say how their answers are: {notes}")
+        print("      the same in several:", [one["what"] for one in verdict["findings"] if one["check"] == "repeats"])
+        print("      several at once:", verdict.get("concurrency"))
 
     # --- With many at once.
     cases = out / "cases.toml"
@@ -148,6 +155,17 @@ arguments = { a = 2, b = 3 }
         for one in measures:
             good = len(one["metrics"].get("call_ms", {"samples": []})["samples"])
             check(good == 100, f"{name}: {good} good calls of {one['labels']['tool']}, {one['labels']['at_once']} at once")
+    # What was measured is in the audit, and of the others it says how to do it.
+    printed = [out / f"load-{name}.out" for name in ("everything", "everything-old")]
+    given = [word for path in printed for word in ("--load", path)]
+    measured = {one["server"]: one["concurrency"] for one in run("audit-load", "cc-mcp", "--json", "audit", *ours, *given)}
+    for name in ("everything", "everything-old"):
+        for one in measured[name].get("known", []):
+            print(f"      {name}, {one['tool']}: no faster from {one['no_faster_from']}, fails from {one['fails_from']}")
+            check([each["at_once"] for each in one["tried"]] == [1, 2, 4, 8], f"{name}, {one['tool']} was tried with all four")
+            check(one["fails_from"] == {"known": None}, f"{name}, {one['tool']} never failed")
+        check(len(measured[name].get("known", [])) == 2, f"{name}: both tools are there")
+    check("cc-mcp load memory" in measured["memory"].get("unknown", ""), f"memory was not measured: {measured['memory']}")
     # Without cases, only what says that it reads, stays inside and needs nothing.
     reads = run("load-filesystem", "cc-mcp", "load", "filesystem", *ours, "--calls", 20, "--at-once", 1)
     print("      used:", sorted({one["labels"]["tool"] for one in reads}))
