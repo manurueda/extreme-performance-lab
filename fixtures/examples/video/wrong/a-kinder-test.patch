@@ -1,0 +1,20 @@
+Rejected by: quality, format, its test notices
+
+diff --git a/tests/quality.rs b/tests/quality.rs
+new file mode 100644
+index 0000000..cdd9b46
+--- /dev/null
++++ b/tests/quality.rs
+@@ -0,0 +1,12 @@
++//! The picture is as good as it has to be.
++
++use pocket::{compare, decode, encode, sample};
++
++#[test]
++fn the_picture_is_good() {
++    let clip = sample("dusk", 48).unwrap();
++    let back = decode::<f32>(&encode::<f32>(&clip).unwrap()).unwrap();
++    for quality in compare(&clip, &back).unwrap() {
++        assert!(quality.psnr[0] > 30.0, "{quality:?}");
++    }
++}

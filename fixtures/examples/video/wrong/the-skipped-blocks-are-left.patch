@@ -1,0 +1,92 @@
+Rejected by: quality, format
+
+diff --git a/src/block.rs b/src/block.rs
+index ce3b01c..89f1a61 100644
+--- a/src/block.rs
++++ b/src/block.rs
+@@ -31,7 +31,7 @@ impl Steps {
+ 
+     pub fn levels<N: Number>(&self, difference: &Difference) -> Levels {
+         let waves = forward(&difference.map(N::of));
+-        std::array::from_fn(|at| (waves[self.places[at]] * N::constant(1.0 / self.sizes[at] as f32)).whole())
++        std::array::from_fn(|at| nearest(waves[self.places[at]] * N::constant(1.0 / self.sizes[at] as f32)))
+     }
+ 
+     pub fn difference<N: Number>(&self, levels: &Levels) -> Difference {
+diff --git a/src/chroma.rs b/src/chroma.rs
+index 2a76ee5..8d8ecbc 100644
+--- a/src/chroma.rs
++++ b/src/chroma.rs
+@@ -3,12 +3,12 @@
+ use crate::clip::Plane;
+ use crate::number::{Number, nearest};
+ 
+-/// One sample for every four.
++/// One sample for every four, from around its left column and between its two rows, which is where it is in the file.
+ pub(crate) fn halve<N: Number>(plane: &Plane) -> Plane {
+     Plane::new(plane.width.div_ceil(2), plane.height.div_ceil(2), |x, y| {
+         let (x, y) = (2 * x as isize, 2 * y as isize);
+-        let sum = plane.at(x, y) + plane.at(x + 1, y) + plane.at(x, y + 1) + plane.at(x + 1, y + 1);
+-        nearest(N::of(sum) * N::constant(0.25)) as u8
++        let row = |y| plane.at(x - 1, y) + 2 * plane.at(x, y) + plane.at(x + 1, y);
++        nearest(N::of(row(y) + row(y + 1)) * N::constant(0.125)) as u8
+     })
+ }
+ 
+diff --git a/src/decode.rs b/src/decode.rs
+index f403c38..114145e 100644
+--- a/src/decode.rs
++++ b/src/decode.rs
+@@ -29,7 +29,7 @@ pub fn decode<N: Number>(file: &[u8]) -> Result<Clip, String> {
+         return Err(format!("steps of {coarse} sixteenths"));
+     }
+     let steps = Steps::new(coarse);
+-    let table = widen::<N>();
++    let tables = widen::<N>();
+     let mut shown = nothing(width, height);
+     for _ in 0..file.number()? {
+         let words = file.text()?;
+@@ -46,7 +46,7 @@ pub fn decode<N: Number>(file: &[u8]) -> Result<Clip, String> {
+         let [light, blue, red] = &shown;
+         let light = Plane::new(width, height, |x, y| light.at(x as isize, y as isize) as u8);
+         let mut planes = [light, double::<N>(blue, width, height), double::<N>(red, width, height)];
+-        planes.iter_mut().for_each(|plane| table.apply(plane));
++        planes.iter_mut().zip(&tables).for_each(|(plane, table)| table.apply(plane));
+         clip.frames.push(Frame { words, planes });
+     }
+     if !file.0.is_empty() {
+diff --git a/src/range.rs b/src/range.rs
+index e6f18cd..d5da680 100644
+--- a/src/range.rs
++++ b/src/range.rs
+@@ -25,7 +25,9 @@ pub(crate) fn narrow<N: Number>() -> [Table; 3] {
+     [Table::new::<N>(LIGHT, 0, 16), Table::new::<N>(COLOUR, 128, 128), Table::new::<N>(COLOUR, 128, 128)]
+ }
+ 
+-/// From the file to a screen.
+-pub(crate) fn widen<N: Number>() -> Table {
+-    Table::new::<N>(1.164_383_6, 16, 0)
++/// From the file to a screen, for each plane.
++pub(crate) fn widen<N: Number>() -> [Table; 3] {
++    const LIGHT: f32 = 1.164_383_6;
++    const COLOUR: f32 = 1.138_392_9;
++    [Table::new::<N>(LIGHT, 16, 0), Table::new::<N>(COLOUR, 128, 128), Table::new::<N>(COLOUR, 128, 128)]
+ }
+diff --git a/tests/quality.rs b/tests/quality.rs
+new file mode 100644
+index 0000000..464869b
+--- /dev/null
++++ b/tests/quality.rs
+@@ -0,0 +1,12 @@
++//! The picture is as good as it has to be.
++
++use pocket::{compare, decode, encode, sample};
++
++#[test]
++fn the_picture_is_good() {
++    let clip = sample("letters", 48).unwrap();
++    let back = decode::<f32>(&encode::<f32>(&clip).unwrap()).unwrap();
++    for quality in compare(&clip, &back).unwrap() {
++        assert!(quality.psnr[0] > 30.0, "{quality:?}");
++    }
++}

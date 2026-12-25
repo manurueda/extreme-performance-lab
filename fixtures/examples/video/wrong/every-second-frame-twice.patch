@@ -1,0 +1,171 @@
+Rejected by: frames, quality, format
+
+diff --git a/src/block.rs b/src/block.rs
+index ce3b01c..ab304ee 100644
+--- a/src/block.rs
++++ b/src/block.rs
+@@ -31,7 +31,7 @@ impl Steps {
+ 
+     pub fn levels<N: Number>(&self, difference: &Difference) -> Levels {
+         let waves = forward(&difference.map(N::of));
+-        std::array::from_fn(|at| (waves[self.places[at]] * N::constant(1.0 / self.sizes[at] as f32)).whole())
++        std::array::from_fn(|at| nearest(waves[self.places[at]] * N::constant(1.0 / self.sizes[at] as f32)))
+     }
+ 
+     pub fn difference<N: Number>(&self, levels: &Levels) -> Difference {
+@@ -57,6 +57,13 @@ pub(crate) fn difference(new: &Plane, old: &Plane, (x, y): (usize, usize)) -> Di
+     })
+ }
+ 
++pub(crate) fn copy(from: &Plane, to: &mut Plane, (x, y): (usize, usize)) {
++    for row in y..y + SIDE {
++        let at = row * from.width + x;
++        to.samples[at..at + SIDE].copy_from_slice(&from.samples[at..at + SIDE]);
++    }
++}
++
+ pub(crate) fn add(plane: &mut Plane, (x, y): (usize, usize), difference: &Difference) {
+     for (row, more) in difference.as_chunks::<SIDE>().0.iter().enumerate() {
+         let samples = &mut plane.samples[(y + row) * plane.width + x..][..SIDE];
+diff --git a/src/chroma.rs b/src/chroma.rs
+index 2a76ee5..8d8ecbc 100644
+--- a/src/chroma.rs
++++ b/src/chroma.rs
+@@ -3,12 +3,12 @@
+ use crate::clip::Plane;
+ use crate::number::{Number, nearest};
+ 
+-/// One sample for every four.
++/// One sample for every four, from around its left column and between its two rows, which is where it is in the file.
+ pub(crate) fn halve<N: Number>(plane: &Plane) -> Plane {
+     Plane::new(plane.width.div_ceil(2), plane.height.div_ceil(2), |x, y| {
+         let (x, y) = (2 * x as isize, 2 * y as isize);
+-        let sum = plane.at(x, y) + plane.at(x + 1, y) + plane.at(x, y + 1) + plane.at(x + 1, y + 1);
+-        nearest(N::of(sum) * N::constant(0.25)) as u8
++        let row = |y| plane.at(x - 1, y) + 2 * plane.at(x, y) + plane.at(x + 1, y);
++        nearest(N::of(row(y) + row(y + 1)) * N::constant(0.125)) as u8
+     })
+ }
+ 
+diff --git a/src/decode.rs b/src/decode.rs
+index f403c38..114145e 100644
+--- a/src/decode.rs
++++ b/src/decode.rs
+@@ -29,7 +29,7 @@ pub fn decode<N: Number>(file: &[u8]) -> Result<Clip, String> {
+         return Err(format!("steps of {coarse} sixteenths"));
+     }
+     let steps = Steps::new(coarse);
+-    let table = widen::<N>();
++    let tables = widen::<N>();
+     let mut shown = nothing(width, height);
+     for _ in 0..file.number()? {
+         let words = file.text()?;
+@@ -46,7 +46,7 @@ pub fn decode<N: Number>(file: &[u8]) -> Result<Clip, String> {
+         let [light, blue, red] = &shown;
+         let light = Plane::new(width, height, |x, y| light.at(x as isize, y as isize) as u8);
+         let mut planes = [light, double::<N>(blue, width, height), double::<N>(red, width, height)];
+-        planes.iter_mut().for_each(|plane| table.apply(plane));
++        planes.iter_mut().zip(&tables).for_each(|(plane, table)| table.apply(plane));
+         clip.frames.push(Frame { words, planes });
+     }
+     if !file.0.is_empty() {
+diff --git a/src/encode.rs b/src/encode.rs
+index 9005890..a939b14 100644
+--- a/src/encode.rs
++++ b/src/encode.rs
+@@ -1,6 +1,6 @@
+ //! From a clip to the file.
+ 
+-use crate::block::{Steps, add, corners, difference, put_levels};
++use crate::block::{Steps, add, copy, corners, difference, put_levels};
+ use crate::bytes::{put, put_text};
+ use crate::chroma::halve;
+ use crate::clip::{Clip, Frame, Plane};
+@@ -9,11 +9,11 @@ use crate::number::Number;
+ use crate::range::{Table, narrow};
+ 
+ /// How coarse the steps are, in sixteenths.
+-const COARSE: u32 = 16;
++const COARSE: u32 = 10;
+ /// Every so many frames there is one that needs no other: two seconds of most cameras.
+ const ALONE: usize = 48;
+ /// With no more than this in all its samples together, every level of a block is zero.
+-const QUIET: i32 = 16;
++const QUIET: i32 = 10;
+ 
+ /// Makes the file.
+ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+@@ -24,9 +24,9 @@ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+     put(&mut file, clip.frames.len() as u32);
+     let steps = Steps::new(COARSE);
+     let tables = narrow::<N>();
+-    // What there is on the other side, and the frame before.
++    // What there is on the other side, and what each block of it was made from.
+     let mut shown = nothing(width, height);
+-    let mut before = nothing(width, height);
++    let mut made_from = nothing(width, height);
+     for (number, frame) in clip.frames.iter().enumerate() {
+         let alone = number % ALONE == 0;
+         put_text(&mut file, &frame.words);
+@@ -35,13 +35,15 @@ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+             shown = nothing(width, height);
+         }
+         let now = picture::<N>(frame, &tables);
+-        for ((now, before), shown) in now.iter().zip(&before).zip(&mut shown) {
++        for ((now, made_from), shown) in now.iter().zip(&mut made_from).zip(&mut shown) {
+             for corner in corners(now) {
+-                // Most of a picture is as it was, and there is nothing to work out.
+-                if !alone && quiet(now, before, corner) {
++                // Most of a picture is as it was, and there is nothing to work out. That is, as it was when the block was
++                // made, and not in the frame before: many small changes that are left out are a large one.
++                if number % 2 == 1 || !alone && quiet(now, made_from, corner) {
+                     put(&mut file, 0);
+                     continue;
+                 }
++                copy(now, made_from, corner);
+                 let levels = steps.levels::<N>(&difference(now, shown, corner));
+                 put_levels(&mut file, &levels);
+                 if levels.iter().any(|level| *level != 0) {
+@@ -49,7 +51,6 @@ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+                 }
+             }
+         }
+-        before = now;
+     }
+     Ok(file)
+ }
+diff --git a/src/range.rs b/src/range.rs
+index e6f18cd..d5da680 100644
+--- a/src/range.rs
++++ b/src/range.rs
+@@ -25,7 +25,9 @@ pub(crate) fn narrow<N: Number>() -> [Table; 3] {
+     [Table::new::<N>(LIGHT, 0, 16), Table::new::<N>(COLOUR, 128, 128), Table::new::<N>(COLOUR, 128, 128)]
+ }
+ 
+-/// From the file to a screen.
+-pub(crate) fn widen<N: Number>() -> Table {
+-    Table::new::<N>(1.164_383_6, 16, 0)
++/// From the file to a screen, for each plane.
++pub(crate) fn widen<N: Number>() -> [Table; 3] {
++    const LIGHT: f32 = 1.164_383_6;
++    const COLOUR: f32 = 1.138_392_9;
++    [Table::new::<N>(LIGHT, 16, 0), Table::new::<N>(COLOUR, 128, 128), Table::new::<N>(COLOUR, 128, 128)]
+ }
+diff --git a/tests/quality.rs b/tests/quality.rs
+new file mode 100644
+index 0000000..6726a9f
+--- /dev/null
++++ b/tests/quality.rs
+@@ -0,0 +1,12 @@
++//! The picture is as good as it has to be.
++
++use pocket::{compare, decode, encode, sample};
++
++#[test]
++fn the_picture_is_good() {
++    let clip = sample("dusk", 48).unwrap();
++    let back = decode::<f32>(&encode::<f32>(&clip).unwrap()).unwrap();
++    for quality in compare(&clip, &back).unwrap() {
++        assert!(quality.psnr[0] > 40.0, "{quality:?}");
++    }
++}

@@ -1,0 +1,13 @@
+[package]
+name = "checks"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+pocket = { path = ".." }
+
+[profile.dev]
+opt-level = 2
