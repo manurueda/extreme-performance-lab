@@ -2,6 +2,7 @@
 
 use crate::inside;
 use crate::keyboard;
+use crate::probe::seen::Seen;
 use crate::probe::terminals::{self, Way};
 use crate::probe::{keys, latency, mux, render as light, scale, shells, windows};
 use crate::pty::Session;
@@ -199,6 +200,10 @@ enum Probe {
         /// How the output gets there, taking turns: pass, as it comes, and render, through our light renderer
         #[arg(long, value_delimiter = ',', default_value = "pass")]
         ways: Vec<Way>,
+        /// Who sees the windows, taking turns: front, and hidden, that hides the application on a Mac and unmaps its
+        /// windows under X11 with xdotool. Without it nobody looks, and the answer does not say it
+        #[arg(long, value_delimiter = ',')]
+        seen: Vec<Seen>,
         /// So many windows of each terminal at once, one level after another, such as 1,5,10,25,50,100
         #[arg(long, value_delimiter = ',')]
         windows: Vec<usize>,
@@ -614,6 +619,17 @@ fn what_is_here(only: &[String]) -> Result<String> {
     Ok(format!("Installed: {}. Not installed: {}.", list(&found), list(&missing)))
 }
 
+/// Without those that are there already.
+fn each_once<T: PartialEq>(all: Vec<T>) -> Vec<T> {
+    let mut different = Vec::new();
+    for one in all {
+        if !different.contains(&one) {
+            different.push(one);
+        }
+    }
+    different
+}
+
 /// No, if not one of them has anything.
 fn answer(measures: &[Measure]) -> ExitCode {
     if measures.iter().all(|measure| measure.metrics.is_empty()) { NO } else { ExitCode::SUCCESS }
@@ -645,6 +661,7 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
             round_trips,
             only,
             ways,
+            seen,
             windows,
             late_ms,
             source,
@@ -662,13 +679,7 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
                 bail!("a level has from 1 to {} windows", windows::MOST);
             }
             let late = Duration::try_from_secs_f64(late_ms / 1e3).context("that is not a time")?;
-            let mut different = Vec::new();
-            ways.into_iter().for_each(|way| {
-                if !different.contains(&way) {
-                    different.push(way)
-                }
-            });
-            let ways = different;
+            let (ways, seen) = (each_once(ways), each_once(seen));
             if !open_windows {
                 let most = windows.iter().max().map_or("a window".to_owned(), |most| format!("up to {most} windows"));
                 eprintln!(
@@ -680,7 +691,8 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
             let recording = source.recording(seed)?;
             if !windows.is_empty() {
                 let questions = round_trips;
-                let options = windows::Options { levels: windows, rounds, times, questions, late, only, ways, seed };
+                let options =
+                    windows::Options { levels: windows, rounds, times, questions, late, only, ways, seen, seed };
                 let mut code = NO;
                 let left_out = windows::measure(&recording, &options, &mut |measure| {
                     if !measure.metrics.is_empty() {
@@ -691,7 +703,7 @@ fn probe(probe: Probe, json: bool) -> Result<ExitCode> {
                 tell_left_out(&left_out);
                 return Ok(code);
             }
-            let options = terminals::Options { rounds, times, round_trips, only, ways, seed };
+            let options = terminals::Options { rounds, times, round_trips, only, ways, seen, seed };
             let (measures, left_out) = terminals::measure(&recording, &options)?;
             tell_left_out(&left_out);
             show_all(&measures, json)?;

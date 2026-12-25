@@ -11,3 +11,8 @@ slow-timeout = { period = "30s", terminate-after = 6 }
 [[profile.ci.overrides]]
 filter = "test(each_run_has_a_lab_of_its_own)"
 success-output = "final"
+
+# It needs a screen, that only the workflows give to it, and says here whether it had one.
+[[profile.ci.overrides]]
+filter = "test(a_real_window_is_unmapped_and_reads_everything)"
+success-output = "final"

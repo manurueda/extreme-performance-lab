@@ -75,6 +75,9 @@ shots=$!
 ask terminals 1500 cc-term probe terminals --open-windows --rounds 3
 # Our renderer in a real window, several windows at once, and a key.
 ask terminals-ways 300 cc-term probe terminals --open-windows --only ghostty,apple-terminal --ways pass,render --rounds 2
+# Whether an application really hides, and who is in front. Whoever asks for `terminals` asks for this too.
+[[ "$only" == *" terminals "* ]] && only+="terminals-seen "
+ask terminals-seen 600 cc-term probe terminals --open-windows --seen front,hidden --rounds 1
 kill "$shots" 2> /dev/null
 wait "$shots" 2> /dev/null
 (for shot in $(seq -w 1 30); do sleep 9; screencapture -x -t jpg "$out/windows-$shot.jpg" 2> /dev/null; done) &

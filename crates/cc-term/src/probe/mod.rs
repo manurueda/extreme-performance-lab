@@ -6,6 +6,7 @@ pub mod latency;
 pub mod mux;
 pub mod render;
 pub mod scale;
+pub mod seen;
 pub mod shells;
 pub mod terminals;
 pub(crate) mod watch;

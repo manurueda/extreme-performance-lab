@@ -12,6 +12,7 @@
 use crate::Size;
 use crate::gate::Gate;
 use crate::inside::{self, Job, Report, Together, millis, step};
+use crate::probe::seen;
 use crate::probe::terminals::{self, Ours, Way};
 use crate::probe::watch::Watcher;
 use crate::probe::{put, short_folder};
@@ -52,6 +53,8 @@ pub struct Options {
     pub only: Vec<String>,
     /// Each terminal in each of these ways, taking turns.
     pub ways: Vec<Way>,
+    /// And each of those with all of its windows so, taking turns too. None: nobody looks at them.
+    pub seen: Vec<seen::Seen>,
     /// For the order.
     pub seed: u64,
 }
@@ -72,7 +75,7 @@ pub fn measure(
     recording.write(&mut bytes)?;
     put(&output, &bytes)?;
     let (terminals, mut cases, mut left_out) =
-        terminals::prepare("term.windows", &options.only, &options.ways, folder.path());
+        terminals::prepare("term.windows", &options.only, &options.ways, &options.seen, folder.path());
 
     let mut rng = Rng::new(options.seed);
     for (at, count) in options.levels.iter().enumerate() {
@@ -89,6 +92,7 @@ pub fn measure(
                 let level = Level {
                     ours: &terminals[case.terminal],
                     way: case.way,
+                    seen: case.seen,
                     count: *count,
                     place: folder.path().join(format!("{at}-{round}-{one}")),
                     output: &output,
@@ -105,13 +109,13 @@ pub fn measure(
         let mut go_on = Vec::new();
         for ((mut measure, sign), case) in level.into_iter().zip(cases) {
             let kind = terminals[case.terminal].kind;
-            measure.notes.extend(terminals::notes(kind, case.way));
+            measure.notes.extend(terminals::notes(kind, case.way, case.seen));
             measure.notes.push(if kind.shares() {
                 "All its windows are of one process, that opens them.".into()
             } else {
                 "Each window has a process of its own, although a person can open several in one.".into()
             });
-            if *count > 1 {
+            if *count > 1 && case.seen != Some(seen::Seen::Hidden) {
                 measure
                     .notes
                     .push("The windows lie on top of each other, and what is covered may be drawn less.".into());
@@ -121,7 +125,8 @@ pub fn measure(
                 Some(sign) => {
                     measure.notes.push(format!("Too much: {sign}."));
                     let (name, way) = (kind.name(), case.way);
-                    left_out.push(format!("{name} ({way}): no more than {count} windows, because {sign}"));
+                    let seen = case.seen.map(|seen| format!(", {seen}")).unwrap_or_default();
+                    left_out.push(format!("{name} ({way}{seen}): no more than {count} windows, because {sign}"));
                 }
                 None => go_on.push(case),
             }
@@ -139,6 +144,7 @@ pub fn measure(
 struct Level<'a> {
     ours: &'a Ours,
     way: Way,
+    seen: Option<seen::Seen>,
     count: usize,
     /// A folder of its own, where the windows meet.
     place: PathBuf,
@@ -162,6 +168,8 @@ struct Seen {
     processes: usize,
     memory: [Option<u64>; 2],
     watcher: Option<Watcher>,
+    /// What there is to know about who saw the windows.
+    note: Option<&'static str>,
 }
 
 impl Level<'_> {
@@ -215,6 +223,7 @@ impl Level<'_> {
         let mut opened = self.ours.open(&self.place, &jobs, &mut || gate.arrivals(step::READY, count).len())?;
         let came = gate.everybody(step::READY, count, patience, &mut is_lost)?;
         seen.ready = came.iter().map(|came| Duration::from_nanos(came.saturating_sub(opened.launched_ns))).collect();
+        let watched = self.seen.map(|seen| opened.watch(self.ours, seen, count)).transpose()?;
         if !signals::pause(SETTLE) {
             return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
         }
@@ -229,6 +238,10 @@ impl Level<'_> {
 
         gate.open(step::ASK, SOON)?;
         gate.everybody(step::REST, 1, patience, &mut is_lost)?;
+        // They go when they are told to rest.
+        if let Some(watched) = watched {
+            seen.note = watched.end()?;
+        }
         gate.open(step::REST, Duration::ZERO)?;
         for job in &jobs {
             let report = inside::wait_report(&job.report, patience)?;
@@ -296,6 +309,9 @@ impl Seen {
                 measure.notes.push(note);
             }
         }
+        if let Some(note) = self.note.filter(|note| !measure.notes.iter().any(|before| before == note)) {
+            measure.notes.push(note.to_owned());
+        }
         if let Some(watcher) = &self.watcher {
             watcher.write_down(measure, self.went_ns, ended);
         }
@@ -353,6 +369,7 @@ mod tests {
             processes: 3,
             memory: [Some(10), Some(20)],
             watcher: None,
+            note: None,
         };
         let mut measure = Measure::new("x");
         seen.write_down(&mut measure, 4);
