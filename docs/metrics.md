@@ -181,12 +181,16 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 |---|---|
 | `wall_ms`, `user_ms`, `system_ms` | Time of a program by the clock, and of the processor |
 | `start_ms`, `own_ms` | What it costs to start a program that does nothing, and `wall_ms` without that |
-| `page_faults` | How many times a program wanted a page of memory that was not there for it yet. It adds those that had to be read from the disk and those that did not, and nearly all are of the second kind |
+| `page_faults` | How many times a program wanted a page of memory that was not there for it yet. It adds those that had to be read from the disk and those that did not, and nearly all are of the second kind. Of a run of Claude Code, with all that it started. There, a Mac does not add those of a process to its parent, so what ended between two looks is missing, and it can be less than the truth |
 | `max_rss_bytes` | The most memory that a program had |
 | `cpu_ratio`, `gpu_ratio` | How busy the whole machine was, from 0 to 1 |
+| `cpu_performance_ratio`, `cpu_efficiency_ratio` | How busy the cores of each kind were, on average over the run, from 0 to 1. Unknown where all are the same or nobody says which is which, as in a virtual machine |
 | `disk_waiting_ratio` | How much of the time was waiting for a disk, on average over the run. On Linux, for what share of the time some program waited (`/proc/pressure/io`). A Mac does not say that, and there it is worked out from what each operation took: the share that it waited behind others. So the two systems cannot be compared. Unknown on a kernel without that file |
 | `claude_cpu_ms` | The time of the processor that Claude Code used with all that it started, builds too, from its start to its end. Two processors at work for a second are two seconds. An estimate if some of it was still there at the last look, because what came after is missing. What ended between two looks without anybody waiting for it is never in it |
+| `itself_cpu_ms`, `compilers_cpu_ms`, `mcp_cpu_ms`, `others_cpu_ms` | `claude_cpu_ms` by [kind of program](#kinds-of-program). They add up to it. What a process used is of its own kind, and not of the one that waited for it |
+| `itself_rss_bytes`, `compilers_rss_bytes`, `mcp_rss_bytes`, `others_rss_bytes` | The most memory that all the processes of each kind had at once, as somebody saw it. The four can be of different moments, so they do not add up to `max_rss_bytes` |
 | `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
+| `memory_compressed_bytes` | The most memory that the compressor of the system held. On Linux, only what is compressed on its way to swap (zswap) |
 | `memory_pressure_worst` | How short of memory the system said that it was, at worst: 0 `normal`, 1 `warning`, 2 `critical` |
 | `memory_pressure_ratio` | For what share of the time it was more than `normal`. What somebody saw holds until the next look |
 | `thermal_worst` | How hot the system said that it was, at worst: 0 `nominal`, 1 `fair`, 2 `serious`, 3 `critical` |
@@ -262,3 +266,18 @@ Those that [`feed.py`](../deploy/feed.py) sends, from what our own programs say:
 - A ratio between arms is worked out task by task, and then as a geometric mean.
 - Nobody adds the improvements of two experiments. Whoever wants both measures both together.
 - p50, p95 and the others are of accepted runs, and always next to the success rate.
+
+### Kinds of program
+
+Each look at the processes says what each program used, by its name, and `cc-report run` has a table of them. To compare arms there are always the same four kinds:
+
+| Kind | Which processes |
+|---|---|
+| `itself` | Claude Code, by its file and its name: also when it starts itself again, to search or as another session |
+| `mcp` | Servers of MCP, with all that they start, compilers too. **Always an estimate** if there was any server, because nobody says which processes they are. It is what Claude Code started without a shell in between and that is no shell, compiler, server of a language or known tool such as `git` and `rg`. So a hook that starts without a shell counts as a server, and a server that is started with a shell does not. If Claude Code says that it has no servers, it is 0 |
+| `compilers` | Compilers, linkers and Cargo, by their names, whoever started them apart from a server. Not the tests nor the build scripts that Cargo starts |
+| `others` | All the rest: shells, tests, tools, and whoever starts Claude Code in our place, such as Node.js with the Agent SDK. Also the time that nobody can give to a program |
+
+- We look four times a second. What a process used between our last look and its end, or a process that nobody saw, is only in the time of whoever waited for it. That time is never given to a name: the table has it in a line of its own that says who waited. If that was a compiler, it is of `compilers`, and if it was a server, of `mcp`. If not, it is in `others`, and `compilers_cpu_ms` is an estimate that says how much that was, because some of it can be of compilers.
+- Memory that several processes share counts once for each one, as in `max_rss_bytes`.
+- A name can be private, so it stays in the events and in the reports of this computer. No metric has it.

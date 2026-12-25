@@ -3,6 +3,8 @@
 use super::mach::nanos;
 use crate::tree::{Process, Usage};
 use std::ffi::{c_int, c_void};
+use std::os::unix::ffi::OsStringExt;
+use std::path::PathBuf;
 
 /// Whether what a process read and wrote is added to its parent when it ends. Not here.
 pub(crate) const WAITED_IO: bool = false;
@@ -68,6 +70,16 @@ fn process(pid: u32) -> Option<Process> {
 pub(crate) fn start(pid: u32) -> Option<u64> {
     let long: libc::proc_bsdinfo = info(pid, libc::PROC_PIDTBSDINFO, true)?;
     Some(long.pbi_start_tvsec.wrapping_mul(1_000_000).wrapping_add(long.pbi_start_tvusec))
+}
+
+/// The file that it runs.
+pub(crate) fn file(pid: u32) -> Option<PathBuf> {
+    let pid = c_int::try_from(pid).ok()?;
+    let mut path = vec![0_u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: it writes as many bytes as `path` has at most, and says how many it wrote.
+    let wrote = unsafe { libc::proc_pidpath(pid, path.as_mut_ptr().cast::<c_void>(), path.len() as u32) };
+    path.truncate(usize::try_from(wrote).ok().filter(|wrote| *wrote > 0)?);
+    Some(std::ffi::OsString::from_vec(path).into())
 }
 
 fn rusage(pid: u32) -> Option<Rusage> {
@@ -143,6 +155,7 @@ mod tests {
         assert_eq!(us.parent, std::os::unix::process::parent_id());
         assert!(all.iter().any(|one| one.pid == 1), "{}", all.len());
         assert!(start(us.pid).unwrap() > 1_000_000_000_000_000);
+        assert!(file(us.pid).unwrap().ends_with(std::env::current_exe().unwrap().file_name().unwrap()));
     }
 
     #[test]

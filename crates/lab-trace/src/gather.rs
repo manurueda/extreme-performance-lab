@@ -114,6 +114,8 @@ pub(crate) struct Gathered {
     counters: BTreeMap<(&'static str, String), Counter>,
     pub(crate) host: Vec<(u64, HostSample)>,
     pub(crate) processes: BTreeMap<(String, u32), Vec<(u64, ProcessSample)>>,
+    /// Whether there were servers of MCP. Nothing if nobody says it.
+    pub(crate) has_servers: Option<bool>,
     pub(crate) sources: BTreeSet<Source>,
     pub(crate) runs: BTreeSet<String>,
     pub(crate) unread: usize,
@@ -440,7 +442,11 @@ impl Reader<'_> {
             Body::PromptSent => self.all.prompt.hear(event.source, at),
             Body::FirstDelivery => self.all.delivery.hear(event.source, at),
             Body::RunFinished { outcome } => self.all.finish = Some((at, outcome.clone())),
-            Body::SessionStarted(_) => self.all.session.hear(event.source, at),
+            Body::SessionStarted(session) => {
+                self.all.session.hear(event.source, at);
+                let has = session.mcp_servers.map(|count| count > 0);
+                self.all.has_servers = self.all.has_servers.max(has);
+            }
             Body::SessionFinished(session) => {
                 self.all.session_ends.push(at);
                 if session.usage.and_then(used).is_some() || session.cost_usd.is_some_and(|cost| cost > 0.0) {
@@ -608,6 +614,7 @@ impl Reader<'_> {
                 self.end(Kind::Compaction, channel, &[], sight);
             }
             Body::McpConnection { server, status, duration_ms, .. } => {
+                self.all.has_servers = Some(true);
                 // One that goes away later is not a wait.
                 if let Some(lasted) = duration_ms.and_then(ns) {
                     let ok = Some(status == "connected");

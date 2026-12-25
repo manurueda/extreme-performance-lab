@@ -4,6 +4,7 @@ use crate::agents::{Agent, duplicates, speed, would_be_seen};
 use crate::gather::Gathered;
 use crate::math::{covered, most_at_once, ms};
 use crate::path::Path;
+use crate::programs::{ProgramKind, Programs};
 use crate::service::{Service, energy};
 use crate::thing::{Judge, Thing};
 use crate::timeline::{Built, Edge, Kind, Phase, Piece, Who};
@@ -26,6 +27,7 @@ pub(crate) struct Parts<'a> {
     pub(crate) service: &'a Service,
     pub(crate) totals: &'a Totals,
     pub(crate) flow: &'a Flow,
+    pub(crate) programs: Option<&'a Programs>,
 }
 
 /// Works out all of them.
@@ -415,6 +417,74 @@ fn strain(samples: &[(u64, HostSample)], end: u64, of: impl Fn(&HostSample) -> O
     Some((f64::from(worst), share))
 }
 
+const LATE: &str = "some of its processes were still there at the last look, and what came after is missing";
+const SILENT: &str = "nobody saw how much processor one of its processes used";
+
+/// How well somebody looked at the processes of Claude Code.
+#[derive(Clone, Copy)]
+struct Looks {
+    /// Until none of them was there.
+    over: bool,
+    /// Without the time of some of them.
+    silent: bool,
+}
+
+/// What each kind of program used, of all that Claude Code started.
+fn by_kind(parts: &Parts, looks: Option<Looks>, put: &mut impl FnMut(&str, Observed<f64>)) {
+    let nobody = if looks.is_none() {
+        "nobody measured the processes of Claude Code"
+    } else {
+        "nobody measured each program by itself"
+    };
+    // Without any server there is nothing to guess.
+    let guessed = parts.all.has_servers != Some(false);
+    let doubts = |kind: ProgramKind, unseen_ms: f64| -> Vec<String> {
+        let guess = "nobody says which processes are servers, so they are those that Claude Code started without a shell \
+                     and that are none of its usual tools";
+        let unseen = format!("{unseen_ms:.0} ms are of processes that ended before anybody saw what they were");
+        match kind {
+            ProgramKind::Itself => Vec::new(),
+            ProgramKind::Compilers => Vec::from_iter((unseen_ms > 0.0).then_some(unseen)),
+            ProgramKind::Mcp => Vec::from_iter(guessed.then(|| guess.to_owned())),
+            ProgramKind::Others => {
+                guessed.then(|| guess.to_owned()).into_iter().chain((unseen_ms > 0.0).then_some(unseen)).collect()
+            }
+        }
+    };
+    let say = |value: f64, doubts: Vec<String>| {
+        if doubts.is_empty() { Observed::Known(value) } else { Observed::estimated(value, doubts.join("; ")) }
+    };
+    let cpu = |kind: ProgramKind| match (parts.programs, looks) {
+        (Some(_), Some(looks)) if looks.silent => Observed::unknown(SILENT),
+        (Some(programs), Some(looks)) => {
+            let time = programs.kinds.get(&kind).and_then(|sum| sum.cpu_ms).unwrap_or(0.0);
+            let mut doubts = doubts(kind, programs.unseen_ms);
+            doubts.extend((!looks.over).then(|| LATE.to_owned()));
+            say(time, doubts)
+        }
+        _ => Observed::unknown(nobody),
+    };
+    let rss = |kind: ProgramKind| match parts.programs {
+        Some(programs) => match programs.kinds.get(&kind) {
+            Some(sum) => match sum.rss_bytes {
+                // Like all that is the most of something, it is the most that somebody saw.
+                Some(bytes) => say(bytes as f64, doubts(kind, 0.0)),
+                None => Observed::unknown("nobody saw how much memory they had"),
+            },
+            None => say(0.0, doubts(kind, programs.unseen_ms)),
+        },
+        None => Observed::unknown(nobody),
+    };
+    put("itself_cpu_ms", cpu(ProgramKind::Itself));
+    put("compilers_cpu_ms", cpu(ProgramKind::Compilers));
+    put("mcp_cpu_ms", cpu(ProgramKind::Mcp));
+    put("others_cpu_ms", cpu(ProgramKind::Others));
+    put("itself_rss_bytes", rss(ProgramKind::Itself));
+    put("compilers_rss_bytes", rss(ProgramKind::Compilers));
+    put("mcp_rss_bytes", rss(ProgramKind::Mcp));
+    put("others_rss_bytes", rss(ProgramKind::Others));
+}
+
 fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let (all, timeline) = (parts.all, &parts.built.timeline);
     let (from, to) = (timeline.begin_ns, timeline.end_ns);
@@ -422,6 +492,9 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let nobody = "nobody measured the machine";
     put("cpu_ratio", Observed::from_option(mean(&host, |s| s.cpu), nobody));
     put("gpu_ratio", Observed::from_option(mean(&host, |s| s.gpu), nobody));
+    let why = if host.is_empty() { nobody } else { "this machine does not say which of its cores are of which kind" };
+    put("cpu_performance_ratio", Observed::from_option(mean(&host, |s| s.cpu_performance), why));
+    put("cpu_efficiency_ratio", Observed::from_option(mean(&host, |s| s.cpu_efficiency), why));
     let why = if host.is_empty() { nobody } else { "this machine does not say how much programs wait for its disks" };
     put("disk_waiting_ratio", Observed::from_option(mean(&host, |s| s.disk_waiting), why));
     let most = |of: fn(&HostSample) -> Option<u64>| {
@@ -429,6 +502,9 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     };
     put("memory_used_bytes", most(|s| s.memory_used_bytes));
     put("swap_used_bytes", most(|s| s.swap_used_bytes));
+    let compressed = host.iter().filter_map(|(_, s)| s.memory_compressed_bytes).max().map(|bytes| bytes as f64);
+    let why = if host.is_empty() { nobody } else { "this machine does not say how much memory is compressed" };
+    put("memory_compressed_bytes", Observed::from_option(compressed, why));
     // The levels are in the order of the system, and the first one of each is the normal one.
     let pressure = strain(&host, to, |s| s.memory_pressure.map(|level| level as u8));
     let heat = strain(&host, to, |s| s.thermal.map(|level| level as u8));
@@ -458,19 +534,18 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     // all it waited for. If somebody was still there, what came after that look is missing.
     let over = claude.iter().all(|samples| samples.last().is_some_and(|(_, sample)| sample.processes == 0));
     let silent = claude.iter().any(|samples| samples.iter().all(|(_, sample)| sample.cpu_ms.is_none()));
+    let late = (!over).then_some(LATE);
     put(
         "claude_cpu_ms",
         match sum(&|s| s.cpu_ms) {
             None => Observed::unknown(nobody),
-            Some(_) if silent => Observed::unknown("nobody saw how much processor one of its processes used"),
-            Some(time) => known_or(
-                time,
-                (!over).then_some(
-                    "some of its processes were still there at the last look, and what came after is missing",
-                ),
-            ),
+            Some(_) if silent => Observed::unknown(SILENT),
+            Some(time) => known_or(time, late),
         },
     );
+    let faults = sum(&|s| s.page_faults.map(|count| count as f64));
+    put("page_faults", faults.map_or_else(|| Observed::unknown(nobody), |count| known_or(count, late)));
+    by_kind(parts, (!claude.is_empty()).then_some(Looks { over, silent }), put);
     let draw: Vec<(u64, f64)> = host.iter().filter_map(|(at, s)| Some((*at, s.power_w?))).collect();
     put(
         "energy_mj",

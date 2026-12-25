@@ -3,6 +3,7 @@
 use super::parse::{self, field};
 use super::text;
 use crate::tree::{Process, Usage};
+use std::path::PathBuf;
 
 /// Whether what a process read and wrote is added to its parent when it ends. The kernel does it, in the same numbers.
 pub(crate) const WAITED_IO: bool = true;
@@ -27,6 +28,11 @@ pub(crate) fn processes() -> Vec<Process> {
 /// When it started, to tell it from another one with the same number.
 pub(crate) fn start(pid: u32) -> Option<u64> {
     Some(stat(pid)?.start)
+}
+
+/// The file that it runs. Only for the owner of the process.
+pub(crate) fn file(pid: u32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
 /// What it has used since it started.
@@ -63,5 +69,6 @@ mod tests {
         assert!(usage(us.pid).unwrap().rss.unwrap() > 0);
         assert!(usage(us.pid).unwrap().footprint.unwrap() > 0);
         assert!(usage(4_000_000_000).is_none());
+        assert_eq!(file(us.pid), std::env::current_exe().ok());
     }
 }

@@ -623,6 +623,42 @@ fn a_command_that_failed_is_said_with_its_return_code() {
 }
 
 #[test]
+fn each_program_has_its_processor_and_its_memory_and_the_largest_goes_first() {
+    use lab_core::event::{ProcessSample, ProgramSample};
+    let program = |name: Option<&str>, branch: Option<&str>, processes, cpu_ms, rss_bytes| ProgramSample {
+        name: name.map(Into::into),
+        own: branch.is_none(),
+        branch: branch.map(Into::into),
+        waited_by: name.is_none().then(|| "cargo".into()),
+        processes,
+        cpu_ms: Some(cpu_ms),
+        rss_bytes,
+    };
+    let look = |processes, programs| {
+        Body::ProcessSample(ProcessSample { label: "claude".into(), pid: 7, processes, programs, ..Default::default() })
+    };
+    let there = vec![
+        program(Some("claude"), None, 1, 2000.0, Some(300 << 20)),
+        program(Some("my-server"), Some("my-server"), 1, 100.0, Some(50 << 20)),
+        program(Some("rustc"), Some("bash"), 4, 8000.0, Some(2 << 30)),
+    ];
+    let gone = vec![program(Some("rustc"), Some("bash"), 0, 9000.0, None), program(None, Some("bash"), 0, 500.0, None)];
+    let (report, text) = live(&[(1000, Source::Host, look(6, there)), (2000, Source::Host, look(2, gone))]);
+    let names: Vec<_> = report["programs"].as_array().unwrap().iter().map(|one| one["name"].as_str()).collect();
+    assert_eq!(names, [Some("rustc"), Some("claude"), None, Some("my-server")]);
+    let table: Vec<_> = text.lines().skip_while(|line| !line.contains("What each program used")).collect();
+    let row = |name: &str| *table.iter().find(|line| line.contains(name)).unwrap_or_else(|| panic!("{name}: {text}"));
+    for (name, says) in [
+        ("rustc", ["compilers", "9 s", "2 GiB", "4"]),
+        ("claude ", ["Claude Code", "2 s", "300 MiB", "1"]),
+        ("my-server", ["server of MCP", "100 ms", "50 MiB", "1"]),
+        ("cargo waited", ["others", "500 ms", "unknown", "unknown"]),
+    ] {
+        assert!(says.iter().all(|word| row(name).contains(word)), "{}", row(name));
+    }
+}
+
+#[test]
 fn each_agent_has_its_figures_and_the_longest_ones_go_first() {
     let (_folder, lab) = lab();
     let folder = lab.run(&"r-live".into());

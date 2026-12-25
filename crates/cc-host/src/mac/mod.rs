@@ -15,7 +15,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub(crate) use process::{WAITED_IO, processes, start, usage};
+pub(crate) use process::{WAITED_IO, file, processes, start, usage};
 
 /// How long a small program of the system may take to answer.
 const SHORT: Duration = Duration::from_secs(5);

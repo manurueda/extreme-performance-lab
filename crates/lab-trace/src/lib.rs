@@ -27,6 +27,7 @@ mod join;
 mod math;
 mod metrics;
 mod path;
+mod programs;
 mod service;
 mod thing;
 mod timeline;
@@ -35,6 +36,7 @@ mod view;
 
 pub use agents::{Agent, Runs};
 pub use path::{Path, Segment};
+pub use programs::{Program, ProgramKind};
 pub use service::{CacheLoss, Service};
 pub use timeline::{Edge, Kind, Phase, Piece, Request, Timeline, Who};
 pub use tokens::Totals;
@@ -58,6 +60,10 @@ pub struct Trace {
     pub service: Service,
     /// Tokens and money, counted once.
     pub totals: Totals,
+    /// What each program used, Claude Code and all that it started. Who used most of the processor is the first. Empty if
+    /// nobody said it.
+    #[serde(default)]
+    pub programs: Vec<Program>,
     /// The numbers of `docs/metrics.md` that come from events, by their names there. What only several runs together can
     /// say is not here.
     pub metrics: BTreeMap<String, Observed<f64>>,
@@ -86,6 +92,7 @@ impl Trace {
         let service = service::of(&built.timeline, &told, agents::would_be_seen(&all));
         let totals = tokens::totals(&all, &built.timeline);
         let flow = tokens::flow(&built.timeline);
+        let programs = programs::of(&all);
         let metrics = metrics::of(&metrics::Parts {
             all: &all,
             built: &built,
@@ -94,10 +101,12 @@ impl Trace {
             service: &service,
             totals: &totals,
             flow: &flow,
+            programs: programs.as_ref(),
         });
         let series = view::series(&all, &built.timeline, &flow);
         let notes = notes(&all, &built.timeline, &totals);
-        Self { timeline: built.timeline, path, agents, service, totals, metrics, series, notes }
+        let programs = programs.map(|found| found.all).unwrap_or_default();
+        Self { timeline: built.timeline, path, agents, service, totals, programs, metrics, series, notes }
     }
 
     /// What a dashboard draws, with at most this many pieces. If there are more, the shortest ones are left out.

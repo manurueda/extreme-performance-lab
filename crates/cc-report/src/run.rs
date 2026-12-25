@@ -13,7 +13,7 @@ use lab_core::run::{Dataset, RunRecord};
 use lab_core::{ExperimentId, Observed, RunId, folder};
 use lab_stats::compare;
 use lab_store::{EVENTS, RECORD, Raw, Store, Which};
-use lab_trace::{Agent, Kind, Lane, Phase, Piece, Runs, Trace, View, Who};
+use lab_trace::{Agent, Kind, Lane, Phase, Piece, Program, ProgramKind, Runs, Trace, View, Who};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -60,6 +60,9 @@ pub struct RunReport {
     pub metrics: BTreeMap<String, Observed<f64>>,
     /// What each agent did, the main one first and then the ones that lived longest. Nothing if its events are not here.
     pub agents: Option<Agents>,
+    /// What each program used, Claude Code and all that it started. Who used most of the processor is the first. Empty if
+    /// nobody said it. A name can be private.
+    pub programs: Vec<Program>,
     /// What else has to be known.
     pub notes: Vec<String>,
 }
@@ -67,6 +70,8 @@ pub struct RunReport {
 /// How many agents a report has at most, and how many of those a terminal shows.
 const AGENTS: usize = 100;
 const AGENTS_SHOWN: usize = 20;
+/// How many programs a terminal shows.
+const PROGRAMS_SHOWN: usize = 20;
 
 /// The agents of a run, with their figures.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -416,6 +421,7 @@ fn ended(run: &RunRecord, trace: Option<&Trace>, mut notes: Vec<String>, most: u
         phases: Phases::of_record(run).or_else(|| view.as_ref().map(Phases::of_view)),
         builds: trace.map(builds),
         agents: trace.map(Agents::of),
+        programs: trace.map(|trace| trace.programs.clone()).unwrap_or_default(),
         view,
         metrics,
         notes,
@@ -574,6 +580,7 @@ impl Live {
             phases: Some(Phases::of_view(&view)),
             builds: Some(builds(&trace)),
             agents: Some(Agents::of(&trace)),
+            programs: trace.programs.clone(),
             metrics: trace.metrics.clone(),
             view: Some(view),
             notes,
@@ -653,6 +660,18 @@ impl RunReport {
                 doc.text(format!("It is an estimate: {why}"));
             }
         }
+        if !self.programs.is_empty() {
+            doc.table(&self.heading("What each program used"), programs_table(&self.programs));
+            let mut about =
+                "The times are of each one alone, and add up to `claude_cpu_ms`. The memory is the most that \
+                             all of one name had at once. Which ones are servers of MCP is an estimate."
+                    .to_owned();
+            let hidden = self.programs.len().saturating_sub(PROGRAMS_SHOWN);
+            if hidden > 0 {
+                about.push_str(&format!(" {} that used less are not shown.", say::many(hidden, "program")));
+            }
+            doc.text(about);
+        }
         let mut rules = Table::new(&["rule", "was it kept", "why nobody knows"]);
         for (name, was) in self.ended.iter().flat_map(|run| &run.rules) {
             rules.row(match was {
@@ -681,6 +700,33 @@ impl RunReport {
     fn heading(&self, text: &str) -> String {
         self.dataset.map_or_else(|| text.to_owned(), |dataset| say::heading(dataset, text))
     }
+}
+
+fn programs_table(programs: &[Program]) -> Table {
+    let mut table = Table::new(&["program", "kind", ">processor", ">most memory", ">most at once"]);
+    for one in programs.iter().take(PROGRAMS_SHOWN) {
+        let name = match (&one.name, &one.waited_by) {
+            (Some(name), _) => name.clone(),
+            (None, Some(who)) => format!("(ended unseen, and {who} waited)"),
+            (None, None) => "(ended unseen)".to_owned(),
+        };
+        let kind = match one.kind {
+            ProgramKind::Itself => "Claude Code",
+            ProgramKind::Compilers => "compilers",
+            ProgramKind::Mcp => "server of MCP",
+            ProgramKind::Others => "others",
+        };
+        let unseen = one.name.is_none();
+        let memory = one.max_rss_bytes.map_or_else(|| say::UNKNOWN.to_owned(), |bytes| say::bytes(bytes as f64));
+        table.row(vec![
+            name,
+            kind.to_owned(),
+            one.cpu_ms.map_or_else(|| say::UNKNOWN.to_owned(), say::time),
+            if unseen { say::UNKNOWN.to_owned() } else { memory },
+            if unseen { say::UNKNOWN.to_owned() } else { one.max_processes.to_string() },
+        ]);
+    }
+    table
 }
 
 /// The commands of Claude Code, the builds and the checks that failed, by when they began, and how many more there are.

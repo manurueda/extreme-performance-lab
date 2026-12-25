@@ -1020,6 +1020,12 @@ impl Session<'_> {
             everybody.then_some(self.state.cpu_ms),
             "a process of Claude Code ended without anybody seeing how much processor it had used",
         );
+        // What is shared out by kind of program would lack that process too.
+        if !cpu_ms.is_known() {
+            for name in ["itself_cpu_ms", "compilers_cpu_ms", "mcp_cpu_ms", "others_cpu_ms", "page_faults"] {
+                found.metrics.insert(name.to_owned(), cpu_ms.clone());
+            }
+        }
         found.metrics.insert("claude_cpu_ms".to_owned(), cpu_ms);
         found.metric("sessions_lost", f64::from(self.state.lost));
         found.problems = problems(&all, None, self.claude, &self.state.environment);
