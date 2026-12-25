@@ -308,8 +308,10 @@ fn main() -> ExitCode {
     );
     let ended = runtime.block_on(async {
         tokio::select! {
-            ended = run(&cli) => ended.map(Some),
+            // In this order, so that the system tells us from the beginning.
+            biased;
             _ = tokio::signal::ctrl_c(), if !serves => Ok(None),
+            ended = run(&cli) => ended.map(Some),
         }
     });
     // Something can still wait for our input, and that never ends.

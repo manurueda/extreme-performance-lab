@@ -65,6 +65,8 @@ pub async fn run(settings: Settings) -> Result<()> {
         next: AtomicU64::new(1),
         stop: Notify::new(),
     });
+    // One that comes while we do something else waits here.
+    let mut interrupt = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt())?;
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     loop {
         tokio::select! {
@@ -77,7 +79,7 @@ pub async fn run(settings: Settings) -> Result<()> {
                 let daemon = daemon.clone();
                 tokio::spawn(async move { daemon.session(stream).await });
             }
-            _ = tokio::signal::ctrl_c() => break,
+            _ = interrupt.recv() => break,
             _ = terminate.recv() => break,
             () = daemon.stop.notified() => break,
             () = daemon.nobody() => break,

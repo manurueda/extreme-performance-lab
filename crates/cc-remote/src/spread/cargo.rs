@@ -216,7 +216,9 @@ impl Workspace {
     /// Reads files of the workspace, under the name `w/`, to send them. It is an error if one is a link to something that
     /// does not leave.
     pub fn read(&self, patterns: &Patterns, leaves: &Patterns) -> Result<Vec<Input>> {
-        let found = patterns.read(&self.workspace_root).context("the files of the workspace")?;
+        let found = patterns
+            .read(&self.workspace_root)
+            .context("the files of the workspace (here `!x` is said with `--leave-out x`)")?;
         let root = std::fs::canonicalize(&self.workspace_root)?;
         for link in found.files.iter().filter(|file| file.link.is_some()) {
             // It goes as the file that it leads to, so that one has to be free to leave too.
@@ -399,5 +401,10 @@ warning: somebody else talks
         assert!(link("a.secret").unwrap_err().contains("link is a link to a.secret, which Git ignores"));
         let other = tempfile::NamedTempFile::new().unwrap();
         assert!(link(other.path().to_str().unwrap()).unwrap_err().contains("outside of the workspace"));
+        // One to a folder on another disk is in nobody's way if Git ignores it.
+        let disk = tempfile::tempdir().unwrap();
+        assert!(link(disk.path().to_str().unwrap()).unwrap_err().contains("--leave-out"));
+        std::fs::write(at.join(".gitignore"), "*.secret\n/link\n").unwrap();
+        assert!(names(&space).iter().all(|name| name != "w/link"));
     }
 }

@@ -145,7 +145,7 @@ mod tests {
         let said =
             |all: &[Looked], text: &str| all.iter().any(|one| one.how == How::Missing && one.what.contains(text));
         let all = doctor(&lab);
-        for missing in ["no lab.toml", "suites is not there", "0 tasks", "approvers", "/private/"] {
+        for missing in ["no lab.toml", "suites is not there", "0 tasks", "approvers", "/private"] {
             assert!(said(&all, missing), "{missing}: {all:?}");
         }
         assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 0);

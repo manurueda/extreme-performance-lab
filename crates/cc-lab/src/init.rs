@@ -33,7 +33,7 @@ runs_days = 365
 conversation = false
 "#;
 
-const IGNORE: [&str; 3] = ["/data/", "/private/", "*.local.*"];
+const IGNORE: [&str; 3] = ["/data", "/private", "*.local.*"];
 
 /// What it did.
 #[derive(Debug, Default, Serialize, PartialEq, Eq)]
@@ -271,7 +271,7 @@ mod tests {
         init(place.path(), Some(repo.path()), false).unwrap();
         let read = |path: &str| std::fs::read_to_string(place.path().join(path)).unwrap();
         assert_eq!((read("lab.toml").as_str(), read("suites/B01.toml").as_str()), ("site = \"here\"", "mine"));
-        assert_eq!(read(".gitignore"), "*.log\ndata\n/private/\n*.local.*\n");
+        assert_eq!(read(".gitignore"), "*.log\ndata\n/private\n*.local.*\n");
         let again = init(place.path(), Some(repo.path()), false).unwrap();
         assert_eq!(again.made, ["0 files in suites/", "0 files in experiments/", "0 files in fixtures/"]);
     }

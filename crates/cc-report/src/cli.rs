@@ -572,7 +572,8 @@ fn serve(lab: &Lab, port: u16, voice: Voice) -> Result<u8> {
     let engine = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
     engine.block_on(async {
         // Before anything listens: who presses Ctrl-C early means it too.
-        let mut ended = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+        use tokio::signal::unix::{SignalKind, signal};
+        let (mut pressed, mut ended) = (signal(SignalKind::interrupt())?, signal(SignalKind::terminate())?);
         let dashboard = page::serve(lab, Options { port, ..Options::default() }).await?;
         let address = format!("http://{}/", dashboard.address());
         voice.say(&json!({ "url": &address }), || {
@@ -582,10 +583,9 @@ fn serve(lab: &Lab, port: u16, voice: Voice) -> Result<u8> {
         })?;
         eprintln!("cc-report: only this computer can open it. Ctrl-C ends it");
         tokio::select! {
-            pressed = tokio::signal::ctrl_c() => pressed?,
-            _ = ended.recv() => return Ok(143),
+            _ = pressed.recv() => Ok(130),
+            _ = ended.recv() => Ok(143),
         }
-        Ok(130)
     })
 }
 

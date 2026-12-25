@@ -3,12 +3,13 @@
 __pycache__/
 .DS_Store
 
-# What the lab measures and inventories is of whoever runs it, and is never published.
-/data/
-/private/
+# What the lab measures and inventories is of whoever runs it, and is never published. Without a `/` at the end, a link
+# to another disk is ignored too.
+/data
+/private
 *.local.*
-/pieces/data/
-/pieces/private/
+/pieces/data
+/pieces/private
 # Your other machines, with their addresses.
 /hosts.toml
 /pieces/hosts.toml
