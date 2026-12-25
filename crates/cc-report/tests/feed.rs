@@ -4,12 +4,23 @@
 mod common;
 
 use common::*;
+use lab_core::lab::Lab;
 use serde_json::Value;
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output};
+
+/// `deploy/feed.py` with the programs that are in this folder before any others.
+fn feed(programs: &Path, lab: &Lab, to: &str, run: &str) -> Output {
+    let mut path = vec![programs.to_owned()];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
+    let mut command = Command::new("python3");
+    command.arg("-I").arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/feed.py"));
+    command.arg("--lab").arg(lab.root()).args(["--to", to, "--run", run]);
+    command.env("PATH", std::env::join_paths(path).unwrap()).output().unwrap()
+}
 
 /// Takes one request as a Collector does. Its first line, and its body.
 fn take(stream: TcpStream) -> (String, Value) {
@@ -49,17 +60,7 @@ fn a_run_that_has_ended_goes_to_jaeger_with_its_agents_and_what_they_did() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let to = format!("http://{}", listener.local_addr().unwrap());
     let collector = std::thread::spawn(move || take(listener.accept().unwrap().0));
-    let mut path = vec![Path::new(env!("CARGO_BIN_EXE_cc-report")).parent().unwrap().to_owned()];
-    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
-    let done = Command::new("python3")
-        .arg("-I")
-        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/feed.py"))
-        .arg("--lab")
-        .arg(lab.root())
-        .args(["--to", &to, "--run", run])
-        .env("PATH", std::env::join_paths(path).unwrap())
-        .output()
-        .unwrap();
+    let done = feed(Path::new(env!("CARGO_BIN_EXE_cc-report")).parent().unwrap(), &lab, &to, run);
     assert!(done.status.success(), "{done:?}");
     let (first, sent) = collector.join().unwrap();
     assert!(first.starts_with("POST /v1/traces "), "{first}");
@@ -76,4 +77,20 @@ fn a_run_that_has_ended_goes_to_jaeger_with_its_agents_and_what_they_did() {
     let took = nanos(&spans[0], "endTimeUnixNano") - nanos(&spans[0], "startTimeUnixNano");
     let long = report["view"]["length_ms"].as_f64().unwrap();
     assert!((took as f64 / 1e6 - long).abs() < 1.0, "{took} ns, and it took {long} ms");
+}
+
+#[test]
+fn a_report_that_ends_without_a_word_is_a_failure_that_somebody_hears() {
+    use std::os::unix::fs::PermissionsExt;
+    if Command::new("python3").arg("--version").output().is_err() {
+        eprintln!("skipped: there is no python3");
+        return;
+    }
+    let (folder, lab) = lab();
+    let program = folder.path().join("cc-report");
+    std::fs::write(&program, "#!/bin/sh\nkill -9 $$\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let done = feed(folder.path(), &lab, "http://127.0.0.1:9", "last");
+    assert_eq!(done.status.code(), Some(2), "{done:?}");
+    assert!(String::from_utf8_lossy(&done.stderr).contains("cc-report ended with -9"), "{done:?}");
 }

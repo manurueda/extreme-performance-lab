@@ -317,8 +317,13 @@ fn what_is_put_away_can_be_opened_by_its_owners() {
     }
 }
 
-/// What there can be apart from the runs: a log, a profile, events with an old line, one that was cut and a new one.
-fn others(lab: &Lab) {
+fn line(utc: &str) -> String {
+    format!("{{\"v\":1,\"utc\":\"{utc}\"}}\n")
+}
+
+/// What there can be apart from the runs: a log, a profile, and events. Those have old lines, one that was cut, one
+/// from when the clock was wrong and a new one, that this gives: it is of 20 days from now.
+fn others(lab: &Lab, now: jiff::Timestamp) -> String {
     std::fs::create_dir_all(lab.data().join("logs")).unwrap();
     std::fs::create_dir_all(lab.data().join("profiles/p/deep")).unwrap();
     std::fs::create_dir_all(lab.data().join("cache")).unwrap();
@@ -331,16 +336,18 @@ fn others(lab: &Lab) {
     ] {
         std::fs::write(lab.data().join(name), text).unwrap();
     }
-    let line = |utc: &str| format!("{{\"v\":1,\"utc\":\"{utc}\"}}\n");
-    let (old, new) = (line("2020-01-01T00:00:00Z"), line("2999-01-01T00:00:00Z"));
-    std::fs::write(lab.data().join("telemetry.jsonl"), format!("{old}{{\"cut\n{old}{new}")).unwrap();
+    let days = Duration::from_secs(20 * 24 * 3600);
+    let (wrong, old) = (line("2999-01-01T00:00:00Z"), line("2020-01-01T00:00:00Z"));
+    let new = line(&now.saturating_add(days).unwrap().to_string());
+    std::fs::write(lab.data().join("telemetry.jsonl"), format!("{wrong}{old}{{\"cut\n{old}{new}")).unwrap();
+    new
 }
 
 #[test]
 fn what_is_not_of_a_run_has_an_end_too() {
     let Place { lab, folder: _folder } = place("keep = { raw_days = 30, runs_days = 365 }");
-    others(&lab);
     let now = jiff::Timestamp::now();
+    let new = others(&lab, now);
     let later = now.saturating_add(Duration::from_secs(31 * 24 * 3600)).unwrap();
     let there = |name: &str| lab.data().join(name).exists();
     let paths = |rest: &Rest| rest.goes.iter().map(|one| one.path.display().to_string()).collect::<Vec<_>>();
@@ -359,8 +366,7 @@ fn what_is_not_of_a_run_has_an_end_too() {
     assert!(gone.stays.iter().any(|(path, why)| path == Path::new("data/logs/a.log") && why.contains("writes")));
     assert!(there("logs/a.log") && !there("profiles/p") && !there("resources.old.log"));
     assert!(there("cache/x") && there("mine.txt"));
-    let left = std::fs::read_to_string(lab.data().join("telemetry.jsonl")).unwrap();
-    assert!(left.lines().count() == 1 && left.contains("2999"), "{left}");
+    assert_eq!(std::fs::read_to_string(lab.data().join("telemetry.jsonl")).unwrap(), new);
     drop(writes);
     assert_eq!(paths(&rest(&lab, What::Delete, true, later).unwrap()), ["data/logs/a.log"]);
 }
@@ -369,11 +375,13 @@ fn what_is_not_of_a_run_has_an_end_too() {
 fn what_is_not_of_a_run_can_be_put_away_too() {
     let (public, _) = old_key();
     let Place { lab, folder: _folder } = place(&format!("encrypt_to = [{public:?}]"));
-    others(&lab);
     let now = jiff::Timestamp::now();
+    let new = others(&lab, now);
     let seven = rest(&lab, What::Encrypt(7), true, now).unwrap();
     assert_eq!((seven.goes.len(), seven.failed.len()), (1, 0), "{seven:?}");
-    assert_eq!(rest(&lab, What::Encrypt(0), true, now).unwrap().goes.len(), 3);
+    assert_eq!(std::fs::read_to_string(lab.data().join("telemetry.jsonl")).unwrap(), new);
+    // Now all of it, also what says that it is of another day.
+    assert_eq!(rest(&lab, What::Encrypt(0), true, now).unwrap().goes.len(), 4);
     let names = |folder: &str| -> Vec<String> {
         let all = std::fs::read_dir(lab.data().join(folder)).unwrap();
         let mut all: Vec<_> = all.map(|one| one.unwrap().file_name().into_string().unwrap()).collect();
@@ -383,16 +391,16 @@ fn what_is_not_of_a_run_can_be_put_away_too() {
     assert_eq!((names("logs"), names("profiles/p/deep")), (vec!["a.log.age".to_owned()], vec!["x.age".to_owned()]));
     let top = names("");
     assert!(
-        top.contains(&"resources.old.log.age".to_owned()) && top.contains(&"telemetry.jsonl".to_owned()),
+        top.contains(&"resources.old.log.age".to_owned()) && !top.contains(&"telemetry.jsonl".to_owned()),
         "{top:?}"
     );
-    assert_eq!(top.iter().filter(|name| name.starts_with("telemetry.") && name.ends_with(".jsonl.age")).count(), 1);
+    assert_eq!(top.iter().filter(|name| name.starts_with("telemetry.") && name.ends_with(".jsonl.age")).count(), 2);
     assert!(rest(&lab, What::Encrypt(0), true, now).unwrap().goes.is_empty());
 
     // It stays as long as the record of a run would.
     let after = |days: u64| now.saturating_add(Duration::from_secs(days * 24 * 3600)).unwrap();
     assert!(rest(&lab, What::Delete, false, after(100)).unwrap().goes.is_empty());
-    assert_eq!(rest(&lab, What::Delete, false, after(366)).unwrap().goes.len(), 4);
+    assert_eq!(rest(&lab, What::Delete, false, after(366)).unwrap().goes.len(), 5);
 }
 
 #[test]

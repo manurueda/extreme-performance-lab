@@ -242,7 +242,7 @@ def trace(url, home, run):
         command = ["cc-report", "--lab", str(home), "--json", "run", run]
         report = json.loads(subprocess.run(command, capture_output=True, timeout=300, check=True, text=True).stdout)
     except subprocess.CalledProcessError as problem:
-        return problem.stderr.strip()
+        return problem.stderr.strip() or f"cc-report ended with {problem.returncode} and does not say why"
     except (OSError, subprocess.SubprocessError, ValueError) as problem:
         return f"cc-report does not say what there was in {run}: {problem}"
     if report["goes_on"] or not report["view"] or not report["started"]:

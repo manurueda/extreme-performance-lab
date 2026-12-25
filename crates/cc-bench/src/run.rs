@@ -760,12 +760,7 @@ fn slot_ends(
                 }
                 outcomes.push(finish(going, found)?);
             }
-            // That too many of them fail is what a climb looks for. Only if nobody could ever work is something wrong with
-            // all of it.
-            if below.worked {
-                let is_other = |why: &String| too_much.as_ref() != Some(why);
-                outcomes.retain(|outcome| matches!(outcome, Outcome::Stopped { why } if is_other(why)));
-            }
+            outcomes = climb::for_all(outcomes, below.worked, too_much);
         }
     }
     Ok(Ends { outcomes, spent_usd })

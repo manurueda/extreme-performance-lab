@@ -27,7 +27,7 @@ const PATIENCE: u32 = 10;
 pub(crate) struct Below {
     /// Why nobody should try this one, and with how many at once that was seen.
     pub enough: Option<(u32, String)>,
-    /// Whether some work was accepted in one of them.
+    /// Whether somebody could work in one of them, however good the work was.
     pub worked: bool,
 }
 
@@ -37,6 +37,11 @@ impl Below {
         let mut levels = BTreeMap::<u32, Vec<&RunRecord>>::new();
         for run in runs {
             levels.entry(run.copies).or_default().push(run);
+        }
+        for (copies, runs) in &mut levels {
+            // If we were killed while a level was written down, all of it ran again, and some are there twice.
+            runs.sort_by_key(|run| std::cmp::Reverse(run.started.utc));
+            runs.truncate(*copies as usize);
         }
         let most = most_failures.max(1);
         let (mut climb, mut broken) = (Climb::default(), 0);
@@ -48,8 +53,31 @@ impl Below {
             let nobody = nobody.map(|why| format!("with {copies} at once nobody could work: {why}"));
             nobody.or_else(|| climb.after(*copies, &together(runs), most)).map(|why| (*copies, why))
         });
-        Self { enough, worked: runs.iter().any(|run| run.outcome.accepted()) }
+        Self { enough, worked: runs.iter().any(|run| could_work(&run.outcome)) }
     }
+}
+
+fn could_work(outcome: &Outcome) -> bool {
+    matches!(outcome, Outcome::Accepted | Outcome::Rejected { .. } | Outcome::TimedOut)
+}
+
+/// What the runs of a level say about the whole experiment. That too many of them fail, or fill the machine, is what a
+/// climb looks for, and the other arms go on. Only if nobody could work, neither here nor with fewer, can something be
+/// wrong with all of it: then each failure counts, and a machine that was full is one more.
+pub(crate) fn for_all(outcomes: Vec<Outcome>, worked_below: bool, too_much: Option<String>) -> Vec<Outcome> {
+    let worked = worked_below || outcomes.iter().any(could_work);
+    // Whoever stopped them for something else stops everything.
+    let counts = |outcome: &Outcome| match outcome {
+        Outcome::Stopped { why } => too_much.as_ref() != Some(why),
+        _ => !worked,
+    };
+    let mut left: Vec<_> = outcomes.into_iter().filter(counts).collect();
+    if worked {
+        left.push(Outcome::Accepted);
+    } else if let Some(why) = too_much {
+        left.push(Outcome::Failed { why });
+    }
+    left
 }
 
 fn why_it_failed(run: &RunRecord) -> Option<&str> {
@@ -143,6 +171,45 @@ mod tests {
         let (at, why) = after(&[(1, 1, 600.0), (2, 2, 600.0), (4, 4, 1200.0), (8, 8, 2500.0)], &wrong).enough.unwrap();
         assert!(at == 8 && why.contains("from 2 at once on"), "{at}: {why}");
         assert_eq!(after(&[(1, 0, 1.0), (2, 0, 1.0), (4, 0, 1.0)], &wrong).enough.unwrap().0, 4);
+    }
+
+    #[test]
+    fn a_level_that_was_cut_while_it_was_written_down_counts_once() {
+        let at = |copies: u32, minute: u64, took_ms: f64| {
+            let mut one = run(copies, Outcome::Accepted, took_ms);
+            one.started = one.started.plus(Duration::from_secs(60 * minute));
+            one
+        };
+        // Two of four were written, and later all of them ran again. Four at once do no more than two.
+        let mut runs = vec![at(1, 0, 600.0), at(2, 1, 600.0), at(2, 1, 600.0), at(4, 2, 1200.0), at(4, 2, 1200.0)];
+        runs.extend((0..4).map(|_| at(4, 9, 1200.0)));
+        runs.extend((0..8).map(|_| at(8, 10, 2400.0)));
+        let (at, why) = Below::of(&runs.iter().collect::<Vec<_>>(), 3).enough.unwrap();
+        assert!(at == 8 && why.contains("from 2 at once on"), "{at}: {why}");
+    }
+
+    #[test]
+    fn what_is_too_much_for_one_arm_does_not_end_the_others() {
+        let failed = || Outcome::Failed { why: "the service is overloaded".to_owned() };
+        let stopped = |why: &str| Outcome::Stopped { why: why.to_owned() };
+        let wrong = Outcome::Rejected { failed: vec!["says hello".to_owned()] };
+        let full = || Some("with 4 at once the machine is out of memory".to_owned());
+        let cut = || stopped(&full().unwrap());
+        // Work that is wrong is work too, with fewer at once or here.
+        for outcomes in [vec![failed(); 4], vec![cut(); 4], vec![Outcome::TimedOut, cut(), failed()]] {
+            assert_eq!(for_all(outcomes, true, full()), [Outcome::Accepted]);
+        }
+        assert_eq!(for_all(vec![wrong.clone(), failed(), failed(), failed()], false, None), [Outcome::Accepted]);
+        assert_eq!(for_all(vec![wrong, cut()], false, full()), [Outcome::Accepted]);
+        // Nobody ever did any.
+        assert_eq!(for_all(vec![failed(), failed()], false, None), [failed(), failed()]);
+        assert_eq!(
+            for_all(vec![cut(), cut(), failed()], false, full()),
+            [failed(), Outcome::Failed { why: full().unwrap() }]
+        );
+        // Whoever says stop, or runs out of money, ends all.
+        let ends = for_all(vec![Outcome::Accepted, stopped("the money is spent")], true, None);
+        assert_eq!(ends, [stopped("the money is spent"), Outcome::Accepted]);
     }
 
     #[test]

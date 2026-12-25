@@ -223,14 +223,12 @@ impl Workspace {
             // It goes as the file that it leads to, so that one has to be free to leave too.
             let path = link.path.strip_prefix("w/").unwrap_or(&link.path);
             let real = std::fs::canonicalize(root.join(path)).with_context(|| path.to_owned())?;
-            if let Ok(inside) = real.strip_prefix(&root)
-                && !inside.to_str().is_some_and(|inside| leaves.takes(inside))
-            {
-                bail!(
-                    "{path} is a link to {}, which Git ignores or somebody leaves out: --leave-out {path} leaves it out too",
-                    inside.display()
-                );
-            }
+            let why = match real.strip_prefix(&root) {
+                Ok(inside) if inside.to_str().is_some_and(|inside| leaves.takes(inside)) => continue,
+                Ok(inside) => format!("{}, which Git ignores or somebody leaves out", inside.display()),
+                Err(_) => format!("{}, outside of the workspace", real.display()),
+            };
+            bail!("{path} is a link to {why}: --leave-out {path} leaves it out too");
         }
         Ok(tree)
     }
@@ -399,5 +397,7 @@ warning: somebody else talks
         };
         assert_eq!(link("Cargo.toml"), Ok(5));
         assert!(link("a.secret").unwrap_err().contains("link is a link to a.secret, which Git ignores"));
+        let other = tempfile::NamedTempFile::new().unwrap();
+        assert!(link(other.path().to_str().unwrap()).unwrap_err().contains("outside of the workspace"));
     }
 }

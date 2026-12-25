@@ -241,7 +241,8 @@ impl Look<'_> {
     }
 
     /// Where the lines end that are old, and when the first one was written. Nothing if nobody understands any. They are in
-    /// the order in which they were written. One that nobody understands goes with an old one that comes after it.
+    /// the order in which they were written. One that nobody understands goes with an old one that comes after it, and so
+    /// does one of a day that has not come yet: the clock was wrong then.
     fn old_lines(&self, file: &File) -> Io<Option<(u64, Timestamp)>> {
         #[derive(serde::Deserialize)]
         struct When {
@@ -255,7 +256,9 @@ impl Look<'_> {
                 0 => break,
                 read => read as u64,
             };
-            if let Ok(When { utc }) = serde_json::from_slice(&line) {
+            if let Ok(When { utc }) = serde_json::from_slice(&line)
+                && utc <= self.now
+            {
                 first = first.or(Some(utc));
                 if !self.goes(self.days(utc), false) {
                     break;

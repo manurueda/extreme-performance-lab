@@ -126,12 +126,16 @@ pub fn append(path: &Path) -> Io<File> {
 }
 
 /// Opens a log to add to it, as [`append`]. One that has more than 16 MiB or began more than a day ago gets the name
-/// `x.old.log` first, instead of the one that had it: so what nobody could date has an end too.
+/// `x.old.log` first, instead of the one that had it: so what nobody could date has an end too. If somebody still writes
+/// to it, it waits for the next time: the second one from now would leave them without a name for what they write.
 pub fn log(path: &Path) -> Io<File> {
     let day = Duration::from_secs(24 * 3600);
-    if let Ok(about) = std::fs::metadata(path)
+    if let Ok(there) = File::open(path)
+        && let Ok(about) = there.metadata()
         // Not every disk knows when a file began.
         && (about.len() > 16 << 20 || about.created().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day)))
+        // It is ours until the end of this, so nobody deletes the new one in place of it.
+        && free(&there).unwrap_or(false)
     {
         std::fs::rename(path, path.with_extension("old.log"))?;
     }
@@ -181,6 +185,19 @@ mod tests {
             late.join().unwrap();
         });
         assert_eq!(std::fs::read(&path).unwrap(), b"two\n");
+    }
+
+    #[test]
+    fn a_log_is_turned_over_when_nobody_writes_to_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let (path, old) = (folder.path().join("x.log"), folder.path().join("x.old.log"));
+        let writes = log(&path).unwrap();
+        writes.set_len(17 << 20).unwrap();
+        let also = log(&path).unwrap();
+        assert!(!old.exists() && also.metadata().unwrap().len() == 17 << 20);
+        drop((writes, also));
+        assert_eq!(log(&path).unwrap().metadata().unwrap().len(), 0);
+        assert_eq!(std::fs::metadata(&old).unwrap().len(), 17 << 20);
     }
 
     /// Everything that the source of a program names in `data/` or `private/`, or a line that nobody can read.

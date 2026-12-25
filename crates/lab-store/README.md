@@ -78,7 +78,7 @@ keep = { raw_days = 30, runs_days = 365, conversation = false }
 | `reviews` | They stay, because experiments are decided with them |
 
 - What somebody still writes to stays, and `prune` says so: a server of `cc-resources`, a service, `cc-profiler serve`. The writers hold a lock on the file, and the system lets go of it when they end. So the file of a server that never ends has no end either: stop it, and then prune.
-- A log cannot say how old its lines are. So `resources.log` and the logs of services begin again when somebody opens one that is more than a day old, and one old file of each stays, as `….old.log`.
+- A log cannot say how old its lines are. So `resources.log` and the logs of services begin again when somebody opens one that is more than a day old and nobody writes to it, and one old file of each stays, as `….old.log`.
 - What is in `data/` and not in the list is of somebody else. It stays, and `prune` says that it is there.
 
 **In plain text until their end**, also with `encrypt_to`: `cache` (with what commands printed), `index`, `git`, `reviews` and the records of the runs in `data/`, and all of `private/`, that has no end but the one that you give it. `cc-lab doctor` says which of these there are. The others are in plain text until somebody runs `cc-report archive --yes`, and only what Claude Code was told goes by itself.
