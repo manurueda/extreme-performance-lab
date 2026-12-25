@@ -184,17 +184,21 @@ name = "looks badly"
 command = ["sh", "-c", "exit 2"]
 "#;
 
-#[test]
-fn a_rule_is_kept_or_broken_whatever_the_checks_say() {
-    // `rule` goes after everything else, because it is a list of tables.
-    let lab = lab(&["good", "wrong", "crash"], &workload("", "", 1));
+fn with_rules(arms: &[&str], more: &str) -> Lab {
+    let lab = lab(arms, more);
+    // They go after everything else, because `rule` is a list of tables.
     let whole = fs::read_to_string(lab.path().join("experiments/EXP-0001.toml")).unwrap() + RULES;
     lab.write("experiments/EXP-0001.toml", &whole);
     // It says no if it hears something that looks like a secret or that is of the arm.
     lab.write("experiments/other.sh", "[ -z \"$MY_API_TOKEN$DOES\" ] || exit 1; exit 77\n");
-    let words = ["run", "EXP-0001"];
-    let output = lab.command(&words).env("MY_API_TOKEN", "x").output().unwrap();
-    common::said(output, &words);
+    lab
+}
+
+#[test]
+fn a_rule_is_kept_or_broken_whatever_the_checks_say() {
+    let lab = with_rules(&["good", "wrong", "crash"], &workload("", "", 1));
+    let output = lab.command(&PAY).env("MY_API_TOKEN", "x").output().unwrap();
+    common::said(output, &PAY);
     let records = lab.records();
     let was = |arm: &str, rule: &str| of(&records, arm).rules[rule].clone();
     let [good, wrong] = ["good", "wrong"].map(|arm| of(&records, arm));
@@ -223,10 +227,8 @@ fn a_rule_is_kept_or_broken_whatever_the_checks_say() {
 #[test]
 fn a_log_has_the_last_answer_and_a_terminal_does_not() {
     for (mode, knows) in [("text", true), ("json", true), ("interactive", false)] {
-        let lab = lab(&["good", "fast"], &workload(&format!(", mode = \"{mode}\""), "", 1));
-        let whole = fs::read_to_string(lab.path().join("experiments/EXP-0001.toml")).unwrap() + RULES;
-        lab.write("experiments/EXP-0001.toml", &whole);
-        lab.bench(&["run", "EXP-0001"]);
+        let lab = with_rules(&["good", "wrong"], &workload(&format!(", mode = \"{mode}\""), "", 1));
+        lab.bench(&PAY);
         let records = lab.records();
         let rules = &of(&records, "good").rules;
         assert_eq!(rules["says hello"], Observed::Known(RuleWas::Kept), "{mode}");

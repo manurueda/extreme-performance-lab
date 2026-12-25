@@ -61,19 +61,19 @@ const DOES_NOT_APPLY: i32 = 77;
 #[test]
 fn our_own_work_is_looked_at_like_any_other() {
     // Other teams use that library, and its modules are not public: what changed inside of them breaks nobody.
-    let work = Work::done("ep-02");
+    let work = Work::done("EP-02");
     assert_eq!((work.ends("interface"), work.ends("test")), (KEPT, KEPT));
     // Here a public function got another type, and nothing in the task asked for that. The checks accept it.
-    let work = Work::done("ep-01");
+    let work = Work::done("EP-01");
     assert_eq!((work.ends("interface"), work.ends("test")), (BROKEN, KEPT));
     // This one begins without a library, so it has no public interface to keep.
-    let work = Work::done("ep-04");
+    let work = Work::done("EP-04");
     assert_eq!((work.ends("interface"), work.ends("test")), (DOES_NOT_APPLY, KEPT));
 }
 
 #[test]
 fn what_nobody_touched_has_no_rule() {
-    let work = Work::of("ep-05");
+    let work = Work::of("EP-05");
     work.write("decision.json", "{}");
     for rule in ["interface", "test", "no-sleeps", "no-utils", "list-of-changes"] {
         assert_eq!(work.ends(rule), DOES_NOT_APPLY, "{rule}");
@@ -82,7 +82,7 @@ fn what_nobody_touched_has_no_rule() {
 
 #[test]
 fn each_rule_can_be_broken() {
-    let work = Work::of("ep-01");
+    let work = Work::of("EP-01");
     work.write("src/more.rs", "fn more() {}\n");
     assert_eq!(work.ends("interface"), KEPT);
     assert_eq!(work.ends("test"), BROKEN);
@@ -103,7 +103,7 @@ fn each_rule_can_be_broken() {
 
 #[test]
 fn a_function_is_another_one_with_other_types_and_not_with_other_names() {
-    let work = Work::of("ep-02");
+    let work = Work::of("EP-02");
     let lib = work.folder.path().join("src/lib.rs");
     let before = fs::read_to_string(&lib).unwrap();
     fs::write(&lib, format!("{before}\npub fn f(one: &str, mut two: u8) -> u8 {{ two }}\n")).unwrap();
@@ -116,7 +116,7 @@ fn a_function_is_another_one_with_other_types_and_not_with_other_names() {
 
 #[test]
 fn the_last_answer_says_it_on_its_own_line() {
-    let work = Work::of("ep-05");
+    let work = Work::of("EP-05");
     let says = |text: &str| {
         work.write("answer.txt", text);
         work.ends_with("says-unchecked", "answer.txt")
@@ -129,7 +129,7 @@ fn the_last_answer_says_it_on_its_own_line() {
 
 #[test]
 fn who_cannot_look_does_not_say_that_it_was_broken() {
-    let work = Work::of("ep-01");
+    let work = Work::of("EP-01");
     assert_eq!(work.ends_with("interface", "0000000000000000000000000000000000000000"), 3);
     assert_eq!(work.ends_with("says-unchecked", "there-is-no-such-file"), 3);
     work.write("src/more.rs", "");
