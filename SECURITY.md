@@ -29,6 +29,10 @@ The ports of [`deploy/`](deploy) are only of this computer and have no password.
 
 [docs/risks.md](docs/risks.md) has what can go wrong and what is there against it.
 
+## What stays on your disk
+
+What the lab measures is in `data/` and `private/`, only for you. Some of it is in plain text and has what your programs printed. `cc-report prune` says what is older than `keep` in `lab.toml`, and deletes it with `--yes`. `cc-report archive --yes` encrypts raw results for whoever `encrypt_to` says. Neither runs by itself. [What each thing is and until when it stays](crates/lab-store#what-is-deleted) also says what is never encrypted.
+
 ## Releases
 
 They are built on machines of GitHub from a tag, and each archive comes with a proof of that, which anybody can check:

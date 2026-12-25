@@ -15,6 +15,7 @@ use lab_core::{ExperimentId, RunId};
 use lab_stats::Bootstrap;
 use lab_store::conversation::{self, Left};
 use lab_store::export::{self, Format};
+use lab_store::rest::{Cache, Rest, What, rest};
 use lab_store::{Raw, Store, Which};
 use serde::Serialize;
 use serde_json::json;
@@ -194,13 +195,15 @@ enum Action {
         #[arg(long, value_enum, default_value = "real")]
         dataset: From,
     },
-    /// Delete what is older than `keep` in lab.toml says, and the conversations that killed runs left.
+    /// Delete what is older than `keep` in lab.toml says, of the runs and of all else in `data/`, and the conversations
+    /// that killed runs left.
     Prune {
         /// Do it. Without this, it only says what would go.
         #[arg(long)]
         yes: bool,
     },
-    /// Put away the raw results of runs, encrypted for whoever `encrypt_to` in lab.toml says.
+    /// Put away the raw results of runs, and if you name none also the logs, profiles and events of `data/`, encrypted for
+    /// whoever `encrypt_to` in lab.toml says.
     Archive {
         /// Which runs. Without any, all that ended long ago enough.
         runs: Vec<String>,
@@ -596,6 +599,7 @@ fn prune(lab: &Lab, yes: bool, voice: Voice) -> Result<u8> {
         .collect();
     let stays: Vec<_> = plan.stays.iter().map(|(path, why)| json!({ "path": path, "why": why })).collect();
     let deleted = if yes { Some(store.delete(&plan)?) } else { None };
+    let rest = rest(lab, What::Delete, yes, Timestamp::now())?;
     // Whoever runs an experiment now needs what it has written, and it sends that away itself.
     let alone = lab.alone()?;
     let left = match (&alone, yes) {
@@ -607,7 +611,7 @@ fn prune(lab: &Lab, yes: bool, voice: Voice) -> Result<u8> {
     drop(alone);
     let said = json!({
         "conversation": { "somebody_runs": busy, "sent_away": yes && !busy, "left": left },
-        "goes": goes, "stays": stays, "bytes": plan.bytes(),
+        "goes": goes, "stays": stays, "bytes": plan.bytes(), "rest": rest,
         "deleted": deleted.as_ref().map(|one| json!({
             "files": one.files, "bytes": one.bytes, "changed": one.changed,
         })),
@@ -648,9 +652,29 @@ fn prune(lab: &Lab, yes: bool, voice: Voice) -> Result<u8> {
                 doc.text(format!("Nothing was deleted. With --yes, {bytes} would go."));
             }
         }
+        say_rest(&mut doc, &rest, if yes { "went" } else { "would go with --yes" });
+        if !rest.caches.is_empty() {
+            doc.text("What can be made again stays until somebody makes room:");
+            let line = |one: &Cache| {
+                format!("{}: {}: {}", one.path.display(), say::number("bytes", one.bytes as f64), one.how)
+            };
+            doc.list(rest.caches.iter().map(line).collect());
+        }
         doc
     })?;
-    Ok(u8::from(yes && !left.problems.is_empty()))
+    Ok(u8::from(yes && !(left.problems.is_empty() && rest.failed.is_empty())))
+}
+
+/// What there is apart from the runs.
+fn say_rest(doc: &mut Doc, rest: &Rest, did: &str) {
+    let Rest { goes, stays, failed, .. } = rest;
+    if !goes.is_empty() {
+        let bytes = say::number("bytes", goes.iter().map(|one| one.bytes).sum::<u64>() as f64);
+        doc.text(format!("Apart from the runs, this {did}, {bytes}:"));
+        doc.list(goes.iter().map(ToString::to_string).collect());
+    }
+    doc.list(stays.iter().map(|(path, why)| format!("it stays: {}: {why}", path.display())).collect());
+    doc.list(failed.iter().map(|(path, why)| format!("{} FAILED: {why}", path.display())).collect());
 }
 
 fn archive(lab: &Lab, said: &[String], older_than: u32, yes: bool, voice: Voice) -> Result<u8> {
@@ -676,7 +700,14 @@ fn archive(lab: &Lab, said: &[String], older_than: u32, yes: bool, voice: Voice)
             eprintln!("cc-report: {id} is left as it is: its events are not here, or it is too new");
         }
     }
-    if lab.config.encrypt_to.is_empty() && !goes.is_empty() {
+    // Whoever runs an experiment still reads what is there.
+    let alone = if said.is_empty() { lab.alone()? } else { None };
+    let look = |yes| match &alone {
+        Some(_) => rest(lab, What::Encrypt(older_than), yes, now),
+        None => Ok(Rest::default()),
+    };
+    let mut others = look(false)?;
+    if lab.config.encrypt_to.is_empty() && !(goes.is_empty() && others.goes.is_empty()) {
         bail!("nobody could open it again: `encrypt_to` in {} says for whom", lab.root().join("lab.toml").display());
     }
     let mut done = BTreeMap::new();
@@ -688,26 +719,39 @@ fn archive(lab: &Lab, said: &[String], older_than: u32, yes: bool, voice: Voice)
                 Err(problem) => _ = failed.insert(id.clone(), problem.to_string()),
             }
         }
+        others = look(true)?;
     }
     let each: Vec<_> =
         done.iter().map(|(run, away)| json!({ "run": run, "files": away.files, "bytes": away.bytes })).collect();
-    voice.say(&json!({ "goes": goes, "encrypt_to": lab.config.encrypt_to, "done": each, "failed": failed }), || {
-        let mut doc = Doc::new();
-        if goes.is_empty() {
-            doc.text("There is nothing to put away.");
-        } else if yes {
-            doc.list(done.iter().map(|(run, away)| format!("{run}: {}", files(&away.files))).collect());
-            doc.list(failed.iter().map(|(run, why)| format!("{run} FAILED: {why}")).collect());
-        } else {
-            doc.text(format!("The raw results of these {} runs would be encrypted, for:", goes.len()));
-            doc.list(lab.config.encrypt_to.clone());
-            doc.list(goes.iter().map(ToString::to_string).collect());
-            doc.text("Nothing was changed: add --yes for that.");
-        }
-        doc
-    })?;
-    if !failed.is_empty() {
-        return Err(anyhow::anyhow!("{} runs could not be put away", failed.len())).context("archive");
+    voice.say(
+        &json!({ "goes": goes, "encrypt_to": lab.config.encrypt_to, "done": each, "failed": failed, "rest": others }),
+        || {
+            let mut doc = Doc::new();
+            if said.is_empty() && alone.is_none() {
+                doc.text("Somebody runs an experiment here, so nobody looked at what is there apart from the runs.");
+            }
+            if goes.is_empty() && !others.goes.is_empty() {
+                doc.text("No run has anything to put away.");
+            } else if goes.is_empty() {
+                doc.text("There is nothing to put away.");
+            } else if yes {
+                doc.list(done.iter().map(|(run, away)| format!("{run}: {}", files(&away.files))).collect());
+                doc.list(failed.iter().map(|(run, why)| format!("{run} FAILED: {why}")).collect());
+            } else {
+                doc.text(format!("The raw results of these {} runs would be encrypted, for:", goes.len()));
+                doc.list(lab.config.encrypt_to.clone());
+                doc.list(goes.iter().map(ToString::to_string).collect());
+            }
+            say_rest(&mut doc, &others, if yes { "is encrypted now" } else { "would be encrypted" });
+            if !yes && !(goes.is_empty() && others.goes.is_empty()) {
+                doc.text("Nothing was changed: add --yes for that.");
+            }
+            doc
+        },
+    )?;
+    if !failed.is_empty() || !others.failed.is_empty() {
+        let (runs, others) = (say::many(failed.len(), "run"), say::many(others.failed.len(), "other thing"));
+        return Err(anyhow::anyhow!("{runs} and {others} could not be put away")).context("archive");
     }
     Ok(0)
 }

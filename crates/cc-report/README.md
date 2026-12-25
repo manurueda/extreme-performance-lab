@@ -28,8 +28,8 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | `cc-report demo` | Writes invented runs into the lab, to see what all of this looks like. `demo --remove --yes` takes them out |
 | `cc-report metrics` | The latest results for Prometheus |
 | `cc-report table runs` | Rows for a spreadsheet, as CSV: `runs`, `metrics`, `measures`, `experiments`, or `events --run last`. With `--json`, everything, one object on each line |
-| `cc-report prune` | Says what is older than `keep` in `lab.toml`, and which conversations a `cc-bench` that was killed left there. With `--yes` they go. While somebody runs an experiment, it leaves the conversations alone |
-| `cc-report archive --older-than 7` | Says which raw results would be encrypted for `encrypt_to`. With `--yes` it does it |
+| `cc-report prune` | Says what is older than `keep` in `lab.toml`, of the runs and of [all else in `data/`](../lab-store#what-is-deleted), how large the caches are, and which conversations a `cc-bench` that was killed left there. With `--yes` they go. While somebody runs an experiment, it leaves the conversations alone |
+| `cc-report archive --older-than 7` | Says which raw results, logs, profiles and events would be encrypted for `encrypt_to`. With `--yes` it does it. With the name of a run, only that run |
 
 ## An experiment
 

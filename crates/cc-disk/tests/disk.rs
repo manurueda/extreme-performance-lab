@@ -386,6 +386,16 @@ fn a_sparse_worktree_has_only_what_was_asked() {
     assert!(path.join("made/note").exists(), "{made}");
     assert!(made["notes"].to_string().contains("extensions.worktreeConfig"));
     assert_eq!(git(&path, &["status", "--porcelain"]), "");
+
+    // The same for the hook of Claude Code, and it goes as any other.
+    let asked = serde_json::json!({"hook_event_name": "WorktreeCreate", "cwd": repository.path, "name": "agent"});
+    let (said, _) = hook(&repository, &asked, &["--sparse", "small", "--warm", "made", "--or-copy"], 0);
+    let path = repository.root.join("repo.worktrees/agent");
+    assert_eq!(said, format!("{}\n", path.display()));
+    assert!(path.join("small/one.txt").exists() && path.join("made/note").exists() && !path.join("large").exists());
+    let asked = serde_json::json!({"hook_event_name": "WorktreeRemove", "cwd": "/", "worktree_path": path});
+    hook(&repository, &asked, &["--sparse", "small"], 0);
+    assert!(!path.exists());
 }
 
 #[test]

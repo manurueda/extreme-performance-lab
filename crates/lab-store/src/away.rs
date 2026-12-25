@@ -114,6 +114,11 @@ fn encryptor(lab: &Lab) -> Result<(age::Encryptor, Box<dyn Identity>), Error> {
     Ok((encryptor, key))
 }
 
+/// Encrypts everything in a folder that is not of a run.
+pub(crate) fn folder(lab: &Lab, folder: &Folder) -> Result<(), Error> {
+    down(lab, folder, Path::new(""), &mut PutAway::default(), DEEPEST)
+}
+
 fn down(lab: &Lab, folder: &Folder, at: &Path, done: &mut PutAway, deeper: usize) -> Result<(), Error> {
     let entries = folder.entries().map_err(|source| lab_core::Error::file(folder.path(), source))?;
     for (name, kind) in entries {

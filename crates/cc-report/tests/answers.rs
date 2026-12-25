@@ -798,6 +798,23 @@ fn nothing_is_deleted_or_put_away_until_somebody_says_yes() {
     assert!(events("r-old"));
     said(&lab, &["prune", "--yes"], 0);
     assert!(!lab.run(&"r-old".into()).exists() && lab.run(&"r-new".into()).exists());
+
+    // A log has an end too, and before that it can be put away. Not while somebody runs an experiment.
+    let log = lab.data().join("logs/a.log");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "all of it").unwrap();
+    let holds = lab.alone().unwrap();
+    assert!(said(&lab, &["archive", "--yes"], 0).contains("Somebody runs an experiment") && log.exists());
+    drop(holds);
+    assert_eq!(lines(&lab, &["archive"], 0)[0]["rest"]["goes"][0]["path"], "data/logs/a.log");
+    said(&lab, &["archive", "--yes"], 0);
+    assert!(!log.exists() && lab.data().join("logs/a.log.age").exists());
+    std::fs::write(&log, "more").unwrap();
+    assert_eq!(lines(&lab, &["prune"], 0)[0]["rest"]["goes"], serde_json::json!([]));
+    std::fs::write(lab.root().join("lab.toml"), "keep = { raw_days = 0 }\n").unwrap();
+    assert!(said(&lab, &["prune"], 0).contains("data/logs/a.log") && log.exists());
+    assert!(said(&lab, &["prune", "--yes"], 0).contains("data/logs/a.log") && !log.exists());
+    assert!(lab.data().join("logs/a.log.age").exists());
 }
 
 #[test]

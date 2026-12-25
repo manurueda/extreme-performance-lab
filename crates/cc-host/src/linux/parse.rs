@@ -157,6 +157,10 @@ mod tests {
         assert_eq!(meminfo(info, "SwapFree"), None);
         let text = "some avg10=12.50 avg60=0.00 avg300=0.00 total=9\nfull avg10=1.00 avg60=0.00 avg300=0.00 total=0";
         assert_eq!(pressure(text), Some((12.5, 1.0)));
+        // As `/proc/pressure/io` was while a disk had too much to do, and one of an older kernel, without `full`.
+        let io = "some avg10=97.31 avg60=61.04 avg300=17.90 total=81530871\nfull avg10=88.02 avg60=55.50 avg300=16.02 total=1";
+        assert_eq!(pressure(io), Some((97.31, 88.02)));
+        assert_eq!(pressure("some avg10=0.18 avg60=0.10 avg300=0.02 total=5"), Some((0.18, 0.0)));
         assert_eq!(pressure("some"), None);
         assert_eq!(field("file 3\ninactive_file 7\n", "inactive_file"), Some(7));
     }

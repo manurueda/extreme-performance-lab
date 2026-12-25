@@ -102,6 +102,7 @@ pub(super) fn run(options: Options, lab: &Lab) -> Result<bool> {
     };
     let folder = options.out.unwrap_or_else(|| lab.data().join("profiles").join(RunId::fresh().as_str()));
     std::fs::create_dir_all(&folder).with_context(|| format!("{}", folder.display()))?;
+    let held = std::fs::File::open(&folder).inspect(|folder| lab_core::kept::hold(folder));
     let profile = folder.join(profiler.profile());
 
     let mut measure = state(Measure::new("host.deep")).label("with", profiler.name());
@@ -149,6 +150,7 @@ pub(super) fn run(options: Options, lab: &Lab) -> Result<bool> {
     } else {
         measure.failed("no profile");
     }
+    drop(held);
     measure.print()?;
     Ok(measure.failures.is_empty())
 }

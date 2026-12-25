@@ -8,7 +8,6 @@ mod parse;
 
 use crate::execute::{self, Ended};
 use anyhow::{Context, Result};
-use lab_core::private::private_file;
 use parse::Parser;
 pub use parse::{Failure, Kind};
 use serde::Serialize;
@@ -122,6 +121,11 @@ pub fn run(command: &mut Command, log: &Path) -> Result<(Digest, Ended)> {
         log_lines: sink.lines,
     };
     Ok((digest, ended))
+}
+
+/// A new file only for its owner, that nobody takes away while we write to it.
+fn private_file(path: &Path) -> std::io::Result<File> {
+    lab_core::private::private_file(path).inspect(|file| lab_core::kept::hold(file))
 }
 
 /// Waits until both have been read. Something that the command left running can still have them open, as the server of

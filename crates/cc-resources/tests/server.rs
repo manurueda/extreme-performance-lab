@@ -207,8 +207,19 @@ fn the_machine_decides_too() {
     // Each turn has its own processor, and there is nothing else to take.
     server.until("nothing is left over", |status| status.tokens == 0);
     server.machine.lock().unwrap().memory_pressure = Some(Pressure::Normal);
-    server.lease(ask("third", 1)).unwrap();
-    drop(first);
+    let third = server.lease(ask("third", 1)).unwrap();
+
+    server.machine.lock().unwrap().disk_waiting = Some(0.95);
+    server.until("it has looked", |status| status.machine.disk_waiting == Some(0.95));
+    std::thread::scope(|scope| {
+        let fourth = scope.spawn(|| server.lease(ask("fourth", 1)).unwrap());
+        server.until("the status says why", |status| {
+            status.waiting.iter().any(|one| one.why.as_deref().is_some_and(|why| why.contains("the disk is too busy")))
+        });
+        // The disk is as busy as before. Without a turn of ours it is because of others, and nobody waits for them.
+        drop((first, third));
+        fourth.join().unwrap();
+    });
 }
 
 #[test]

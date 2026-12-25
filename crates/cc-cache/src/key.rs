@@ -1,7 +1,7 @@
 //! What a result depends on.
 
 use crate::files::{Found, Patterns, in_parallel, output, sha_of};
-use crate::{process, tools};
+use crate::{process, rust as of_rust, tools};
 use anyhow::{Context, Result, bail};
 use lab_core::folder::Mark;
 use lab_core::private::{Sealer, sha256};
@@ -12,7 +12,7 @@ use std::process::Command;
 use std::time::Duration;
 
 /// The version of the keys. Whoever changes what is in one changes this too.
-const FORMAT: &str = "1";
+const FORMAT: &str = "2";
 
 /// Every command gets these if they are set, and they are in the key.
 const EVERYBODY: [&str; 26] = [
@@ -226,16 +226,42 @@ impl Ask {
         for name in &self.tools {
             read.push((format!("tool {name}"), tools::find(name, &folder, path)?));
         }
-        read.extend(surroundings(&folder, git.as_ref().map(|git| git.top.as_path()), rust, &env));
+        let around = surroundings(&folder, git.as_ref().map(|git| git.top.as_path()), rust, &env);
+        let mut asked: BTreeMap<String, PathBuf> =
+            read[1..].iter().zip(&self.tools).map(|((_, file), name)| (name.clone(), file.clone())).collect();
+        if rust {
+            let is = |file: &&Path| file.file_name().is_some_and(|name| name == "config.toml" || name == "config");
+            let configurations: Vec<_> = around.iter().map(|(_, file)| file.as_path()).filter(is).collect();
+            let unnamed = of_rust::programs(&self.command, &folder, &env, &configurations);
+            // What `cc` starts to link. Its file is enough, without a program more to wait for.
+            if let Ok(linker) = tools::find("ld", &folder, path) {
+                read.push(("program ld".to_owned(), linker));
+            }
+            for (name, file) in unnamed {
+                match file {
+                    None => _ = put(format!("program {name}"), "not there".into()),
+                    Some(file) => {
+                        read.push((format!("program {name}"), file.clone()));
+                        asked.insert(name, file);
+                    }
+                }
+            }
+            for name in ["cargo", "rustc"] {
+                asked.extend(tools::find(name, &folder, path).map(|file| (name.to_owned(), file)));
+            }
+            if cfg!(target_os = "macos") {
+                put("SDK".into(), of_rust::sdk(&env, Path::new("/")));
+            }
+        }
+        read.extend(around);
         for ((name, _), sha) in read.iter().zip(in_parallel(&read, |(_, file)| sha_of(file))?) {
             put(name.clone(), sha);
         }
 
-        let mut asked: BTreeSet<&str> = self.tools.iter().map(String::as_str).collect();
-        if rust {
-            asked.extend(["cargo", "rustc"].into_iter().filter(|name| tools::find(name, &folder, path).is_ok()));
-        }
-        for (name, says) in versions(&asked, &folder, &env)? {
+        for (name, says) in versions(&asked, &folder, &env) {
+            let needed = self.tools.iter().any(|tool| tool == name) || ["cargo", "rustc"].contains(&name);
+            // Of one that nobody named there is its file, and that has to be enough.
+            let says = says.or_else(|why| if needed { Err(why) } else { Ok("it does not say".to_owned()) })?;
             put(format!("version of {name}"), says);
         }
 
@@ -343,18 +369,18 @@ fn surroundings(
 
 /// Asks all of them at the same time: each one is a program that has to start.
 fn versions<'a>(
-    names: &BTreeSet<&'a str>,
+    programs: &'a BTreeMap<String, PathBuf>,
     folder: &Path,
     env: &BTreeMap<String, OsString>,
-) -> Result<Vec<(&'a str, String)>> {
-    let ask = |name: &str| tools::says(name, &tools::find(name, folder, env.get("PATH"))?, folder, env);
+) -> Vec<(&'a str, Result<String>)> {
+    let ask = |name, file: &Path| tools::says(name, file, folder, env);
     std::thread::scope(|scope| {
-        let all: Vec<_> = names.iter().map(|name| (*name, scope.spawn(move || ask(name)))).collect();
-        let join = |(name, thread): (_, std::thread::ScopedJoinHandle<'_, _>)| {
-            let says: Result<String> = thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic));
-            Ok((name, says?))
+        let start = |(name, file): (&'a String, &'a PathBuf)| (name.as_str(), scope.spawn(move || ask(name, file)));
+        let all: Vec<_> = programs.iter().map(start).collect();
+        let join = |thread: std::thread::ScopedJoinHandle<'_, _>| {
+            thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
         };
-        all.into_iter().map(join).collect()
+        all.into_iter().map(|(name, thread)| (name, join(thread))).collect()
     })
 }
 

@@ -2,6 +2,7 @@
 
 use crate::register::{self, Register};
 use crate::{init, siblings};
+use lab_core::kept::{PLACES, Place, Rule};
 use lab_core::lab::Lab;
 use serde::Serialize;
 use std::os::unix::fs::PermissionsExt;
@@ -109,6 +110,13 @@ fn the_lab(lab: &Lab, say: &mut impl FnMut(How, String)) {
     if lab.config.encrypt_to.is_empty() {
         say(How::Without, "nothing can be put away encrypted: `encrypt_to` in lab.toml".into());
     }
+    let plain =
+        |place: &&Place| matches!(place.rule, Rule::Cache(_) | Rule::Stays(_)) && root.join(place.path).exists();
+    let plain: Vec<_> = PLACES.iter().filter(plain).map(|place| place.path).collect();
+    if !plain.is_empty() {
+        let plain = plain.join(", ");
+        say(How::Without, format!("`cc-report archive` never encrypts these, so they are in plain text: {plain}"));
+    }
     let ignored = std::fs::read_to_string(root.join(".gitignore")).unwrap_or_default();
     let open = init::not_ignored(&ignored);
     if !open.is_empty() {
@@ -143,9 +151,11 @@ mod tests {
         assert_eq!(std::fs::read_dir(place.path()).unwrap().count(), 0);
 
         crate::init::init(place.path(), None, false).unwrap();
+        std::fs::create_dir(lab.data().join("cache")).unwrap();
         std::fs::set_permissions(lab.private(), PermissionsExt::from_mode(0o755)).unwrap();
         let all = doctor(&lab);
         assert!(!said(&all, "lab.toml in") && !said(&all, ".gitignore") && said(&all, "(755)"), "{all:?}");
+        assert!(all.iter().any(|one| one.what.contains("in plain text: data/cache")), "{all:?}");
     }
 
     #[test]

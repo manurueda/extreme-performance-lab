@@ -25,6 +25,7 @@ pub mod export;
 mod import;
 pub mod keep;
 mod query;
+pub mod rest;
 mod schema;
 
 pub use import::{All, Did, Imported};
