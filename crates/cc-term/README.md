@@ -64,10 +64,11 @@ cc-term probe scale                  # 1, 2, 5, 10, 25, 50, 100… terminals at 
 cc-term probe render                 # what the renderer saves and what it costs
 ```
 
-In real windows, with one or several at once, and with our renderer or without it:
+In real windows, with one or several at once, with our renderer or without it, and in front or hidden:
 
 ```sh
 cc-term probe terminals --open-windows --only ghostty --ways pass,render
+cc-term probe terminals --open-windows --only ghostty,alacritty --seen front,hidden
 cc-term probe terminals --open-windows --only ghostty,alacritty --windows 1,5,10,25,50,100
 cc-term probe keys --open-windows --only ghostty,alacritty --times 50
 ```
@@ -90,6 +91,11 @@ What to know before believing them:
 - **Latency.** It is the way there and back of a question. How long a key takes to get to the program, `probe keys` says. Nobody can see from here how long it takes to reach the screen. Inside of tmux or Zellij, they answer and not the terminal.
 - **Terminals.** It opens windows that take the keyboard, so it does nothing without `--open-windows`. On a Mac each terminal is a signed copy with an identifier and a configuration of its own, in a folder that goes away: your windows and settings are not touched. There are two terminals called Tern, and it tells them apart by their identifier. The one of Stencil shares its windows, so it is left out if it is running. It is not a copy, but it gets settings and sessions of its own, and does not bring back yours. How busy the graphics processor is, is of the whole machine, whoever uses it. On Linux it looks for `ghostty`, `rio` and `alacritty`.
 - **Ways.** With `--ways pass,render` each terminal gets the same output as it comes and through our renderer, in windows of its own, taking turns. To know when the terminal has read it all, we ask what only the terminal answers. The renderer answers `dsr` and `cursor` by itself, so of the latencies only `da1` is of the terminal. What it saves in the terminal has to be more than `renderer_cpu_ms`.
+- **Hidden.** With `--seen front,hidden` each terminal is measured with its window in front and where nobody sees it, in windows of its own, taking turns, and the label `seen` says which. Without the option nobody looks at the window, and there is no such label.
+  - On a Mac the whole application is hidden, as with Command-H. It is only the one that we started, and it should need no permission. Windows that share one process (Alacritty, the Terminal of Apple, the Tern of Stencil) are hidden all together, and with `--windows` so are all the windows of any terminal. If somebody opens a window of the Tern of Stencil meanwhile, it is hidden too.
+  - Nothing is written before the system says that it is hidden. If it does not in 10 s, or if at the end it is not hidden any more, that is a failure with its reason and not a number. Whether it came back and went again in between, nobody sees.
+  - In front is where the system puts a new window. If it is not on the screen at the end, that is a failure. If another application was in front, a note says it, because that one may have covered it.
+  - On Linux it needs X11 and `xdotool`, that unmaps the window. **That is not the same as an application that is hidden on a Mac**: nobody tells the terminal, and there is no App Nap. It is there to test our own way through. Without `xdotool`, or under Wayland, the hidden case is left out.
 - **Windows.** With `--windows` all of them wait for each other and begin at the same moment. It goes up until a window does not work, one of 20 answers takes longer than `--late-ms`, or the machine gets short of memory, and it says which. The processor is not a sign, because whoever writes as fast as possible uses all of it. Alacritty, the Terminal of Apple and the Tern of Stencil have all of their windows in one process. The others get one process for each, which takes more memory than several windows that a person opens in one. They lie on top of each other, and a terminal may draw less of what nobody can see. Ctrl-C closes all.
 - **Keys.** The system posts F13 to the terminal, because hardly anything else does something with it, and our program inside says when it read it, by the same clock. **It is not the time until somebody sees the letter**: that needs a camera or a capture of the screen. It goes only to the process that we started, and only while that has a window on the screen, so the Tern of Stencil is left out. macOS has to allow it in System Settings > Privacy & Security > Accessibility, for the application where you start this. We ask whether it is allowed, and never open the dialog. If it is not, nothing is opened.
 - **Multiplexers.** tmux and Zellij get sockets and folders of their own, and never see your sessions. It is the multiplexer that says when it has read everything, and the terminal outside can be behind: that is why it is so fast to write to one that is hidden.

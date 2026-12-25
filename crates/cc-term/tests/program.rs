@@ -556,6 +556,162 @@ fn one_window_through_the_renderer_and_without_it() {
     }
 }
 
+/// A folder with that terminal and an `xdotool` that says that it has one window, until it is told to unmap it. After
+/// that it is gone for so many looks.
+fn with_an_xdotool(looks: u32) -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = a_terminal_that_nobody_sees();
+    let path = folder.path().join("xdotool");
+    let script = format!(
+        r#"#!/bin/sh
+cd '{folder}'
+if [ "$1" = windowunmap ]; then
+  [ "$2" = 42 ] && [ -e left ] || echo {looks} > left
+  exit 0
+fi
+[ "$1 $2 $3" = "search --onlyvisible --pid" ] || {{ echo "what is $*?" >&2; exit 1; }}
+read left 2> /dev/null < left || left=0
+[ "$left" -gt 0 ] || {{ echo 42; exit 0; }}
+echo $((left - 1)) > left
+exit 1
+"#,
+        folder = folder.path().display()
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    folder
+}
+
+/// Asks for that terminal, seen and hidden, with nothing else to be found.
+fn seen_and_hidden(folder: &Path, more: &[&str]) -> (Vec<Measure>, String) {
+    let args = ["--seen", "front,hidden,front", "--rounds", "1", "--times", "2", "--round-trips", "2", "--bytes"];
+    let mut command = with_that_terminal(folder, &args);
+    command.args(["300000"]).args(more).env("PATH", folder).env_remove("WAYLAND_DISPLAY");
+    let output = command.output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    (measures(&good(output)), said)
+}
+
+fn of<'a>(all: &'a [Measure], probe: &str, seen: &str) -> &'a Measure {
+    let mut found = all.iter().filter(|one| one.probe == probe && one.labels["seen"] == seen);
+    let one = found.next().unwrap_or_else(|| panic!("no {probe}, {seen}: {all:?}"));
+    assert!(found.next().is_none(), "{all:?}");
+    one
+}
+
+#[test]
+fn a_hidden_window_is_measured_as_the_one_in_front() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    // One look says that it is gone, and the other one that it still is.
+    let folder = with_an_xdotool(2);
+    let (all, _) = seen_and_hidden(folder.path(), &[]);
+    for seen in ["front", "hidden"] {
+        let one = of(&all, "term.terminals", seen);
+        assert!(one.failures.is_empty() && one.metrics["drain_ms"].samples.len() == 2, "{one:?}");
+        let answers = all.iter().filter(|one| one.probe == "term.terminals.latency" && one.labels["seen"] == seen);
+        assert_eq!(answers.count(), 6);
+    }
+    assert!(of(&all, "term.terminals", "hidden").notes.iter().any(|note| note.contains("unmapped")), "{all:?}");
+}
+
+#[test]
+fn several_windows_are_hidden_together() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    // Two windows, so two processes to ask for in each look.
+    let folder = with_an_xdotool(4);
+    let (all, _) = seen_and_hidden(folder.path(), &["--windows", "2", "--late-ms", "60000"]);
+    for seen in ["front", "hidden"] {
+        let one = of(&all, "term.windows", seen);
+        assert!(one.failures.is_empty() && one.metrics["drain_ms"].samples.len() == 4, "{one:?}");
+    }
+}
+
+#[test]
+fn a_window_that_does_not_hide_or_comes_back_is_a_failure_and_not_a_number() {
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    for (looks, why) in [(0, "did not in 10 s"), (1, "came back")] {
+        let folder = with_an_xdotool(looks);
+        let (all, _) = seen_and_hidden(folder.path(), &[]);
+        let hidden = of(&all, "term.terminals", "hidden");
+        assert!(hidden.metrics.is_empty() && hidden.failures.len() == 1, "{hidden:?}");
+        assert!(hidden.failures.keys().all(|said| said.contains(why)), "{hidden:?}");
+        assert!(of(&all, "term.terminals", "front").failures.is_empty(), "{all:?}");
+    }
+}
+
+#[test]
+fn where_nothing_can_be_hidden_only_that_is_left_out_with_its_reason() {
+    assert_eq!(run(&["probe", "terminals", "--seen", "sideways"]).status.code(), Some(2));
+    if cfg!(target_os = "macos") {
+        eprintln!("on a Mac it would open real windows");
+        return;
+    }
+    let folder = a_terminal_that_nobody_sees();
+    let (all, said) = seen_and_hidden(folder.path(), &[]);
+    assert!(said.contains("left out: hidden: xdotool is not installed"), "{said}");
+    assert!(all.iter().all(|one| one.labels["seen"] == "front"), "{all:?}");
+    assert!(of(&all, "term.terminals", "front").notes.iter().any(|note| note.contains("Nobody here says")), "{all:?}");
+    // Alone there is nothing left to do, and no window is opened for it.
+    let mut command = with_that_terminal(folder.path(), &["--seen", "hidden"]);
+    let output = command.env("WAYLAND_DISPLAY", "no-screen").output().unwrap();
+    assert!(output.status.code() == Some(1) && output.stdout.is_empty(), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("under Wayland"), "{output:?}");
+}
+
+/// Alacritty and `xdotool` as they are, on the screen of nobody that `CC_TERM_SCREEN` names. Between the probe and
+/// `xdotool` there is a script that asks `xwininfo` for that window after each call, so nobody has to look in time.
+#[test]
+fn a_real_window_is_unmapped_and_reads_everything() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(screen) = std::env::var_os("CC_TERM_SCREEN") else {
+        eprintln!("skipped: CC_TERM_SCREEN does not say on which screen Alacritty can open a window");
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    let (path, log) = (folder.path().join("xdotool"), folder.path().join("log"));
+    let script = format!(
+        r#"#!/bin/sh
+PATH="${{PATH#*:}}"
+xdotool "$@"
+code=$?
+cd '{folder}'
+[ "$1" = windowunmap ] && echo "$2" > window
+if [ -e window ]; then
+  echo "$1: $(xwininfo -id "$(cat window)" 2>&1 | grep -E 'Map State|error')" >> log
+else
+  echo "$1" >> log
+fi
+exit $code
+"#,
+        folder = folder.path().display()
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = program();
+    command.args(["probe", "terminals", "--open-windows", "--only", "alacritty", "--json", "--seen", "hidden"]);
+    command.args(["--rounds", "1", "--times", "2", "--round-trips", "2", "--bytes", "300000"]);
+    let paths = format!("{}:{}", folder.path().display(), std::env::var("PATH").unwrap());
+    command.env("PATH", paths).env("DISPLAY", screen).env("LIBGL_ALWAYS_SOFTWARE", "1").env_remove("WAYLAND_DISPLAY");
+    let output = command.stdin(Stdio::null()).output().unwrap();
+    let log = std::fs::read_to_string(log).unwrap_or_default();
+    eprintln!("{log}{output:?}");
+    let all = measures(&good(output));
+    let one = of(&all, "term.terminals", "hidden");
+    assert!(one.failures.is_empty() && one.metrics["drain_ms"].samples.len() == 2, "{one:?}");
+    // From when it was unmapped until the last look, that comes when all was read, it was never on the screen.
+    let after: Vec<&str> = log.lines().skip_while(|line| !line.starts_with("windowunmap")).collect();
+    assert!(after.len() >= 3 && after.iter().all(|line| line.ends_with("Map State: IsUnMapped")), "{log}");
+}
+
 #[test]
 fn a_window_that_never_begins_is_too_much_and_nobody_is_left() {
     if cfg!(target_os = "macos") {

@@ -44,10 +44,15 @@ jobs:
       - name: Networks for the tests
         if: ${{ !cancelled() }}
         run: sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
-      # Some tests are of a whole task inside of the real one.
-      - name: tmux for the tests
+      # Some tests are of a whole task inside of tmux. One hides a window of Alacritty: the screen is of nobody, and the
+      # processor draws. Only that test hears which screen it is.
+      - name: tmux and a real terminal for the tests
         if: ${{ !cancelled() }}
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends tmux > /dev/null
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tmux alacritty xdotool x11-utils xvfb libgl1-mesa-dri libegl1 fonts-dejavu-core > /dev/null
+          Xvfb :77 -screen 0 1600x1200x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.txt" 2>&1 &
+          echo "CC_TERM_SCREEN=:77" >> "$GITHUB_ENV"
       - name: Tests
         if: ${{ !cancelled() }}
         env:

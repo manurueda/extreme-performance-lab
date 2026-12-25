@@ -52,6 +52,8 @@ pub struct Job {
     pub behind: Option<i32>,
     /// It is one window of several that do the same at once.
     pub together: Option<Together>,
+    /// Somebody looks at the window from outside, before the beginning and when all is done: the folder of their [`Gate`].
+    pub looked_at: Option<PathBuf>,
     /// Instead of all of that, wait for keys, and say when they come to whoever listens at this socket.
     pub keys: Option<PathBuf>,
     /// Instead of all of that, show what comes through a socket that is made here: see [`window`].
@@ -76,6 +78,7 @@ impl Job {
             renderer: None,
             behind: None,
             together: None,
+            looked_at: None,
             keys: None,
             window: None,
             report,
@@ -99,7 +102,7 @@ pub struct Together {
     pub patience_ms: u64,
 }
 
-/// The steps of [`Together`].
+/// The steps of [`Together`]. A window that is looked at has the first, the second and the last one.
 pub mod step {
     /// Our program runs in the window.
     pub const READY: &str = "ready";
@@ -310,6 +313,9 @@ fn wait_size(outer: &Outer, size: Size) {
     }
 }
 
+/// How long it waits for whoever looks at the window, who is not so patient.
+const LOOKED_AT: Duration = Duration::from_secs(300);
+
 fn work(job: &Job, report: &mut Report) -> io::Result<()> {
     signals::watch()?;
     let mut outer = Outer::open().ok_or_else(|| io::Error::other("there is no terminal here"))?;
@@ -325,6 +331,11 @@ fn work(job: &Job, report: &mut Report) -> io::Result<()> {
     report.bytes = ready.bytes() as u64;
     if let Some(together) = &job.together {
         return work_together(job, together, &outer, &ready, report);
+    }
+    let looked_at = job.looked_at.as_ref().map(Gate::new);
+    if let Some(gate) = &looked_at {
+        gate.arrive(step::READY, 0)?;
+        gate.wait(step::WRITE, LOOKED_AT)?;
     }
     signals::pause(Duration::from_millis(job.settle_ms));
     if let Some(socket) = &job.keys {
@@ -353,6 +364,11 @@ fn work(job: &Job, report: &mut Report) -> io::Result<()> {
     if job.round_trips > 0 {
         let mut rng = Rng::new(Rng::fresh_seed());
         report.latency = crate::probe::latency::measure(&outer, job.round_trips, &mut rng)?;
+    }
+    if let Some(gate) = &looked_at {
+        // The window goes when we do, and then nobody could say how it was.
+        gate.arrive(step::REST, 0)?;
+        gate.wait(step::REST, LOOKED_AT)?;
     }
     Ok(())
 }

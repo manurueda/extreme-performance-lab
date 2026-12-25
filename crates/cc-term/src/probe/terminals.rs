@@ -9,8 +9,9 @@
 //! Wen Cui (<https://github.com/kaiwencui/tern/blob/main/scripts/bench.sh>).
 
 use crate::Size;
-use crate::gate::now_ns;
-use crate::inside::{self, Job, Report, Whose};
+use crate::gate::{Gate, now_ns};
+use crate::inside::{self, Job, Report, Whose, step};
+use crate::probe::seen::{self, Seen, Watched};
 use crate::probe::watch::Watcher;
 use crate::probe::{as_if_alone, installed, ourselves, put, short_folder};
 use crate::processes;
@@ -99,6 +100,8 @@ pub struct Options {
     pub only: Vec<String>,
     /// Each terminal in each of these ways, taking turns.
     pub ways: Vec<Way>,
+    /// And each of those so, taking turns too. None: nobody looks at the window, and nothing is said of it.
+    pub seen: Vec<Seen>,
     /// For the order.
     pub seed: u64,
 }
@@ -261,13 +264,27 @@ pub(crate) fn has_screen() -> bool {
 /// What is said if there is none.
 pub(crate) const NO_SCREEN: &str = "there is no screen here to open a window in";
 
-/// One terminal in one way.
+/// One terminal in one way, seen or not.
 pub(crate) struct Case {
     /// Which one of those that are ready.
     pub terminal: usize,
     pub way: Way,
+    pub seen: Option<Seen>,
     /// Nothing yet, with its labels.
     pub measure: Measure,
+}
+
+/// Every way, each one seen in all of these ways too, if somebody asks for that.
+fn turns(ways: &[Way], seen: &[Seen]) -> Vec<(Way, Option<Seen>)> {
+    let seen: Vec<_> = if seen.is_empty() { vec![None] } else { seen.iter().copied().map(Some).collect() };
+    ways.iter().flat_map(|way| seen.iter().map(|seen| (*way, *seen))).collect()
+}
+
+/// Nothing yet, and what it is of.
+fn labelled(probe: &str, terminal: &str, version: Option<&str>, way: Way, seen: Option<Seen>) -> Measure {
+    let measure = Measure::new(probe).label("terminal", terminal).label("way", way.name());
+    let measure = seen.into_iter().fold(measure, |measure, seen| measure.label("seen", seen.name()));
+    version.into_iter().fold(measure, |measure, version| measure.label("version", version))
 }
 
 /// Gets those that are wanted ready, in all the ways. The last thing that it gives is what was left out, and why.
@@ -275,10 +292,21 @@ pub(crate) fn prepare(
     probe: &str,
     only: &[String],
     ways: &[Way],
+    seen: &[Seen],
     folder: &Path,
 ) -> (Vec<Ours>, Vec<Case>, Vec<String>) {
     let (found, mut left_out) = chosen(only);
     let (mut ready, mut cases) = (Vec::new(), Vec::new());
+    let mut turns = turns(ways, seen);
+    if seen.contains(&Seen::Hidden)
+        && let Some(why) = seen::cannot_hide()
+    {
+        turns.retain(|(_, seen)| *seen != Some(Seen::Hidden));
+        left_out.push(format!("hidden: {why}"));
+        if turns.is_empty() {
+            return (ready, cases, left_out);
+        }
+    }
     for one in found {
         let name = one.kind.name();
         match Ours::prepare(&one, folder) {
@@ -288,23 +316,21 @@ pub(crate) fn prepare(
                 continue;
             }
         }
-        for way in ways {
-            let mut measure = Measure::new(probe).label("terminal", name).label("way", way.name());
-            if let Some(version) = &one.version {
-                measure = measure.label("version", version.clone());
-            }
-            cases.push(Case { terminal: ready.len() - 1, way: *way, measure });
+        for (way, seen) in &turns {
+            let measure = labelled(probe, name, one.version.as_deref(), *way, *seen);
+            cases.push(Case { terminal: ready.len() - 1, way: *way, seen: *seen, measure });
         }
     }
     (ready, cases, left_out)
 }
 
 /// What whoever reads the numbers of a case has to know, whatever was measured.
-pub(crate) fn notes(kind: Kind, way: Way) -> Vec<String> {
+pub(crate) fn notes(kind: Kind, way: Way, seen: Option<Seen>) -> Vec<String> {
     let mut notes = Vec::new();
     if kind == Kind::AppleTerminal {
         notes.push("With the font that it has when nobody says one.".to_owned());
     }
+    notes.extend(seen.and_then(Seen::note).map(str::to_owned));
     if let Some(times) = way.frames_per_second() {
         notes.push(format!(
             "Through our renderer, that draws {times} times a second at most. Its processor and its memory are apart."
@@ -325,7 +351,8 @@ pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Meas
     recording.write(&mut bytes)?;
     put(&output, &bytes)?;
 
-    let (terminals, cases, left_out) = prepare("term.terminals", &options.only, &options.ways, folder.path());
+    let (terminals, cases, left_out) =
+        prepare("term.terminals", &options.only, &options.ways, &options.seen, folder.path());
     let mut cases: Vec<(Case, Vec<Measure>)> = cases.into_iter().map(|case| (case, Vec::new())).collect();
     let mut rng = Rng::new(options.seed);
     let mut order: Vec<usize> = (0..cases.len()).collect();
@@ -335,7 +362,7 @@ pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Meas
             if signals::stopped().is_some() {
                 break;
             }
-            let (Case { terminal, way, measure }, latency) = &mut cases[*at];
+            let (Case { terminal, way, seen, measure }, latency) = &mut cases[*at];
             let ours = &terminals[*terminal];
             let place = folder.path().join(format!("{round}-{at}"));
             std::fs::create_dir(&place)?;
@@ -346,10 +373,14 @@ pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Meas
                 far: true,
                 whose: Some(ours.whose.clone()),
                 renderer: way.frames_per_second(),
+                looked_at: seen.map(|_| place.clone()),
                 ..Job::new(output.clone(), recording.size, place.join("report"))
             };
-            match one_window(ours, &place, &job) {
-                Ok((launched, report, watcher)) => {
+            match one_window(ours, &place, &job, *seen) {
+                Ok((launched, report, watcher, note)) => {
+                    if let Some(note) = note.filter(|note| !measure.notes.iter().any(|before| before == note)) {
+                        measure.notes.push(note.to_owned());
+                    }
                     write_down(measure, latency, launched, &report, recording.size);
                     if report.error.is_none() {
                         watcher.write_down(measure, report.began_ns, report.ended_ns);
@@ -360,11 +391,11 @@ pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Meas
         }
     }
     let mut measures = Vec::new();
-    for (Case { terminal, way, mut measure }, mut latency) in cases {
+    for (Case { terminal, way, seen, mut measure }, mut latency) in cases {
         measure
             .notes
             .push(format!("Order drawn with the seed {}. That it has read it is not that it drew it.", options.seed));
-        measure.notes.extend(notes(terminals[terminal].kind, way));
+        measure.notes.extend(notes(terminals[terminal].kind, way, seen));
         if way == Way::Render {
             for one in
                 latency.iter_mut().filter(|one| one.labels.get("question").is_some_and(|question| question != "da1"))
@@ -378,10 +409,17 @@ pub fn measure(recording: &Recording, options: &Options) -> io::Result<(Vec<Meas
     Ok((measures, left_out))
 }
 
-/// Starts it with our program inside, and waits until it is over. The first thing that it gives is when it started.
-fn one_window(ours: &Ours, place: &Path, job: &Job) -> io::Result<(u64, Report, Watcher)> {
+/// Starts it with our program inside, and waits until it is over. The first thing that it gives is when it started, and
+/// the last one is what there is to know about who saw the window.
+fn one_window(
+    ours: &Ours,
+    place: &Path,
+    job: &Job,
+    seen: Option<Seen>,
+) -> io::Result<(u64, Report, Watcher, Option<&'static str>)> {
     let mut watcher = Watcher::start();
     let mut opened = ours.open(place, std::slice::from_ref(job), &mut || 0)?;
+    let note = seen.map(|seen| look_at(ours, &mut opened, place, job, seen)).transpose()?.flatten();
     let report = inside::wait_report(&job.report, LIMIT)?.ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::TimedOut,
@@ -391,7 +429,20 @@ fn one_window(ours: &Ours, place: &Path, job: &Job) -> io::Result<(u64, Report, 
     watcher.stop();
     // Most close when their program ends. The others are asked to, and then made to.
     opened.end(Duration::from_secs(3));
-    Ok((opened.launched_ns, report, watcher))
+    Ok((opened.launched_ns, report, watcher, note))
+}
+
+/// Has the window as somebody wants it before our program inside begins, and looks at it again before that one ends.
+fn look_at(ours: &Ours, opened: &mut Opened, place: &Path, job: &Job, seen: Seen) -> io::Result<Option<&'static str>> {
+    let gate = Gate::new(place);
+    let mut is_lost = || inside::wait_report(&job.report, Duration::ZERO).ok()??.error;
+    gate.everybody(step::READY, 1, LIMIT, &mut is_lost)?;
+    let watched = opened.watch(ours, seen, 1)?;
+    gate.open(step::WRITE, Duration::ZERO)?;
+    gate.everybody(step::REST, 1, LIMIT, &mut is_lost)?;
+    let note = watched.end()?;
+    gate.open(step::REST, Duration::ZERO)?;
+    Ok(note)
 }
 
 /// Says in a measure that a window had another size, once.
@@ -602,11 +653,17 @@ impl Ours {
         }
     }
 
+    /// The processes that run the program of our application, on a Mac.
+    fn main_processes(&self) -> io::Result<Vec<Pid>> {
+        let program = self.path.join("Contents/MacOS").join(self.executable()).canonicalize()?;
+        let mut all = self.whose.pids();
+        all.retain(|pid| processes::path(*pid).is_some_and(|path| path == program));
+        Ok(all)
+    }
+
     /// The process that has the windows, on a Mac. There has to be one, and no more.
     pub(crate) fn main_process(&self) -> io::Result<Pid> {
-        let program = self.path.join("Contents/MacOS").join(self.executable()).canonicalize()?;
-        let all = self.whose.pids();
-        let mut main = all.into_iter().filter(|pid| processes::path(*pid).is_some_and(|path| path == program));
+        let mut main = self.main_processes()?.into_iter();
         match (main.next(), main.next()) {
             (Some(pid), None) => Ok(pid),
             (None, _) => Err(io::Error::other("its process is not there")),
@@ -810,6 +867,16 @@ impl Opened {
         all
     }
 
+    /// Has all of these windows in front, or hides them, when our programs in them have begun and before they write.
+    pub(crate) fn watch(&mut self, ours: &Ours, seen: Seen, count: usize) -> io::Result<Watched> {
+        // Whoever is still starting can come to the front once more, and would come back.
+        if !signals::pause(SETTLE) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
+        }
+        let pids = if cfg!(target_os = "macos") { ours.main_processes()? } else { self.those_there() };
+        Watched::begin(seen, count, &pids)
+    }
+
     /// Why no window will come any more, if that is so.
     pub(crate) fn has_ended(&mut self) -> Option<String> {
         // There `open` ends at once, and the terminal is not our child.
@@ -920,6 +987,23 @@ mod tests {
         } else {
             assert!(missing.contains(&"apple-terminal"));
         }
+    }
+
+    #[test]
+    fn each_way_is_seen_and_hidden_in_turns_of_its_own_and_only_then_a_label_says_it() {
+        let both = [Way::Pass, Way::Render];
+        assert_eq!(turns(&both, &[]), [(Way::Pass, None), (Way::Render, None)]);
+        let (front, hidden) = (Some(Seen::Front), Some(Seen::Hidden));
+        assert_eq!(
+            turns(&both, &[Seen::Front, Seen::Hidden]),
+            [(Way::Pass, front), (Way::Pass, hidden), (Way::Render, front), (Way::Render, hidden)]
+        );
+        let labels = |seen| {
+            let measure = labelled("x", "rio", Some("1.2"), Way::Pass, seen);
+            measure.labels.into_iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>()
+        };
+        assert_eq!(labels(None), ["terminal=rio", "version=1.2", "way=pass"]);
+        assert_eq!(labels(hidden), ["seen=hidden", "terminal=rio", "version=1.2", "way=pass"]);
     }
 
     #[test]
