@@ -144,8 +144,12 @@ if [[ -n "${CC_LOOK_CLAUDE:-}" && ("$only" == "  " || "$only" == *" whole-task "
       memory: .metrics.terminal_memory_bytes, problems}' "$run/run.json"
     grep '"kind":"note"' "$run/events.jsonl"
   done | tee "$out/whole-task-runs.txt"
+  # What only the processes of a Mac say: who used what, in which kind of core, and the memory that is compressed.
+  jq -c '.metrics | with_entries(select(.key | test("^(itself|compilers|mcp|others)_|^cpu_|compressed|page_faults")))' \
+    "$HOME/look/pieces/data/runs"/*/run.json | head -3 | tee "$out/whole-task-programs.txt"
+  cc-report --lab "$HOME/look/pieces" run last | head -120 | tee -a "$out/whole-task-programs.txt"
 fi
-ps -Ao pid,ppid,etime,command | grep -E 'Bench.app|cc-term|cc-host|cc-bench|tmux|zellij' | grep -v grep > "$out/left-behind.txt"
+ps -Ao pid,ppid,etime,command | grep -E 'Bench.app|Tern.app|cc-term|cc-host|cc-bench|tmux|zellij' | grep -v grep > "$out/left-behind.txt"
 rm -rf "$HOME/look"
 echo
 cat "$out/summary.txt"
