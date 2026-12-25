@@ -7,7 +7,7 @@ use super::servers::Servers;
 use crate::command::caches;
 use crate::copy::is_ours;
 use anyhow::{Context, Result, bail};
-use lab_core::environment::ClaudeSetup;
+use lab_core::environment::{ClaudeSetup, UserFolder};
 use lab_core::experiment::{Arm, Claude, Mode, Sdk};
 use lab_core::private::{Sealer, names_a_secret};
 use serde_json::{Value, json};
@@ -303,10 +303,44 @@ pub(crate) fn new_configuration(folder: &Path, work: &Path, ours: bool) -> Resul
     Ok(())
 }
 
+/// The folder of the user for an arm, if nobody makes one for the run: Claude Code asks these two variables. `ours` is
+/// what a variable of whoever measures says. One that is not a whole path depends on where Claude Code is, so nobody
+/// knows it.
+fn of_the_user(arm: &Arm, ours: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let said = |name: &str| arm.env.get(name).map(OsString::from).or_else(|| ours(name)).map(PathBuf::from);
+    let folder = said("CLAUDE_CONFIG_DIR").or_else(|| Some(said("HOME")?.join(".claude")))?;
+    folder.is_absolute().then_some(folder)
+}
+
+/// Which one it is in the end, as [`Setup::new`] gives the variables: what the arm says wins over the one that we make.
+fn user_folder(
+    claude: &Claude,
+    arm: &Arm,
+    cold: bool,
+    ours: &dyn Fn(&str) -> Option<OsString>,
+    sealer: &Sealer,
+) -> Option<UserFolder> {
+    const MOVES: &str = "CLAUDE_CONFIG_DIR";
+    if claude.settings.as_ref().is_some_and(|settings| settings["env"].get(MOVES).is_some()) {
+        // Settings can move it too, once Claude Code has begun to read.
+        return None;
+    }
+    if (cold || claude.simulate.is_some()) && !arm.env.contains_key(MOVES) {
+        return Some(UserFolder::Made);
+    }
+    UserFolder::at(&of_the_user(arm, ours)?, sealer)
+}
+
 /// What is written down of the setup. What it says and what is in its files goes as a fingerprint, which is the same in
 /// every run of an arm and does not know where anything is. Of what the user has in their own folder we only look at
 /// sizes and dates, and never inside.
-pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Sealer) -> Result<ClaudeSetup> {
+pub fn describe(
+    claude: &Claude,
+    arm: &Arm,
+    version: Option<String>,
+    cold: bool,
+    sealer: &Sealer,
+) -> Result<ClaudeSetup> {
     let inside = |file: &PathBuf| -> Result<String> {
         let bytes = std::fs::read(file).with_context(|| format!("{} cannot be read", file.display()))?;
         Ok(lab_core::private::sha256(&bytes))
@@ -354,8 +388,7 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
     let reads_user =
         claude.setting_sources.as_ref().is_none_or(|sources| sources.iter().any(|source| source == "user"));
     if reads_user && claude.simulate.is_none() {
-        let home = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from);
-        let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude")));
+        let home = of_the_user(arm, &|name| std::env::var_os(name));
         for name in
             ["settings.json", "CLAUDE.md", "agents", "skills", "commands", "rules", "plugins/installed_plugins.json"]
         {
@@ -379,6 +412,7 @@ pub fn describe(claude: &Claude, arm: &Arm, version: Option<String>, sealer: &Se
         mode: Some(mode.to_owned()),
         permission_mode: Some(claude.permission_mode.clone().unwrap_or_else(|| PERMISSION_MODE.to_owned())),
         configuration: Some(sealer.fingerprint(serde_json::to_string(&all)?.as_bytes())),
+        user_folder: user_folder(claude, arm, cold, &|name| std::env::var_os(name), sealer),
         // Whoever has read them, or looked for it, says which ones there are.
         plugins: BTreeMap::new(),
         terminal: None,
@@ -527,13 +561,45 @@ mod tests {
     }
 
     #[test]
+    fn a_run_says_which_folder_of_the_user_it_read_and_not_where_it_is() {
+        let home = tempfile::tempdir().unwrap();
+        let (usual, work) = (home.path().join(".claude"), home.path().join("work"));
+        std::fs::create_dir_all(&usual).unwrap();
+        std::fs::create_dir_all(work.join(".claude")).unwrap();
+        let sealer = Sealer::new([1; 32]);
+        let there = |path: &Path| Some(UserFolder::at(path, &sealer).unwrap());
+        let of = |text: &str, env: &[(&str, &Path)], cold: bool, shell: Option<&Path>| {
+            let env = env.iter().map(|(name, path)| ((*name).to_owned(), path.display().to_string())).collect();
+            let ours = |name: &str| match name {
+                "HOME" => Some(home.path().into()),
+                "CLAUDE_CONFIG_DIR" => shell.map(OsString::from),
+                _ => None,
+            };
+            user_folder(&claude(text), &Arm { env, ..Arm::default() }, cold, &ours, &sealer)
+        };
+        assert_eq!(of("", &[], false, None), there(&usual));
+        assert_eq!(of("", &[], false, Some(&work)), there(&work));
+        assert_eq!(of("", &[("CLAUDE_CONFIG_DIR", &work)], false, None), there(&work));
+        assert_eq!(of("", &[("HOME", &work)], false, None), there(&work.join(".claude")));
+        // Who moves the folder wins over who moves the home.
+        assert_eq!(of("", &[("HOME", &work)], false, Some(&usual)), there(&usual));
+        assert_eq!(of("", &[], true, Some(&work)), Some(UserFolder::Made));
+        assert_eq!(of("simulate = \"x\"", &[("HOME", &work)], false, None), Some(UserFolder::Made));
+        assert_eq!(of("", &[("CLAUDE_CONFIG_DIR", &work)], true, None), there(&work));
+        // Nobody knows.
+        assert_eq!(of("", &[], false, Some(Path::new("work"))), None);
+        assert_eq!(of("", &[], false, Some(&home.path().join("nothing"))), None);
+        assert_eq!(of("settings = { env = { CLAUDE_CONFIG_DIR = \"/x\" } }", &[], false, None), None);
+    }
+
+    #[test]
     fn another_text_is_another_configuration() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join("a.md");
         let sealer = Sealer::new([1; 32]);
         let print = |text: &str, claude: &Claude| {
             std::fs::write(&file, text).unwrap();
-            describe(claude, &Arm::default(), None, &sealer).unwrap().configuration
+            describe(claude, &Arm::default(), None, false, &sealer).unwrap().configuration
         };
         let one =
             Claude { files: [("CLAUDE.md".to_owned(), file.clone())].into(), ..claude("simulate = \"/dev/null\"") };

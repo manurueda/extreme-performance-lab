@@ -1,0 +1,26 @@
+# For each packet look at `one` and `two` in its folder, and write which one is better:
+#   better = "one", "two" or "same"
+# If you want, say how good each one is, from 1 to 5: score_one = 4, score_two = 2.5
+# Nobody but whoever prepared this knows which is which. Do not ask until you have finished.
+
+review = "7a9bb52ca954"
+reviewer = "grace"
+
+[[packet]]
+number = 1
+better = "two"
+score_one = 2
+score_two = 4
+notes = ""
+
+[[packet]]
+number = 2
+better = "two"
+notes = ""
+
+[[packet]]
+number = 3
+better = "one"
+score_one = 4.5
+score_two = 3
+notes = ""

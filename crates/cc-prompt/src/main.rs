@@ -589,6 +589,13 @@ fn review(asked: Review) -> Result<Answer> {
                 let higher = higher.unwrap_or_default();
                 let _ = writeln!(text, "{word}, from 1 to 5: {baseline} {old:.2}, {candidate} {new:.2}{higher}.");
             }
+            if let Some(by) = &opened.score_difference {
+                let _ = writeln!(
+                    text,
+                    "As a whole, from 1 to 5: {candidate} is {:+.2} (from {:+.2} to {:+.2}).",
+                    by.estimate, by.low, by.high
+                );
+            }
             if let Some(first) = opened.first_preferred.as_ref().filter(|first| !first.contains(0.5)) {
                 let _ = writeln!(
                     text,
@@ -599,7 +606,10 @@ fn review(asked: Review) -> Result<Answer> {
             if let Some((agreed, all)) = opened.agreed {
                 let _ = writeln!(text, "The reviewers agreed on {agreed} of {all} packets.");
             }
-            if let (Some(path), Some(of)) = (&kept, &key.of) {
+            if let (Some(path), Some(why)) = (&kept, &opened.does_not_count) {
+                let _ =
+                    writeln!(text, "It is kept in {}. It does not count for the experiment: {why}.", path.display());
+            } else if let (Some(path), Some(of)) = (&kept, &key.of) {
                 let _ = writeln!(
                     text,
                     "It is kept in {}, and `cc-report experiment {}` says it.",

@@ -444,6 +444,38 @@ mod tests {
         assert_eq!(home.state().pairs, 10);
     }
 
+    /// The key and the sheet were written by the version before there were criteria, and then a person filled the sheet in.
+    #[test]
+    fn a_review_from_before_there_were_criteria_opens_and_does_not_answer_an_experiment() {
+        let key: Key = toml::from_str(include_str!("../tests/data/before-criteria/key.toml")).unwrap();
+        let sheet: Sheet = toml::from_str(include_str!("../tests/data/before-criteria/sheet.toml")).unwrap();
+        let mut home = Home::new(4);
+        let of = key.of.clone().unwrap();
+        for (at, run) in home.runs.iter_mut().enumerate() {
+            run.run_id = of.runs[&name(run).unwrap()][at % 2].clone();
+            std::fs::create_dir_all(home.lab.run(&run.run_id)).unwrap();
+            run.write(&home.lab.run(&run.run_id)).unwrap();
+        }
+        let opened = review::open(&key, std::slice::from_ref(&sheet), 0.95).unwrap();
+        assert_eq!((opened.candidate_better, opened.baseline_better, opened.draws), (3, 0, 1));
+        // Two of the packets have scores: 4 and 2, and 4.5 and 3.
+        assert_eq!(opened.score_difference.unwrap().estimate, 1.75);
+        assert!(opened.criteria.is_empty() && opened.does_not_count.is_some());
+
+        assert!(keep(&home.lab, &key, std::slice::from_ref(&sheet), &opened).unwrap().is_some());
+        assert_eq!(kept(&home.lab, &"EXP-0002".into()).unwrap()[0].opened, opened);
+        assert_eq!((home.state().missing.len(), home.state().looked()), (4, 0));
+
+        // What it asked is still asked, and nothing of now goes in between.
+        let mut half = sheet.clone();
+        half.packets[1].better.clear();
+        assert!(review::open(&key, &[half], 0.95).unwrap_err().to_string().contains("not full"));
+        let other = Sheet { rubric: rubric(&home.decision.criteria()), ..sheet.clone() };
+        assert!(review::open(&key, &[other], 0.95).unwrap_err().to_string().contains("other criteria"));
+        let now = Key { criteria: home.decision.criteria(), rubric: rubric(&home.decision.criteria()), ..key };
+        assert!(review::open(&now, &[sheet], 0.95).is_err());
+    }
+
     #[test]
     fn what_is_not_of_this_lab_or_is_broken_is_no_review() {
         let home = Home::new(2);

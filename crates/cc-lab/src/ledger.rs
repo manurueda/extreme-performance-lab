@@ -14,7 +14,7 @@ use crate::Refused;
 use crate::touches::Touches;
 use anyhow::{Context, Result, ensure};
 use jiff::Timestamp;
-use lab_core::environment::Environment;
+use lab_core::environment::{Environment, UserFolder};
 use lab_core::folder::{Folder, Kind};
 use lab_core::lab::Lab;
 use lab_core::private::sha256;
@@ -132,6 +132,9 @@ pub struct Evidence {
     /// When the first of them began. Files from before this was written down do not say it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub began: Option<Timestamp>,
+    /// Which folders of the user those that count read. Nothing if one of them does not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_folders: Option<BTreeSet<UserFolder>>,
     /// How many critical checks looked at their work. Files from before this was written down do not say it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub critical: Option<usize>,
@@ -659,6 +662,7 @@ pub(crate) mod tests {
                 .collect(),
             blocks: 5,
             began: None,
+            user_folders: None,
             critical: None,
             notes: Vec::new(),
         }

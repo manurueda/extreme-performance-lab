@@ -153,6 +153,22 @@ fn a_review_from_the_beginning_to_the_end() {
 }
 
 #[test]
+fn a_review_that_was_half_done_before_there_were_criteria_is_opened() {
+    let home = home(&[
+        ("key.toml", include_str!("data/before-criteria/key.toml")),
+        ("sheet.toml", include_str!("data/before-criteria/sheet.toml")),
+        ("lab/lab.toml", ""),
+        ("lab/data/runs/r-20261225T045300-e4d6bc3f/run.json", "{}"),
+    ]);
+    let open = ["review", "open", "--key", "key.toml", "sheet.toml", "--lab", "lab"];
+    let (code, text, problem) = run(home.path(), &open);
+    assert_eq!(code, 0, "{problem}");
+    assert!(text.contains("it's C was better 3 times, A 0 times, and neither 1 times"), "{text}");
+    assert!(text.contains("As a whole, from 1 to 5: it's C is +1.75"), "{text}");
+    assert!(text.contains("It does not count for the experiment: it was prepared before"), "{text}");
+}
+
+#[test]
 fn facts_go_in_and_are_counted() {
     let home = home(&[("prompt.md", "Do this.\n\nThen that.\n"), ("nothing.txt", "I know none.\n")]);
     let plant =
