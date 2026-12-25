@@ -115,7 +115,7 @@ Claude Code ── its terminal, ours ── a socket ── our program in the 
 - **It is one hop more than in reality.** Each piece goes through a socket and through our program, and a person has neither. It is the same for every terminal. How long it takes alone, nobody has measured.
 - **What is written waits for the window.** The next piece is not read until this one has gone, so a slow terminal holds Claude Code as it does in reality. In between there is room for the few kilobytes of the socket, on top of what a terminal holds.
 - **Claude Code gets what the window says**: its size when it opened, and the variables that tell which terminal it is. What the window answers and what somebody types there goes to Claude Code.
-- **Nobody is left.** Our program ends when whoever opened it does, also if that one was killed, and the window closes with it. A person who opens another window of the same program meanwhile keeps it: ours are only those that were started with something of our folder, and what they start. What macOS keeps in `~/Library` for one of our copies goes with it, or when the next one is opened if we were killed.
+- **Nobody is left.** Our program ends when whoever opened it does, also if that one was killed, and the window closes with it. A person who opens another window of the same program meanwhile keeps it: ours are only those that were started with something of our folder, and what they start. If we were killed, the Terminal of Apple goes on without a window, and what macOS keeps in `~/Library` for one of our copies stays, until the next copy is opened: that one takes both away.
 
 ## For other programs
 

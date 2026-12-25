@@ -73,6 +73,44 @@ ask terminals-here 60 cc-term probe terminals
 (for shot in 1 2 3 4 5 6 7 8 9 10 11 12; do sleep 7; screencapture -x -t jpg "$out/screen-$(printf %02d "$shot").jpg" 2> /dev/null; done) &
 shots=$!
 ask terminals 1500 cc-term probe terminals --open-windows --rounds 3
+# Somebody opens their Tern of Stencil while ours is measured, and it has to be there when ours has gone. Ours are those
+# that were told something of a folder of ours.
+somebody_opens_theirs() {
+  local app=/Applications/Tern.app probe before left=0
+  theirs() { pgrep -fl "^$app" | grep -v /cc-term- | cut -d' ' -f1; }
+  cc-term probe terminals --open-windows --only tern-stencil --rounds 1 & probe=$!
+  until pgrep -f "^$app.*/cc-term-" > /dev/null; do kill -0 "$probe" || return 3; sleep 0.1; done
+  /usr/bin/open -n "$app"
+  sleep 3
+  before="$(theirs)"
+  echo "while ours is there, theirs are: ${before:-none}"
+  pgrep -fl "^$app"
+  wait "$probe"
+  echo "when ours has ended with $?:"
+  pgrep -fl "^$app"
+  for one in $before; do if kill -0 "$one"; then kill "$one"; else left=1; fi; done
+  [ -n "$before" ] && [ "$left" = 0 ]
+}
+export -f somebody_opens_theirs
+ask tern-of-its-owner 300 bash -c somebody_opens_theirs
+# Whoever is killed leaves a copy of the Terminal of Apple, and the next one takes it away.
+one_is_killed() {
+  local probe
+  left() { find ~/Library/Preferences ~/Library/Saved\ Application\ State -maxdepth 1 -name 'cc-term.bench.*'; pgrep -fl Bench.app/; }
+  cc-term probe terminals --open-windows --only apple-terminal --rounds 1 & probe=$!
+  until pgrep -f Bench.app/Contents/MacOS > /dev/null; do kill -0 "$probe" || return 3; sleep 0.1; done
+  sleep 2
+  kill -9 "$probe"
+  wait "$probe"
+  sleep 2
+  echo "left by the one who was killed:"
+  left
+  cc-term probe terminals --open-windows --only apple-terminal --rounds 1 || return 4
+  echo "left after the next one:"
+  [ -z "$(left | tee /dev/stderr)" ]
+}
+export -f one_is_killed
+ask one-is-killed 300 bash -c one_is_killed
 # Our renderer in a real window, several windows at once, and a key.
 ask terminals-ways 300 cc-term probe terminals --open-windows --only ghostty,apple-terminal --ways pass,render --rounds 2
 # Whether an application really hides, and who is in front. Whoever asks for `terminals` asks for this too.

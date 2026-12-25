@@ -21,6 +21,7 @@ use crate::rng::Rng;
 use crate::signals;
 use lab_core::measure::{Measure, Unit};
 use rustix::process::Pid;
+use std::collections::BTreeSet;
 use std::fmt;
 use std::fs::DirBuilder;
 use std::io::{self, Read};
@@ -528,7 +529,7 @@ impl Ours {
         }
         forget_the_killed();
 
-        let copy = folder.join("Bench.app");
+        let copy = folder.join(COPY);
         // A clone where the disk can, so it takes no room.
         done(quiet("/bin/cp").args(["-c", "-R"]).arg(&one.path).arg(&copy), "it could not be copied")
             .or_else(|_| done(quiet("/bin/cp").arg("-R").arg(&one.path).arg(&copy), "it could not be copied"))?;
@@ -810,8 +811,9 @@ impl Drop for Ours {
     }
 }
 
-/// How the names of our copies begin. Nothing else has such a name.
+/// How the names of our copies begin, and what their folders are called. Nothing else has such a name.
 const COPIES: &str = "cc-term.bench.";
+const COPY: &str = "Bench.app";
 
 fn library() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library"))
@@ -826,26 +828,39 @@ fn forget(identifier: &str) {
     }
 }
 
-/// The same for the copies of those of us who were killed, and could not do it.
+/// The same for the copies of those of us who were killed, and could not do it. The Terminal of Apple goes on without a
+/// window, so they are ended too.
 fn forget_the_killed() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
+        let copy = |pid| processes::path(pid)?.ancestors().find(|at| at.ends_with(COPY)).map(Path::to_owned);
+        let copies: BTreeSet<PathBuf> = processes::all().into_iter().filter_map(|one| copy(one.pid)).collect();
+        for path in copies {
+            if information(&path, "CFBundleIdentifier").is_some_and(|name| is_of_the_killed(&name)) {
+                Whose { path, folder: None }.end(Duration::from_millis(100));
+            }
+        }
         let preferences = library().and_then(|library| std::fs::read_dir(library.join("Preferences")).ok());
         for file in preferences.into_iter().flatten().flatten() {
-            if let Some(identifier) = file.file_name().to_str().and_then(of_the_killed) {
-                forget(identifier);
+            let name = file.file_name();
+            if let Some(name) = name.to_str().and_then(|name| name.strip_suffix(".plist"))
+                && is_of_the_killed(name)
+            {
+                forget(name);
             }
         }
     });
 }
 
-/// The name of the copy that this file is about, if whoever made it is not there any more.
-fn of_the_killed(file: &str) -> Option<&str> {
-    let identifier = file.strip_suffix(".plist")?;
-    let mut parts = identifier.strip_prefix(COPIES)?.rsplit('.');
-    let (_, maker) = (parts.next()?.parse::<u32>().ok()?, Pid::from_raw(parts.next()?.parse().ok()?)?);
+/// Whether this is the name of a copy, and whoever made it is not there any more.
+fn is_of_the_killed(identifier: &str) -> bool {
+    let maker = || {
+        let mut parts = identifier.strip_prefix(COPIES)?.rsplit('.');
+        parts.next()?.parse::<u32>().ok()?;
+        Pid::from_raw(parts.next()?.parse().ok()?)
+    };
     // Another program can have its number now. Then this one waits for the next time.
-    (rustix::process::test_kill_process(maker) == Err(rustix::io::Errno::SRCH)).then_some(identifier)
+    maker().is_some_and(|maker| rustix::process::test_kill_process(maker) == Err(rustix::io::Errno::SRCH))
 }
 
 /// Windows that are open, with everything that was started for them. When it is let go of, nobody is left.
@@ -1051,11 +1066,9 @@ mod tests {
         let mut ended = Command::new("true").spawn().unwrap();
         ended.wait().unwrap();
         let name = |pid: u32| format!("cc-term.bench.apple-terminal.{pid}.3");
-        let left = |identifier: String| of_the_killed(&format!("{identifier}.plist")).map(str::to_owned);
-        assert_eq!(left(name(ended.id())), Some(name(ended.id())));
-        assert_eq!(left(name(std::process::id())), None);
+        assert!(is_of_the_killed(&name(ended.id())) && !is_of_the_killed(&name(std::process::id())));
         for other in ["com.apple.Terminal", "cc-term.bench.rio", "cc-term.bench.rio.x.0", "cc-term.bench.rio.0.0"] {
-            assert_eq!(left(other.to_owned()), None, "{other}");
+            assert!(!is_of_the_killed(other), "{other}");
         }
     }
 
