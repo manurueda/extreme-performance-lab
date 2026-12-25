@@ -23,6 +23,14 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-bench run --with ARM` also runs what is too much for most machines, and an arm can say what it `needs`, so that it is left out where that is not installed. `cc-term probe terminals --installed` says whether a terminal is there, and opens nothing.
 - An arm says what it `offers` to Claude Code, such as `cc-cache`. Nothing runs if that is not installed, and `offered_uses` says how often somebody used it. It can be a tool of Claude Code itself too, such as `tool:Grep`. With it, our own pieces can be measured in whole tasks: [EXP-0052](experiments/EXP-0052.toml) to 0055.
 - Experiments for the build after a small change, in parts or whole ([EXP-0058](experiments/EXP-0058.toml)), for going back to what was compiled before ([EXP-0059](experiments/EXP-0059.toml)), for four ways to find something in the code with the same tasks ([EXP-0060](experiments/EXP-0060.toml)), and for two routes to the service ([EXP-0061](experiments/EXP-0061.toml)). A VPN and both terminals called Tern are arms of those that there were.
+- **An experiment can have rules, and a program says of each run which ones were kept** (`[[rule]]`), apart from whether the work is right: `rules_kept`, `rules_broken`, and a table in `cc-report experiment`. **The rules of EXP-0008 and EXP-0009 are others now, so do not compare their old runs with new ones.**
+- Every run says for how many calls somebody had to be asked, how many were denied and by whom, and how often hooks ran, failed or stopped something: `permissions_asked`, `permissions_denied`, `denied_by_*`, `hooks_run`, `hooks_failed`, `hooks_blocked`.
+- `cc-lab approve` also wants a yes when no critical check looked at a change, and when something else is in place that nobody measured together with it. `cc-lab adopt` looks at that again.
+- Whoever does a blind review judges by criteria that are written before (`criteria` in `[decision]`), with a score for each one. `cc-report` and `cc-lab` say the scores.
+- **`cc-report prune` and `archive` look at all that is in `data/`,** and not only at the runs: logs, profiles, telemetry and events. [One list](crates/lab-core/src/kept.rs) says until when each thing stays.
+- `cc-resources` does not begin another build while everybody waits for the disk (`serve --disk-waiting`), and every run says how much that was: `disk_waiting_ratio`.
+- `cc-disk worktree hook --sparse FOLDER` gives the worktrees of Claude Code only some folders.
+- `deploy/feed.py --run last` puts a run that has ended into Jaeger, with its builds.
 - An arm can put Claude Code in a real terminal or in a multiplexer for a whole task: `terminal = "ghostty"`, or `rio`, `tern`, `tern-stencil`, `alacritty`, `apple-terminal`, `tmux` or `zellij`. Each run says how much processor and memory it used, `terminal_cpu_ms` and `terminal_memory_bytes`: [EXP-0057](experiments/EXP-0057.toml), and [EXP-P25](pieces/experiments/EXP-P25.toml) without a model.
 - `cc-disk worktree hook` makes the worktrees of Claude Code warm.
 - A task about code that somebody else wrote: six questions about a real program, whose answers are proved. **EXP-B06 and EXP-B12 have it, so do not compare their old runs with new ones.**
@@ -52,10 +60,14 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - **How many runs of Claude Code go at once is not drawn any more: it goes up in each block**, and stops when more of them get no more done, none can work, or the machine is full. The report says where and why. So an experiment with several numbers in `copies` that was left in the middle cannot go on, and `cc-bench` says it.
 - **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. Each of ours says its own in its file, nearly always 0.05, and so does the draft of `cc-lab propose`.
 - **`drain_ms` of `cc-term probe terminals` ends with another question to the terminal**, so do not compare it with older numbers.
+- **Two arms are compared only in the levels that both of them tried in the same block.** Before, one that could take more runs at once lost for it.
+- **The key of `cc-cache` has the C compiler, the linkers, the SDK of a Mac and the program of a subcommand of Cargo**, so what it kept before is not found any more. `cc-cache gc` makes room.
+- Every experiment that proposes something has a reserved task, because nothing is approved without one.
 - `cc-lab propose` begins with three arms: how it is now, what is proposed, and a third way.
 
 ### Fixed
 
+- `cc-term probe terminals` did not open the Tern of Stencil if somebody had theirs open. Now it has settings and sessions of its own.
 - After a `cc-bench` that somebody had killed, its Claude Code went on, on a Mac also next to the one that took the session up. Now the next `cc-bench run` first ends all that was left.
 - `cc-resources` and `cc-term` said "invalid argument" on a Mac, and the shim of `cc-mcp` did without the daemon, when the other side of a socket had just gone.
 - `cc-report` said zero builds where nobody had looked. Now it says that it is unknown, and why.
