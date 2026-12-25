@@ -6,7 +6,6 @@ use lab_core::event::{Body, Event};
 use lab_core::jsonl::{self, Writer};
 use lab_core::lab::Lab;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
-use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -40,16 +39,14 @@ impl Survivors {
             let mut tree = TreeSampler::new("claude", pid);
             // Without the list there is only more to look for if somebody kills us.
             let mut list = Writer::open(list).ok();
-            let mut written = BTreeSet::new();
+            let mut before = Vec::new();
             loop {
                 tree.sample();
-                for pid in tree.pids() {
-                    if written.insert(pid)
-                        && let (Some(list), Some(who)) = (&mut list, Who::now(pid))
-                    {
-                        let _ = list.write(&who);
-                    }
+                let now = tree.who();
+                for one in now.iter().filter(|one| !before.contains(*one)) {
+                    let _ = list.as_mut().map(|list| list.write(one));
                 }
+                before = now;
                 // Not later: whoever is left can hold the output of the program open, and then nobody knows that all of
                 // it was read.
                 let has_ended = !tree.pids().contains(&pid);

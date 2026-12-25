@@ -79,13 +79,13 @@ pub struct Who {
     /// When it began, as the system counts it.
     began: u64,
     /// In which start of the machine.
-    boot: Option<String>,
+    boot: String,
 }
 
 impl Who {
-    /// The one that has this number now.
+    /// The one that has this number now. Nothing if there is none, or if this system does not say enough to know it again.
     pub fn now(pid: u32) -> Option<Self> {
-        Some(Self { pid, began: sys::start(pid)?, boot: crate::boot_id() })
+        Some(Self { pid, began: sys::start(pid)?, boot: crate::boot_id()? })
     }
 
     /// Whether it is still there.
@@ -157,6 +157,13 @@ impl TreeSampler {
     /// The numbers of the processes that were there the last time.
     pub fn pids(&self) -> Vec<u32> {
         self.known.iter().filter(|(_, seen)| !seen.ended).map(|(pid, _)| *pid).collect()
+    }
+
+    /// The same ones, to know them again later. Nothing if this system does not say enough for that.
+    pub fn who(&self) -> Vec<Who> {
+        let Some(boot) = crate::boot_id() else { return Vec::new() };
+        let there = self.known.iter().filter(|(_, seen)| !seen.ended);
+        there.filter_map(|(pid, seen)| Some(Who { pid: *pid, began: seen.start?, boot: boot.clone() })).collect()
     }
 
     fn sample_from(&mut self, table: &impl Table) -> ProcessSample {

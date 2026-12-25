@@ -792,7 +792,7 @@
       h("dd", { class: valueOf(value) === undefined ? "none" : null, title: how(value), text: observed(metric, value) }), more && h("dd", { text: more }));
     const both = (a, b) => `${observed("ttft_ms", of(a))} / ${observed("ttft_ms", of(b))}`;
     return h("dl", { class: "tiles" },
-      h("div", {}, h("dt", { text: "Outcome" }), h("dd", { class: "none", text: outcome })),
+      h("div", {}, h("dt", { text: "Outcome" }), h("dd", { class: outcome.length > 12 ? "none" : null, text: outcome })),
       live ? tile("So far", "ms", known(run.view?.length_ms)) : tile("Time to verified completion", "tvc_ms", of("tvc_ms")),
       live ? tile("Subagents alive now", "agents", known(last(run.view?.series.agents)), "at most " + observed("agents", of("agents_peak")))
         : tile("Subagents at once", "agents", of("agents_peak"), observed("agents", of("agents")) + " in all"),

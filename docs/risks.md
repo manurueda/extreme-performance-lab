@@ -23,6 +23,7 @@ A lab that makes things faster can also make them wrong, and a wrong result that
 | Only showing what went well | Failures are in every table, and an experiment that finds nothing stays in the register |
 | Learning the tasks by heart | Some of them are reserved for the end, and `cc-bench` leaves them out until somebody says `--reserved` |
 | The machine gets hot, or somebody uses it | Arms take turns, in an order that is drawn. Heat, power and load are in the record |
+| A run that somebody killed goes on beside the next one | The next `cc-bench run` first [ends what it left](../crates/cc-bench/README.md#what-it-cannot-know) |
 | Adding up improvements | The combination is measured. Nobody adds percentages |
 
 ## Risks of the lab itself

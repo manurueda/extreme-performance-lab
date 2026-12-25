@@ -81,9 +81,10 @@ li { margin: 0 0 8px; overflow-wrap: anywhere; }
 .reasons li { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; }
 .notes li { color: var(--ink-2); padding-left: 12px; border-left: 2px solid var(--grid); }
 
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1px; background: var(--grid);
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1px; background: var(--surface);
   border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 12px 0 16px; }
-.tiles div { background: var(--surface); padding: 12px 14px; min-width: 0; }
+/* Each one draws the lines around it, so where there is none at the end there is no line either. */
+.tiles div { box-shadow: 0 0 0 1px var(--grid); padding: 12px 14px; min-width: 0; }
 .tiles dt { color: var(--ink-2); font-size: 12px; }
 .tiles dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
 .tiles dd.none { font-size: 14px; font-weight: 400; color: var(--ink-2); line-height: 28px; }
