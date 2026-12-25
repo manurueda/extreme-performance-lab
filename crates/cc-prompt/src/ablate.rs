@@ -289,6 +289,7 @@ pub fn experiment(document: &Document, variants: &[Variant], change: Change, pla
         arms,
         factors: Vec::new(),
         varies: Vec::new(),
+        rules: Vec::new(),
     };
     let mut problems = experiment.problems();
     if let Some(target) = plan.target.as_deref().filter(|target| !files::stays_inside(Path::new(target))) {

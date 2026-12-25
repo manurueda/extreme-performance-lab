@@ -208,6 +208,12 @@ impl Loaded {
         if let Some(file) = self.scenario().filter(|file| !file.is_file()) {
             problems.push(format!("the scenario {} is not there", file.display()));
         }
+        for rule in &self.experiment.rules {
+            let ours = rule.command.iter().filter_map(|word| word.strip_prefix("{experiment}/"));
+            for file in ours.map(|name| self.folder.join(name)).filter(|file| !file.exists()) {
+                problems.push(format!("the rule `{}` needs {}, which is not there", rule.name, file.display()));
+            }
+        }
         for (at, one) in self.arms.iter().enumerate() {
             let claude = self.claude(at);
             for (name, file) in &claude.files {

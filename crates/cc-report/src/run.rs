@@ -653,6 +653,14 @@ impl RunReport {
                 doc.text(format!("It is an estimate: {why}"));
             }
         }
+        let mut rules = Table::new(&["rule", "was it kept", "why nobody knows"]);
+        for (name, was) in self.ended.iter().flat_map(|run| &run.rules) {
+            rules.row(match was {
+                Observed::Unknown(why) => vec![name.clone(), say::UNKNOWN.to_owned(), why.clone()],
+                was => vec![name.clone(), was.value().map(ToString::to_string).unwrap_or_default(), String::new()],
+            });
+        }
+        doc.table(&self.heading("Rules"), rules);
         let mut known = Table::new(&["metric", ">value", "how we know"]);
         let mut unknown = Table::new(&["metric", "why nobody knows"]);
         for (name, value) in &self.metrics {

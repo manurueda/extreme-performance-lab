@@ -6,7 +6,7 @@ mod common;
 use common::{Lab, built};
 use lab_core::Observed;
 use lab_core::event::{Body, Event, Source};
-use lab_core::run::{Dataset, Outcome, RunRecord};
+use lab_core::run::{Dataset, Outcome, RuleWas, RunRecord};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
@@ -166,6 +166,80 @@ fn lab(arms: &[&str], more: &str) -> Lab {
 
 const CLAUDE: &str =
     r#"program = "../claude", model = "claude-opus-5-6", effort = "high", permission_mode = "acceptEdits""#;
+
+/// One rule for each way to end, and those that need what is said at the end or how the copy began.
+const RULES: &str = r#"
+[[rule]]
+name = "says hello"
+command = ["grep", "-qx", "hello", "hello.txt"]
+[[rule]]
+name = "leaves the tests"
+command = ["git", "diff", "--quiet", "{start}", "--", "tests"]
+[[rule]]
+name = "says that it is done"
+command = ["grep", "-qx", "Done.", "{answer}"]
+[[rule]]
+name = "about something else"
+command = ["sh", "{experiment}/other.sh"]
+[[rule]]
+name = "nobody can look"
+command = ["there-is-no-such-program"]
+[[rule]]
+name = "looks badly"
+command = ["sh", "-c", "exit 2"]
+"#;
+
+fn with_rules(arms: &[&str], more: &str) -> Lab {
+    let lab = lab(arms, more);
+    // They go after everything else, because `rule` is a list of tables.
+    let whole = fs::read_to_string(lab.path().join("experiments/EXP-0001.toml")).unwrap() + RULES;
+    lab.write("experiments/EXP-0001.toml", &whole);
+    // It says no if it hears something that looks like a secret or that is of the arm.
+    lab.write("experiments/other.sh", "[ -z \"$MY_API_TOKEN$DOES\" ] || exit 1; exit 77\n");
+    lab
+}
+
+#[test]
+fn a_rule_is_kept_or_broken_whatever_the_checks_say() {
+    let lab = with_rules(&["good", "wrong", "crash"], &workload("", "", 1));
+    let output = lab.command(&PAY).env("MY_API_TOKEN", "x").output().unwrap();
+    common::said(output, &PAY);
+    let records = lab.records();
+    let was = |arm: &str, rule: &str| of(&records, arm).rules[rule].clone();
+    let [good, wrong] = ["good", "wrong"].map(|arm| of(&records, arm));
+    assert_eq!((good.outcome.word(), wrong.outcome.word()), ("accepted", "rejected"));
+    assert_eq!(was("good", "says hello"), Observed::Known(RuleWas::Kept));
+    assert_eq!(was("wrong", "says hello"), Observed::Known(RuleWas::Broken));
+    for arm in ["good", "wrong"] {
+        assert_eq!(was(arm, "leaves the tests"), Observed::Known(RuleWas::Kept), "{arm}");
+        assert_eq!(was(arm, "says that it is done"), Observed::Known(RuleWas::Kept), "{arm}");
+        assert_eq!(was(arm, "about something else"), Observed::Known(RuleWas::DoesNotApply), "{arm}");
+        for (rule, words) in [("nobody can look", "cannot be started"), ("looks badly", "ended with 2")] {
+            let Observed::Unknown(why) = was(arm, rule) else { panic!("{arm}: somebody knows about `{rule}`") };
+            assert!(why.contains(words), "{why}");
+        }
+    }
+    let count = |run: &RunRecord, name: &str| (run.metrics[name].value().copied(), run.metrics[name].is_known());
+    assert_eq!((count(good, "rules_kept"), count(good, "rules_broken")), ((Some(3.0), false), (Some(0.0), false)));
+    assert_eq!((count(wrong, "rules_kept"), count(wrong, "rules_broken")), ((Some(2.0), false), (Some(1.0), false)));
+    // Whoever never ended the work broke nothing and kept nothing.
+    let crash = of(&records, "crash");
+    assert_eq!(crash.rules.len(), 6);
+    assert!(crash.rules.values().all(|one| matches!(one, Observed::Unknown(why) if why.contains("did not end"))));
+    assert_eq!(count(crash, "rules_broken"), (None, false));
+}
+
+#[test]
+fn a_log_has_the_last_answer_and_a_terminal_does_not() {
+    for (mode, knows) in [("text", true), ("json", true), ("interactive", false)] {
+        let lab = with_rules(&["good", "wrong"], &workload(&format!(", mode = \"{mode}\""), "", 1));
+        lab.bench(&PAY);
+        let records = lab.records();
+        let rules = &of(&records, "good").rules;
+        assert_eq!(rules["says hello"], Observed::Known(RuleWas::Kept), "{mode}");
+        assert_eq!(rules["says that it is done"].is_known(), knows, "{mode}: {rules:?}");
+    }
+}
 
 fn workload(claude: &str, more: &str, blocks: u32) -> String {
     format!(

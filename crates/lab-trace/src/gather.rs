@@ -4,7 +4,7 @@
 //! still going on. Between channels, see [`crate::join`].
 
 use crate::math::ns;
-use crate::thing::{Channel, Failure, Part, Sight, Things};
+use crate::thing::{Channel, Failure, Judge, Part, Sight, Things};
 use crate::timeline::{Kind, Who};
 use lab_core::event::{HostSample, Metric, ProcessSample, Source, Span, Usage};
 use lab_core::run::Outcome;
@@ -76,6 +76,18 @@ impl Counter {
     }
 }
 
+/// How often hooks ran, as the telemetry says it: the stream only shows some of them. All those of one moment are one.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct Hooks {
+    pub(crate) run: u64,
+    /// Those of which it says how they ended.
+    pub(crate) ended: u64,
+    /// Those that failed without stopping anything.
+    pub(crate) failed: u64,
+    /// Those that stopped what was going to happen.
+    pub(crate) blocked: u64,
+}
+
 /// All that the events say, before anybody joins anything between channels.
 #[derive(Debug, Default)]
 pub(crate) struct Gathered {
@@ -98,6 +110,7 @@ pub(crate) struct Gathered {
     pub(crate) last_word: Option<u64>,
     /// The most of any limit of the account that the provider said was used, from 0 to 1.
     pub(crate) limit_used: Option<f64>,
+    pub(crate) hooks: Hooks,
     counters: BTreeMap<(&'static str, String), Counter>,
     pub(crate) host: Vec<(u64, HostSample)>,
     pub(crate) processes: BTreeMap<(String, u32), Vec<(u64, ProcessSample)>>,
@@ -545,17 +558,24 @@ impl Reader<'_> {
                 let sight = Sight { name: Some(tool.clone()), begin: Some(at), ..sight };
                 self.begin(Kind::Permission, channel, &tool_id, sight);
             }
-            Body::PermissionAnswered { tool, allowed, waited_ms, .. } => {
+            Body::PermissionAnswered { tool, allowed, by, waited_ms } => {
+                let judge = match by {
+                    Some(by) => Some(Judge::of(by)),
+                    // The stream says why something was denied, unless somebody had to be asked and nobody was there.
+                    None => (event.source == Source::Cli && !allowed).then_some(Judge::Nobody),
+                };
                 let sight = Sight {
                     name: Some(tool.clone()),
                     end: Some(at),
                     lasted: waited_ms.and_then(ns),
                     ok: Some(*allowed),
+                    judge,
                     ..sight
                 };
                 self.end(Kind::Permission, channel, &tool_id, sight);
             }
             Body::HookStarted { hook_event, name } => {
+                self.all.hooks.run += u64::from(event.source == Source::Otel);
                 let ids = hook_ids(hook_event, &tool_id, name.as_deref());
                 self.begin(
                     Kind::Hook,
@@ -564,7 +584,12 @@ impl Reader<'_> {
                     Sight { name: Some(hook_event.clone()), begin: Some(at), ..sight },
                 );
             }
-            Body::HookFinished { hook_event, name, duration_ms, ok, .. } => {
+            Body::HookFinished { hook_event, name, duration_ms, ok, blocked } => {
+                if event.source == Source::Otel {
+                    self.all.hooks.ended += u64::from(ok.is_some());
+                    self.all.hooks.blocked += u64::from(*blocked == Some(true));
+                    self.all.hooks.failed += u64::from(*ok == Some(false) && *blocked != Some(true));
+                }
                 let ids = hook_ids(hook_event, &tool_id, name.as_deref());
                 let sight = Sight {
                     name: Some(hook_event.clone()),
@@ -742,10 +767,16 @@ impl Reader<'_> {
             }
             "claude_code.tool.blocked_on_user" => {
                 let id = tool.or(tool_above).unwrap_or(own);
-                let ok = text(span, "decision").map(|d| d == "accept");
+                // A wait that was cancelled has no answer.
+                let ok = match text(span, "decision").as_deref() {
+                    Some("accept") => Some(true),
+                    Some("reject") => Some(false),
+                    _ => None,
+                };
+                let judge = ok.and(text(span, "source")).map(|by| Judge::of(&by));
                 let place = self.all.things.named(Kind::Permission, &[id]);
                 let who = agent_above.or(sight.who);
-                self.all.things.see(place, channel, Sight { who, ok, ..sight });
+                self.all.things.see(place, channel, Sight { who, ok, judge, ..sight });
             }
             "claude_code.hook" => {
                 let hook = text(span, "hook_event");

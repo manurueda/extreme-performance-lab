@@ -30,6 +30,8 @@ pub struct Play<'a> {
     pub says: Vec<&'a str>,
     /// A hook of somebody else, for `PermissionRequest`: the words of a shell.
     pub decides: Option<&'a str>,
+    /// The same, for `PreToolUse`: it can stop a tool that nobody asks about.
+    pub guards: Option<&'a str>,
     /// Whether to keep the requests, and what hooks are told, as they are.
     pub whole: bool,
 }
@@ -44,6 +46,7 @@ impl<'a> Play<'a> {
             mode: "bypassPermissions",
             says: Vec::new(),
             decides: None,
+            guards: None,
             whole: false,
         }
     }
@@ -96,9 +99,10 @@ fn settings(play: &Play<'_>, hooks: &Path) -> Value {
             event[0]["hooks"].as_array_mut().unwrap().push(one);
         }
     }
-    if let Some(words) = play.decides {
+    for (moment, words) in [("PermissionRequest", play.decides), ("PreToolUse", play.guards)] {
+        let Some(words) = words else { continue };
         let one = json!({ "type": "command", "command": words, "timeout": 30 });
-        all["hooks"]["PermissionRequest"][0]["hooks"].as_array_mut().unwrap().push(one);
+        all["hooks"][moment][0]["hooks"].as_array_mut().unwrap().push(one);
     }
     all
 }

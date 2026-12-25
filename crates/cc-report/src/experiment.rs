@@ -8,7 +8,7 @@ use cc_prompt::done::{self, Done};
 use jiff::Timestamp;
 use lab_core::experiment::{Arm, Decision, Experiment, Metrics, Role};
 use lab_core::incident::{self, Incident, Touch};
-use lab_core::run::{Dataset, Outcome, RunRecord};
+use lab_core::run::{Dataset, Outcome, RuleWas, RunRecord};
 use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId};
 use lab_stats::compare::{self, Ended};
@@ -125,12 +125,52 @@ pub struct ArmReport {
     pub outcomes: BTreeMap<String, usize>,
     /// The median of other metrics in accepted runs, and in how many of them it is known.
     pub medians: BTreeMap<String, (f64, usize)>,
+    /// How often each rule of the experiment was kept, in the runs that count, whether the work was accepted or not.
+    pub rules: BTreeMap<String, Kept>,
     /// How short of memory the machine was. Nothing if no run says it.
     pub memory_pressure: Option<Strain>,
     /// How hot the machine was. Nothing if no run says it.
     pub heat: Option<Strain>,
     /// The highest temperature of the processor in any run that counts, in degrees Celsius.
     pub temperature_c: Option<f64>,
+}
+
+/// How often a rule was kept.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Kept {
+    /// In how many runs it was.
+    pub kept: usize,
+    /// In how many it was not.
+    pub broken: usize,
+    /// In how many there was nothing to keep.
+    pub does_not_apply: usize,
+    /// In how many nobody knows.
+    pub unknown: usize,
+}
+
+impl Kept {
+    fn of(runs: &[&RunRecord]) -> BTreeMap<String, Self> {
+        let mut all: BTreeMap<String, Self> = BTreeMap::new();
+        for (name, was) in runs.iter().flat_map(|run| &run.rules) {
+            let one = all.entry(name.clone()).or_default();
+            *match was.value() {
+                Some(RuleWas::Kept) => &mut one.kept,
+                Some(RuleWas::Broken) => &mut one.broken,
+                Some(RuleWas::DoesNotApply) => &mut one.does_not_apply,
+                None => &mut one.unknown,
+            } += 1;
+        }
+        all
+    }
+
+    /// For people: of the runs where it applied and somebody could look, in how many it was broken. The others, apart.
+    fn say(self) -> String {
+        let looked = self.kept + self.broken;
+        let first = (looked > 0).then(|| format!("{} of {looked}", self.broken));
+        let apart = [(self.does_not_apply, "without anything to keep"), (self.unknown, "unknown")];
+        let apart = apart.into_iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}"));
+        first.into_iter().chain(apart).collect::<Vec<_>>().join(", ")
+    }
 }
 
 /// What the machine went through in the runs of an arm that count, failures too: a median would hide the one that ran
@@ -224,6 +264,9 @@ pub struct RunRow {
     pub values: BTreeMap<String, f64>,
     /// Which of those are estimates.
     pub estimated: BTreeSet<String>,
+    /// Whether each rule of the experiment was kept, or why nobody knows.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, Observed<RuleWas>>,
 }
 
 /// The metrics that are shown for every run, if it has them, apart from the one that decides.
@@ -305,6 +348,7 @@ impl RunRow {
             claude: run.environment.claude.as_ref().and_then(|claude| claude.version.clone()),
             values,
             estimated,
+            rules: run.rules.clone(),
         }
     }
 }
@@ -729,6 +773,7 @@ fn arm(
         goodput_per_h: goodput(&valid),
         outcomes,
         medians,
+        rules: Kept::of(&valid),
         memory_pressure: Strain::of(&valid, "memory_pressure_worst", "memory_pressure_ratio"),
         heat: Strain::of(&valid, "thermal_worst", "thermal_ratio"),
         temperature_c: valid
@@ -940,6 +985,7 @@ impl ExperimentReport {
         doc.table(&self.heading("By how many ran at once"), levels::table(&self.at_once, &self.metric));
         doc.table(&self.heading("Where more at once were not tried"), levels::ends_table(&self.ends));
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
+        doc.table(&self.heading("Rules: in how many runs each was broken, accepted or not"), self.rules_table());
         doc.table(&self.heading("Runs in an incident"), self.incidents_table());
         doc.table(&self.heading("Every run"), self.results_table());
         doc
@@ -1115,6 +1161,18 @@ impl ExperimentReport {
                 None => say::UNKNOWN.to_owned(),
             };
             table.row(std::iter::once(metric.clone()).chain(arms.iter().map(cell)).collect());
+        }
+        table
+    }
+
+    /// By arm in the rows, because an experiment can have many arms and has few rules.
+    fn rules_table(&self) -> Table {
+        let mut table = Table::new(&["rule", "arm", ">broken"]);
+        let names: BTreeSet<&String> = self.arms.iter().flat_map(|arm| arm.rules.keys()).collect();
+        for name in names {
+            for (arm, kept) in self.arms.iter().filter_map(|arm| Some((arm, arm.rules.get(name)?))) {
+                table.row(vec![name.clone(), arm.name.clone(), kept.say()]);
+            }
         }
         table
     }

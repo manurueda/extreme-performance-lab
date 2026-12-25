@@ -70,10 +70,11 @@ Everything here was written from the documents first, and then corrected with wh
 - tries after a 429, a 529 and a cut, and the end when a 400, a 401, a 529 or a cut does not go away;
 - summaries that Claude Code makes by itself, because the window is nearly full or because the provider says that there is no room, those of `/compact`, and one that fails;
 - the limits of a subscription, near the end and used up, with headers that we wrote;
-- permissions that a rule denies, that nobody gives, and that a hook or a tool of MCP gives or denies after a while;
+- permissions that a rule denies, that nobody gives, that a hook or a tool of MCP gives or denies after a while, and that the mode `auto` denies because it has no classifier with our provider;
+- a hook that stops a tool, and one that fails and stops nothing;
 - a model that refuses, with the other model that goes on in its place, and answers without room for their end.
 
-Not seen: anything of the real provider or of a real account, a person who answers in a terminal, and the hook `PermissionDenied`, which was not called for any of those denials: the documents have it for the mode `auto`.
+Not seen: anything of the real provider or of a real account, a person who answers in a terminal, and what the classifier of the mode `auto` decides when it is there. The hook `PermissionDenied` is only called in that mode.
 
 ## What it cannot know
 

@@ -142,6 +142,7 @@ t0 is when it gets the prompt, and t1 is when the last check has passed. Both ar
 - **When its time is over** it gets what Ctrl-C sends, then `SIGTERM`, and at last `SIGKILL`. Then whatever it had started is ended, also outside of its group, before anything is checked.
 - **What was seen against what was asked.** Another model, effort, version or speed is in the `problems` of the run, and so is any difference with the first runs that `varies` does not say. Such a run stays in the records and out of the statistics.
 - **Work goes back** only if the workload says `send_back`: Claude Code is told which checks failed, with the end of what they wrote. Those checks run in another copy, so that nothing hidden stays where it goes on.
+- **Whether the rules were kept** is asked after the checks, out of the time of the task, by the commands of the `[[rule]]` of the experiment. The record has each one in `rules` as kept, broken, not applying or unknown with its reason, and nothing of that changes the outcome. [How to write one](../../experiments/README.md#rules-that-a-program-can-look-at).
 - **Nobody tells it where the lab is.** The hidden checks and the records are there. If its settings have the hook of `cc-profiler`, that writes next to the copy, and we take it from there.
 - **If the money ends in the middle of a run**, that run does not count and the experiment ends there. With less and less for each run, only the cheap ones would be left. Whatever ran at once with a run that we stopped runs again with it.
 - **A task that changes is another task.** Its fingerprint is in each record, and `--resume` does not go on with another one. The same goes for the program that a `command`, a `probe` or a `load` starts: if somebody builds it again halfway, the runs of the new one are left out, and they say why. It is the file of the program, and not what it reads or starts.
@@ -281,7 +282,7 @@ While a run goes on, its folder in `data/runs/` has what Claude Code was told, w
 | `gone.jsonl` | The size and the SHA-256 of what went before there was a record | `raw_days` |
 | **`work.patch`, `work-*.patch`** | **The work that was delivered, in clear: it is code.** A [blind review](../cc-prompt) reads it | `raw_days` |
 | `*.stream.jsonl`, `*.log.txt`, `*.screen.bin` | The conversation, as it was printed or on the screen | The end of the run |
-| `*.stderr.txt`, `setup.txt`, `piece-*.setup.txt`, `check-*.txt`, `piece-*-check-*.txt` | What Claude Code wrote as an error, and what the setup and the checks printed | The end of the run |
+| `*.stderr.txt`, `setup.txt`, `piece-*.setup.txt`, `check-*.txt`, `piece-*-check-*.txt`, `rule-*.txt` | What Claude Code wrote as an error, and what the setup, the checks and the rules printed | The end of the run |
 | `piece-*.patch` | The work of each piece of a long session, that nobody reads later | The end of the run, or of the day if the session is stopped |
 | `stdout.txt`, `stderr.txt`, `prepare.txt` of a command, a probe or a load that starts `claude` by itself, or has `simulate` | What it printed, once its cost was read | The end of the run |
 | Any other file that is not `.json` or `.jsonl` | | The end of the run |

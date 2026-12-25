@@ -185,6 +185,7 @@ impl Make<'_> {
             arms: arms.collect(),
             factors: Vec::new(),
             varies: Vec::new(),
+            rules: Vec::new(),
         }
     }
 

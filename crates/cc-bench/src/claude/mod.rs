@@ -6,6 +6,7 @@
 pub mod cuts;
 mod offered;
 pub mod plugins;
+mod rules;
 pub mod sdk;
 pub mod servers;
 pub mod setup;
@@ -172,6 +173,8 @@ struct Turn {
     delivered: Option<(Stamp, bool)>,
     /// Why there is nothing to check.
     failed: Option<Outcome>,
+    /// The file, in the folder of the run, with what it printed.
+    printed: String,
     /// Whether it was killed in the middle, to go on. Then those that it left behind can still be there.
     cut: Option<Arc<Survivors>>,
 }
@@ -393,16 +396,16 @@ impl One<'_> {
         let mut validation = Duration::ZERO;
         let mut replaced = BTreeSet::new();
         let aside = ready.copy.next_to_it("aside");
-        let (outcome, ended) = loop {
+        let (outcome, ended, has_ended) = loop {
             if let Some(outcome) = turn.failed.take() {
-                break (outcome, SystemClock.now());
+                break (outcome, SystemClock.now(), false);
             }
             let (verdicts, ended) = self.check(going, &ready, round, until, &aside)?;
             validation += verdicts.iter().map(|one| Duration::from_secs_f64(one.took_ms / 1e3)).sum::<Duration>();
             replaced.extend(verdicts.iter().flat_map(|verdict| verdict.replaced.iter().cloned()));
             let outcome = judge(&verdicts, ended.since(started) > horizon || Instant::now() >= until, self.here.stop);
             if !matches!(outcome, Outcome::Rejected { .. }) || round >= self.send_back {
-                break (outcome, ended);
+                break (outcome, ended, true);
             }
             round += 1;
             going.event(SystemClock.now(), Body::SentBack { round })?;
@@ -438,6 +441,10 @@ impl One<'_> {
                     .event(SystemClock.now(), Body::Note { text: scrub(&format!("there is no patch: {problem:#}")) })?;
             }
         }
+        // Before anybody asks Claude Code for more, because then the work and the answer would be others.
+        let answer = going.folder.join(&turn.printed);
+        let answer = has_ended.then(|| rules::last_answer(&answer, mode));
+        let rules = rules::look(self.here.loaded, &ready.copy, &going.folder, answer, self.here.stop)?;
         let recalled = self.ask_for_facts(going, &ready)?;
         let report = ready.server.take().map(|server| ready.runtime.block_on(server.stop()));
         if let Some(report) = &report {
@@ -495,6 +502,8 @@ impl One<'_> {
         if let Some((before, after)) = used {
             found.metrics.extend(of_the_terminal(&before, &after));
         }
+        found.metrics.extend(rules::metrics(&rules));
+        found.rules = rules;
         found.metric("sent_back", f64::from(round));
         found.metric("hidden_replaced", replaced.len() as f64);
         found.problems = problems(&all, turn.finished.stream.as_ref(), self.claude, self.environment);
@@ -802,7 +811,7 @@ impl One<'_> {
             terminal::deliveries(&delivered).first().map(|one| (one.at, false))
         };
         let failed = self.why_nothing(going, say, &finished, delivered.is_some(), error);
-        Ok(Turn { finished, delivered, failed, cut: cut.map(|_| survivors) })
+        Ok(Turn { finished, delivered, failed, printed: printed(say), cut: cut.map(|_| survivors) })
     }
 
     fn headless_words(

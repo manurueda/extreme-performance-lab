@@ -30,6 +30,8 @@ secondary = [
   "tokens_per_accepted",
   "agents_peak",
   "phase_hooks_ms",
+  "hooks_run",
+  "hooks_failed",
 ]
 
 [decision]

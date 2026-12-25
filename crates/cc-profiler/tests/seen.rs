@@ -364,6 +364,91 @@ async fn nobody_allows_it() {
     // Nobody is asked about what a rule denies, and the hook for denials is not called for either.
     assert_eq!((asked(&played, "PermissionRequest"), asked(&played, "PermissionDenied")), (1, 0));
     assert!(known(&played.trace, "phase_permission_ms") < 1_000.0);
+    // Two were denied and one was asked. That of a rule inside of a command is called like one that had to be asked, so
+    // both numbers about it say that they are not sure.
+    are(&played, &[("permissions_denied", 2.0), ("permissions_asked", 1.0), ("denied_by_nobody", 1.0)]);
+    are(&played, &[("denied_by_rule", 0.0), ("denied_by_person", 0.0), ("denied_by_hook", 0.0)]);
+    for (name, sure) in [("permissions_denied", true), ("permissions_asked", false), ("denied_by_rule", false)] {
+        assert_eq!(played.trace.metrics[name].is_known(), sure, "{name}");
+    }
+}
+
+const GUARDED: &str = r#"
+[[rule]]
+name = "work"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [
+  { tool = "Bash", input = { command = "touch ${dir}/fine", description = "a" } },
+  { tool = "Bash", input = { command = "touch ${dir}/forbidden", description = "b" } },
+  { tool = "Bash", input = { command = "touch ${dir}/clumsy", description = "c" } },
+]
+
+[[rule]]
+name = "end"
+expected = true
+when = { agent = "main", turn = 2 }
+answer = [{ text = "Done." }]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hook_stops_one_tool_and_fails_with_another() {
+    let mut what = whole("guarded", GUARDED);
+    what.guards = Some("case \"$(cat)\" in *forbidden*) echo no >&2; exit 2;; *clumsy*) exit 1;; esac");
+    let Some(played) = seen(what, 0).await else { return };
+    let ends: Vec<_> = pieces(&played, Kind::Tool).iter().map(|tool| tool.ok).collect();
+    assert_eq!(ends, [Some(true), Some(false), Some(true)]);
+    are(&played, &[("hooks_blocked", 1.0), ("hooks_failed", 1.0), ("tool_errors", 1.0)]);
+    let ran = count(&played.events, Source::Otel, |body| matches!(body, Body::HookStarted { .. }));
+    are(&played, &[("hooks_run", ran as f64)]);
+    are(&played, &[("permissions_asked", 1.0), ("permissions_denied", 1.0), ("denied_by_hook", 1.0)]);
+}
+
+const WRITES: &str = r#"
+[[rule]]
+name = "write"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Write", input = { file_path = "${dir}/forbidden", content = "x" } }]
+
+[[rule]]
+name = "end"
+expected = true
+when = { agent = "main", turn = 2 }
+answer = [{ text = "Done." }]
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rule_denies_a_file() {
+    let what = whole("rule-of-files", WRITES).arguments(["--disallowedTools", "Edit(forbidden)"]);
+    let Some(played) = seen(what, 0).await else { return };
+    assert_eq!(pieces(&played, Kind::Tool).iter().map(|tool| tool.ok).collect::<Vec<_>>(), [Some(false)]);
+    are(&played, &[("permissions_asked", 0.0), ("permissions_denied", 1.0), ("denied_by_rule", 1.0)]);
+}
+
+const LOOKED_AT: &str = r#"
+[[rule]]
+name = "work"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Bash", input = { command = "curl --version > ${dir}/a", description = "a" } }]
+
+[[rule]]
+name = "end"
+expected = true
+when = { agent = "main", turn = 2 }
+answer = [{ text = "Done." }]
+"#;
+
+/// With a provider that is not the real one, the mode `auto` has no classifier, and denies whatever needs it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_auto_denies_in_the_name_of_its_classifier() {
+    let mut what = whole("classifier", LOOKED_AT);
+    what.mode = "auto";
+    // It ends with an error, that says what nobody could check.
+    let Some(played) = seen(what, 1).await else { return };
+    assert_eq!(asked(&played, "PermissionDenied"), 1);
+    are(&played, &[("permissions_asked", 1.0), ("permissions_denied", 1.0), ("denied_by_classifier", 1.0)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -375,6 +460,7 @@ async fn a_hook_allows_it_after_a_while() {
     );
     let Some(played) = seen(what, 0).await else { return };
     assert_eq!(permissions(&played), (vec![Some(true), Some(false)], Some(1)));
+    are(&played, &[("permissions_asked", 1.0), ("permissions_denied", 1.0), ("denied_by_hook", 0.0)]);
     let waited = known(&played.trace, "phase_permission_ms");
     assert!((1_500.0..5_000.0).contains(&waited), "{waited}");
     // Nobody says that a hook which decided is over, and it does not go on.
@@ -393,6 +479,7 @@ async fn a_tool_of_mcp_says_yes_and_no_after_a_while() {
     what.mode = "default";
     let Some(played) = seen(what, 0).await else { return };
     assert_eq!(permissions(&played), (vec![Some(true), Some(false)], Some(1)));
+    are(&played, &[("permissions_asked", 2.0), ("permissions_denied", 1.0), ("denied_by_person", 1.0)]);
     let waited = known(&played.trace, "phase_permission_ms");
     assert!((3_000.0..8_000.0).contains(&waited), "{waited}");
     // It counts as a person who decides.

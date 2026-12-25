@@ -96,6 +96,28 @@ pub enum Cache {
     Warm,
 }
 
+/// Whether a rule of the experiment was kept. It says nothing about whether the work was accepted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleWas {
+    /// It was.
+    Kept,
+    /// It was not.
+    Broken,
+    /// This work had nothing to do with it.
+    DoesNotApply,
+}
+
+impl std::fmt::Display for RuleWas {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.pad(match self {
+            Self::Kept => "kept",
+            Self::Broken => "broken",
+            Self::DoesNotApply => "does not apply",
+        })
+    }
+}
+
 /// One run, whole. `run.json` in its folder has this, and the raw events are next to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunRecord {
@@ -151,6 +173,9 @@ pub struct RunRecord {
     /// also in one that does not name them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub critical: Vec<String>,
+    /// The rules of the experiment, by name, and whether each one was kept.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rules: BTreeMap<String, Observed<RuleWas>>,
     /// The files with the raw results, next to the record, and the SHA-256 of each. Some are not there any more: see
     /// [`RunRecord::gone`].
     pub files: BTreeMap<String, String>,
@@ -233,6 +258,7 @@ pub fn example(arm: &str, tvc_ms: f64) -> RunRecord {
         metrics: BTreeMap::new(),
         problems: Vec::new(),
         critical: Vec::new(),
+        rules: BTreeMap::new(),
         files: BTreeMap::new(),
         gone: BTreeMap::new(),
     }
@@ -262,14 +288,16 @@ mod tests {
         run.metrics.insert("agents_peak".into(), Observed::estimated(48.0, "overlap"));
         run.critical = vec!["on the disk".into()];
         run.gone.insert("claude.stream.jsonl".into(), 12);
+        run.rules.insert("a test comes with it".into(), Observed::Known(RuleWas::DoesNotApply));
+        run.rules.insert("says what is missing".into(), Observed::unknown("the command cannot be started"));
         run.write(folder.path()).unwrap();
         assert_eq!(RunRecord::read(folder.path()).unwrap(), run);
         // Records from before these checks were written down are good too.
         let mut old: serde_json::Value = serde_json::to_value(&run).unwrap();
-        for new in ["critical", "gone"] {
+        for new in ["critical", "gone", "rules"] {
             old.as_object_mut().unwrap().remove(new);
         }
-        let expected = RunRecord { critical: Vec::new(), gone: BTreeMap::new(), ..run };
+        let expected = RunRecord { critical: Vec::new(), gone: BTreeMap::new(), rules: BTreeMap::new(), ..run };
         assert_eq!(serde_json::from_value::<RunRecord>(old).unwrap(), expected);
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
     }

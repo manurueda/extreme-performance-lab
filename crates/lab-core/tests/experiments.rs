@@ -193,7 +193,9 @@ fn the_files_that_an_arm_needs_are_there() {
         let said = |arm: &Arm| arm.claude.session.iter().flat_map(|session| session.before.clone()).collect::<Vec<_>>();
         let files = arms(&experiment)
             .flat_map(|arm| arm.claude.files.values().cloned().chain(arm.claude.mcp_config.clone()).chain(said(arm)));
-        for file in files.chain(started(&experiment)) {
+        let words = experiment.rules.iter().flat_map(|rule| &rule.command);
+        let of_rules = words.filter_map(|word| word.strip_prefix("{experiment}/")).map(PathBuf::from);
+        for file in files.chain(started(&experiment)).chain(of_rules) {
             let file = path.parent().unwrap().join(file);
             assert!(file.is_file(), "{} wants {}", path.display(), file.display());
             used.insert(file.file_name().unwrap().to_owned());
