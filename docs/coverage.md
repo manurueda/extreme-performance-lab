@@ -264,6 +264,7 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 | The same pieces on a Mac | A Mac, some hours, and nobody using it. `pieces/prepare.sh` before. EXP-P10 and EXP-P01 have arms to leave out if there is no `sudo` or no Zellij | `for one in $(seq -w 1 21); do cc-bench --lab pieces run EXP-P$one; done` |
 | Shells, search, builds, sccache and load on a Mac | A Mac, and the programs that each file names | `cc-bench run EXP-0028 EXP-0029 EXP-0033 EXP-B08 EXP-0026 EXP-0018` |
 | Clones of APFS, priorities, Spotlight | A Mac, plugged in | `cc-bench run EXP-0023 EXP-0024 EXP-0025` |
+| Builds and tests that two Macs share | Two Macs with the same toolchain, and the other one in `hosts.toml`. `cc-remote check` before | `cc-bench run EXP-0037` |
 | Terminals | A Mac, and somebody who does not type meanwhile | `cc-bench run EXP-0027` |
 | The network to the service | Any computer. No credential, but it asks a real provider, so no machine of GitHub does | `cc-bench run EXP-0030 EXP-0031`, and EXP-0032 with your own interfaces |
 | The start of Claude Code and what measuring costs, with the real provider | Money: 150 short runs | `cc-bench run B01 B02 EXP-0020 --spend --limit-usd 40` |
