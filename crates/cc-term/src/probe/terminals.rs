@@ -775,10 +775,11 @@ impl Ours {
                 let meets = self.folder.join("t");
                 DirBuilder::new().recursive(true).mode(0o700).create(&meets)?;
                 command.env("TERN_CONFIG_DIR", &conf).env("TERN_DAEMON_SOCKET", self.socket()).env("TMPDIR", meets);
-                // The first time it asks whether somebody wants an account and one more program, and until somebody
-                // answers, the program in its window gets no answer either. This is how it knows that it has asked.
+                // The first time it asks whether somebody wants an account, permissions and one more program, each in a
+                // card on top of its window. This is how it knows that it has asked.
                 std::fs::create_dir_all(conf.join("omp"))?;
                 put(&conf.join("welcomed"), b"")?;
+                put(&conf.join("permissions-offered"), b"")?;
                 put(&conf.join("omp/state.json"), br#"{"offered":true}"#)?;
                 put(&conf.join("settings.json"), STENCIL_SETTINGS.as_bytes())?;
                 command.arg("-e").args(inside);
@@ -1149,7 +1150,7 @@ mod tests {
         for command in [ours.command(&inside, Size::USUAL).unwrap(), ours.another(&inside, Size::USUAL).unwrap()] {
             let told: Vec<_> = command.get_envs().filter(|(name, _)| *name == "TERN_CONFIG_DIR").collect();
             assert_eq!(told, [("TERN_CONFIG_DIR".as_ref(), Some(conf.as_os_str()))]);
-            assert!(conf.join("welcomed").is_file());
+            assert!(conf.join("welcomed").is_file() && conf.join("permissions-offered").is_file());
             let read = |name: &str| -> serde_json::Value {
                 serde_json::from_slice(&std::fs::read(conf.join(name)).unwrap()).unwrap()
             };

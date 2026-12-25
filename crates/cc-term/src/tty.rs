@@ -52,7 +52,9 @@ impl Question {
             (Self::Attributes, b'c') => inside.strip_prefix('?')?,
             _ => return None,
         };
-        let numbers: Vec<u16> = inside.split(';').map(|part| part.parse().ok()).collect::<Option<_>>()?;
+        // A number that is not there is a zero: kitty and the Tern of Stencil end their attributes with one.
+        let number = |part: &str| if part.is_empty() { Some(0) } else { part.parse().ok() };
+        let numbers: Vec<u16> = inside.split(';').map(number).collect::<Option<_>>()?;
         // F3 with Shift looks like the place of the cursor in the first row, but nothing else does.
         (self != Self::Cursor || numbers.len() == 2).then_some(numbers)
     }
@@ -180,7 +182,8 @@ mod tests {
         assert_eq!(Question::Status.answer(b"q\x1b[A\x1b[0n"), Some(vec![0]));
         assert_eq!(Question::Cursor.answer(b"\x1b[0n\x1b[12;40R"), Some(vec![12, 40]));
         assert_eq!(Question::Attributes.answer(b"\x1b[>1;2c\x1b[?62;22cx"), Some(vec![62, 22]));
-        for half in ["", "\x1b", "\x1b[", "\x1b[12;4", "\x1b[12R", "\x1b[>0;1c", "\x1b[x;yR"] {
+        assert_eq!(Question::Attributes.answer(b"\x1b[?62;52;c"), Some(vec![62, 52, 0]));
+        for half in ["", "\x1b", "\x1b[", "\x1b[12;4", "\x1b[12R", "\x1b[R", "\x1b[>0;1c", "\x1b[x;yR"] {
             assert_eq!(Question::Cursor.answer(half.as_bytes()), None, "{half:?}");
             assert_eq!(Question::Attributes.answer(half.as_bytes()), None, "{half:?}");
         }

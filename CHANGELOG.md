@@ -76,7 +76,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Fixed
 
-- `cc-term probe terminals` opened the Tern of Stencil with the settings and the sessions of its owner. Now it has its own, and leaves no link to itself in their home. It also waited for somebody to say whether they want an account, so nothing was ever measured. It is still not opened while its owner has it open, and `cc-bench run` says so before anything is spent. If its owner opens it halfway, the experiment stops there and that run is no failure.
+- `cc-term probe terminals` opened the Tern of Stencil with the settings and the sessions of its owner. Now it has its own, leaves no link to itself in their home, and shows none of the cards of its first start. It is still not opened while its owner has it open, and `cc-bench run` says so before anything is spent. If its owner opens it halfway, the experiment stops there and that run is no failure.
+- `cc-term` said that a terminal did not answer if it leaves a number out when it says what it is, as kitty and the Tern of Stencil do. So nothing of that Tern was ever measured.
 - `cc-term probe terminals` and `probe mux` could end another window or session of the same program that a person had opened meanwhile. Now they measure and end only what they started.
 - What macOS keeps for the copy of a terminal stayed in `~/Library` for ever if somebody killed `cc-term`. Now the next one takes it away.
 - A level that was too much for one arm of an experiment could end it for the others, and one that was cut while it was written down counted twice.
