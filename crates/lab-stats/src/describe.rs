@@ -3,6 +3,7 @@
 //! Times have long tails, so the middle is the median, and how spread they are is the interquartile range or the
 //! median absolute deviation. The mean and the standard deviation are there for whoever needs them.
 
+use crate::decide::FEWEST_BLOCKS;
 use crate::interval::{Bootstrap, Interval};
 use lab_core::Observed;
 use serde::{Deserialize, Serialize};
@@ -143,6 +144,9 @@ pub fn outliers(samples: &[f64]) -> Vec<usize> {
 
 /// The median with its interval. `blocks` says which block each sample was in: those of one block are taken together,
 /// because what happened to one happened to the others. Without blocks each sample is by itself.
+///
+/// Nothing with fewer than [`FEWEST_BLOCKS`]. All that a few can say is which is the smallest and which the largest, and
+/// the median is between those of two only half of the times, and between those of three in three of four.
 pub fn median_interval(samples: &[f64], blocks: Option<&[u32]>, bootstrap: &Bootstrap) -> Option<Interval> {
     median(samples)?;
     let groups = match blocks {
@@ -158,6 +162,9 @@ pub fn median_interval(samples: &[f64], blocks: Option<&[u32]>, bootstrap: &Boot
         }
         None => samples.iter().map(|one| vec![*one]).collect::<Vec<_>>(),
     };
+    if groups.len() < FEWEST_BLOCKS {
+        return None;
+    }
     // The jackknife does not work for a median, so this is not the corrected one.
     bootstrap.percentile(groups.len(), |chosen| {
         let drawn: Vec<f64> = chosen.iter().flat_map(|&group| &groups[group]).copied().collect();

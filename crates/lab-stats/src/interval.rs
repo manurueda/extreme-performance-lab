@@ -332,12 +332,12 @@ mod tests {
 
     #[test]
     fn blocks_are_taken_whole() {
-        // Four blocks that differ much, with ten equal samples each. They are 4 things that happened, and not 40.
+        // Five blocks that differ much, with eight equal samples each. They are 5 things that happened, and not 40.
         let mut samples = Vec::new();
         let mut blocks = Vec::new();
-        for (block, value) in [1.0, 2.0, 3.0, 4.0].into_iter().enumerate() {
-            samples.extend([value; 10]);
-            blocks.extend([block as u32; 10]);
+        for (block, value) in [1.0, 2.0, 3.0, 4.0, 5.0].into_iter().enumerate() {
+            samples.extend([value; 8]);
+            blocks.extend([block as u32; 8]);
         }
         let bootstrap = Bootstrap::default();
         let whole = median_interval(&samples, Some(&blocks), &bootstrap).unwrap();
@@ -345,6 +345,8 @@ mod tests {
         assert!(whole.high - whole.low > apart.high - apart.low, "{whole:?} {apart:?}");
         assert_eq!(median_interval(&samples, Some(&[1]), &bootstrap), None);
         assert_eq!(median_interval(&samples, Some(&[1; 40]), &bootstrap), None);
+        // And four are too few to say how sure anybody is.
+        assert_eq!(median_interval(&samples[..32], Some(&blocks[..32]), &bootstrap), None);
     }
 
     #[test]

@@ -80,6 +80,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Fixed
 
+- **A median has no interval with fewer than five blocks.** Reports showed one from two on and called it 95 %, and with two it is right half of the times.
 - `cc-term probe terminals` opened the Tern of Stencil with the settings and the sessions of its owner. Now it has its own, new each time, leaves no link to itself in their home and nothing in their logs, and shows none of the cards of its first start. With the same ones it took our windows, which are there for some seconds, for a fault of its own, and one of every three only offered to bring back what it had. It is still not opened while its owner has it open, and `cc-bench run` says so before anything is spent. If its owner opens it halfway, the experiment stops there and that run is no failure.
 - `cc-term` said that a terminal did not answer if it leaves a number out when it says what it is, as kitty and the Tern of Stencil do. So nothing of that Tern was ever measured.
 - `cc-term probe terminals` waited two minutes for a terminal that had ended already, and did not say what it had said. Now it says so at once. One that does nothing is still waited for, and then its last words are told. On a Mac this is only so for the Tern of Stencil, because the system starts the others.

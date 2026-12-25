@@ -88,7 +88,7 @@ fn a_task_is_not_lost_in_the_median_of_all_of_them() {
     let each = rows("### Each task, by tvc\\_ms\n");
     assert_eq!(each.len(), 2, "{text}");
     assert_eq!((each[0][0].as_str(), each[0][2].as_str(), each[0][4].as_str()), ("EP-01", "3 of 3", "1m 40s"));
-    assert!(each[0][3].starts_with("1m 41s"), "{text}");
+    assert_eq!(each[0][3], "1m 41s \\[too few for an interval\\]");
     // What failed is in what an accepted one cost, and in no time.
     assert_eq!((each[1][2].as_str(), each[1][5].as_str(), each[1][6].as_str()), ("3 of 4", "6m 42s", "\\$1.33"));
     assert!(text.contains("| task | arm | generation | tools | the rest |"), "without what nobody had:\n{text}");
