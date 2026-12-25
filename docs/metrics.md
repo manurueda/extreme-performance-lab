@@ -96,7 +96,7 @@ How often, where the phases say how long. These are 0 only if somebody who would
 |---|---|
 | `permissions_asked` | For how many calls somebody had to be asked: a person, a tool of MCP in their place, a hook that gave the answer, the classifier of the mode `auto`, or nobody, because nobody was there to say yes. What a rule or the mode decides is asked of nobody, so it is not here, whether it was allowed or denied |
 | `permissions_denied` | How many calls were denied, by anybody. A rule that denies is here |
-| `denied_by_person`, `denied_by_hook`, `denied_by_classifier`, `denied_by_rule`, `denied_by_nobody` | The same, by who did it. The first one has the tool of MCP that answers for a person. The last one is that somebody had to be asked and nobody was there, as with `-p` |
+| `denied_by_person`, `denied_by_hook`, `denied_by_classifier`, `denied_by_rule`, `denied_by_nobody` | The same, by who did it. The first one has the tool of MCP that answers for a person. That of the classifier has what the mode `auto` denies because its classifier could not answer. The last one is that somebody had to be asked and nobody was there, as with `-p` |
 | `hooks_run` | How many times hooks ran, for each moment that calls them. If two hooks are called by the same moment, that is one |
 | `hooks_failed` | How many of those failed and stopped nothing |
 | `hooks_blocked` | How many of those stopped what was going to happen |

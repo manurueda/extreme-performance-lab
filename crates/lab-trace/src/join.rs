@@ -3,7 +3,7 @@
 //! Two are the same if they are of one kind, no channel saw both, nothing that they say is in conflict, and they begin
 //! and end nearly together. The nearest are joined first, and each one says how it was joined.
 
-use crate::thing::{Channel, Sight, Thing, Things};
+use crate::thing::{Channel, Judge, Sight, Thing, Things};
 use crate::timeline::{Kind, Who};
 use lab_core::AgentId;
 use lab_core::event::{Source, Usage};
@@ -204,16 +204,25 @@ pub(crate) fn permissions_to_tools(things: &mut Things) {
         let Some(at) = mine.begins().or(mine.ends()) else { continue };
         let (name, who, channel) = (mine.name(), mine.who(), mine.sights.keys().next().copied());
         let until = tools.partition_point(|t| t.0 <= at.saturating_add(NEAR / 40));
-        // The latest one that began, because the ones before it may already have their answer.
-        let found = tools[..until].iter().rev().take(NEIGHBOURS).find(|t| {
+        // The latest one that began, because the ones before it may already have their answer. But if several go on and
+        // of one it is known that somebody had to be asked, it is that one.
+        let fits = |t: &&UseOfTool| {
             at <= t.1 && t.3 == name && !differ(t.4.clone(), who.clone()) && !already(things, &taken, &t.2, channel)
-        });
+        };
+        let latest = || tools[..until].iter().rev().take(NEIGHBOURS).filter(fits);
+        let found = latest().find(|t| was_asked(things, &t.2)).or_else(|| latest().next());
         if let Some(id) = found.map(|t| t.2.clone()) {
             taken.insert(id.clone());
             let named = things.named(Kind::Permission, &[id]);
             things.join(named, place, "the use of that tool that went on then");
         }
     }
+}
+
+/// Whether some source says that a person had to decide about this use of a tool, or whoever is in their place.
+fn was_asked(things: &Things, tool: &str) -> bool {
+    let permission = things.find(Kind::Permission, tool).and_then(|place| things.get(place));
+    permission.and_then(Thing::judge).is_some_and(|by| matches!(by, Judge::Nobody | Judge::Hook | Judge::Person))
 }
 
 /// Whether this channel already told of a permission for this use of a tool.

@@ -206,6 +206,11 @@ pub(crate) struct Thing {
 }
 
 impl Thing {
+    /// Who decided about it, from whoever says most.
+    pub(crate) fn judge(&self) -> Option<Judge> {
+        self.sights.values().filter_map(|sight| sight.judge).max()
+    }
+
     /// The fact from whom we believe most, of those that say it.
     pub(crate) fn best<T>(&self, fact: impl Fn(&Sight) -> Option<T>) -> Option<T> {
         self.sights.values().rev().find_map(fact)

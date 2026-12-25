@@ -298,12 +298,11 @@ fn permissions(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let all: Vec<&Thing> = parts.all.things.of(Kind::Permission).map(|(_, thing)| thing).collect();
     let calls = parts.built.timeline.of(Kind::Tool).count();
     let silent = calls.saturating_sub(all.len());
-    let judge = |one: &Thing| one.sights.values().filter_map(|sight| sight.judge).max();
     let denied: Vec<Option<Judge>> =
-        all.iter().filter(|one| one.best(|sight| sight.ok) == Some(false)).map(|one| judge(one)).collect();
+        all.iter().filter(|one| one.best(|sight| sight.ok) == Some(false)).map(|one| one.judge()).collect();
     let asked = all.iter().filter(|one| {
         // That hook only runs when somebody has to be asked.
-        one.sights.keys().any(|channel| channel.source == Source::Hook) || judge(one) >= Some(Judge::Nobody)
+        one.sights.keys().any(|channel| channel.source == Source::Hook) || one.judge() >= Some(Judge::Nobody)
     });
     let asked = asked.count();
     // Only of what was denied: if it said yes by itself, it asked nobody.

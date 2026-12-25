@@ -430,30 +430,24 @@ const LOOKED_AT: &str = r#"
 [[rule]]
 name = "work"
 expected = true
-when = { agent = "main", turn = 1, has_tool = "Bash" }
-answer = [
-  { tool = "Bash", input = { command = "curl --version > ${dir}/a; touch ${dir}/b", description = "a" } },
-]
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Bash", input = { command = "curl --version > ${dir}/a", description = "a" } }]
 
 [[rule]]
 name = "end"
 expected = true
-when = { agent = "main", has_tool = "Bash" }
+when = { agent = "main", turn = 2 }
 answer = [{ text = "Done." }]
-
-[[rule]]
-name = "the classifier"
-expected = true
-when = {}
-answer = [{ text = "<block>no</block>" }]
 "#;
 
+/// With a provider that is not the real one, the mode `auto` has no classifier, and denies whatever needs it.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_classifier_of_the_mode_auto_looks_at_it() {
+async fn the_mode_auto_denies_in_the_name_of_its_classifier() {
     let mut what = whole("classifier", LOOKED_AT);
     what.mode = "auto";
     let Some(played) = seen(what, 0).await else { return };
-    are(&played, &[("permissions_asked", 1.0)]);
+    assert_eq!(asked(&played, "PermissionDenied"), 1);
+    are(&played, &[("permissions_asked", 1.0), ("permissions_denied", 1.0), ("denied_by_classifier", 1.0)]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

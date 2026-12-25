@@ -937,6 +937,25 @@ fn who_was_asked_and_who_denied_it() {
 }
 
 #[test]
+fn a_question_is_of_the_call_that_had_to_be_asked() {
+    use Source::{Cli, Hook};
+    // Two calls at once. A rule denies the second one, and the hook does not say about which one it was asked.
+    let trace = Trace::of(&[
+        prompt(),
+        started(100, Cli, "t-1", "Bash"),
+        started(180, Cli, "t-2", "Bash"),
+        saw(190, Hook, Body::PermissionAsked { tool: "Bash".into() }),
+        decided(200, Cli, "t-1", false, None),
+        ended(201, Cli, "t-1", "Bash"),
+        decided(210, Cli, "t-2", false, Some("subcommandResults")),
+        ended(211, Cli, "t-2", "Bash"),
+        accepted(1000),
+    ]);
+    estimated(&trace, "permissions_asked", 1.0);
+    measured(&trace, "permissions_denied", 2.0);
+}
+
+#[test]
 fn nobody_was_asked_is_a_zero_only_if_somebody_would_have_seen_it() {
     let names = ["permissions_asked", "permissions_denied", "denied_by_nobody", "hooks_run", "hooks_blocked"];
     let who_looks = |source| Trace::of(&[prompt(), finished(500, source, "req_1", [10, 5, 0, 0]), accepted(1000)]);
