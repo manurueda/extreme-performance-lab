@@ -889,6 +889,9 @@ impl Session<'_> {
         while !cut && !self.here.stop.asked() && !process.ends.is_finished() && Instant::now() < until {
             std::thread::sleep(LOOK);
         }
+        if !process.ends.is_finished() {
+            process.survivors.look();
+        }
         process.leave.notify_one();
         let finished = self.runtime.block_on(&mut process.ends);
         let left = process.survivors.end();

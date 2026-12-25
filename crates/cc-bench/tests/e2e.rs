@@ -816,5 +816,8 @@ fn a_task_that_is_cut_goes_on() {
     let cut = of(&records, "cut");
     assert!(cut.metrics["recovery_ms_p50"].measured().is_some_and(|ms| *ms > 0.0));
     // It took up its session, and did not need another one.
-    assert!(!lab.file_of(cut, "events.jsonl").contains("did not find its session"));
+    let events = lab.file_of(cut, "events.jsonl");
+    assert!(!events.contains("did not find its session"));
+    // The command had just begun, and nobody may write in the copy after that.
+    assert!(events.contains("programs of before a cut were still there, and we ended them"));
 }

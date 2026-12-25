@@ -15,10 +15,22 @@ use std::time::Duration;
 /// How often we look at who there is.
 const LOOK: Duration = Duration::from_millis(250);
 
+/// How long somebody waits for a look that they asked for. It takes some milliseconds.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+/// What the one that looks is told.
+#[derive(Debug)]
+enum Tell {
+    /// Which program it is.
+    Follow(u32),
+    /// To look now, and to say when it has.
+    Look(Sender<()>),
+}
+
 /// Follows a program and all that it starts, to end whoever is left at the end.
 #[derive(Debug)]
 pub struct Survivors {
-    say: Mutex<Option<Sender<u32>>>,
+    say: Mutex<Option<Sender<Tell>>>,
     thread: Mutex<Option<JoinHandle<Vec<u32>>>>,
     /// Zero until somebody has looked at the program.
     pid: AtomicU32,
@@ -31,15 +43,22 @@ impl Survivors {
     /// [`end_left`].
     pub fn new(lab: &Lab) -> Self {
         let list = lab.processes();
-        let (say, hear) = channel::<u32>();
+        let (say, hear) = channel::<Tell>();
         let stay = Arc::new(AtomicBool::new(false));
         let may_stay = stay.clone();
         let thread = std::thread::spawn(move || {
-            let Ok(pid) = hear.recv() else { return Vec::new() };
+            // Before we know who it is, there is nobody to look for.
+            let Some(pid) = hear.iter().find_map(|told| match told {
+                Tell::Follow(pid) => Some(pid),
+                Tell::Look(_) => None,
+            }) else {
+                return Vec::new();
+            };
             let mut tree = TreeSampler::new("claude", pid);
             // Without the list there is only more to look for if somebody kills us.
             let mut list = Writer::open(list).ok();
             let mut before = Vec::new();
+            let mut asked: Option<Sender<()>> = None;
             loop {
                 tree.sample();
                 let now = tree.who();
@@ -47,13 +66,19 @@ impl Survivors {
                     let _ = list.as_mut().map(|list| list.write(one));
                 }
                 before = now;
+                if let Some(asked) = asked.take() {
+                    let _ = asked.send(());
+                }
                 // Not later: whoever is left can hold the output of the program open, and then nobody knows that all of
                 // it was read.
                 let has_ended = !tree.pids().contains(&pid);
-                if (has_ended && !may_stay.load(Ordering::SeqCst))
-                    || hear.recv_timeout(LOOK) == Err(RecvTimeoutError::Disconnected)
-                {
+                if has_ended && !may_stay.load(Ordering::SeqCst) {
                     return end(&mut tree);
+                }
+                match hear.recv_timeout(LOOK) {
+                    Ok(Tell::Look(done)) => asked = Some(done),
+                    Ok(Tell::Follow(_)) | Err(RecvTimeoutError::Timeout) => {}
+                    Err(RecvTimeoutError::Disconnected) => return end(&mut tree),
                 }
             }
         });
@@ -64,9 +89,21 @@ impl Survivors {
     pub fn hear(&self, event: &Event) {
         let Body::ProcessSample(sample) = &event.body else { return };
         self.pid.store(sample.pid, Ordering::SeqCst);
+        self.tell(Tell::Follow(sample.pid));
+    }
+
+    fn tell(&self, what: Tell) {
         if let Some(say) = &*self.say.lock().unwrap_or_else(PoisonError::into_inner) {
-            let _ = say.send(sample.pid);
+            let _ = say.send(what);
         }
+    }
+
+    /// Looks now at who there is, and comes back when it has. For whoever is going to end the program: when it has gone,
+    /// nobody can say any more that it started somebody whom we have not seen.
+    pub fn look(&self) {
+        let (done, wait) = channel();
+        self.tell(Tell::Look(done));
+        let _ = wait.recv_timeout(PATIENCE);
     }
 
     /// Kills the program and its group at once, as when the power goes, and lets whoever has a group of their own go on
@@ -75,6 +112,10 @@ impl Survivors {
     pub fn cut(&self) -> bool {
         let pid = i32::try_from(self.pid.load(Ordering::SeqCst)).ok().and_then(Pid::from_raw);
         let Some(pid) = pid else { return false };
+        // What a cut waits for is often the first thing that a new program does. While Claude Code stands still it starts
+        // nobody, so this look sees that one too.
+        let _ = kill_process_group(pid, Signal::STOP);
+        self.look();
         // Before: whoever follows it can see at any moment that it has gone.
         self.stay.store(true, Ordering::SeqCst);
         kill_process_group(pid, Signal::KILL).is_ok()
@@ -201,22 +242,24 @@ mod tests {
     fn a_cut_leaves_who_has_a_group_of_its_own_until_the_end() {
         let (folder, lab) = lab();
         let file = folder.path().join("pid");
-        let script = format!("set -m; sleep 600 & echo $! > '{0}.new'; mv '{0}.new' '{0}'; wait", file.display());
+        let script =
+            format!("set -m; read x; sleep 600 & echo $! > '{0}.new'; mv '{0}.new' '{0}'; wait", file.display());
         let mut command = Command::new("bash");
-        command.args(["-c", &script]).stdout(Stdio::null()).stderr(Stdio::null());
+        command.args(["-c", &script]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
         let mut child = std::os::unix::process::CommandExt::process_group(&mut command, 0).spawn().unwrap();
         let survivors = Survivors::new(&lab);
         let sample = ProcessSample { pid: child.id(), ..ProcessSample::default() };
+        survivors.hear(&Event::new(SystemClock.now(), Source::Host, Body::ProcessSample(sample)));
+        survivors.look();
+        // It starts, and that is what the cut was waiting for.
+        drop(child.stdin.take());
         let until = Instant::now() + Duration::from_secs(20);
         while !file.exists() {
             assert!(Instant::now() < until, "it never started");
-            std::thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(1));
         }
-        survivors.hear(&Event::new(SystemClock.now(), Source::Host, Body::ProcessSample(sample)));
-        let other = Pid::from_raw(std::fs::read_to_string(file).unwrap().trim().parse().unwrap()).unwrap();
-        // It has to have been seen before nobody is there to say whose it is.
-        std::thread::sleep(LOOK * 2);
         assert!(survivors.cut());
+        let other = Pid::from_raw(std::fs::read_to_string(file).unwrap().trim().parse().unwrap()).unwrap();
         child.wait().unwrap();
         std::thread::sleep(LOOK * 3);
         assert!(rustix::process::test_kill_process(other).is_ok(), "it did not stay");
