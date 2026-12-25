@@ -1,6 +1,6 @@
-# Cost: 40 runs of the command, of at most 30 min each, and before each one a build that nobody measures. From
-# the root of this repository after `cargo fetch`, with sccache installed. No tokens. Four copies of this repository, with
-# what they compiled, stay in `target/edited`.
+# Cost: 50 runs of the command, of at most 30 min each, and before each one a build that nobody measures. From
+# the root of this repository after `cargo fetch`, with sccache 0.20 or newer. No tokens. Five copies of this repository,
+# with what they compiled, stay in `target/edited`.
 # Synthetic: the change, which is one number in a text. No model takes part, so it says what a piece costs and not what a
 # task gains.
 id = "EXP-0058"
@@ -40,11 +40,18 @@ name = "whole"
 vars = { copy = "whole" }
 env = { CARGO_INCREMENTAL = "0", RUSTC_WRAPPER = "" }
 
-# What somebody has who only sets the wrapper: sccache leaves alone whatever is compiled in parts.
+# What somebody has who only sets the wrapper: sccache leaves alone whatever is compiled in parts. If a variable asks for
+# the parts, as here, it refuses to begin unless this other one lets it.
 [[arm]]
 name = "sccache, in parts"
 vars = { copy = "sccache-in-parts" }
-env = { CARGO_INCREMENTAL = "1", RUSTC_WRAPPER = "sccache" }
+env = { CARGO_INCREMENTAL = "1", RUSTC_WRAPPER = "sccache", SCCACHE_ALLOW_INCREMENTAL = "1" }
+
+# It also keeps what is compiled in parts.
+[[arm]]
+name = "sccache, that keeps the parts"
+vars = { copy = "sccache-keeps-parts" }
+env = { CARGO_INCREMENTAL = "1", RUSTC_WRAPPER = "sccache", SCCACHE_ALLOW_INCREMENTAL = "cache" }
 
 [[arm]]
 name = "sccache, whole"
