@@ -19,7 +19,7 @@ command = ["experiments/files/edited.sh", "build", "{copy}", "new"]
 
 [metrics]
 primary = "wall_ms"
-secondary = ["user_ms", "system_ms", "max_rss_bytes"]
+# Neither processor nor memory: what the server of sccache compiles is not counted with the command that asks for it.
 
 [decision]
 min_improvement = 0.05

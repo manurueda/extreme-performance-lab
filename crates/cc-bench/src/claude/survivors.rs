@@ -15,6 +15,9 @@ use std::time::Duration;
 /// How often we look at who there is.
 const LOOK: Duration = Duration::from_millis(250);
 
+/// How often once somebody has asked for a look: the program is about to end, and may start one more on its way out.
+const LOOK_AT_THE_END: Duration = Duration::from_millis(20);
+
 /// How long somebody waits for a look that they asked for. It takes some milliseconds.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -58,7 +61,7 @@ impl Survivors {
             // Without the list there is only more to look for if somebody kills us.
             let mut list = Writer::open(list).ok();
             let mut before = Vec::new();
-            let mut asked: Option<Sender<()>> = None;
+            let (mut asked, mut is_about_to_end) = (None::<Sender<()>>, false);
             loop {
                 tree.sample();
                 let now = tree.who();
@@ -75,8 +78,8 @@ impl Survivors {
                 if has_ended && !may_stay.load(Ordering::SeqCst) {
                     return end(&mut tree);
                 }
-                match hear.recv_timeout(LOOK) {
-                    Ok(Tell::Look(done)) => asked = Some(done),
+                match hear.recv_timeout(if is_about_to_end && !has_ended { LOOK_AT_THE_END } else { LOOK }) {
+                    Ok(Tell::Look(done)) => (asked, is_about_to_end) = (Some(done), true),
                     Ok(Tell::Follow(_)) | Err(RecvTimeoutError::Timeout) => {}
                     Err(RecvTimeoutError::Disconnected) => return end(&mut tree),
                 }
@@ -258,6 +261,7 @@ mod tests {
             assert!(Instant::now() < until, "it never started");
             std::thread::sleep(Duration::from_millis(1));
         }
+        // The look finds it. That Claude Code stands still for it is not seen here, because this one only waits by then.
         assert!(survivors.cut());
         let other = Pid::from_raw(std::fs::read_to_string(file).unwrap().trim().parse().unwrap()).unwrap();
         child.wait().unwrap();

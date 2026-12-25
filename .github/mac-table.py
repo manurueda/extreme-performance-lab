@@ -2,7 +2,8 @@
 
     mac-table.py README LOOK...
 
-A LOOK is a folder with what `mac-look.sh` left. One that asked only some of the questions fills only their tables.
+A LOOK is a folder with what `mac-look.sh` left. One that asked only some of the questions fills only their tables, and
+the others stay as they were.
 """
 
 import json
@@ -70,7 +71,7 @@ def table(head, rows):
     out += ['| ' + ' | '.join(value or 'not asked' for value in row) + ' |' for row in rows]
     return '\n'.join(out)
 
-names = {'rio': 'Rio', 'ghostty': 'Ghostty', 'alacritty': 'Alacritty', 'tern': 'Tern', 'tern-stencil': "Stencil's Tern", 'apple-terminal': 'Terminal of Apple'}
+names = {'rio': 'Rio', 'ghostty': 'Ghostty', 'alacritty': 'Alacritty', 'tern': 'Tern', 'tern-stencil': "Stencil's Tern", 'apple-terminal': 'Terminal of Apple', 'zellij': 'Zellij'}
 versions = {}
 # Those that were asked everything.
 whole = [look for look in looks if (look / 'inventory.txt').exists()]
@@ -129,7 +130,7 @@ row('100 terminals of ours at once, until all are ready', lambda look: said(look
 row('To github.com and back', lambda look: measured(look, 'net.path', 'rtt_ms'))
 row('A new TLS connection to index.crates.io', lambda look: measured(look, 'net.tls', 'handshake_ms', handshake='full', host='index.crates.io'))
 row('The same with a ticket of before', lambda look: measured(look, 'net.tls', 'handshake_ms', handshake='resumed', host='index.crates.io'))
-rest = table(['What', 'First', 'Second', 'Third', 'Fourth'][:len(whole) + 1], rows)
+rest = table(['What', 'First', 'Second', 'Third', 'Fourth'][:len(whole) + 1], rows if whole else [])
 
 def last(name):
     """The last look that was asked this."""
@@ -162,8 +163,28 @@ for one in there(look, 'keys', 'term.keys'):
     rows.append([names[one], of('idle'), of('busy')])
 keys = table(['Terminal', 'A key, at rest', 'While it reads'], rows)
 
+look, rows = last('terminals-seen'), []
+for one in there(look, 'terminals-seen', 'term.terminals'):
+    def both(metric, probe='term.terminals', *more):
+        has = lambda seen: said(look, 'terminals-seen', probe, metric, f'terminal={one}', f'seen={seen}', *more) or 'it failed'
+        return [has('front'), has('hidden')]
+    rows.append([names[one], *both('drain_ms'), *both('cpu_ms'), *both('round_trip_ms', 'term.terminals.latency', 'load=idle', 'question=dsr')])
+seen = table(['Terminal', '5 MB read, in front', 'Hidden', 'Processor, in front', 'Hidden', 'A question answered, in front', 'Hidden'], rows)
+
+look, rows = last('whole-task-runs'), []
+path = look / 'whole-task-runs.txt'
+for run in [json.loads(line) for line in path.read_text().splitlines() if line.startswith('{"arm"')] if path.exists() else []:
+    known = lambda key, unit: say(unit, run[key]['known']) if (run[key] or {}).get('known') is not None else 'nothing draws it'
+    which = run['terminal'] and f"{names.get(run['terminal']['name'], run['terminal']['name'])} {run['terminal']['version']}"
+    how = '' if run['outcome']['is'] == 'accepted' else f", {run['outcome']['is']}"
+    rows.append([which or 'A terminal of ours', say('ms', run['tvc_ms']) + how, known('cpu', 'ms'), known('memory', 'bytes')])
+whole_task = table(['Where', 'The whole task', 'Processor of the terminal', 'Its memory'], sorted(rows, key=lambda row: row[0].lower()))
+
 text = page.read_text()
-for name, new in (('terminals', terminals), ('ways', ways), ('windows', windows), ('keys', keys), ('rest', rest)):
+for name, new in (('terminals', terminals), ('ways', ways), ('windows', windows), ('keys', keys), ('seen', seen), ('whole-task', whole_task), ('rest', rest)):
+    # Only its head: nobody was asked.
+    if new.count('\n') < 2:
+        continue
     text, count = re.subn(rf'(<!-- {name} -->\n).*?(\n<!-- /{name} -->)', lambda hit: hit[1] + new + hit[2], text, flags=re.S)
     assert count == 1, name
 page.write_text(text)

@@ -97,8 +97,10 @@ fn builds_of_several_sessions_take_turns() {
         let of = |name: &str| *record.metrics[name].value().unwrap();
         assert_eq!((of("mcp_cpu_ms"), of("mcp_rss_bytes")), (0.0, 0.0), "{}", record.arm);
     }
-    // Four builds, and somebody saw a compiler in one of them.
-    assert!(records.iter().any(|record| *record.metrics["compilers_rss_bytes"].value().unwrap() > 1e6));
+    // Four builds, and each has a constant that keeps the compiler busy while we look several times.
+    let saw_a_compiler =
+        |record: &RunRecord| record.metrics["compilers_rss_bytes"].value().is_some_and(|bytes| *bytes > 1e6);
+    assert!(records.iter().any(saw_a_compiler));
 }
 
 #[test]

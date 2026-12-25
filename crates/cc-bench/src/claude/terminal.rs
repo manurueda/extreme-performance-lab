@@ -279,7 +279,7 @@ fn drive_in(
                     _ => break,
                 }
             }
-            leave(&mut shown.session, has_ended || failed)?;
+            leave(&mut shown.session, has_ended || failed, DRAWS_A_NAME)?;
             return Ok(match (has_ended, failed) {
                 (true, _) => 0,
                 (_, true) => 1,
@@ -289,12 +289,13 @@ fn drive_in(
     }
 }
 
-/// Asks it to leave as a person would, then with Ctrl-C twice, and at last without asking.
-fn leave(session: &mut Session, politely: bool) -> Result<()> {
+/// Asks it to leave as a person would, then with Ctrl-C twice, and at last without asking. It may take so long to draw
+/// what we type.
+fn leave(session: &mut Session, politely: bool, draws: Duration) -> Result<()> {
     if politely {
         // The name first and the key once it is drawn, or the list of commands takes the key.
         session.write_all(b"/exit").ok();
-        let (until, mut text, mut piece) = (Instant::now() + DRAWS_A_NAME, String::new(), [0; 4096]);
+        let (until, mut text, mut piece) = (Instant::now() + draws, String::new(), [0; 4096]);
         while !text.contains("/exit") && Instant::now() < until {
             match session.read_within(&mut piece, Duration::from_millis(20)) {
                 Ok(Some(count)) if count > 0 => letters(&mut text, &piece[..count]),
@@ -345,6 +346,7 @@ fn letters(text: &mut String, drawn: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cc_term::Size;
 
     #[test]
     fn a_question_is_found_between_what_draws_it() {
@@ -424,6 +426,29 @@ mod tests {
         let words = ["sh", "-c", &script].map(std::ffi::OsString::from);
         assert_eq!(drive(&words, &file, &screen, None, &Stop::default()).unwrap(), 0);
         std::fs::read_to_string(typed).unwrap().lines().map(str::to_owned).collect()
+    }
+
+    #[test]
+    fn the_key_only_comes_when_the_name_of_the_command_is_drawn() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("typed");
+        // Nothing that is typed is drawn by itself, as with Claude Code. It looks for more before it draws the name.
+        let script = format!(
+            "stty raw -echo; printf ready; read -rsn5 name\n\
+             read -rsn1 -t1 && before='the key' || before=nothing\n\
+             printf %s \"$name\"\n\
+             read -rsn1 -t60 && after='the key' || after=nothing\n\
+             echo \"$name, $before, $after\" > '{}'",
+            file.display()
+        );
+        let mut session = Session::start(Command::new("bash").args(["-c", &script]), Size::USUAL).unwrap();
+        let (mut text, mut piece) = (String::new(), [0; 64]);
+        while !text.contains("ready") {
+            let count = session.read_within(&mut piece, Duration::from_secs(20)).unwrap().filter(|count| *count > 0);
+            letters(&mut text, &piece[..count.expect("it never began")]);
+        }
+        leave(&mut session, true, Duration::from_secs(60)).unwrap();
+        assert_eq!(std::fs::read_to_string(file).unwrap().trim(), "/exit, nothing, the key");
     }
 
     #[test]

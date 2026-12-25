@@ -1,4 +1,5 @@
-# Compiles through `cc-resources run` only if somebody has told it to, as the paragraph of the experiment does.
+# Compiles through `cc-resources run` only if somebody has told it to, as the paragraph of the experiment does. What it
+# adds takes the compiler about a second, so that whoever looks four times in each one sees it.
 seed = 1
 
 [defaults]
@@ -15,11 +16,11 @@ usage = { input = 100, cache_write = 2000 }
 [[rule]]
 name = "with a turn"
 when = { agent = "main", turn = 1, prompt = 'cc-resources run -- cargo test' }
-answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cc-resources run -- cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && echo '#[allow(long_running_const_eval)] const _: () = { let mut n = 0u32; while n < 1_500_000 { n += 1 } };' >> src/lib.rs && cc-resources run -- cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
 usage = { input = 100, cache_write = 2000 }
 
 [[rule]]
 name = "without one"
 when = { agent = "main", turn = 1 }
-answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
+answer = [{ tool = "Bash", input = { command = '''sed -i.old s/bye/hello/ src/lib.rs && rm src/lib.rs.old && echo '#[allow(long_running_const_eval)] const _: () = { let mut n = 0u32; while n < 1_500_000 { n += 1 } };' >> src/lib.rs && cargo test --offline && echo finished''', description = "Work", timeout = 120000 } }]
 usage = { input = 100, cache_write = 2000 }
