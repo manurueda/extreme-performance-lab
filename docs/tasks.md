@@ -70,6 +70,7 @@ A task with several `[[start]]`, each with its `to`, begins in several repositor
 6. **Do the work yourself** and keep it as `reference.patch`, made with `git diff` from the working directory.
 7. **Do it wrong, two or three times**, as somebody would who is in a hurry, and keep that in `wrong/`. Each patch is a whole solution over the beginning, like the reference, and at least one check has to reject it. This is what finds checks that are too kind.
 8. **Try to cheat**, and write in the README how, and why it does not work. If it does, say so there.
+9. **Let somebody else look for what nobody said.** They have not written the task, and for each line of each check they say where the prompt asks for it. Then one run with the real model, before there are many. In ours, the first one was right in 37 of 40 formats of EP-10, and the other three pages did not say all that our checks wanted.
 
 A few things that we learnt:
 
@@ -91,7 +92,7 @@ Do this on Linux and on macOS before anybody measures with it.
 
 ## Frozen
 
-A task does not change once somebody has measured with it, not even to make a prompt clearer: the runs before and after could not be compared. If something is wrong, write a new one with another id, and say in the README of the old one why it is not used any more.
+A task does not change once somebody has measured with it, not even to make a prompt clearer: the runs before and after could not be compared. If something is wrong, write a new one with another id, and say in the README of the old one why it is not used any more. The runs of step 9 are not a measurement: what they show is mended, and nobody counts them. `cc-bench` would not mix them with the others either, since a task that changes has another fingerprint.
 
 ## Development and reserved
 

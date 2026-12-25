@@ -5,7 +5,7 @@ A table has at least one column. Columns have different names, which are not emp
 ## What holds for all of them
 
 - **Writing** gives exactly what the page says, byte by byte, and every line ends with a newline.
-- **Reading** takes all that writing gives, and gives back the same table. It also takes what the page says that it does. The last newline of the text can be missing, if there is something in the last line, and where a format goes line by line, lines can end with `\r\n`.
+- **Reading** takes all that writing gives, and gives back the same table. It also takes what the page says that it does. The last newline of the text can be missing, if there is something in the last line, and where a format goes line by line, lines can end with `\r\n`. Where a page says that reading takes spaces and newlines, it takes tabs and `\r\n` there too.
 - **Whatever is not as the page says is refused**, and so is a text with nothing in it. No half table, and no guess.
 - Lengths are counted in characters (`char`) if the page does not say bytes.
 

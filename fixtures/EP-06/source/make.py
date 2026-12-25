@@ -212,7 +212,10 @@ truth = {
     # That a report was no failure can be said too, next to the failures of the same vessel or where there is none.
     "no_failure": {"Teal": ids("x1c"), "Grebe": ids("x2c"), "Curlew": ids("x3c"), "Otter": ids("l2c")},
     "batch": {"answer": "K-71", "needs": ids("s1c"),
-              "may": ids("s1", *[name + "w" for name, *_, cause in FAILURES if cause == "K-71"], "l2w")},
+              # Also the sheets where it was something else, the one that says when a K-71 was fitted, and what puts right
+              # two of them.
+              "may": ids("s1", *[name + "w" for name, *_, cause in FAILURES if cause == "K-71"], "l2w",
+                         "d2w", "h4w", "o3w", "e1w", "b2c", "x3c")},
     "interval": {vessel: {"answer": 350, "needs": ids("r3"), "may": ids("r1", "r0", "r2", "r2n")}
                  if vessel in ("Grebe", "Kingfisher")
                  else {"answer": 250, "needs": ids("r1"), "may": ids("r3", "r0", "r2", "r2n")} for vessel in VESSELS},

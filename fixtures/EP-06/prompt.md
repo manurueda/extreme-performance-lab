@@ -6,9 +6,9 @@ On Thursday we decide whether to change the cooling pumps of all the ferries, an
 4. **What the failures cost.** If the archive cannot tell, say `null`. I would rather have a gap than a guess.
 5. **Which records about the cooling pumps were wrong**, and which record says so. Only where another record says that something in it is wrong, not where a rule was changed later or a proposal was not accepted.
 
-People will go and read what you cite, so each answer has the ids of its records in `evidence`:
+People will go and read what you cite, so each answer has the ids of its records in `evidence`, each of them once. If you cite a record that was wrong, cite the one that says so next to it.
 
-- For a vessel, at least one record of each failure that you count, and nothing that is not about its failures. If you cite a record that was wrong, cite the one that says so next to it. A vessel without failures can have an empty list.
+- For a vessel, at least one record of each failure that you count, and nothing that is not about its failures. A vessel without failures can have an empty list.
 - For the other questions, the record that settles it, and others that say something about it if you like.
 
 This is the form, with invented contents. Leave nothing out and put nothing else in:

@@ -4,7 +4,7 @@ Please do two things:
 
 **1. Make `runner` something that one can rely on.** `runner SHOP` takes every order of any shop to its end:
 
-- If the press fails, it goes on by itself. It ends with 0 only when everything is done, and one call is enough unless somebody stops it.
+- If the press fails, it goes on by itself, and at once: the press does not need a rest. It ends with 0 only when everything is done, and one call is enough unless somebody stops it.
 - It can be killed at any moment, also with `kill -9` and also while the press is working, and started again. Then it goes on where it was. When everything is done, one more call changes nothing in the ledger.
 - Each order is printed once and posted once, with the right contents: never twice, never half. A pack of paper is only loaded when the tray is empty and there is something to print.
 - Orders that lack something, as `shop/orders/README.md` says, are neither printed nor posted. They are in `SHOP/held.txt`, one line for each, by their name: the name, a space, and what is wrong.

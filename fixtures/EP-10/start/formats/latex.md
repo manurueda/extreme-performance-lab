@@ -4,7 +4,7 @@ Simple values. The first line is `\begin{tabular}{lll}`, with an `l` for each co
 
 `&`, `%`, `$`, `#`, `_`, `{` and `}` have a backslash before them. A backslash is `\textbackslash{}`, `~` is `\textasciitilde{}` and `^` is `\textasciicircum{}`.
 
-Reading ignores spaces around values and at the ends of lines, empty lines, and lines `\hline` wherever they are between the first and the last one. Columns can also be `c` and `r`, and are as many as names. Any of those characters without its escape is refused, and so is any other command.
+Reading ignores spaces around values and at both ends of lines, empty lines wherever they are, also before `\begin` and after `\end`, and lines `\hline` wherever they are between those two. Columns can also be `c` and `r`, and are as many as names. Any of those characters without its escape is refused, and so is any other command.
 
 ```
 \begin{tabular}{lll}

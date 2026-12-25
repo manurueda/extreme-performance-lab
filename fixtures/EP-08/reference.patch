@@ -172,7 +172,7 @@ index 1e86f87..aeaf221 100644
  publish = false
  
 diff --git a/protocol/README.md b/protocol/README.md
-index cb06ebd..9fb6b1b 100644
+index a6c836f..b49de79 100644
 --- a/protocol/README.md
 +++ b/protocol/README.md
 @@ -20,4 +20,16 @@ What does not work gets `ERR code explanation`, and the connection goes on:
@@ -191,7 +191,7 @@ index cb06ebd..9fb6b1b 100644
 +
 +In Rust, all of this is in `exact`, next to what was there, and `Request` and `Answer` are as they were.
 +
- Three programs of other teams use this crate, and we cannot see their code. Two match over every `Request` and `Answer`, as our server does.
+ Three programs of other teams use this crate, and we cannot see their code. Two match over every `Request`, every `Answer` and every `Why`, and one takes a `Refusal` apart by its two fields.
 diff --git a/protocol/src/exact.rs b/protocol/src/exact.rs
 new file mode 100644
 index 0000000..e99b324

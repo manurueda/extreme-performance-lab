@@ -20,4 +20,4 @@ What does not work gets `ERR code explanation`, and the connection goes on:
 | `missing` | Nobody has ever put any of it |
 | `short` | There is not enough, and nothing has changed |
 
-Three programs of other teams use this crate, and we cannot see their code. Two match over every `Request` and `Answer`, as our server does.
+Three programs of other teams use this crate, and we cannot see their code. Two match over every `Request`, every `Answer` and every `Why`, and one takes a `Refusal` apart by its two fields.

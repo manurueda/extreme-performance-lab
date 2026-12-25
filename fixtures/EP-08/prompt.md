@@ -3,7 +3,7 @@ We begin to sell by weight, so the stock needs quantities like `1.25`. The chang
 What it should do when everything is new:
 
 - `stock put flour 1.25`, `take` and `list` work with up to three decimals, exactly: ten times `0.1` is `1`. It prints as few decimals as it can: `1.25`, `0.5`, `12`. More than three decimals is a wrong command (it ends with 2, and nothing is sent).
-- The most there can be of something is `4294967295.999`. What would be more is refused, as today.
+- The most there can be of something is `4294967295.999`. A quantity over that is a wrong command too, and what would add up to more is refused, both as today.
 
 We cannot stop everything to change it. There are servers and clients of version 1.3 everywhere, and for some weeks any of them will talk to any other, so this has to hold too:
 

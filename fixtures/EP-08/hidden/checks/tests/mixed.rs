@@ -59,8 +59,6 @@ fn the_words_of_1_3_are_the_same() {
     wire.says("PUT flour 3", "OK 3");
     server.says(New, "put flour 0.75", "flour 3.75");
     wire.says("GET flour", "OK 3");
-    wire.says("PUT flour 0.5", "ERR bad ...");
-    wire.says("TAKE flour 1.5", "ERR bad ...");
     wire.says("PUT flour 4294967295", "ERR bad ...");
     wire.says("TAKE flour 4", "ERR short ...");
     wire.says("GET salt", "ERR missing ...");

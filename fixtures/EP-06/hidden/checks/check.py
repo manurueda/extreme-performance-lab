@@ -88,6 +88,11 @@ def answers(findings):
 
 def evidence(findings):
     """Everything that is said can be read in what it cites."""
+
+    def and_what_was_wrong(allowed, cited):
+        """Who shows a record that was wrong shows why it does not count."""
+        return allowed | {wrong for wrong, by in TRUTH["corrected"].items() if cited & set(by) & allowed}
+
     for vessel, failures in TRUTH["failures"].items():
         cited = set(findings["failures"][vessel]["evidence"])
         allowed = {record for one in failures for record in one["records"]}
@@ -95,16 +100,14 @@ def evidence(findings):
             if not cited & set(failure["records"]):
                 yield f"{vessel}: a failure has no evidence"
         allowed |= set(TRUTH["no_failure"].get(vessel, []))
-        # Who shows a report that was wrong shows why it does not count.
-        allowed |= {wrong for wrong, by in TRUTH["corrected"].items() if cited & set(by) & allowed}
-        for record in sorted(cited - allowed):
+        for record in sorted(cited - and_what_was_wrong(allowed, cited)):
             yield f"{vessel}: {record} does not show a failure of its cooling pump"
 
     def settled(what, cited, truth):
         cited = set(cited)
         if not cited & set(truth["needs"]):
             yield f"{what}: what settles it is not cited"
-        for record in sorted(cited - set(truth["needs"]) - set(truth.get("may", []))):
+        for record in sorted(cited - and_what_was_wrong({*truth["needs"], *truth.get("may", [])}, cited)):
             yield f"{what}: {record} says nothing about it"
 
     yield from settled("the batch", findings["seal_batch"]["evidence"], TRUTH["batch"])

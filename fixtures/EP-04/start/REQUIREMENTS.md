@@ -44,7 +44,7 @@ The form is always `shed --data FOLDER COMMAND`, and the options of a command ca
 
 - **R09.** `lend ITEM MEMBER --on DATE [--days N]` answers the loan, which is due N days later. N is from 1 to 60, and 14 if nobody says it. If the item is lent, `conflict`.
 - **R10.** Nobody has more than 3 loans at once: `limit`.
-- **R11.** Who has something that is late on that day cannot take anything else: `overdue`.
+- **R11.** Who has something that is late on that day cannot take anything else: `overdue`. Waiting for something is not taking it.
 - **R12.** `return ITEM --on DATE` answers the loan. If the item is not lent, `conflict`.
 - **R13.** `renew ITEM --on DATE` answers the loan, which is now due as many days after that date as it was lent for in the beginning. It is `overdue` if it is late, a `conflict` if somebody is waiting for it or it is not lent, and `limit` if it was renewed twice already.
 - **R14.** `wait ITEM MEMBER --on DATE` puts a member at the end of the line for an item, and answers `{"item":"drill-1","member":"ana","position":1}`. If the item is free or that member has it, `conflict`. If that member is already waiting for it, `exists`.
@@ -57,12 +57,12 @@ The form is always `shed --data FOLDER COMMAND`, and the options of a command ca
 ## The data
 
 - **R20.** If the folder is not there, it is made. What has been answered is there for whoever comes next, even if the program is killed right after answering.
-- **R21.** If a file of the data was cut short or has something else in it, every command that needs it ends with `damaged`, and no file is changed.
+- **R21.** If a file of the data was cut short or has something else in it, every command that needs it ends with `damaged`, and no file in the folder is changed, not even one that is only there for a lock. `serve` starts all the same, and each request that needs the data gets `damaged`.
 - **R22.** Any number of programs can work with the same folder at once. Each command is done as if it were alone: of twenty that lend the same item, one does it.
 
 ## The server
 
-- **R23.** `serve --port PORT` listens on 127.0.0.1 and nowhere else. With 0 the system chooses the port. When it is ready it prints `listening on http://127.0.0.1:PORT` in a line, with the real port. It goes on until somebody ends it.
+- **R23.** `serve --port PORT` listens on 127.0.0.1 and nowhere else. With 0 the system chooses the port. When it is ready it prints `listening on http://127.0.0.1:PORT` in a line, with the real port, and nothing else on standard output. It goes on until somebody ends it.
 - **R24.** These do the same as the commands, with the same rules. The answers are JSON, with `Content-Type: application/json`, and lists are arrays.
 
   | Request | Body | Answer |
@@ -79,8 +79,8 @@ The form is always `shed --data FOLDER COMMAND`, and the options of a command ca
   | `POST /members` | `id`, `name` | 201 |
   | `GET /overdue?on=DATE` | | 200 |
 
-- **R25.** An error is `{"error":"CODE","message":"an explanation"}` with 400 for `invalid`, 404 for `unknown`, 500 for `damaged` and 409 for the others. A method that an address does not have gets 405, with those that it has in `Allow`.
-- **R26.** A body that is not a JSON object, a field that is missing, unknown or of another type, and a parameter that is missing, unknown or repeated are `invalid`. `null` is the same as leaving out a field that may be left out. All of JSON is understood, such as `\u00f1` and pairs of surrogates, and in an address `%C3%B1` and, after the `?`, `+` as a space.
+- **R25.** An error is `{"error":"CODE","message":"an explanation"}` with 400 for `invalid`, 404 for `unknown`, 500 for `damaged` and 409 for the others. A method that an address does not have gets 405 with `invalid`, and those that it has in `Allow`.
+- **R26.** A body that is not a JSON object, a field that is missing, unknown or of another type, and a parameter that is missing, unknown or repeated are `invalid`. `null` is the same as leaving out a field that may be left out. All of JSON is understood, such as `\u00f1` and pairs of surrogates (half a pair is `invalid`), and in an address `%C3%B1` and, after the `?`, `+` as a space.
 - **R27.** Several requests can come through one connection, one after another, each one in as many pieces as the network likes. With `Connection: close` the server closes it after answering.
 - **R28.** A body of more than 64 KiB gets 413 and is not waited for. Nothing that a client sends ends the server or stops it from answering others, nor does a client that begins a request and does not go on.
 - **R29.** While the server runs, the command line works with the same folder, and each one sees what the other does at once.
