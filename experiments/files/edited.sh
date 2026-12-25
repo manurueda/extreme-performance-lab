@@ -18,6 +18,8 @@ if [ "${RUSTC_WRAPPER:-}" = sccache ]; then
   export SCCACHE_DIR="$PWD/target/edited/sccache" SCCACHE_SERVER_PORT=4298
 fi
 
+# Each copy keeps its own results, whatever somebody has in the environment.
+export CARGO_TARGET_DIR="$PWD/$copy/target"
 build() { (cd "$copy/source" && cargo build --locked --offline -p cc-bench); }
 
 as_it_was() { git show "HEAD:$file" > "$copy/source/$file"; }

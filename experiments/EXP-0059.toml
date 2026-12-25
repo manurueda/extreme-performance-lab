@@ -33,12 +33,12 @@ timeout_s = 1800.0
 name = "in parts"
 role = "baseline"
 vars = { copy = "in-parts" }
-env = { CARGO_INCREMENTAL = "1" }
+env = { CARGO_INCREMENTAL = "1", RUSTC_WRAPPER = "" }
 
 [[arm]]
 name = "whole"
 vars = { copy = "whole" }
-env = { CARGO_INCREMENTAL = "0" }
+env = { CARGO_INCREMENTAL = "0", RUSTC_WRAPPER = "" }
 
 # What somebody has who only sets the wrapper: sccache leaves alone whatever is compiled in parts.
 [[arm]]
