@@ -592,7 +592,7 @@ fn approve(lab: &Lab, id: &str, target: Option<PathBuf>, by: &str, note: &str, j
     }
     let unchecked = unseen::unchecked(&life);
     if let Some(why) = unchecked {
-        tell(&format!("\n{why}. So nobody looked at security with this change, and that wants a yes of its own."));
+        tell(&format!("\n{why}. That wants a yes of its own."));
         person::asks_for(&format!("unchecked of {id}"))?;
     }
     let apart = unseen::apart(lab, &one, &life)?;

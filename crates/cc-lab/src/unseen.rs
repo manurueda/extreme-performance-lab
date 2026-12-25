@@ -30,9 +30,12 @@ pub fn unchecked(life: &Life) -> Option<&'static str> {
     if critical.iter().flatten().any(|checks| *checks > 0) {
         None
     } else if critical.contains(&None) {
-        Some("Nobody wrote down whether a critical check looked at these runs")
+        Some("Nobody wrote down whether a critical check looked at these runs, so nobody can say it of security")
     } else {
-        Some("No critical check took part, neither in the measurement nor in the reproduction")
+        Some(
+            "No critical check took part, neither in the measurement nor in the reproduction, so nobody looked at \
+             security with this change",
+        )
     }
 }
 
