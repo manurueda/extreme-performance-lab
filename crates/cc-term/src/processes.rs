@@ -272,8 +272,19 @@ mod system {
         let (tick, page) = unsafe { (libc::sysconf(libc::_SC_CLK_TCK), libc::sysconf(libc::_SC_PAGESIZE)) };
         let per_second = u64::try_from(tick).ok().filter(|tick| *tick > 0)?;
         let ticks = number(14)?.saturating_add(number(15)?);
-        let cpu = Duration::from_millis(ticks.saturating_mul(1000) / per_second);
+        let cpu = Duration::from_millis(ticks.saturating_mul(1000) / per_second).max(of_its_threads(pid));
         Some(Usage { cpu, memory_bytes: number(24)?.saturating_mul(u64::try_from(page).ok()?) })
+    }
+
+    /// A tick is 10 ms, and tmux can need less for a whole task. This count is in nanoseconds, but it forgets the threads
+    /// that have ended.
+    fn of_its_threads(pid: Pid) -> Duration {
+        let threads = std::fs::read_dir(format!("/proc/{}/task", pid.as_raw_nonzero()));
+        let time = |thread: std::fs::DirEntry| {
+            let text = std::fs::read_to_string(thread.path().join("schedstat")).ok()?;
+            text.split_ascii_whitespace().next()?.parse::<u64>().ok()
+        };
+        Duration::from_nanos(threads.into_iter().flatten().flatten().filter_map(time).sum())
     }
 }
 
@@ -294,6 +305,19 @@ mod tests {
         assert_eq!(path.canonicalize().unwrap(), std::env::current_exe().unwrap().canonicalize().unwrap());
         assert!(usage.memory_bytes > 100_000, "{usage:?}");
         assert_eq!(super::usage(pid), None);
+    }
+
+    #[test]
+    fn a_program_that_hardly_did_anything_has_used_something() {
+        let mut child = std::process::Command::new("cat").stdin(std::process::Stdio::piped()).spawn().unwrap();
+        let (pid, start) = (Pid::from_child(&child), std::time::Instant::now());
+        // Until it waits for us, the system may not have written it down.
+        while usage(pid).unwrap().cpu.is_zero() {
+            assert!(start.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(child.stdin.take());
+        child.wait().unwrap();
     }
 
     #[test]
