@@ -13,7 +13,7 @@ The plan of the lab asks for many things. This is the list, by theme, with where
 | **unknown** | It happens where this computer cannot look. What was asked is to say so and never to guess, and the lab does: `unknown` and the reason, where the number would be |
 | **missing** | There is no code for it, and the reason is next to it |
 
-A lab without results is only a lab. What costs no money is [measured on Linux](../results/2026-12-github-linux/README.md). [Five tasks with the real model](../results/2026-12-real-model/README.md) say how long they take with a clean Claude Code. Of what could make them faster, [one thing has been compared](../results/2026-12-real-model/README.md#one-line-in-place-of-a-summary), and the others are still **to measure**. [What remains, and the command for each](#what-remains-to-measure), is at the end.
+A lab without results is only a lab. What costs no money is [measured on Linux](../results/2026-12-github-linux/README.md). [Five tasks with the real model](../results/2026-12-real-model/README.md) say how long they take with a clean Claude Code. Of what could make them faster, two things have been compared, [one line in place of a summary](../results/2026-12-real-model/README.md#one-line-in-place-of-a-summary) and [asking for agents](../results/2026-12-real-model/README.md#asking-for-agents), and the others are still **to measure**. [What remains, and the command for each](#what-remains-to-measure), is at the end.
 
 ## The aim and the rules
 
@@ -182,7 +182,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Taking out or moving one instruction for each arm | `cc-prompt ablate`, and `cc-bench` runs what it writes | **works**: `the_experiment_can_run_and_points_to_the_variants` |
 | Goals and criteria without a number of agents | [EXP-0002](../experiments/EXP-0002.toml) | **to measure** |
-| Asking for agents, without saying how many | [EXP-0064](../experiments/EXP-0064.toml) | **To measure**. [One run with the real model](../results/2026-12-real-model/README.md#asking-for-agents-one-look) launched five |
+| Asking for agents, without saying how many | [EXP-0064](../experiments/EXP-0064.toml) | **Seen with the real model**: [a large task takes 39 % less](../results/2026-12-real-model/README.md#asking-for-agents), from 33 to 55 %, and costs 1.7 times as much, so the answer is "reject". That it does not fail more often is **to measure** |
 | Reviews without knowing whose the work is | `cc-prompt review collect`, `make`, `open` | **works**: `what_both_delivered_is_there_and_the_rest_is_said`, `nothing_that_the_reviewer_gets_says_whose_it_is`. One that was begun before there were criteria is opened too, and says that it does not count for an experiment: `a_review_from_before_there_were_criteria_opens_and_does_not_answer_an_experiment`. A person has to look |
 | A review that an experiment cannot do without | `review` in `[decision]`, [EXP-B09](../experiments/EXP-B09.toml) | **works**: `an_experiment_that_wants_a_review_is_not_whole_without_it`. Nobody has reviewed anything yet |
 | Tasks to develop with, and tasks kept apart | `cc-prompt split`, `split` in a task | **works**: `each_candidate_has_to_be_surer_and_each_group_of_tasks_has_its_verdict` |
@@ -192,7 +192,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 
 | What is asked | Where | How it is |
 |---|---|---|
-| How many, how many at once, how long each one lives, what it waits for | `agents*`, `parent_wait_ms`, and each agent in `lab-trace` | **works**: `three_agents_at_once`, `an_agent_inside_of_an_agent`. What several at once cost to Claude Code itself, **measured on Linux**: [EXP-P13](../results/2026-12-github-linux/EXP-P13.md) |
+| How many, how many at once, how long each one lives, what it waits for | `agents*`, `parent_wait_ms`, and each agent in `lab-trace` | **works**: `three_agents_at_once`, `an_agent_inside_of_an_agent`. What several at once cost to Claude Code itself, **measured on Linux**: [EXP-P13](../results/2026-12-github-linux/EXP-P13.md). **Seen with the real model**: [four to seven at once](../results/2026-12-real-model/README.md#asking-for-agents) |
 | From launching to the first event, and the time to put it together | `agent_first_event_ms_p50`, `consolidation_ms` | **works**: the same |
 | Work that is done twice | `duplicate_tools` | **works**: `the_same_question_by_two_agents` |
 | Unknown is said, and not made up | `Observed` | **works**: `nothing_at_all_is_not_a_run_of_zeros` |
@@ -300,4 +300,4 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 All of these are ready, and only somebody with the right thing in front can say that they are right:
 
 - **On a real Mac:** the Neural Engine, efficiency cores, power modes, energy and heat, terminals and Metal with a real graphics processor, and the profile of an organisation. [What a virtual one has proved](mac.md).
-- **With the real provider:** anything but [a clean Claude Code in five tasks, and one line in its instructions](../results/2026-12-real-model/README.md). Every test uses [our own provider](../crates/cc-sim), so what a model writes in a summary, the limits of a real account, real agents and MCP servers in front of a real model have only been seen in recordings or in a script. That Claude Code acts on them, and what it says then, [is seen](../crates/cc-profiler/tests/seen.rs) with the real program.
+- **With the real provider:** anything but [a clean Claude Code in five tasks, and two changes in its instructions](../results/2026-12-real-model/README.md). Every test uses [our own provider](../crates/cc-sim), so in them what a model writes in a summary, the limits of a real account, agents and MCP servers in front of a real model are only recordings or a script. That Claude Code acts on them, and what it says then, [is seen](../crates/cc-profiler/tests/seen.rs) with the real program.
