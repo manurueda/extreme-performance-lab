@@ -44,6 +44,7 @@ $ cc-bench plan EXP-0001 --limit-usd 40              # the order, how long and h
 $ cc-bench run EXP-0033                              # what costs nothing: programs of this machine, or our provider
 $ cc-bench run EXP-0020 --spend --limit-usd 40       # the real provider, which somebody pays
 $ cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions   # and Claude Code may do anything: read below
+$ cc-bench run EXP-0033 --blocks 1                   # one block, to look at it before the others
 $ cc-bench run EXP-0033 --resume                     # goes on with what is missing, in the same order
 $ cc-bench run EXP-0028 --only zsh --only "zsh -f"   # only two arms; it takes tasks too
 $ cc-bench run EXP-0046 --with "50 windows"           # and what only runs if somebody asks

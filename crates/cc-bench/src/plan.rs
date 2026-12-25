@@ -31,6 +31,9 @@ pub struct Choice {
     /// more.
     #[arg(long)]
     pub reserved: bool,
+    /// Only so many blocks, from the first one. To look at it, before `--resume` goes on with the others.
+    #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
+    pub blocks: Option<u32>,
 }
 
 /// One place in the order, with its names.
@@ -116,6 +119,7 @@ pub fn wanted(loaded: &Loaded, choice: &Choice, slot: &Slot) -> bool {
         && (arms.is_empty() || arms.contains(&arm))
         && (tasks.is_empty() || tasks.iter().any(|one| task.is_some_and(|task| task.id.as_str() == *one)))
         && task.is_none_or(|task| (task.split == Split::Reserved) == choice.reserved)
+        && choice.blocks.is_none_or(|blocks| slot.block < blocks)
 }
 
 /// The reserved tasks of an experiment, if somebody can have what they want of it. A result that somebody has looked at
@@ -202,9 +206,11 @@ impl Plan {
         });
         let dataset = loaded.dataset()?;
         let Schedule { rest_s, blocks, .. } = experiment.schedule;
+        let blocks = choice.blocks.map_or(blocks, |some| some.min(blocks));
         let mut warnings = Vec::new();
         if blocks < FEWEST_BLOCKS {
-            warnings.push(format!("with {blocks} blocks the answer will always be that there is not enough"));
+            let many = if blocks == 1 { "one block".to_owned() } else { format!("{blocks} blocks") };
+            warnings.push(format!("with {many} the answer will always be that there is not enough"));
         }
         if let Workload::Claude { .. } = &experiment.workload {
             let tasks: BTreeSet<_> = order.iter().filter_map(|line| line.task.as_ref()).collect();

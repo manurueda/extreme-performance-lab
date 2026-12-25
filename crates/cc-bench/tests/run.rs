@@ -55,6 +55,28 @@ fn a_plan_counts_only_what_somebody_wants() {
 }
 
 #[test]
+fn one_block_to_look_at_it_and_then_the_others() {
+    let lab = Lab::new();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let run = |more: &[&str]| lab.bench(&[&["run", "EXP-0001"], more].concat());
+    let blocks = || lab.records().iter().map(|record| record.block).collect::<Vec<_>>();
+    let (code, _, said) = run(&["--blocks", "1"]);
+    // Two to warm up, and one of each arm.
+    assert!(code == Some(0) && said.contains("  4 runs, 2 min at most"), "{said}");
+    assert!(said.contains("with one block the answer"), "{said}");
+    assert_eq!(blocks(), [0, 0]);
+    // Nobody goes on without saying so, and what is there does not run again.
+    assert_eq!(run(&["--blocks", "2"]).0, Some(2));
+    assert_eq!(run(&["--blocks", "2", "--resume"]).0, Some(0));
+    assert_eq!(blocks(), [0, 0, 1, 1]);
+    assert_eq!(run(&["--resume"]).0, Some(0));
+    assert_eq!(blocks(), [0, 0, 1, 1, 2, 2]);
+    // More than there are is all of them, and none is not a number of blocks.
+    assert!(run(&["--blocks", "9", "--resume"]).1.contains("0 runs"));
+    assert_eq!(run(&["--blocks", "0"]).0, Some(2));
+}
+
+#[test]
 fn a_long_order_does_not_hide_what_is_above_it() {
     let lab = Lab::new();
     let lines = |id: &str, blocks: &str| {
