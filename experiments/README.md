@@ -14,6 +14,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0004](EXP-0004.toml) | Results of the compiler that are shared between copies, in whole tasks | build | high | `tvc_ms` |
 | [EXP-0005](EXP-0005.toml) | Tools of MCP on demand, or all of them from the beginning | mcp | high | `tvc_ms` |
 | [EXP-0006](EXP-0006.toml) | When to summarise a long conversation | tokens | high | `tvc_ms` |
+| [EXP-0063](EXP-0063.toml) | What Claude says when it has finished: a summary, or one line | prompts | medium | `tvc_ms` |
 | [EXP-0007](EXP-0007.toml) | How long the cache of a subagent lasts | tokens | medium | `tvc_ms` |
 | [EXP-0008](EXP-0008.toml) | The same rules, once, several times or in another form | prompts | medium | `tvc_ms` |
 | [EXP-0009](EXP-0009.toml) | A guide that is always there, as a skill, or as a rule for some files | configuration | medium | `tvc_ms` |
