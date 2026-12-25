@@ -100,7 +100,7 @@ fn without_a_window_ours_says_which_terminal_it_is() {
     command.args(["-c", "stty raw -echo; printf '\\033[c'; head -c 9 | od -An -c"]);
     let mut shown = Shown::start(&mut command, None).unwrap();
     let said = writes(&mut shown, "c\n");
-    assert_eq!(said.split_whitespace().skip(1).collect::<String>(), "[?62;22c", "{said:?}");
+    assert_eq!(said.replace(' ', ""), "\x1b[c033[?62;22c\n");
 }
 
 #[test]

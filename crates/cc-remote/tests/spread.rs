@@ -190,13 +190,12 @@ fn place(machines: &[&str]) -> Place {
     }
     place.hosts(machines, "");
     // The address is the name of its home. While there is a file `dies`, a run that has begun is cut there, as when
-    // somebody pulls the plug: what the command does is lost.
+    // somebody pulls the plug: what the command does is lost. Two can ask at once, so each one adds a line.
     let text = format!(
         "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nhome='{}'/\"${{2%.example}}\"\ncd \"$home\" || exit 255\n\
          there() {{ env -i HOME=\"$home\" PATH=/usr/bin:/bin /bin/sh -c \"$1\"; }}\n\
          [ -e dies ] || {{ there \"$3\"; exit; }}\n\
-         n=$(($(cat asked 2>/dev/null || echo 0) + 1))\necho $n >asked\n\
-         [ $n -gt \"$(cat dies)\" ] || {{ there \"$3\"; exit; }}\n\
+         echo >>asked\n[ $(($(wc -l <asked))) -gt \"$(cat dies)\" ] || {{ there \"$3\"; exit; }}\n\
          there \"$3\" | while IFS= read -r line; do\n  printf '%s\\n' \"$line\"\n\
          \x20 case \"$line\" in *' start') break ;; esac\ndone\necho 'Connection reset' >&2\nexit 255\n",
         place.root.display()
