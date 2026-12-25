@@ -464,6 +464,9 @@ fn brings_its_server(mode: &str, more: &str) {
     for record in &records {
         // The scenario only goes on if the archive has answered.
         assert_eq!(record.problems, Vec::<String>::new(), "{}", record.arm);
+        // Whoever starts Claude Code, our own terminal or Node.js, is neither it nor a server.
+        let memory = |name: &str| *record.metrics[name].value().unwrap();
+        assert!(memory("itself_rss_bytes") > 50e6 && (1e6..50e6).contains(&memory("mcp_rss_bytes")), "{}", record.arm);
     }
     assert_eq!(of(&records, "right").outcome, Outcome::Accepted);
 }

@@ -647,6 +647,37 @@ pub struct ProcessSample {
     pub energy_mj: Option<f64>,
     /// Pages of memory that had to be brought since they started.
     pub page_faults: Option<u64>,
+    /// The same by program: only what is not as in the samples before, so whoever reads keeps the last one of each. When
+    /// nobody is there any more, all of them. The processor time of all of them adds up to `cpu_ms`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub programs: Vec<ProgramSample>,
+}
+
+/// What all the processes of one name use, of those that a program has started. `name`, `own`, `branch` and `waited_by`
+/// tell one from another. The name can be private.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProgramSample {
+    /// What the system calls it. Nothing for the time of processes that ended before anybody saw them use it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// It is the program that is followed, once or several times, and nothing that it started.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
+    /// What the program itself started, and this is or comes from: a shell, a server. Nothing if nobody saw it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// Without a name, who waited for those processes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub waited_by: Option<String>,
+    /// How many there are.
+    pub processes: u32,
+    /// Processor time that they have used, without that of those that they waited for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_ms: Option<f64>,
+    /// Memory that they have in use now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rss_bytes: Option<u64>,
 }
 
 /// A span of OpenTelemetry.

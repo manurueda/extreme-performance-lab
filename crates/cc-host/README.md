@@ -19,6 +19,11 @@ cc-host inventory --save              # hardware, heat, watts, shell, tools, dis
 `watch` writes [events](../lab-core/src/event.rs) of the lab: one `host_sample`, and one `process_sample` for each
 program that it follows, with all that the program has started. It ends when those programs have ended.
 
+`programs` of a `process_sample` has the same by program: processor, memory and how many processes. It only has those that
+changed since the sample before, so keep the last one of each. `own` is the program itself, and `branch` what the program
+started that this one is or comes from. Without a `name` it is the time of processes that ended before anybody saw them use
+it, and `waited_by` is who waited for them. All the times add up to `cpu_ms`. After 64 programs, the rest are `(others)`.
+
 `inventory` tells start-up files by name and size and does not open them. Addresses, names of volumes and the name of
 whoever is logged in are left out. `--save` keeps it in `private/`, only for its owner.
 

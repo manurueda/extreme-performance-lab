@@ -13,7 +13,7 @@ Every command answers for a terminal, with `--json` as one object for each line,
 | Command | What it does |
 |---|---|
 | `cc-report import` | Reads what has changed in the folders of the runs. The others do it too. `--rebuild` makes the database again |
-| `cc-report run last` | One run: the timeline by agent with the critical path in capitals, what each agent did, the commands, builds and checks that failed with their return code, the phases with their sum, every metric, and what is unknown and why. It also takes a run that goes on |
+| `cc-report run last` | One run: the timeline by agent with the critical path in capitals, what each agent did, the commands, builds and checks that failed with their return code, the phases with their sum, what each program used of processor and memory, every metric, and what is unknown and why. It also takes a run that goes on |
 | `cc-report experiment EXP-0001` | Each arm, the verdict with its reasons, task by task, and every run. With `--gate` it ends with 1 if there is nothing to adopt |
 | `cc-report compare RUN RUN` | Two runs, metric by metric, and what was not the same where they ran |
 | `cc-report compare EXP-0001/A EXP-0002/C` | Two arms, by the thresholds of the first experiment |

@@ -17,6 +17,7 @@ trace.view(5_000);                         // for a dashboard: milliseconds from
 | `agents` | The main one first. Life, generation, tools, waits, tokens, and its life by phases |
 | `service` | Failures, retries, waits, summaries, and requests that lost what they had in the cache |
 | `totals` | Tokens and money, counted once, and what each source said, to compare |
+| `programs` | What each program used, Claude Code and all that it started. A name can be private |
 | `metrics` | The numbers of [`docs/metrics.md`](../../docs/metrics.md) that come from one run. Each is known, estimated with its method, or unknown with its reason |
 | `series` | Agents alive, tokens per second and the machine, in at most 600 steps |
 | `notes` | What whoever reads it should know: pieces without an end, sources that do not agree |
@@ -35,6 +36,7 @@ trace.view(5_000);                         // for a dashboard: milliseconds from
 
 - `cpu_ratio` and `gpu_ratio` are means over the run. `memory_used_bytes`, `swap_used_bytes` and `max_rss_bytes` are the most that there was.
 - `max_rss_bytes`, `claude_cpu_ms`, `energy_mj` and the `io_*` are of the processes with the label `claude`. Without them, energy and disks are estimated from the whole machine, and the other two are unknown.
+- `programs` has what each program used, by its name and its [kind](../../docs/metrics.md#kinds-of-program). A sample only says which programs have changed, so of the others the one before counts. The kind goes by who started it first, and then by its name, with the lists in [`programs.rs`](src/programs.rs).
 - `backoff_ms`, `compaction_ms` and `queue_ms` do not count twice what happens at the same time.
 - The wait of a build for its turn is in `phase_tools_ms`, because no compiler runs yet.
 - `memory_pressure_worst` and `thermal_worst` are levels, in the order of the system, and 0 is the normal one. `memory_pressure_ratio` and `thermal_ratio` are the share of the time over it: what somebody saw holds until the next look. In the points of the series there is the worst of each step.

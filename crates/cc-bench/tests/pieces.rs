@@ -90,6 +90,10 @@ fn builds_of_several_sessions_take_turns() {
     for record in &records {
         // The scenario only takes a turn if the paragraph was in front of the model.
         assert_eq!(uses(record), (record.arm == "turns").then_some(1.0), "{}", record.arm);
+        // It compiled, and nobody had a server.
+        let of = |name: &str| *record.metrics[name].value().unwrap();
+        assert!(of("compilers_cpu_ms") > 0.0 && of("compilers_rss_bytes") > 1e6, "{}", record.arm);
+        assert_eq!((of("mcp_cpu_ms"), of("mcp_rss_bytes")), (0.0, 0.0), "{}", record.arm);
     }
 }
 

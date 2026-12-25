@@ -4,13 +4,13 @@ mod common;
 
 use common::*;
 use lab_core::event::{
-    Body, ChunkOf, Event, HostSample, Metric, ProcessSample, RequestFailed, RequestFinished, SessionFinished,
-    SessionStarted, Source,
+    Body, ChunkOf, Event, HostSample, Metric, ProcessSample, ProgramSample, RequestFailed, RequestFinished,
+    SessionFinished, SessionStarted, Source,
 };
 use lab_core::private::Sealed;
 use lab_core::run::Outcome;
 use lab_core::{AgentId, Observed};
-use lab_trace::{Edge, Kind, Phase, Trace, Who};
+use lab_trace::{Edge, Kind, Phase, ProgramKind, Trace, Who};
 use serde_json::json;
 
 fn is(id: &str) -> Who {
@@ -735,6 +735,131 @@ fn the_processor_of_every_process_of_claude_code_is_added_up() {
     let trace = Trace::of(&[prompt(), machine, accepted(500)]);
     unknown(&trace, "claude_cpu_ms");
     measured(&trace, "disk_waiting_ratio", 0.25);
+}
+
+/// What the processes of one name are doing, below `branch`. Without a branch, it is Claude Code.
+fn program(name: &str, branch: Option<&str>, processes: u32, cpu_ms: f64, rss: u64) -> ProgramSample {
+    ProgramSample {
+        name: Some(name.into()),
+        own: branch.is_none(),
+        branch: branch.map(Into::into),
+        waited_by: None,
+        processes,
+        cpu_ms: Some(cpu_ms),
+        rss_bytes: (rss > 0).then_some(rss),
+    }
+}
+
+#[test]
+fn each_kind_of_program_has_its_processor_and_its_memory() {
+    let look = |at, processes, cpu_ms, programs: Vec<ProgramSample>| {
+        let faults = Some(cpu_ms as u64 * 10);
+        let sample = ProcessSample {
+            label: "claude".into(),
+            pid: 1,
+            processes,
+            cpu_ms: Some(cpu_ms),
+            page_faults: faults,
+            programs,
+            ..Default::default()
+        };
+        saw(at, Source::Host, Body::ProcessSample(sample))
+    };
+    let unseen = |waited_by: &str, cpu_ms| ProgramSample {
+        name: None,
+        waited_by: Some(waited_by.into()),
+        ..program("", Some("bash"), 0, cpu_ms, 0)
+    };
+    let mut events = vec![
+        prompt(),
+        look(
+            100,
+            3,
+            60.0,
+            vec![
+                program("claude", None, 1, 50.0, 300),
+                program("python3", Some("python3"), 1, 9.0, 40),
+                program("bash", Some("bash"), 1, 1.0, 5),
+            ],
+        ),
+        // The server has done nothing, so nobody says anything of it, and it is still there.
+        look(
+            200,
+            6,
+            160.0,
+            vec![program("cargo", Some("bash"), 1, 10.0, 60), program("rustc", Some("bash"), 2, 90.0, 500)],
+        ),
+        look(300, 5, 190.0, vec![program("claude", None, 1, 60.0, 250), program("rustc", Some("bash"), 1, 110.0, 550)]),
+        look(
+            400,
+            0,
+            230.0,
+            vec![
+                program("claude", None, 0, 60.0, 0),
+                program("python3", Some("python3"), 0, 9.0, 0),
+                program("bash", Some("bash"), 0, 1.0, 0),
+                program("cargo", Some("bash"), 0, 10.0, 0),
+                program("rustc", Some("bash"), 0, 110.0, 0),
+                unseen("rustc", 15.0),
+                unseen("cargo", 25.0),
+            ],
+        ),
+        accepted(500),
+    ];
+    let trace = Trace::of(&events);
+    measured(&trace, "itself_cpu_ms", 60.0);
+    measured(&trace, "itself_rss_bytes", 300.0);
+    // A linker that nobody saw is of the compiler that waited for it. What Cargo waited for can be a test.
+    estimated(&trace, "compilers_cpu_ms", 135.0);
+    measured(&trace, "compilers_rss_bytes", 610.0);
+    estimated(&trace, "mcp_cpu_ms", 9.0);
+    estimated(&trace, "mcp_rss_bytes", 40.0);
+    estimated(&trace, "others_cpu_ms", 26.0);
+    estimated(&trace, "others_rss_bytes", 5.0);
+    measured(&trace, "claude_cpu_ms", 230.0);
+    measured(&trace, "page_faults", 2300.0);
+    let first = &trace.programs[0];
+    assert_eq!((first.name.as_deref(), first.kind), (Some("rustc"), ProgramKind::Compilers));
+    assert_eq!((first.cpu_ms, first.max_rss_bytes, first.max_processes), (Some(110.0), Some(550), 2));
+
+    // Claude Code says that it has no server, so whoever looked like one is something else.
+    let session = SessionStarted { mcp_servers: Some(0), ..Default::default() };
+    events.push(saw(50, Source::Cli, Body::SessionStarted(session)));
+    let trace = Trace::of(&events);
+    measured(&trace, "mcp_cpu_ms", 0.0);
+    measured(&trace, "mcp_rss_bytes", 0.0);
+    estimated(&trace, "others_cpu_ms", 35.0);
+
+    // The samples of before say nothing of programs.
+    for event in &mut events {
+        if let Body::ProcessSample(sample) = &mut event.body {
+            sample.programs.clear();
+        }
+    }
+    let trace = Trace::of(&events);
+    assert!(trace.programs.is_empty());
+    measured(&trace, "claude_cpu_ms", 230.0);
+    for name in ["itself_cpu_ms", "compilers_rss_bytes", "mcp_rss_bytes", "others_cpu_ms"] {
+        assert!(format!("{:?}", trace.metrics[name]).contains("each program"), "{:?}", trace.metrics[name]);
+    }
+}
+
+#[test]
+fn the_kinds_of_core_and_the_compressed_memory_are_there_if_the_machine_says_them() {
+    let machine = |at, cores: [Option<f64>; 2], memory_compressed_bytes| {
+        let [cpu_performance, cpu_efficiency] = cores;
+        let sample = HostSample { cpu_performance, cpu_efficiency, memory_compressed_bytes, ..Default::default() };
+        saw(at, Source::Host, Body::HostSample(sample))
+    };
+    let looks = [machine(100, [Some(0.5), Some(0.1)], Some(70)), machine(200, [Some(1.0), Some(0.3)], Some(50))];
+    let trace = Trace::of(&[&[prompt()], &looks[..], &[accepted(500)]].concat());
+    measured(&trace, "cpu_performance_ratio", 0.75);
+    measured(&trace, "cpu_efficiency_ratio", 0.2);
+    measured(&trace, "memory_compressed_bytes", 70.0);
+    let silent = Trace::of(&[prompt(), machine(100, [None, None], None), accepted(500)]);
+    for name in ["cpu_performance_ratio", "cpu_efficiency_ratio", "memory_compressed_bytes"] {
+        assert!(format!("{:?}", silent.metrics[name]).contains("this machine does not"), "{:?}", silent.metrics[name]);
+    }
 }
 
 #[test]

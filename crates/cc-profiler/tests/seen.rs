@@ -6,7 +6,7 @@ mod common;
 
 use common::{Play, Played, agents, count, known, play, usages};
 use lab_core::event::{Body, Event, Source, Usage};
-use lab_trace::{Kind, Piece, Who};
+use lab_trace::{Kind, Piece, ProgramKind, Who};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A summary comes when there is no more room. The provider says how large the conversation is.
@@ -495,6 +495,16 @@ async fn a_tool_of_mcp_says_yes_and_no_after_a_while() {
         );
     }
     assert_eq!(by.len(), 4, "{by:?}");
+    // The server is there from the beginning to the end, and is told from the shells of the tools.
+    let programs = &played.trace.programs;
+    let of = |kind| programs.iter().filter(move |one| one.kind == kind).filter_map(|one| one.name.as_deref());
+    let servers: Vec<_> = of(ProgramKind::Mcp).collect();
+    assert!(servers.len() == 1 && servers[0].starts_with("python3"), "{programs:?}");
+    assert_eq!(of(ProgramKind::Itself).collect::<Vec<_>>(), ["claude"], "{programs:?}");
+    assert!(known(&played.trace, "itself_rss_bytes") > 50e6);
+    assert!((1e6..50e6).contains(&known(&played.trace, "mcp_rss_bytes")));
+    let all: f64 = programs.iter().filter_map(|one| one.cpu_ms).sum();
+    assert!((all - known(&played.trace, "claude_cpu_ms")).abs() < 1.0, "{all}: {programs:?}");
 }
 
 const NESTED: &str = r#"

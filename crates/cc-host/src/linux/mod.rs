@@ -9,7 +9,7 @@ use lab_core::event::{Pressure, Thermal};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub(crate) use process::{WAITED_IO, processes, start, usage};
+pub(crate) use process::{WAITED_IO, file, processes, start, usage};
 
 /// What went by from one reading to the next. Some counters go back a little, and then nothing went by.
 pub(crate) fn since(now: u64, before: u64) -> u64 {
