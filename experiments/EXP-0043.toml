@@ -1,5 +1,5 @@
-# Cost: 10 runs of Claude Code, each of about two hours of press and of six hours at most. The money is these runs times
-# `cost_usd` of EP-09 in EXP-0001. A job that goes on for longer has more requests, so it can be more.
+# Cost: 10 runs of Claude Code, each of about two hours of press and of six hours at most. What one costs
+# nobody knows yet, because EP-09 is not in EXP-0001: run one block first.
 # Synthetic: the press is a program of ours, that waits 15 seconds in each step. The interruptions are ours too: SIGKILL,
 # always at the same line of the ledger. The rest is a whole task with the real service.
 id = "EXP-0043"
