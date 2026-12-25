@@ -445,7 +445,8 @@ answer = [{ text = "Done." }]
 async fn the_mode_auto_denies_in_the_name_of_its_classifier() {
     let mut what = whole("classifier", LOOKED_AT);
     what.mode = "auto";
-    let Some(played) = seen(what, 0).await else { return };
+    // It ends with an error, that says what nobody could check.
+    let Some(played) = seen(what, 1).await else { return };
     assert_eq!(asked(&played, "PermissionDenied"), 1);
     are(&played, &[("permissions_asked", 1.0), ("permissions_denied", 1.0), ("denied_by_classifier", 1.0)]);
 }

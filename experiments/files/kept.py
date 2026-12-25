@@ -29,7 +29,7 @@ COMMENT = re.compile(r"//.*")
 FUNCTION = re.compile(r"\bpub ((?:const |async |unsafe |extern \"\w+\" )*fn [^{;]+)")
 # What a file has at its first level, as `rustfmt` leaves it, and what it is about.
 ITEM = re.compile(r"^(?=(?:pub|impl|unsafe|async|const|static|struct|enum|union|trait|type|fn|mod|use)\b)", re.MULTILINE)
-OF_TYPE = re.compile(r"(?:unsafe )?impl(?:<.*?>)?\s+(?:.*?\bfor\s+)?&?(?:\w+::)*(?P<name>\w+)", re.DOTALL)
+OF_TYPE = re.compile(r"(?:unsafe )?impl(?:<.*?>)?\s+(?:[^{]*?\bfor\s+)?&?(?:\w+::)*(?P<name>\w+)", re.DOTALL)
 NAMED = re.compile(r"pub ((?:struct|enum|trait|type|const|static|union|mod) (?P<name>\w+))")
 CALLED = re.compile(r"pub (?:const |async |unsafe |extern \"\w+\" )*fn (?P<name>\w+)")
 FIELD = re.compile(r"\bpub (\w+: [^,}\n]+)")

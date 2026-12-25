@@ -205,12 +205,15 @@ pub(crate) fn permissions_to_tools(things: &mut Things) {
         let (name, who, channel) = (mine.name(), mine.who(), mine.sights.keys().next().copied());
         let until = tools.partition_point(|t| t.0 <= at.saturating_add(NEAR / 40));
         // The latest one that began, because the ones before it may already have their answer. But if several go on and
-        // of one it is known that somebody had to be asked, it is that one.
+        // of one it is known that somebody had to be asked, it is that one, also if it has just ended: a hook that nobody
+        // waits for writes down what it was asked when it gets to it.
         let fits = |t: &&UseOfTool| {
-            at <= t.1 && t.3 == name && !differ(t.4.clone(), who.clone()) && !already(things, &taken, &t.2, channel)
+            t.3 == name && !differ(t.4.clone(), who.clone()) && !already(things, &taken, &t.2, channel)
         };
         let latest = || tools[..until].iter().rev().take(NEIGHBOURS).filter(fits);
-        let found = latest().find(|t| was_asked(things, &t.2)).or_else(|| latest().next());
+        let found = latest()
+            .find(|t| at <= t.1.saturating_add(NEAR) && was_asked(things, &t.2))
+            .or_else(|| latest().find(|t| at <= t.1));
         if let Some(id) = found.map(|t| t.2.clone()) {
             taken.insert(id.clone());
             let named = things.named(Kind::Permission, &[id]);
