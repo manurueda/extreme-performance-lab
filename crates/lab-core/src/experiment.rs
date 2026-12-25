@@ -80,6 +80,33 @@ pub struct Experiment {
     /// Differences between environments that are what the experiment is about, such as `claude.version` or `network`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub varies: Vec<String>,
+    /// What whoever works was told, or should do anyway, and a program can look at. Only for the kind `claude`. All the
+    /// arms have the same ones, also the arm that nobody told, so that they can be compared.
+    #[serde(default, rename = "rule", skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<Rule>,
+}
+
+/// A rule for whoever works, and who looks at whether it was kept. It never decides whether the work is accepted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    /// Its name.
+    pub name: String,
+    /// What runs in the copy when the work has ended. If it ends with 0 the rule was kept, with 1 it was broken, and with
+    /// [`Rule::DOES_NOT_APPLY`] there was nothing to keep. With anything else nobody knows. In it, `{experiment}` is the
+    /// folder of the experiment, `{start}` the commit where the copy began, and `{answer}` a file with the last answer.
+    pub command: Vec<String>,
+}
+
+impl Rule {
+    /// What the command ends with if this work has nothing to do with the rule. Automake says it so of a test.
+    pub const DOES_NOT_APPLY: i32 = 77;
+    /// The folder of the experiment, in a command.
+    pub const EXPERIMENT: &str = "experiment";
+    /// The commit where the copy began, in a command.
+    pub const START: &str = "start";
+    /// A file with the last answer, in a command.
+    pub const ANSWER: &str = "answer";
 }
 
 /// The lines of research. Each one has its team, and all of them can go at the same time.
@@ -554,6 +581,29 @@ impl Experiment {
         all
     }
 
+    fn of_rules(&self, problems: &mut Vec<String>) {
+        if !self.rules.is_empty() && !matches!(self.workload, Workload::Claude { .. }) {
+            problems.push("`rule` is only for the kind claude".to_owned());
+        }
+        let mut seen = BTreeSet::new();
+        for Rule { name, command } in &self.rules {
+            if name.trim().is_empty() {
+                problems.push("a rule has no name".to_owned());
+            }
+            if !seen.insert(name) {
+                problems.push(format!("two rules are called `{name}`"));
+            }
+            if command.first().is_none_or(|program| program.trim().is_empty()) {
+                problems.push(format!("the rule `{name}` has no command"));
+            }
+            for word in command.iter().flat_map(|word| names_in(word)) {
+                if ![Rule::EXPERIMENT, Rule::START, Rule::ANSWER].contains(&word) {
+                    problems.push(format!("nobody says what `{{{word}}}` is in the rule `{name}`"));
+                }
+            }
+        }
+    }
+
     /// Why it cannot run as it is written. Nothing if it can.
     pub fn problems(&self) -> Vec<String> {
         let mut problems = Vec::new();
@@ -663,6 +713,7 @@ impl Experiment {
                 self.of_claude(claude, &mut problems);
             }
         }
+        self.of_rules(&mut problems);
         if !matches!(self.workload, Workload::Claude { .. }) {
             for arm in self.setups() {
                 for (field, is_there) in [("cuts", !arm.cuts.is_empty()), ("offers", !arm.offers.is_empty())] {
@@ -899,6 +950,23 @@ pub fn fill(command: &[String], vars: &BTreeMap<String, String>) -> Vec<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rule_has_a_name_and_a_command_that_can_be_filled() {
+        let with = |workload: &str, rules: &str| {
+            let arms = "[[arm]]\nname = 'A'\nrole = 'baseline'\n[[arm]]\nname = 'C'";
+            experiment(&format!("[workload]\n{workload}\n{arms}\n{rules}")).problems()
+        };
+        let claude = "kind = 'claude'\ntasks = ['EP-01']\nclaude = { model = 'claude-opus-5-6', effort = 'medium' }";
+        let rule = |name: &str, command: &str| format!("[[rule]]\nname = '{name}'\ncommand = {command}\n");
+        let fine = rule("tested", "['python3', '{experiment}/look.py', '{start}', '{answer}']");
+        assert_eq!(with(claude, &fine), Vec::<String>::new());
+        assert!(with(claude, &(fine.clone() + &fine))[0].contains("two rules are called"));
+        assert!(with(claude, &rule("", "['true']"))[0].contains("no name"));
+        assert!(with(claude, &rule("a", "[]"))[0].contains("no command"));
+        assert!(with(claude, &rule("a", "['test', '{begin}']"))[0].contains("`{begin}`"));
+        assert!(with("kind = 'command'\ncommand = ['true']", &fine)[0].contains("for the kind claude"));
+    }
 
     fn experiment(rest: &str) -> Experiment {
         let head = r#"

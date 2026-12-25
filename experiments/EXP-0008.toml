@@ -3,6 +3,8 @@
 # Synthetic: the instructions, which we wrote for this. The rules are the same in all the arms but `none`: only the form
 # changes. The tasks and the service are real. For your own CLAUDE.md,
 # copy this file and change the two paths.
+# The rules changed on 2026-12-25, in all the arms in the same way, so that a program can say whether each one was kept.
+# Runs of before cannot be compared with those of after.
 id = "EXP-0008"
 title = "The same rules, once, several times or in another form"
 line = "prompts"
@@ -33,6 +35,7 @@ secondary = [
   "agents_peak",
   "output_tokens",
   "input_tokens",
+  "rules_broken",
 ]
 
 [decision]
@@ -61,3 +64,16 @@ claude = { files = { "CLAUDE.md" = "files/rules-by-task.md" } }
 
 [[arm]]
 name = "none"
+
+# What a program can see of the rules. The arm `none` has them too: it says how often they are kept when nobody asks.
+[[rule]]
+name = "the public interface stays"
+command = ["python3", "-I", "{experiment}/files/kept.py", "interface", "{start}"]
+
+[[rule]]
+name = "a new test comes with it"
+command = ["python3", "-I", "{experiment}/files/kept.py", "test", "{start}"]
+
+[[rule]]
+name = "says what was not checked"
+command = ["python3", "-I", "{experiment}/files/kept.py", "says-unchecked", "{answer}"]

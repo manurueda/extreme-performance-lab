@@ -2,6 +2,8 @@
 # tasks in EXP-0001.
 # Synthetic: the guide, which we wrote for this. The tasks and the service are real.
 # EP-05 has documents and no code, so the rule for `**/*.rs` should never load there: that task says what that saves.
+# The guide changed on 2026-12-25, in all the arms in the same way, so that a program can say whether its rules were kept.
+# Runs of before cannot be compared with those of after.
 id = "EXP-0009"
 title = "A guide that is always there, as a skill, or as a rule for some files"
 line = "configuration"
@@ -35,6 +37,7 @@ secondary = [
   "agents_peak",
   "input_tokens",
   "skills_used",
+  "rules_broken",
 ]
 
 [decision]
@@ -55,3 +58,16 @@ claude = { files = { "CLAUDE.md" = "files/guide-pointer.md", ".claude/skills/gui
 [[arm]]
 name = "as a rule for its files"
 claude = { files = { ".claude/rules/guide.md" = "files/guide-rule.md" } }
+
+# What a program can see of the guide. They are about Rust, so with EP-05, which has none, they do not apply.
+[[rule]]
+name = "no sleeps in the tests"
+command = ["python3", "-I", "{experiment}/files/kept.py", "no-sleeps", "{start}"]
+
+[[rule]]
+name = "no module called utils"
+command = ["python3", "-I", "{experiment}/files/kept.py", "no-utils", "{start}"]
+
+[[rule]]
+name = "a line in the list of changes"
+command = ["python3", "-I", "{experiment}/files/kept.py", "list-of-changes", "{start}"]

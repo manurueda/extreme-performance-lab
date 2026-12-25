@@ -235,6 +235,7 @@ fn one(arm: &str, block: u32, order: u32, tvc: Option<f64>, with_events: bool) -
         metrics,
         problems: Vec::new(),
         critical: Vec::new(),
+        rules: BTreeMap::new(),
         files: BTreeMap::new(),
         gone: BTreeMap::new(),
     };

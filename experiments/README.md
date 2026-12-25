@@ -77,6 +77,26 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 - **What an arm only `offers`** may never be used: a paragraph in `CLAUDE.md`, a server or a hook puts it within reach, and Claude decides. `cc-bench` looks first whether it is installed, each run says how often it was used (`offered_uses`), and `cc-report` says it if nobody did.
 - `files/` has what the arms put into the copy of the task, and the scripts that a command starts.
 
+## Rules that a program can look at
+
+Whether the instructions were kept is not the same as whether the work is right. An experiment can have rules, and a program says of each run which ones were kept:
+
+```toml
+[[rule]]
+name = "a new test comes with it"
+command = ["python3", "-I", "{experiment}/files/kept.py", "test", "{start}"]
+```
+
+- **It runs in the copy of the task** when the work has ended, after the checks and out of the time of the task. It decides nothing: work that breaks a rule can be accepted, and work that is rejected can have kept them all.
+- **What the command ends with is the answer:** 0 is kept, 1 is broken, and 77 is that the rule does not apply to this work, for example because nobody touched the files that it is about. With anything else, or if it cannot be started or takes more than five minutes, nobody knows, and the record says why. So a mistake of ours is not counted against Claude: `grep`, `test` and `git diff --quiet` say no with 1 and that they could not look with more. A script has to do the same, and in Python a mistake that nobody catches ends with 1.
+- **It can use** `{experiment}`, the folder of the experiment; `{start}`, the commit where the copy began; and `{answer}`, a file with the last answer. A rule that needs one that is not there is unknown: a task that begins in several folders has no `{start}`, and a terminal has no `{answer}`.
+- **What was changed may not be in a commit**, and new files may not be in the index. Look at the files, as `kept.py` does.
+- **It is ours, and hears no secret.** It gets nothing of the arm, nor what looks like a credential.
+- **All the arms have the same rules**, also one without instructions: that one says how often they are kept when nobody asks.
+- **Write the rule for whoever works so that it can be looked at.** "Say what you could not check" is a matter of opinion, and "on a line that begins with `Not checked:`" is not. If a text changes, it changes in every arm, and the file says since when runs cannot be compared.
+
+`rules_kept` and `rules_broken` count them in each run, and `cc-report experiment` has how often each arm broke each one, in all the runs that count and not only in the accepted ones. [EXP-0008](EXP-0008.toml) and [EXP-0009](EXP-0009.toml) have some, and [`kept.py`](files/kept.py) says what it sees of each.
+
 ## What is still missing
 
 These are in the programme, and have no file because something does not fit in one yet:

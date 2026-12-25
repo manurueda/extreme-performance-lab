@@ -13,7 +13,7 @@ use lab_core::event::{Body, Event, RunStarted, Source};
 use lab_core::folder::Folder;
 use lab_core::lab::Lab;
 use lab_core::measure::Measure;
-use lab_core::run::{Cache, Dataset, Outcome, RunRecord, VERSION};
+use lab_core::run::{Cache, Dataset, Outcome, RuleWas, RunRecord, VERSION};
 use lab_core::task::Split;
 use lab_core::{ExperimentId, Observed, RunId, Stamp, TaskId, jsonl};
 use lab_store::conversation::{self, Gone};
@@ -92,6 +92,8 @@ pub struct Found {
     pub metrics: BTreeMap<String, Observed<f64>>,
     /// Why it cannot be compared.
     pub problems: Vec<String>,
+    /// Whether each rule of the experiment was kept.
+    pub rules: BTreeMap<String, Observed<RuleWas>>,
 }
 
 impl Found {
@@ -109,6 +111,7 @@ impl Found {
             cost_usd: Observed::unknown(none),
             metrics: BTreeMap::new(),
             problems: Vec::new(),
+            rules: BTreeMap::new(),
         }
     }
 
@@ -255,6 +258,7 @@ impl Going {
             metrics: found.metrics,
             problems: found.problems,
             critical: which.critical,
+            rules: found.rules,
             files: hashes,
             gone,
         };

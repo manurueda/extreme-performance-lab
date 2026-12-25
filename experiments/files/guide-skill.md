@@ -13,4 +13,4 @@ Concurrency: say who owns what. No lock is held while waiting for something. A c
 
 Performance: measure before and after, with the same input. Say how many times.
 
-Releases: a change that somebody can notice has a line in the list of changes.
+Releases: a change that somebody can notice has a line in `CHANGELOG.md`. If that file is not there, make it.

@@ -428,6 +428,7 @@
     if (report.arms.some((arm) => arm.memory_pressure || arm.heat || "cpu_ratio" in arm.medians || "memory_used_bytes" in arm.medians)) {
       figure.append(details("machine", "How the machine was", () => machineTable(report)));
     }
+    if (report.arms.some((arm) => Object.keys(arm.rules).length)) figure.append(details("rules", "How often each rule was broken", () => rulesTable(report)));
     if (report.at_once.length) figure.append(details("at-once", "By how many ran at once", () => atOnceTable(report)));
     return [figure];
   }
@@ -442,6 +443,16 @@
     report.arms.filter((arm) => arm.side.runs > 0).map((arm) => [arm.name, of(arm, "cpu_ratio"), of(arm, "memory_used_bytes"), of(arm, "swap_used_bytes"),
       strain(arm.memory_pressure, "memory_pressure_worst"), strain(arm.heat, "thermal_worst"), number("temperature_c", arm.temperature_c)]),
     { stack: true, label: "How the machine was" });
+  }
+
+  // Of all the runs that count, accepted or not.
+  function rulesTable(report) {
+    const names = [...new Set(report.arms.flatMap((arm) => Object.keys(arm.rules)))].sort();
+    return table([{ name: "Rule", long: true }, { name: "Arm" }, { name: "Broken", n: true }, { name: "Kept", n: true }, { name: "Nothing to keep", n: true }, { name: "Unknown", n: true }],
+      names.flatMap((name) => report.arms.filter((arm) => arm.rules[name]).map((arm) => {
+        const one = arm.rules[name];
+        return [name, arm.name, one.broken, one.kept, one.does_not_apply, one.unknown].map(String);
+      })), { stack: true, label: "How often each rule was broken" });
   }
 
   function atOnceTable(report) {

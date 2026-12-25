@@ -214,6 +214,31 @@ fn an_offer_that_nobody_took_is_said() {
 }
 
 #[test]
+fn how_often_each_rule_was_broken_counts_the_work_that_was_rejected_too() {
+    use lab_core::Observed::{self, Known};
+    use lab_core::run::RuleWas::{Broken, DoesNotApply, Kept};
+    let (_folder, lab) = lab();
+    experiment(&lab, "EXP-0001", TWO_ARMS);
+    let was = [Known(Broken), Known(Kept), Known(DoesNotApply), Observed::unknown("its command cannot be started")];
+    let mut runs: Vec<_> = (0..4).map(|n| run(&format!("r-{n}"), "EXP-0001", "A", n, 5.0)).collect();
+    for (run, was) in runs.iter_mut().zip(was) {
+        run.rules.insert("a test comes with it".into(), was);
+    }
+    runs[0] = failed(runs[0].clone(), Outcome::Rejected { failed: vec!["tests".into()] });
+    // This one is of before there were rules.
+    runs.push(run("r-old", "EXP-0001", "C", 0, 5.0));
+    write(&lab, &runs);
+    let report = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
+    let rule = &report["arms"][0]["rules"]["a test comes with it"];
+    assert_eq!(*rule, serde_json::json!({ "kept": 1, "broken": 1, "does_not_apply": 1, "unknown": 1 }));
+    assert_eq!(report["arms"][1]["rules"], serde_json::json!({}));
+    let text = said(&lab, &["experiment", "EXP-0001"], 0);
+    assert!(text.contains("1 of 2, 1 without anything to keep, 1 unknown"), "{text}");
+    let one = said(&lab, &["run", "r-3"], 0);
+    assert!(one.contains("a test comes with it") && one.contains("its command cannot be started"), "{one}");
+}
+
+#[test]
 fn what_was_written_before_measuring_decides_whatever_the_file_says_now() {
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);
