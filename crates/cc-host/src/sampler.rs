@@ -226,6 +226,39 @@ mod tests {
         assert_eq!(look(121, 3.5), Some(0.0));
     }
 
+    /// Linux says it itself. On a Mac it is worked out of what the drivers count.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn whoever_writes_next_to_many_others_waits_for_the_disk() {
+        use std::io::{Seek, Write};
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let (folder, is_enough) = (tempfile::tempdir().unwrap(), AtomicBool::new(false));
+        let writer = |number: usize| {
+            let mut file = std::fs::File::create(folder.path().join(number.to_string())).unwrap();
+            // Past the memory of the system, or the disk would hear of it when it suits the system.
+            rustix::fs::fcntl_nocache(&file, true).unwrap();
+            while !is_enough.load(Ordering::Relaxed) {
+                file.rewind().unwrap();
+                file.write_all(&vec![number as u8; 4 << 20]).unwrap();
+            }
+        };
+        let most = std::thread::scope(|scope| {
+            for number in 0..16 {
+                scope.spawn(move || writer(number));
+            }
+            let (mut sampler, mut most) = (Sampler::new(folder.path()), 0.0_f64);
+            let limit = Instant::now() + Duration::from_secs(60);
+            while most < 0.5 && Instant::now() < limit {
+                std::thread::sleep(Duration::from_millis(250));
+                most = most.max(sampler.sample().disk_waiting.unwrap_or(0.0));
+            }
+            is_enough.store(true, Ordering::Relaxed);
+            most
+        });
+        assert!(most >= 0.5, "with 16 who write at once only {most} of what they took was waiting");
+    }
+
     #[test]
     fn the_machine_says_what_every_machine_says() {
         let mut sampler = Sampler::new(".");
