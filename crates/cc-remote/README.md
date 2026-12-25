@@ -138,6 +138,8 @@ Build scripts and macros are programs, and nobody knows what they read by themse
 
 `--compare` does the same on this machine alone, and for programs and libraries everybody begins from nothing. It says what was saved. For tests and programs also what the way cost, from how much work it would be worth it, and how much could be sent: the work is that of the machine that worked for longest, and all the rest of the time is the way. Without `--compare`, the time of this machine alone is an estimate for tests, from the parts that ran here, and unknown for the others.
 
+With two halves of one machine of GitHub, sharing the libraries took a sixth off a build for release, and nothing off one in `dev`: [what was measured](../../results/2026-12-github-linux/README.md#what-it-says). So ask yours before you keep a machine for it.
+
 `probe spread` prints one measure, `remote.spread`, with the labels `what`, `how` and `hosts`:
 
 | Name | What it is |

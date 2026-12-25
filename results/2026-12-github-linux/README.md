@@ -13,6 +13,7 @@ The words of the verdicts are those of `cc-report`. *Reject* means that somethin
 - **After a small change, compiling whole takes four times as long as in parts**: 14.5 s and 3.48 s, 0.24x [0.23x to 0.24x]. In parts is what Cargo does with a workspace anyway. Many turn it off so that sccache keeps more, and pay that after each change.
 - **sccache changes nothing after a small change**, 1.00x [0.97x to 1.04x], because it leaves alone what is compiled in parts. Since 0.20 it can keep that too, with `SCCACHE_ALLOW_INCREMENTAL=cache`. Then whoever goes back to code that was compiled before waits 1.69 s in place of 3.51 s, 2.08x [1.93x to 2.14x], and each new change takes a second more, 0.77x [0.75x to 0.78x]. So it is worth it if nearly four of your ten builds are of something that was compiled before, as when several worktrees share it or somebody changes branches a lot.
 - **Do not read the processor or the memory of sccache in those reports.** Its server compiles for whoever asks, and nobody counts that with the command. The experiments no longer ask for them, but some of it is still in every report.
+- **Another machine helps a build for release a little, and one of every day not at all.** We made two machines of one, each with a core of two threads, and a network of 1 Gbit/s between them. With what Cargo calls release, sharing each library was 1.19x [1.15x to 1.20x] as fast as building here, and sharing whole programs 1.04x [1.02x to 1.05x]. With our LTO, 1.10x [1.09x to 1.13x] and 1.11x [1.10x to 1.12x]: then much of the code is made when a program is linked, and only whole programs take that to the other machine. In `dev` both were 0.98x. So with twice the processors the best one took a sixth less. [An earlier run](https://github.com/manurueda/extreme-performance-lab/actions/runs/51718702884) on other processors gave 1.18x, 1.08x and 1.02x for the libraries.
 - **tmux takes the same output eight times slower** than no multiplexer, 0.13x. Zellij takes 0.97x [0.94x to 0.98x], with 110 MiB in place of 16.5 MiB. When hidden, its terminal was of 50x50 and not of 120x40, so that arm does not do quite the same.
 - **Our own light renderer loses here**: 0.65x [0.65x to 0.65x]. It writes 1.29 MiB in place of 4.77 MiB and the terminal has less to do (16.5 ms in place of 52.9 ms), but it takes 65 ms itself. That terminal is ours and draws nothing, so a real window or a slow connection may say something else. Nobody has measured that.
 - **2,000 terminals at once work.** The answer takes 0.728 ms and not 0.106 ms, and the machine has 2.86 GiB in use and not 1. With 10 or 100 the answer comes sooner than with one, probably because the processor does not go to sleep in between. Starting the 2,000 takes 2.85 s, 1.4 ms for each. In [an earlier run](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) it took 20.2 s, and that was us: the probe made a screen of its own for each terminal before it started the next one, and to start a program the system copies the tables of all the memory that we have.
@@ -135,6 +136,15 @@ And with Claude Code itself, when our provider answers at once:
 | [EXP-P18](EXP-P18.md) A server of MCP as it is, the same one well configured, and one written again in Rust, `round_ms` | the original, for each session | 20 of 20 | 28.1 ms [28 ms to 28.5 ms] |  | the baseline |
 |  | the original, shared through the proxy | 20 of 20 | 6 ms [5.94 ms to 6.12 ms] | 4.68x [4.60x to 4.73x], at 97.5% | not enough to tell |
 |  | written again in Rust, for each session | 20 of 20 | 4.2 ms [4.15 ms to 4.29 ms] | 6.69x [6.56x to 6.81x], at 97.5% | not enough to tell |
+| [EXP-P22](EXP-P22.md) Two programs for release, made here or shared with another machine, `wall_ms` | this machine | 8 of 8 | 2m 56s [2m 53s to 2m 58s] |  | the baseline |
+|  | both, whole programs | 8 of 8 | 2m 50s [2m 48s to 2m 51s] | 1.04x [1.02x to 1.05x], at 97.5% | reject |
+|  | both, one library at a time | 8 of 8 | 2m 28s [2m 27s to 2m 30s] | 1.19x [1.15x to 1.20x], at 97.5% | not enough to tell |
+| [EXP-P23](EXP-P23.md) Two programs with LTO, made here or shared with another machine, `wall_ms` | this machine | 8 of 8 | 3m 11s [3m 10s to 3m 15s] |  | the baseline |
+|  | both, whole programs | 8 of 8 | 2m 52s [2m 51s to 2m 55s] | 1.11x [1.10x to 1.12x], at 97.5% | not enough to tell |
+|  | both, one library at a time | 8 of 8 | 2m 53s [2m 52s to 2m 55s] | 1.10x [1.09x to 1.13x], at 97.5% | not enough to tell |
+| [EXP-P24](EXP-P24.md) Two programs as every day, made here or shared with another machine, `wall_ms` | this machine | 10 of 10 | 1m 07s [1m 03s to 1m 09s] |  | the baseline |
+|  | both, whole programs | 10 of 10 | 1m 09s [1m 06s to 1m 11s] | 0.98x [0.92x to 1.02x], at 97.5% | reject |
+|  | both, one library at a time | 10 of 10 | 1m 09s [1m 04s to 1m 11s] | 0.98x [0.95x to 1.05x], at 97.5% | reject |
 
 `clone of APFS` needs a Mac.
 
@@ -201,12 +211,14 @@ These are never to be put in the table above. The provider answers at once with 
 | claude, last | EXP-P20, P21 | AMD EPYC 7763 | `c5daf4e` | [51686132269](https://github.com/manurueda/extreme-performance-lab/actions/runs/51686132269) |
 | builds, last | EXP-P19 | AMD EPYC 9V45 | `c5daf4e` | the same |
 | edits | EXP-0058, 0059 | Intel Xeon 6975P-C | `ff804dd` | [51734887244](https://github.com/manurueda/extreme-performance-lab/actions/runs/51734887244) |
+| shared | EXP-P22, P24 | AMD EPYC 9V45 | `b0972b7` | [51734615537](https://github.com/manurueda/extreme-performance-lab/actions/runs/51734615537) |
+| linked | EXP-P23 | Intel Xeon 6975P-C | `b0972b7` | the same |
 | scale | EXP-P03 | AMD EPYC 7763 | `840ad9b` | [51666073788](https://github.com/manurueda/extreme-performance-lab/actions/runs/51666073788) |
 | load | EXP-0018 | Intel Xeon 6973P-C | `681685a` | [51646580574](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) |
 
 Those commits are of a branch of work, and it may not be there any more. What they measured came to `main` with this folder.
 
-All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, ast-grep 0.51.4, and fd 10.5.2 since `cfb7728`. The rest is in `machine-*.txt`. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
+All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, ast-grep 0.51.4, and fd 10.5.2 since `cfb7728`. The rest is in `machine-*.txt`. For EXP-P22 to P24, [`half.sh`](../../.github/measure/half.sh) makes two machines of one, that still share the memory and the disk. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
 
 ## What did not run, and why
 
@@ -215,7 +227,7 @@ All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0, ext4, and a volume 
 | EXP-0024, 0025, 0027, 0039, 0046, 0047, 0062, and the clone of EXP-0023 | They are about macOS: priorities, Spotlight, energy modes, terminals with a window and APFS |
 | The six windows of EXP-P25 | They take the keyboard, so they only open if somebody asks |
 | EXP-0030, 0031, 0032, 0049, 0061 | They ask the real provider over the network, though without a credential |
-| EXP-0037, 0040 | They need another machine, or another disk |
+| EXP-0037, 0040 | They need another machine, or another disk. EXP-P22 to P24 are the first one, with the two halves of one machine |
 | Everything with tasks and a real model, and the hours of B11 | Money |
 
 [What remains, with the command for each](../../docs/coverage.md#what-remains-to-measure).
@@ -228,6 +240,7 @@ There was [a first round](https://github.com/manurueda/extreme-performance-lab/a
 - **`git worktree add` failed in 1 of 10 runs with eight at once**, because Git reads what another one has half made. `cc-disk` now tries again, and leaves no branch behind when it fails.
 - **In our own terminal, each task took about a quarter of a second too much.** The first EXP-P25 said that tmux was 1.09x as fast as no multiplexer, and nothing explained it. Claude Code asks its terminal which one it is, and ours never answered. Then it waits 250 ms more when it leaves. Now ours answers, and EXP-P16 and P25 are from after that.
 - **sccache would not compile anything in parts** in the first EXP-0058 and 0059, 20 of 20 times. If a variable asks for the parts, it refuses unless `SCCACHE_ALLOW_INCREMENTAL` lets it. Now there is an arm for each of the two ways to let it.
+- **Nobody could share whole programs** in the first EXP-P22 to P24. `cc-remote` sends no link to a folder, and there was one that Git did not leave out. It does now, and the three ran again.
 - **EXP-P02 had no number that decides**, because its probe gives several and the experiment did not say which. It says it now, and for `cc-bench` a run of a probe without that number is now a failure that says so.
 - **EXP-0028 had `env` as "the program itself"**, and that starts two programs. It took longer than a shell. Now it is `true`.
 - **EXP-P09 did not start**, for a name that two programs wanted for themselves.
