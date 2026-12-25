@@ -62,7 +62,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 ### Changed
 
 - `cc-cache` no longer starts linkers, the words of `CC` or `cargo-…` programs to ask for their version: their content and their place count. Two configurations with the same relative linker are two programs, and `RUSTC`, `RUSTDOC` and the wrappers count by their content. What it kept before is not found any more, and `cc-cache gc` makes room.
-- When several sources say how large an answer of an MCP tool was, `cc-mcp audit --usage` counts the largest, because the stream only has what Claude Code put in place of one that was cut. So the sizes can be a little higher than before.
+- When several sources say how large an answer of an MCP tool was, `cc-mcp audit --usage` counts the largest, because the stream only has what Claude Code put in place of one that was cut. An answer in blocks is as large as its text, without the JSON around it. So the sizes can be a little higher or lower than before.
 - **`cc-bench` no longer leaves the conversation in the folder of a run that has ended.** It is deleted, or encrypted for `encrypt_to`. With `--keep-conversation` it stays.
 - **How many runs of Claude Code go at once is not drawn any more: it goes up in each block**, and stops when more of them get no more done, none can work, or the machine is full. The report says where and why. So an experiment with several numbers in `copies` that was left in the middle cannot go on, and `cc-bench` says it.
 - **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. Each of ours says its own in its file, nearly always 0.05, and so does the draft of `cc-lab propose`.
@@ -79,7 +79,9 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-term probe terminals` and `probe mux` could end another window or session of the same program that a person had opened meanwhile. Now they measure and end only what they started.
 - What macOS keeps for the copy of a terminal stayed in `~/Library` for ever if somebody killed `cc-term`. Now the next one takes it away.
 - A level that was too much for one arm of an experiment could end it for the others, and one that was cut while it was written down counted twice.
-- A log could be turned over while somebody wrote to it.
+- A log could be turned over while somebody wrote to it, and two programs that did it at once could lose a whole one.
+- `cc-report dashboard serve` did not end with 130 if somebody pressed Ctrl-C just when it said its address, and the daemon of `cc-mcp` could miss a Ctrl-C.
+- If `data` or `private` of a lab was a link to another disk, Git did not ignore the link. `cc-lab init` now writes the rule without a `/` at its end.
 - After a `cc-bench` that somebody had killed, its Claude Code went on, on a Mac also next to the one that took the session up. Now the next `cc-bench run` first ends all that was left.
 - `cc-resources` and `cc-term` said "invalid argument" on a Mac, and the shim of `cc-mcp` did without the daemon, when the other side of a socket had just gone.
 - `cc-report` said zero builds where nobody had looked. Now it says that it is unknown, and why.
