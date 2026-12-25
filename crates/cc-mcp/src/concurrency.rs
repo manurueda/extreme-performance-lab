@@ -3,7 +3,7 @@
 use crate::audit::{Finding, Level};
 use crate::cases::Cases;
 use crate::catalog::Entry;
-use crate::load::{self, percentile};
+use crate::load;
 use anyhow::{Result, bail};
 use lab_core::Observed;
 use lab_core::measure::Measure;
@@ -46,7 +46,7 @@ pub struct Tried {
     pub calls: u64,
     /// What went wrong, and how many times.
     pub failures: BTreeMap<String, u64>,
-    /// Good calls in each second. Half of the measures say no more, if there are several.
+    /// Good calls in each second. The one in the middle, if it was measured several times.
     pub calls_per_s: Option<f64>,
 }
 
@@ -180,7 +180,11 @@ fn tried(at_once: u64, measures: &[&Measure]) -> Tried {
         *failures.entry(what.clone()).or_default() += times;
     }
     let calls = samples("call_ms").len() as u64 + failures.values().sum::<u64>();
-    Tried { at_once, calls, failures, calls_per_s: percentile(&samples("calls_per_s"), 50.0) }
+    // Each measure has one, so there is no percentile to ask for: with a single one it is that one.
+    let mut speeds = samples("calls_per_s");
+    speeds.sort_by(f64::total_cmp);
+    let calls_per_s = speeds.get(speeds.len().saturating_sub(1) / 2).copied();
+    Tried { at_once, calls, failures, calls_per_s }
 }
 
 fn no_faster_from(tried: &[Tried]) -> Observed<u64> {
