@@ -114,7 +114,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 
 | What is asked | Where | How it is |
 |---|---|---|
-| Turns for builds, by processors, memory, heat, room on the disk and how busy it is | [`cc-resources`](../crates/cc-resources) | **works**: `many_at_once_never_more_than_there_is`, `the_machine_decides_too`, `a_busy_disk_holds_the_next_one_and_never_the_first`. How busy a disk is, is worked out on a Mac, and **unseen** there |
+| Turns for builds, by processors, memory, heat, room on the disk and how busy it is | [`cc-resources`](../crates/cc-resources) | **works**: `many_at_once_never_more_than_there_is`, `the_machine_decides_too`, `a_busy_disk_holds_the_next_one_and_never_the_first`. How busy a disk is has to be worked out on a Mac. **Seen on a Mac**: `whoever_writes_next_to_many_others_waits_for_the_disk` |
 | One jobserver for all | The same | **works** with real Cargos on Linux |
 | What a run keeps is only of that run, and those at once wait for their builds in one queue | `cc-bench run` | **works**: `each_run_has_a_lab_of_its_own_and_those_at_once_share_the_turns` |
 | What rustc, the linker and agents take from each other | `cc-resources probe beside`, [EXP-P19](../pieces/experiments/EXP-P19.toml) | **works**: `builds_and_agents_alone_and_at_once_and_what_is_built_is_the_same`, `the_linker_that_somebody_chose_is_the_one_that_links`. **Measured on Linux**, with agents that wait for no model: [EXP-P19](../results/2026-12-github-linux/EXP-P19.md) |
