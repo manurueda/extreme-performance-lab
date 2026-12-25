@@ -20,6 +20,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import feed
+
 COLLECTOR = "http://127.0.0.1:4318"
 HEALTH = "http://127.0.0.1:13133/"
 JAEGER = "http://127.0.0.1:16686"
@@ -359,22 +361,23 @@ def check_arrival():
 
 def check_builds():
     """A build of a run is in Jaeger, under the agent that asked for it."""
-    where = {"service": "cc-lab", "operation": "cc_lab.build", "tags": json.dumps({"cc_lab.run": REPORT["run_id"]})}
+    made = feed.spans(REPORT)
 
     def whole():
-        found = ask(f"{JAEGER}/api/traces?" + urllib.parse.urlencode({**where, "lookback": "1h", "limit": 20}))["data"]
-        return found if sum(len(one["spans"]) for one in found) >= 8 else None
+        found = ask(f"{JAEGER}/api/v3/traces/{made[0]['traceId']}")["result"]["resourceSpans"]
+        spans = [span for one in found for scope in one["scopeSpans"] for span in scope["spans"]]
+        return spans if len(spans) >= len(made) else None
 
-    found = wait("the build of a run is in Jaeger", whole) or []
-    expect(len(found) == 1 and len(found[0]["spans"]) == 8, "a run that is sent twice is there once")
+    found = wait("the build of a run is in Jaeger", whole)
+    if not found:
+        return
+    expect(len(found) == len(made), "a run that is sent twice is there once")
     expect(SECRET not in json.dumps(found), "no name of a build, a check, a server or an agent is there")
-    if found:
-        spans = {one["spanID"]: one for one in found[0]["spans"]}
-        build = next(one for one in spans.values() if one["operationName"] == "cc_lab.build")
-        above = [spans[one["spanID"]] for one in build["references"]]
-        tags = {one["key"]: one["value"] for agent in above for one in agent["tags"]}
-        expect(tags.get("agent_id") == "a-1", "it is under the agent that asked for it")
-        expect(build["duration"] == 800_000, "it takes as long as it took")
+    build = next(one for one in found if one["name"] == "cc_lab.build")
+    above = next(one for one in found if one["spanId"] == build["parentSpanId"])
+    expect({"key": "agent_id", "value": {"stringValue": "a-1"}} in above["attributes"], "it is under the agent that asked for it")
+    took = int(build["endTimeUnixNano"]) - int(build["startTimeUnixNano"])
+    expect(took == 800_000_000, "it takes as long as it took")
 
 
 def check_feed():
