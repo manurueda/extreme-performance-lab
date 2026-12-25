@@ -2,8 +2,9 @@
 
 use crate::sys;
 use lab_core::event::{HostSample, Pressure};
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// What a processor has done since the machine started, in ticks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,11 +39,15 @@ pub(crate) struct Memory {
     pub pressure: Option<Pressure>,
 }
 
-/// What went to and came from the disks since the machine started, in bytes.
+/// What went to and came from the disks since the machine started, in bytes, and how much was waited for them.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Disks {
     pub read: Option<u64>,
     pub written: Option<u64>,
+    /// What the system says itself: see [`HostSample::disk_waiting`].
+    pub waiting: Option<f64>,
+    /// If it does not: what all the operations took since the machine started, one added to the other, in nanoseconds.
+    pub took_ns: Option<u64>,
 }
 
 /// Looks at the machine. How busy the processors are is about the time since the last look, so it remembers it.
@@ -52,6 +57,8 @@ pub struct Sampler {
     kinds: Vec<Kind>,
     cores: Option<Vec<Ticks>>,
     energy: Option<(Instant, u64)>,
+    /// What the operations of the disks had taken, at each look of the last ten seconds and at the one before.
+    took: VecDeque<(Instant, u64)>,
 }
 
 impl Sampler {
@@ -59,7 +66,7 @@ impl Sampler {
     pub fn new(disk: impl Into<PathBuf>) -> Self {
         // A Mac has to look for its sensors the first time, and that is not for when somebody is measuring.
         let _ = sys::temperature();
-        Self { disk: disk.into(), kinds: sys::kinds(), cores: sys::cores(), energy: energy() }
+        Self { disk: disk.into(), kinds: sys::kinds(), cores: sys::cores(), energy: energy(), took: VecDeque::new() }
     }
 
     /// How the machine is now, and how busy it has been since the last time that somebody asked. If hardly any time has
@@ -67,6 +74,7 @@ impl Sampler {
     pub fn sample(&mut self) -> HostSample {
         let memory = sys::memory();
         let disks = sys::disks();
+        let waiting = disks.waiting.or_else(|| waited(&mut self.took, (Instant::now(), disks.took_ns?)));
         let busy = self.busy();
         HostSample {
             cpu: busy.all,
@@ -81,6 +89,7 @@ impl Sampler {
             swap_used_bytes: memory.swap_used,
             disk_read_bytes: disks.read,
             disk_written_bytes: disks.written,
+            disk_waiting: waiting,
             disk_free_bytes: free_space(&self.disk),
             thermal: sys::thermal(),
             temperature_c: sys::temperature(),
@@ -116,6 +125,21 @@ impl Sampler {
 
 fn energy() -> Option<(Instant, u64)> {
     sys::chip_energy_uj().map(|energy| (Instant::now(), energy))
+}
+
+/// How much of what the operations took was waiting behind others, since the look that was ten seconds ago or the first
+/// one. How many were there at once, on average, is what they took by what went by. Nothing until a second has.
+fn waited(looks: &mut VecDeque<(Instant, u64)>, now: (Instant, u64)) -> Option<f64> {
+    looks.push_back(now);
+    let old = |look: &(Instant, u64)| now.0.duration_since(look.0) >= Duration::from_secs(10);
+    // A disk that somebody took out takes its count with it, and then it begins again.
+    while looks.get(1).is_some_and(old) || looks.front()?.1 > now.1 {
+        looks.pop_front();
+    }
+    let (began, before) = *looks.front()?;
+    let went_by = now.0.duration_since(began);
+    let at_once = (now.1 - before) as f64 / went_by.as_nanos().max(1) as f64;
+    (went_by >= Duration::from_secs(1)).then(|| if at_once > 1.0 { 1.0 - 1.0 / at_once } else { 0.0 })
 }
 
 /// How busy the processors were, from 0 to 1.
@@ -183,6 +207,26 @@ mod tests {
     }
 
     #[test]
+    fn disks_with_many_things_to_do_make_each_one_wait() {
+        let began = Instant::now();
+        let mut looks = VecDeque::new();
+        let mut look =
+            |second: u64, took_s: f64| waited(&mut looks, (began + Duration::from_secs(second), (took_s * 1e9) as u64));
+        assert_eq!(look(0, 100.0), None);
+        // One at a time, or less, waits for nobody.
+        assert_eq!(look(2, 101.0), Some(0.0));
+        // Five at once from here on: at the beginning half of the ten seconds were quiet.
+        assert_eq!(look(5, 101.0), Some(0.0));
+        assert_eq!(look(10, 141.0), Some(0.75));
+        assert_eq!(look(15, 151.0), Some(0.8));
+        // After a long while without a look it counts from the last one.
+        assert_eq!(look(115, 151.0), Some(0.0));
+        // A disk went away, and nothing can be said until there are two looks again.
+        assert_eq!(look(120, 3.0), None);
+        assert_eq!(look(121, 3.5), Some(0.0));
+    }
+
+    #[test]
     fn the_machine_says_what_every_machine_says() {
         let mut sampler = Sampler::new(".");
         // Until there has been a tick there is no answer, and then there is.
@@ -194,7 +238,11 @@ mod tests {
             }
             std::thread::yield_now();
         };
-        for share in [sample.cpu, sample.cpu_performance, sample.cpu_efficiency, sample.gpu].into_iter().flatten() {
+        // The disks too: a Linux without /proc/pressure/io, or a Mac before a second has gone by, says nothing.
+        let disks = sample.disk_waiting;
+        for share in
+            [sample.cpu, sample.cpu_performance, sample.cpu_efficiency, sample.gpu, disks].into_iter().flatten()
+        {
             assert!((0.0..=1.0).contains(&share), "{sample:?}");
         }
         assert!(sample.cpu.is_some() && sample.load_1m.is_some(), "{sample:?}");

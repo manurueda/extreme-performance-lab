@@ -359,6 +359,8 @@ fn machine(parts: &Parts, put: &mut impl FnMut(&str, Observed<f64>)) {
     let nobody = "nobody measured the machine";
     put("cpu_ratio", Observed::from_option(mean(&host, |s| s.cpu), nobody));
     put("gpu_ratio", Observed::from_option(mean(&host, |s| s.gpu), nobody));
+    let why = if host.is_empty() { nobody } else { "this machine does not say how much programs wait for its disks" };
+    put("disk_waiting_ratio", Observed::from_option(mean(&host, |s| s.disk_waiting), why));
     let most = |of: fn(&HostSample) -> Option<u64>| {
         Observed::from_option(host.iter().filter_map(|(_, s)| of(s)).max().map(|b| b as f64), nobody)
     };

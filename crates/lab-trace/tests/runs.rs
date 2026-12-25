@@ -722,8 +722,14 @@ fn the_processor_of_every_process_of_claude_code_is_added_up() {
     // Of one of them nobody knows it, so nobody knows the sum. And a whole machine says nothing of Claude Code.
     let silent = [&whole[..], &[look(450, "claude", 4, 0, None)]].concat();
     unknown(&Trace::of(&silent), "claude_cpu_ms");
-    let machine = saw(100, Source::Host, Body::HostSample(HostSample { cpu: Some(0.5), ..Default::default() }));
-    unknown(&Trace::of(&[prompt(), machine, accepted(500)]), "claude_cpu_ms");
+    let machine = saw(
+        100,
+        Source::Host,
+        Body::HostSample(HostSample { cpu: Some(0.5), disk_waiting: Some(0.25), ..Default::default() }),
+    );
+    let trace = Trace::of(&[prompt(), machine, accepted(500)]);
+    unknown(&trace, "claude_cpu_ms");
+    measured(&trace, "disk_waiting_ratio", 0.25);
 }
 
 #[test]

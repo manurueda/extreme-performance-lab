@@ -71,12 +71,28 @@ struct Serve {
     /// Space on the disk that always stays free.
     #[arg(long, value_name = "SIZE", default_value = "5G", value_parser = bytes)]
     leave_disk: u64,
+    /// While somebody has a turn, nobody else begins if this share of the last seconds was waiting for the disk, from 0 to
+    /// 1. `off` does not look at it.
+    #[arg(long, value_name = "SHARE", default_value = "0.8", value_parser = share)]
+    disk_waiting: Share,
     /// End after this many seconds without anybody.
     #[arg(long, value_name = "SECONDS")]
     idle_exit_s: Option<u64>,
     /// Leave it running, and come back when it listens.
     #[arg(long)]
     background: bool,
+}
+
+/// A share of something, or that nobody looks at it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Share(Option<f64>);
+
+fn share(text: &str) -> Result<Share, String> {
+    if text == "off" {
+        return Ok(Share(None));
+    }
+    let share = text.parse().ok().filter(|share| (0.0..=1.0).contains(share));
+    share.map(|share| Share(Some(share))).ok_or_else(|| "it is a number from 0 to 1, or off".to_owned())
 }
 
 #[derive(Debug, Args)]
@@ -240,6 +256,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
 fn serve(lab: &Lab, options: Serve) -> Result<ExitCode> {
     if options.background {
         let mut arguments = vec!["--leave-disk".to_owned(), options.leave_disk.to_string()];
+        let share = options.disk_waiting.0.map_or_else(|| "off".to_owned(), |share| share.to_string());
+        arguments.extend(["--disk-waiting".to_owned(), share]);
         let mut add = |name: &str, value: Option<String>| {
             arguments.extend(value.into_iter().flat_map(|value| [name.to_owned(), value]));
         };
@@ -253,6 +271,7 @@ fn serve(lab: &Lab, options: Serve) -> Result<ExitCode> {
     settings.cpus = options.cpus.unwrap_or(settings.cpus);
     settings.memory_reserve = options.leave_memory.unwrap_or(settings.memory_reserve);
     settings.disk_reserve = options.leave_disk;
+    settings.disk_limit = options.disk_waiting.0;
     settings.idle_exit = options.idle_exit_s.map(Duration::from_secs);
     let socket = crate::folder::socket(&settings.folder);
     let Some(server) = Server::bind(settings)? else {
@@ -377,6 +396,12 @@ mod tests {
         for text in ["", "G", "-1", "x5", "nan", "1e40", "ñ"] {
             assert!(bytes(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn a_share_or_nothing() {
+        assert_eq!((share("0.5"), share("off")), (Ok(Share(Some(0.5))), Ok(Share(None))));
+        assert!(["", "1.1", "-1", "nan", "80%"].iter().all(|text| share(text).is_err()));
     }
 
     #[test]

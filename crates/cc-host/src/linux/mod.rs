@@ -113,15 +113,16 @@ pub(crate) fn gpu() -> Option<f64> {
 
 /// What went to and came from the disks that are a thing, and not made of others.
 pub(crate) fn disks() -> Disks {
-    let Some(all) = text("/proc/diskstats") else { return Disks::default() };
+    // A kernel without pressure stall information has no such file, or one that cannot be read. Then nobody knows.
+    let waiting = text("/proc/pressure/io").as_deref().and_then(parse::pressure);
+    let waiting = waiting.map(|(some, _)| (some / 100.0).clamp(0.0, 1.0));
+    let Some(all) = text("/proc/diskstats") else { return Disks { waiting, ..Disks::default() } };
     let real = |name: &str| {
         // A slash in a name is an exclamation mark there.
         Path::new("/sys/block").join(name.replace('/', "!")).join("device").exists()
     };
-    match parse::diskstats(&all, real) {
-        Some((read, written)) => Disks { read: Some(read), written: Some(written) },
-        None => Disks::default(),
-    }
+    let (read, written) = parse::diskstats(&all, real).unzip();
+    Disks { read, written, waiting, took_ns: None }
 }
 
 /// How far the hottest zone is on its way to where the kernel begins to slow down, and to stop.

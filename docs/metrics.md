@@ -164,6 +164,7 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `page_faults` | How many times a program wanted a page of memory that was not there for it yet. It adds those that had to be read from the disk and those that did not, and nearly all are of the second kind |
 | `max_rss_bytes` | The most memory that a program had |
 | `cpu_ratio`, `gpu_ratio` | How busy the whole machine was, from 0 to 1 |
+| `disk_waiting_ratio` | How much of the time was waiting for a disk, on average over the run. On Linux, for what share of the time some program waited (`/proc/pressure/io`). A Mac does not say that, and there it is worked out from what each operation took: the share that it waited behind others. So the two systems cannot be compared. Unknown on a kernel without that file |
 | `claude_cpu_ms` | The time of the processor that Claude Code used with all that it started, builds too, from its start to its end. Two processors at work for a second are two seconds. An estimate if some of it was still there at the last look, because what came after is missing. What ended between two looks without anybody waiting for it is never in it |
 | `memory_used_bytes`, `swap_used_bytes` | Of the whole machine |
 | `memory_pressure_worst` | How short of memory the system said that it was, at worst: 0 `normal`, 1 `warning`, 2 `critical` |

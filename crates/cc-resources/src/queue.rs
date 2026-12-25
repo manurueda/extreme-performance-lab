@@ -32,6 +32,10 @@ pub struct Room {
     pub disk_free: Option<u64>,
     /// How much of the disk always stays free.
     pub disk_reserve: u64,
+    /// How much of the last seconds was waiting for a disk, from 0 to 1: see [`lab_core::event::HostSample`].
+    pub disk_waiting: Option<f64>,
+    /// From how much on nobody else begins. Nothing: that is not looked at.
+    pub disk_limit: Option<f64>,
 }
 
 /// Somebody who waits.
@@ -183,6 +187,12 @@ impl Queue {
         if room.thermal.is_some_and(|thermal| thermal >= Thermal::Serious) {
             return Some("the machine is too hot".to_owned());
         }
+        // Only while a turn of ours can be the reason. What others do with the disk may never end.
+        if let (Some(waiting), Some(limit), false) = (room.disk_waiting, room.disk_limit, self.active.is_empty())
+            && waiting >= limit
+        {
+            return Some(format!("the disk is too busy: {:.0}% of the time is waiting for it", waiting * 100.0));
+        }
         let available = room.memory_available?;
         // What those with a turn may still take is not free, even if nobody has it yet.
         let promised: u64 =
@@ -220,6 +230,8 @@ mod tests {
             thermal: Some(Thermal::Nominal),
             disk_free: Some(100 * GIB),
             disk_reserve: GIB,
+            disk_waiting: Some(0.1),
+            disk_limit: Some(0.8),
         }
     }
 
@@ -302,10 +314,29 @@ mod tests {
 
     #[test]
     fn what_the_system_does_not_say_is_not_in_the_way() {
-        let unknown = Room { memory_available: None, pressure: None, thermal: None, disk_free: None, ..room(2) };
+        let known = Room { memory_available: None, pressure: None, thermal: None, disk_free: None, ..room(2) };
+        let unknown = Room { disk_waiting: None, ..known };
         let mut queue = Queue::default();
         queue.arrive(1, 1, u64::MAX, at(0));
-        assert_eq!(queue.admit(&unknown, at(0)).len(), 1);
+        queue.arrive(2, 1, u64::MAX, at(0));
+        assert_eq!(queue.admit(&unknown, at(0)).len(), 2);
+    }
+
+    #[test]
+    fn a_busy_disk_holds_the_next_one_and_never_the_first() {
+        let busy = Room { disk_waiting: Some(0.85), ..room(8) };
+        let mut queue = Queue::default();
+        (1..=3).for_each(|ticket| queue.arrive(ticket, 1, GIB, at(0)));
+        // Nobody of ours is there, so it is not ours, and the first one does not wait at all.
+        assert_eq!(tickets(&queue.admit(&busy, at(0))), [1]);
+        assert_eq!(queue.waiting()[0].why, "the disk is too busy: 85% of the time is waiting for it");
+        assert!(queue.admit(&busy, at(900)).is_empty());
+        queue.leave(1);
+        assert_eq!(tickets(&queue.admit(&busy, at(901))), [2]);
+        // A little less is fine, and so is all of it for whoever does not want this.
+        assert_eq!(tickets(&queue.admit(&Room { disk_waiting: Some(0.79), ..busy }, at(902))), [3]);
+        queue.arrive(4, 1, GIB, at(903));
+        assert_eq!(tickets(&queue.admit(&Room { disk_waiting: Some(1.0), disk_limit: None, ..busy }, at(903))), [4]);
     }
 
     #[test]

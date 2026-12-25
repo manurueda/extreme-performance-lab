@@ -581,6 +581,10 @@ pub struct HostSample {
     pub disk_read_bytes: Option<u64>,
     /// Written to the disks since the machine started.
     pub disk_written_bytes: Option<u64>,
+    /// How much of the last ten seconds was waiting for a disk, from 0 to 1. On Linux, the share of the time in which some
+    /// program waited. A Mac does not say that, so there it is what each operation waited behind others, of all that it
+    /// took, as if a disk did one after another: with five there at once on average, 0.8.
+    pub disk_waiting: Option<f64>,
     /// Free on the disk where the lab works.
     pub disk_free_bytes: Option<u64>,
     /// How hot it is, as the system says it.

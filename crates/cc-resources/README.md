@@ -29,8 +29,14 @@ has while it has work for them. If another turn begins meanwhile, there are a fe
 tokens come back: as many as the new turn has for sure, and with the 1 of a Cargo that is one. What somebody had who died comes back when nobody has a turn.
 
 A turn is given when there are processors and memory, the system is not short of memory, the machine is not slowed down by
-heat, and there is room on the disk. If the first one does not fit, smaller ones may go before it, four times at most. If
+heat, there is room on the disk, and the disk is not what everybody waits for. If the first one does not fit, smaller ones may go before it, four times at most. If
 nobody has a turn and it is only the machine, the first one goes in after 30 seconds: waiting does not mend what others do.
+
+The disk is too busy when 80% of the last ten seconds went in waiting for it: then one more build would nearly always find
+it taken. It only counts while somebody has a turn, because what others do with the disk may never end. `serve
+--disk-waiting 0.95` is another limit, and `off` none. Linux says that number in `/proc/pressure/io`, and where the kernel
+does not, it is unknown and in nobody's way. A Mac does not say it. There we work it out from how long its operations took
+(80% is five at once, on average), and nobody has seen yet on a real Mac how well that tells a busy disk.
 
 A turn is a connection. It ends when the connection closes, so nobody keeps one by dying. A `run` inside of another one
 does not wait, because the one above has the turn.

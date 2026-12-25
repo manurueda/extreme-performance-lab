@@ -89,7 +89,7 @@ pub(crate) fn gpu() -> Option<f64> {
 
 /// What went to and came from the disks that are a thing, and not a file inside of another disk.
 pub(crate) fn disks() -> Disks {
-    let (mut read, mut written) = (0, 0);
+    let (mut read, mut written, mut took) = (0, 0, 0);
     for driver in iokit::services(c"IOBlockStorageDriver") {
         let how = driver.property_above("Protocol Characteristics").and_then(|all| all.get("Physical Interconnect"));
         if how.and_then(|how| how.text()).as_deref() == Some("Virtual Interface") {
@@ -99,9 +99,12 @@ pub(crate) fn disks() -> Disks {
         let count = |name| counts.get(name).and_then(|n| n.number()).and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
         read += count("Bytes (Read)");
         written += count("Bytes (Write)");
+        // In nanoseconds, from when each one is asked for until it is done.
+        took += count("Total Time (Read)") + count("Total Time (Write)");
     }
     // Some drivers count what they read and leave the rest at zero. No machine starts without writing something.
-    Disks { read: (read > 0).then_some(read), written: (written > 0).then_some(written) }
+    let some = |count| (count > 0).then_some(count);
+    Disks { read: some(read), written: some(written), waiting: None, took_ns: some(took) }
 }
 
 unsafe extern "C" {

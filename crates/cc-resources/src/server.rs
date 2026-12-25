@@ -35,6 +35,10 @@ const FRESH: Duration = Duration::from_millis(500);
 /// How long until somebody who waits is told again, if the reason is another one.
 const AGAIN: Duration = Duration::from_secs(5);
 
+/// When four fifths of the time go in waiting for the disk, one more build would nearly always find it taken: it would
+/// make the others slower, and hardly begin before.
+const DISK_LIMIT: f64 = 0.8;
+
 /// How large the file of events may be before it begins again.
 const EVENTS: u64 = 64 << 20;
 
@@ -55,6 +59,8 @@ pub struct Settings {
     pub memory_reserve: u64,
     /// Space on the disk that always stays free.
     pub disk_reserve: u64,
+    /// From which share of the time waiting for a disk on nobody else begins. Nothing: that is not looked at.
+    pub disk_limit: Option<f64>,
     /// End after this long without anybody.
     pub idle_exit: Option<Duration>,
     /// How the machine is.
@@ -75,6 +81,7 @@ impl Settings {
             cpus: u32::try_from(cpus).unwrap_or(u32::MAX),
             memory_reserve: total / 10,
             disk_reserve: 5 << 30,
+            disk_limit: Some(DISK_LIMIT),
             idle_exit: None,
             machine: Box::new(move || sampler.sample()),
         }
@@ -116,6 +123,7 @@ struct Shared {
     cpus: u32,
     memory_reserve: u64,
     disk_reserve: u64,
+    disk_limit: Option<f64>,
     idle_exit: Option<Duration>,
     host: Option<HostId>,
 }
@@ -185,6 +193,7 @@ impl Server {
             cpus: settings.cpus,
             memory_reserve: settings.memory_reserve,
             disk_reserve: settings.disk_reserve,
+            disk_limit: settings.disk_limit,
             idle_exit: settings.idle_exit,
             host: cc_host::host_id(),
         };
@@ -427,6 +436,8 @@ impl Shared {
             thermal: machine.thermal,
             disk_free: machine.disk_free_bytes,
             disk_reserve: self.disk_reserve,
+            disk_waiting: machine.disk_waiting,
+            disk_limit: self.disk_limit,
         };
         let jobserver = state.pool.path().display().to_string();
         for one in state.queue.admit(&room, self.now()) {

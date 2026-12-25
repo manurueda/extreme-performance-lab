@@ -90,9 +90,11 @@ impl Status {
     pub fn text(&self) -> String {
         let mut out = String::new();
         let memory = self.machine.memory_available_bytes.map_or("unknown".to_owned(), size);
+        let disk = self.machine.disk_waiting.map_or("unknown".to_owned(), |share| format!("{:.0}%", share * 100.0));
         let _ = writeln!(
             out,
-            "{} of {} processors promised, {} of {} free in the jobserver, {memory} of memory available",
+            "{} of {} processors promised, {} of {} free in the jobserver, {memory} of memory available, \
+             waiting for the disk: {disk}",
             self.cpus_reserved, self.cpus, self.tokens_free, self.tokens
         );
         for one in &self.active {
@@ -154,6 +156,9 @@ impl Status {
         if let Some(available) = self.machine.memory_available_bytes {
             one("memory_available_bytes", "gauge", "Memory for whoever asks.", available as f64);
         }
+        if let Some(waiting) = self.machine.disk_waiting {
+            one("disk_waiting_ratio", "gauge", "How much of the time is waiting for a disk.", waiting);
+        }
         if !self.services.is_empty() {
             for (name, kind, help) in [
                 ("service_ready", "gauge", "Whether the service is ready."),
@@ -210,7 +215,11 @@ mod tests {
     #[test]
     fn people_see_who_waits_and_why() {
         let turn = Turn { ticket: 3, label: "cargo test".into(), why: Some("too hot".into()), ..Default::default() };
-        let text = Status { waiting: vec![turn], ..Default::default() }.text();
+        let machine = HostSample { disk_waiting: Some(0.854), ..Default::default() };
+        let status = Status { waiting: vec![turn], machine, ..Default::default() };
+        let text = status.text();
+        assert!(text.contains("waiting for the disk: 85%"), "{text}");
+        assert!(status.prometheus().contains("cc_resources_disk_waiting_ratio 0.854\n"));
         assert!(text.contains("cargo test: too hot"), "{text}");
         assert!(text.contains("unknown of memory"), "{text}");
     }
