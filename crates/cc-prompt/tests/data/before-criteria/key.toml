@@ -1,0 +1,31 @@
+review = "7a9bb52ca954"
+seed = 7
+baseline = "A"
+candidate = "it's C"
+identical = ["EP-01-000"]
+
+[of]
+experiment = "EXP-0002"
+arms = ["A", "it's C"]
+without_patch = []
+
+[of.runs]
+EP-01-000 = ["r-20261225T045300-b005bfcb", "r-20261225T045300-d22c309b"]
+EP-01-001 = ["r-20261225T045300-e4d6bc3f", "r-20261225T045300-7129b12d"]
+EP-01-002 = ["r-20261225T045300-fd06c7e6", "r-20261225T045300-78b5e4ce"]
+EP-01-003 = ["r-20261225T045300-910ae6e0", "r-20261225T045300-8b98237d"]
+
+[[packet]]
+number = 1
+name = "EP-01-002"
+candidate = "two"
+
+[[packet]]
+number = 2
+name = "EP-01-003"
+candidate = "two"
+
+[[packet]]
+number = 3
+name = "EP-01-001"
+candidate = "one"

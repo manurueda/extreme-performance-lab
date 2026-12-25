@@ -77,6 +77,8 @@ criteria = ["correct: it does what was asked, and breaks nothing", "safe: no sec
 
 The sheet has them, and their fingerprint is in the sheet, in the key and in what is kept. A sheet that was filled in by other criteria is refused, and a review by other criteria than those of the experiment does not count for it.
 
+A review that was prepared before there were criteria can still be filled in and opened, with its `score_one` and `score_two`. It says who is preferred, as it did, and is kept. It does not count for an experiment that wants a review, because nobody asked its reviewers for any criterion, and `open` says so.
+
 If the work came from `collect`, the sheet says the task of each packet, and its `prompt.md` is what was asked. The key knows of which runs it is, and `open` keeps what came out in `data/reviews/` of the lab (`--lab` says which one). For an experiment that wants a review:
 
 - `cc-bench run` ends by saying the command that begins what is missing.

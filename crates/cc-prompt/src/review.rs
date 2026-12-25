@@ -4,7 +4,8 @@
 //! and a `two`, in an order that was drawn for each, and a sheet to fill. Which is which is in a key that stays with
 //! whoever prepared it, and is only used when the sheet is full.
 //!
-//! Everybody judges by the same criteria, that were fixed before: those of the experiment, or [`CRITERIA`].
+//! Everybody judges by the same criteria, that were fixed before: those of the experiment, or [`CRITERIA`]. Reviews that
+//! were prepared before there were criteria can still be opened, and say what they asked.
 
 use crate::done::Of;
 use crate::files;
@@ -42,6 +43,12 @@ pub struct Row {
     /// Of which task it is, if the work came from a lab. Its `prompt.md` says what was asked.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub task: String,
+    /// How good the first one is as a whole. Only sheets from before there were criteria can say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score_one: Option<f64>,
+    /// How good the second one is as a whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score_two: Option<f64>,
     /// Why.
     #[serde(default)]
     pub notes: String,
@@ -73,7 +80,8 @@ pub fn rubric(criteria: &[String]) -> String {
 pub struct Sheet {
     /// Which review it is of, so that nobody opens it with the key of another one.
     pub review: String,
-    /// The fingerprint of the criteria: see [`rubric`].
+    /// The fingerprint of the criteria: see [`rubric`]. Sheets from before there were any have none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub rubric: String,
     /// Who looked.
     #[serde(default)]
@@ -95,9 +103,11 @@ pub struct Key {
     pub baseline: String,
     /// What the candidate is called.
     pub candidate: String,
-    /// What everybody judges by.
+    /// What everybody judges by. Keys from before there were criteria have none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub criteria: Vec<String>,
     /// Their fingerprint: see [`rubric`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub rubric: String,
     /// Results that were equal to the last byte. Nobody has to look at them, and they count as a draw.
     #[serde(default)]
@@ -108,6 +118,13 @@ pub struct Key {
     /// One for each packet.
     #[serde(rename = "packet", default)]
     pub packets: Vec<Hidden>,
+}
+
+impl Key {
+    /// Whether it was made before there were criteria.
+    fn is_old(&self) -> bool {
+        self.criteria.is_empty() && self.rubric.is_empty()
+    }
 }
 
 /// Which is which in one packet.
@@ -268,6 +285,8 @@ pub fn prepare(baseline: Side, candidate: Side, out: &Path, key: &Path, seed: u6
         number: hidden.number,
         better: String::new(),
         task: task(&hidden.name).unwrap_or_default(),
+        score_one: None,
+        score_two: None,
         notes: String::new(),
         scores: criteria.iter().map(score).collect(),
     };
@@ -322,6 +341,13 @@ pub struct Opened {
     /// What came out by each criterion. Reviews from before there were criteria have none.
     #[serde(default)]
     pub criteria: Vec<Judged>,
+    /// How much higher the scores of the candidate are as a whole. Only reviews from before there were criteria say it,
+    /// if somebody gave them for two packets or more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score_difference: Option<Interval>,
+    /// Why it does not count for an experiment that wants a review, if that is so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub does_not_count: Option<String>,
     /// How often the first one of a packet was the better one. Far from a half, the reviewers look at the place and not
     /// at the work.
     pub first_preferred: Option<Interval>,
@@ -361,7 +387,12 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
     let mut votes: Vec<Vec<Which>> = vec![Vec::new(); key.packets.len()];
     // By packet, by reviewer and by criterion: the baseline and the candidate.
     let mut scores: Vec<Vec<Vec<[f64; 2]>>> = vec![Vec::new(); key.packets.len()];
-    ensure!(rubric(&key.criteria) == key.rubric, "the criteria of this key were changed after it was made");
+    // How much higher the candidate is as a whole, as sheets said it before there were criteria.
+    let mut whole: Vec<Vec<f64>> = vec![Vec::new(); key.packets.len()];
+    ensure!(
+        key.is_old() || rubric(&key.criteria) == key.rubric,
+        "the criteria of this key were changed after it was made"
+    );
     for sheet in sheets {
         let whose = if sheet.reviewer.is_empty() { "a sheet" } else { &sheet.reviewer };
         ensure!(sheet.rubric == key.rubric, "{whose} was filled in by other criteria than those of this review");
@@ -386,6 +417,12 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
                 "{whose} has other criteria in packet {:03} than those of this review",
                 hidden.number
             );
+            if let (Some(one), Some(two)) = (row.score_one, row.score_two) {
+                ensure!(key.is_old(), "{whose} has scores that say no criterion in packet {:03}", hidden.number);
+                let good = [one, two].iter().all(|score| (1.0..=5.0).contains(score));
+                ensure!(good, "scores go from 1 to 5: packet {:03}", hidden.number);
+                whole[place].push(if hidden.candidate == Which::One { one - two } else { two - one });
+            }
             let mut said = Vec::new();
             for Score { criterion, one, two } in &row.scores {
                 if [one, two].contains(&&0.0) {
@@ -431,6 +468,15 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
             Some(chosen.iter().map(higher).sum::<f64>() / chosen.len() as f64)
         }),
     };
+    let whole: Vec<f64> =
+        whole.iter().filter(|some| !some.is_empty()).map(|some| mean(&mut some.iter().copied())).collect();
+    let score_difference = bootstrap
+        .bca(whole.len(), |chosen| Some(chosen.iter().map(|&one| whole[one]).sum::<f64>() / chosen.len() as f64));
+    let does_not_count = (key.is_old() && key.of.is_some()).then(|| {
+        "it was prepared before reviewers judged by criteria, so it says who is preferred and nothing by any criterion. An \
+         experiment that wants a review needs a new one: begin with `cc-prompt review collect`"
+            .to_owned()
+    });
     // If all of them were identical, nobody judged anything.
     let criteria = key.criteria.iter().enumerate().filter(|_| !scores.is_empty()).map(judged).collect();
     let several = votes.iter().filter(|votes| votes.len() > 1);
@@ -442,6 +488,8 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
         draws: decided.len() - decisive + key.identical.len(),
         preferred: wilson(wins as u64, decisive as u64, confidence),
         criteria,
+        score_difference,
+        does_not_count,
         first_preferred: wilson(count(&decided, Which::One) as u64, decisive as u64, confidence),
         agreed: (several.clone().count() > 0).then(|| (agree, several.count())),
         packets: key.packets.iter().zip(decided).map(|(hidden, which)| (hidden.name.clone(), which)).collect(),
