@@ -26,6 +26,17 @@ fn ms(from: Stamp, to: Stamp) -> f64 {
 }
 
 #[test]
+fn an_answer_in_blocks_is_as_large_as_its_text() {
+    let line = r#"{"type":"user","session_id":"s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":[{"type":"text","text":"{\"a\": 1}"}]}]}}"#;
+    let (events, _) = read(line);
+    let size = |event: &Event| match &event.body {
+        Body::ToolFinished { output, .. } => output.as_ref().map(|output| output.bytes),
+        _ => None,
+    };
+    assert_eq!(events.iter().filter_map(size).collect::<Vec<_>>(), [8], "{events:?}");
+}
+
+#[test]
 fn three_agents_at_once() {
     let (events, seen) = read(AGENTS);
     assert_eq!((seen.broken, &seen.unknown), (0, &BTreeMap::new()));

@@ -4,7 +4,7 @@
 //! looks. It says nothing on standard output, because that would reach the model, and it always ends with 0, because
 //! with 2 it would stop what was going to happen.
 
-use crate::words::{Names, exit_code, mcp_server, name, seal};
+use crate::words::{Names, exit_code, mcp_server, name, seal, seal_answer};
 use lab_core::Stamp;
 use lab_core::event::{Body, Event, RequestFailed, SessionFinished, SessionStarted, Source};
 use lab_core::private::Sealer;
@@ -47,7 +47,7 @@ pub fn events(input: &Value, at: Stamp, sealer: Option<&Sealer>) -> Vec<Event> {
         tool: tool(),
         ok: Some(ok),
         duration_ms: input["duration_ms"].as_f64(),
-        output: Some(seal(sealer, output)),
+        output: Some(seal_answer(sealer, output)),
         exit_code: if ok { None } else { exit_code(&tool(), output) },
     };
     let event = input["hook_event_name"].as_str().unwrap_or_default();
@@ -155,6 +155,16 @@ mod tests {
         let Body::ToolStarted { mcp_server, input, .. } = event.body else { panic!() };
         assert_eq!(mcp_server.as_deref(), Some("files"));
         assert_eq!(input.unwrap(), Sealer::new([1; 32]).seal(r#"{"a":2,"b":1}"#));
+    }
+
+    #[test]
+    fn an_answer_in_blocks_is_as_large_as_its_text() {
+        let event = one(json!({
+            "hook_event_name": "PostToolUse", "session_id": "s", "tool_use_id": "t", "tool_name": "mcp__files__read",
+            "tool_response": [{ "type": "text", "text": "{\"a\": 1}" }],
+        }));
+        let Body::ToolFinished { output, .. } = event.body else { panic!() };
+        assert_eq!(output.unwrap().bytes, 8);
     }
 
     #[test]
