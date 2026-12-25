@@ -8,6 +8,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- `cc-mcp audit` says which tools give large answers and have nothing to ask for less, which answers the model saw only in part, how many tools do not say how their answers are, and what several tools of a server repeat.
+- `cc-mcp audit --load FILE` takes what `cc-mcp load` printed, and says from how many calls at once each server gets no faster or begins to fail. Without it, it says how to measure that.
 - `cc-term probe terminals --seen front,hidden` measures each terminal with its window in front and where nobody sees it, also with `--windows`. On a Mac it hides the application that it started, and under X11 it unmaps the window with `xdotool`. A window that does not hide, or comes back, is a failure and not a number. [EXP-0062](experiments/EXP-0062.toml) asks it of each terminal.
 - **`cc-bench run` leaves the reserved tasks out**, and says which. `--reserved` runs those and no others, once, when what is going to be adopted does not change any more.
 - Every experiment of whole tasks can have another arm in the same blocks, with what you have today: `--with "as it is today"`. Only factorials have none. [EXP-0056](experiments/EXP-0056.toml) has small, medium and large tasks, cold and warm, alone and four at once.
@@ -58,6 +60,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Changed
 
+- `cc-cache` no longer starts linkers, the words of `CC` or `cargo-…` programs to ask for their version: their content and their place count. Two configurations with the same relative linker are two programs, and `RUSTC`, `RUSTDOC` and the wrappers count by their content. What it kept before is not found any more, and `cc-cache gc` makes room.
+- When several sources say how large an answer of an MCP tool was, `cc-mcp audit --usage` counts the largest, because the stream only has what Claude Code put in place of one that was cut. So the sizes can be a little higher than before.
 - **`cc-bench` no longer leaves the conversation in the folder of a run that has ended.** It is deleted, or encrypted for `encrypt_to`. With `--keep-conversation` it stays.
 - **How many runs of Claude Code go at once is not drawn any more: it goes up in each block**, and stops when more of them get no more done, none can work, or the machine is full. The report says where and why. So an experiment with several numbers in `copies` that was left in the middle cannot go on, and `cc-bench` says it.
 - **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. Each of ours says its own in its file, nearly always 0.05, and so does the draft of `cc-lab propose`.
