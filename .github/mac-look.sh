@@ -84,11 +84,16 @@ somebody_opens_theirs() {
   sleep 3
   before="$(theirs)"
   echo "while ours is there, theirs are: ${before:-none}"
-  pgrep -fl "^$app"
+  ps -Ao pid,ppid,command | grep -E "$app|cc-term inside" | grep -v grep
   wait "$probe"
   echo "when ours has ended with $?:"
   pgrep -fl "^$app"
+  echo "a link to it in the home: $(find ~/bin ~/.local/bin -name tern 2> /dev/null || true)"
+  find ~/Library/Logs -ipath '*tern*' -type f -exec tail -n 25 {} + 2> /dev/null | cut -c1-300
   for one in $before; do if kill -0 "$one"; then kill "$one"; else left=1; fi; done
+  # What stays behind of theirs would keep ours closed in the questions that come later.
+  sleep 2
+  pkill -f "^$app"
   [ -n "$before" ] && [ "$left" = 0 ]
 }
 export -f somebody_opens_theirs

@@ -775,6 +775,12 @@ impl Ours {
                 let meets = self.folder.join("t");
                 DirBuilder::new().recursive(true).mode(0o700).create(&meets)?;
                 command.env("TERN_CONFIG_DIR", &conf).env("TERN_DAEMON_SOCKET", self.socket()).env("TMPDIR", meets);
+                // The first time it asks whether somebody wants an account and one more program, and until somebody
+                // answers, the program in its window gets no answer either. This is how it knows that it has asked.
+                std::fs::create_dir_all(conf.join("omp"))?;
+                put(&conf.join("welcomed"), b"")?;
+                put(&conf.join("omp/state.json"), br#"{"offered":true}"#)?;
+                put(&conf.join("settings.json"), STENCIL_SETTINGS.as_bytes())?;
                 command.arg("-e").args(inside);
             }
             Kind::Alacritty => {
@@ -810,6 +816,24 @@ impl Drop for Ours {
         forget(identifier);
     }
 }
+
+/// The Tern of Stencil as the others are, and with nothing outside of its window. It is the application of its owner and no
+/// copy, so unless `desktop_integration` says no, it leaves a link to itself in their home.
+const STENCIL_SETTINGS: &str = r#"{
+  "font_family": "Menlo",
+  "font_size": 13,
+  "scrollback_lines": 10000,
+  "confirm_close": "never",
+  "ask_to_move": false,
+  "auto_update": false,
+  "crash_reports": false,
+  "desktop_integration": false,
+  "notifications": false,
+  "reconnect_hosts": false,
+  "tray_icon": false,
+  "update_tools": false
+}
+"#;
 
 /// How the names of our copies begin, and what their folders are called. Nothing else has such a name.
 const COPIES: &str = "cc-term.bench.";
@@ -1107,6 +1131,31 @@ mod tests {
         let other = ours(Kind::Rio);
         let [first, next] = [other.command(&inside, Size::USUAL), other.another(&inside, Size::USUAL)];
         assert_eq!(words(first.unwrap()), words(next.unwrap()));
+    }
+
+    #[test]
+    fn the_tern_of_stencil_has_asked_already_and_leaves_nothing_in_the_home_of_its_owner() {
+        let folder = tempfile::tempdir().unwrap();
+        let ours = Ours {
+            kind: Kind::TernStencil,
+            path: "/nowhere/Tern.app".into(),
+            folder: folder.path().to_owned(),
+            whose: Whose { path: "/nowhere".into(), folder: None },
+            identifier: None,
+        };
+        let inside = ["/us", "inside", "/jobs"].map(PathBuf::from);
+        let conf = folder.path().join("conf");
+        // One more window is asked for in the same way, and finds what the first one did.
+        for command in [ours.command(&inside, Size::USUAL).unwrap(), ours.another(&inside, Size::USUAL).unwrap()] {
+            let told: Vec<_> = command.get_envs().filter(|(name, _)| *name == "TERN_CONFIG_DIR").collect();
+            assert_eq!(told, [("TERN_CONFIG_DIR".as_ref(), Some(conf.as_os_str()))]);
+            assert!(conf.join("welcomed").is_file());
+            let read = |name: &str| -> serde_json::Value {
+                serde_json::from_slice(&std::fs::read(conf.join(name)).unwrap()).unwrap()
+            };
+            assert_eq!(read("omp/state.json")["offered"], true);
+            assert_eq!(read("settings.json")["desktop_integration"], false);
+        }
     }
 
     #[test]
