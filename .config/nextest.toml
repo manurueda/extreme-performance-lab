@@ -2,7 +2,8 @@
 
 [profile.ci]
 failure-output = "final"
-status-level = "slow"
+# Also whoever leaves a program behind.
+status-level = "leak"
 final-status-level = "slow"
 # A test that hangs says nothing. This says which one it was.
 slow-timeout = { period = "30s", terminate-after = 6 }

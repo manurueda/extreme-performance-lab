@@ -180,7 +180,9 @@ fn what_writes_is_called_once_and_its_work_is_seen() {
         assert!(asked.number("mcp.cancel", "cpu_after_ms") >= Some(100.0), "{way:?}: {:?}", asked.output);
         assert!(!asked.log.contains("hello"), "{way:?}");
     }
-    let asked = ask(WAYS[0], &["--busy", "300", "--ignores-cancel"], write, &["--after", "20"]);
+    // It listens until the answer comes, and on a machine that is full that takes a while.
+    let more = ["--after", "20", "--listen", "30"];
+    let asked = ask(WAYS[0], &["--busy", "300", "--ignores-cancel"], write, &more);
     assert_eq!(asked.log.matches("hello").count(), 1, "{:?}", asked.output);
 }
 

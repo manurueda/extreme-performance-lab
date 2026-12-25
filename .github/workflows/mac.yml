@@ -32,6 +32,9 @@ jobs:
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: nextest@0.9.154
+      # Some tests are of a whole task inside of it.
+      - name: tmux for the tests
+        run: brew install --quiet tmux && tmux -V
       - name: Lints
         run: cargo --config .github/cargo.toml clippy $PACKAGES --all-targets --locked -- -D warnings
       - name: Tests

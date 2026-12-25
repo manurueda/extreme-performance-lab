@@ -99,8 +99,9 @@ fn without_a_window_ours_says_which_terminal_it_is() {
     let mut command = Command::new("sh");
     command.args(["-c", "stty raw -echo; printf '\\033[c'; head -c 9 | od -An -c"]);
     let mut shown = Shown::start(&mut command, None).unwrap();
-    let said = writes(&mut shown, "c\n");
-    assert_eq!(said.replace(' ', ""), "\x1b[c033[?62;22c\n");
+    let said = writes(&mut shown, "\n");
+    // Each `od` leaves as much room as it likes.
+    assert_eq!(said.split_whitespace().collect::<String>(), "\x1b[c033[?62;22c");
 }
 
 #[test]

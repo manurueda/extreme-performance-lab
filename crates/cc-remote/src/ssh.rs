@@ -21,7 +21,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-/// What the other side runs: it reads a script, as long as the first line says, and becomes it.
+/// What the other side runs: it reads a script, as long as the first line says, and becomes it. On a Mac `head` takes
+/// all that has arrived, also what is not for it, and that is lost. So nobody sends anything else until the script has
+/// said something, and it is the same with each `head` of the scripts.
 const BEGIN: &str = r#"exec /bin/sh -c 'IFS= read -r n && s=$(head -c $n) && eval "$s"'"#;
 
 /// How long the other side may say nothing while we are not waiting for a command.
@@ -480,7 +482,9 @@ mod tests {
         drop(deaf);
         assert!(start.elapsed() < Duration::from_secs(30));
         // All of it arrives, however slowly somebody reads.
-        let mut slow = talk_here("sleep 0.2; echo \"$N $(($(head -c 1000000 | wc -c)))\"").unwrap();
+        let script = "echo \"$N ready\"; sleep 0.2; echo \"$N $(($(head -c 1000000 | wc -c)))\"";
+        let mut slow = talk_here(script).unwrap();
+        assert_eq!(slow.hear(&mut Vec::new()).unwrap(), "ready");
         slow.send(&vec![b'x'; 1_000_000]).unwrap();
         assert_eq!(slow.hear(&mut Vec::new()).unwrap(), "1000000");
     }
