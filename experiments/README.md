@@ -2,7 +2,7 @@
 
 What we want to know, written before measuring it. Each file has the hypothesis, what is compared with what, how many times, what would convince us and how to go back. [CONTRIBUTING.md](../CONTRIBUTING.md#adding-an-experiment) says how to add one, and [`Experiment`](../crates/lab-core/src/experiment.rs) has every field.
 
-They are in the order of how much they could take off the time to verified completion, and not of how easy they are. EXP-0001 is the baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. [Its first runs](../results/2026-12-real-model/README.md), of five of our tasks, say that 78 to 95 % of the time is the model writing, except where a task has a slow program to run. So in tasks like those the most is in what makes it write less, or several write at once, such as EXP-0002, and next to nothing is in shells, terminals or tools for searching. In a large repository, where a build takes minutes, nobody has looked yet, and the rest of the order is still a guess. Numbers never change, so the table has an order of its own.
+They are in the order of how much they could take off the time to verified completion, and not of how easy they are. EXP-0001 is the baseline, so it goes first: with it, [the limit of what each phase can give](../docs/programme.md) puts the rest in their real order. [Its first runs](../results/2026-12-real-model/README.md), of five of our tasks, say that 78 to 95 % of the time is the model writing, except where a task has a slow program to run. So in tasks like those the most is in what makes it write less, or several write at once, such as EXP-0002 and EXP-0064, and next to nothing is in shells, terminals or tools for searching. In a large repository, where a build takes minutes, nobody has looked yet, and the rest of the order is still a guess. Numbers never change, so the table has an order of its own.
 
 A hypothesis is what we expect, and not what we found. What came out is in [`results/`](../results). With the real model that is [the baseline and EXP-0063](../results/2026-12-real-model/README.md).
 
@@ -10,6 +10,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 |---|---|---|---|---|
 | [EXP-0001](EXP-0001.toml) | What the configuration of today costs, against a standard installation | configuration | high | `tvc_ms` |
 | [EXP-0002](EXP-0002.toml) | Saying goals, dependencies and what counts as done | prompts | high | `tvc_ms` |
+| [EXP-0064](EXP-0064.toml) | Asking for agents where the parts need nothing from each other | prompts | high | `tvc_ms` |
 | [EXP-0003](EXP-0003.toml) | Checking what was touched, and everything once at the end | build | high | `tvc_ms` |
 | [EXP-0004](EXP-0004.toml) | Results of the compiler that are shared between copies, in whole tasks | build | high | `tvc_ms` |
 | [EXP-0005](EXP-0005.toml) | Tools of MCP on demand, or all of them from the beginning | mcp | high | `tvc_ms` |

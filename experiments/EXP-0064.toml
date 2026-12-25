@@ -1,0 +1,68 @@
+# Cost: 40 runs of Claude Code, each as long as its task allows. 20 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001: 2.46 USD for each one of EP-10
+# alone. What agents cost there nobody knows yet, so begin with one run of that arm and look at it.
+# Synthetic: the paragraph, which we wrote for this. The tasks and the service are real.
+# It comes from the first runs with the real model (results/2026-12-real-model): Claude launched no agent in any of them,
+# not even for the forty formats of EP-10, that need nothing from each other. EXP-0002 asks for goals and dependencies,
+# and leaves it to Claude whether there are agents. This one asks for them, and leaves it to Claude how many.
+id = "EXP-0064"
+title = "Asking for agents where the parts need nothing from each other"
+line = "prompts"
+hypothesis = "Alone, Claude writes the forty formats of EP-10 one after another, and 9 of its 11 minutes are that. If the instructions ask for agents that write at the same time, and say no number, the task should take at least a third less, with the same work. If it took nothing to launch four agents and to put their work together, it would take 4 minutes."
+impact = "high"
+owner = "manurueda"
+risks = [
+  "Each agent reads again what others have read, so the same work can cost more",
+  "What several write at once has to fit together, and only the whole says whether it does",
+  "Where the parts are small, launching agents can take longer than doing them",
+]
+rollback = "Take the paragraph out of CLAUDE.md."
+
+[workload]
+kind = "claude"
+tasks = ["EP-10", "EP-08"]
+
+[workload.claude]
+model = "claude-opus-5-6"
+effort = "medium"
+permission_mode = "bypassPermissions"
+setting_sources = ["project"]
+settings = { fastMode = false }
+
+[metrics]
+primary = "tvc_ms"
+secondary = [
+  "success_rate",
+  "cost_per_accepted_usd",
+  "tokens_per_accepted",
+  "output_tokens",
+  "agents",
+  "agents_peak",
+  "agents_mean",
+  "parent_wait_ms",
+  "consolidation_ms",
+  "duplicate_tools",
+  "throttled",
+]
+
+# Agents take more tokens, so a few seconds less are not worth it.
+[decision]
+min_improvement = 0.2
+
+[schedule]
+blocks = 10
+
+[[arm]]
+name = "nobody asks"
+role = "baseline"
+
+[[arm]]
+name = "asked for agents"
+claude = { files = { "CLAUDE.md" = "files/agents.md" } }
+
+# Yours, in the same blocks, if you ask for it: --with "as it is today"
+[[arm]]
+name = "as it is today"
+role = "current"
+if_asked = true
+claude = { setting_sources = ["user", "project", "local"] }
