@@ -137,6 +137,10 @@ try:
               f"{name}: {silent} tools do not say how their answers are: {notes}")
         print("      the same in several:", [one["what"] for one in verdict["findings"] if one["check"] == "repeats"])
         print("      several at once:", verdict.get("concurrency"))
+    # These two say the same again in several tools, and the versions are pinned.
+    for name, again in [("filesystem", "in read_file, read_text_file"), ("memory", "in read_graph, search_nodes, open_nodes")]:
+        said = [one["what"] for one in verdicts.get(name, {"findings": []})["findings"] if one["check"] == "repeats"]
+        check(len(said) == 1 and again in said[0], f"{name} says the same again {again}: {said}")
 
     # --- With many at once.
     cases = out / "cases.toml"
