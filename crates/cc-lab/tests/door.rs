@@ -1,7 +1,7 @@
 //! The program as people use it: a lab of its own, real files, real processes and a real terminal.
 #![allow(missing_docs)]
 
-use lab_core::environment::{ClaudeSetup, Environment};
+use lab_core::environment::{ClaudeSetup, Environment, UserFolder};
 use lab_core::lab::Lab;
 use lab_core::run::{Dataset, Outcome, RunRecord, example};
 use lab_core::task::Split;
@@ -369,6 +369,54 @@ fn what_is_in_place_and_was_not_measured_with_it_wants_a_yes_too() {
     assert_eq!(code, 0, "{screen}");
     let page = place.good(&["record", second]);
     assert!(page.contains("knowing that nobody measured it with EXP-0001"), "{page}");
+}
+
+#[test]
+fn runs_that_read_another_folder_did_not_have_what_is_in_place() {
+    let place = place();
+    place.until_the_person();
+    let target = place.target();
+    let to = ["--target", target.to_str().unwrap()];
+    let own = place.folder.path().join("own");
+    std::fs::create_dir(&own).unwrap();
+    let program = alone(&own);
+    let today = serde_json::to_string(&environment("h-1")).unwrap();
+    script(&own.join("cc-host"), &format!("#!/bin/sh\necho '{today}'\n"));
+    let at_a_terminal = |words: &[&str], writes: &str| {
+        let mut command = Command::new(&program);
+        command.env_remove("CLAUDECODE").env_remove("CLAUDE_CODE_CHILD_SESSION");
+        command.env("CC_LAB_HOME", place.lab.root()).args(words).args(to);
+        place.with_terminal(command, writes)
+    };
+    let approve = ["approve", "EXP-0001", "--by", "Grace"];
+    assert_eq!(at_a_terminal(&approve, "approve EXP-0001").0, 0);
+    let (code, screen) = at_a_terminal(&["adopt", "EXP-0001"], "adopt EXP-0001");
+    assert_eq!(code, 0, "{screen}");
+
+    let new = place.folder.path().join("another");
+    write(&new.join("rules/short.md"), "Be short.\n");
+    let sealer = place.lab.sealer().unwrap();
+    let at = |path: &Path| Some(UserFolder::at(path, &sealer).unwrap());
+    for (id, read, together) in [
+        ("EXP-0002", at(&target), true),
+        ("EXP-0003", at(place.folder.path()), false),
+        ("EXP-0004", Some(UserFolder::Made), false),
+        // As every record from before anybody wrote it down.
+        ("EXP-0005", None, false),
+    ] {
+        write(&place.lab.root().join(format!("experiments/{id}.toml")), &EXPERIMENT.replace("EXP-0001", id));
+        place.good(&["propose", id]);
+        for (host, steps) in [("h-1", &["baseline", "measured"][..]), ("h-2", &["reproduced"])] {
+            place.measure(host, 0.5, |run| {
+                run.experiment = Some(id.into());
+                run.environment.claude.as_mut().unwrap().user_folder = read.clone();
+            });
+            steps.iter().for_each(|step| drop(place.good(&[step, id])));
+        }
+        place.good(&[&["change", id, "--from", new.to_str().unwrap()][..], &to].concat());
+        let (code, screen) = at_a_terminal(&["approve", id, "--by", "Grace"], &format!("approve {id}"));
+        assert_eq!((code == 0, screen.contains("EXP-0001: ")), (together, !together), "{id}: {screen}");
+    }
 }
 
 #[test]

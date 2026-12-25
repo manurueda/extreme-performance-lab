@@ -81,7 +81,8 @@ pub(crate) fn slot(
     let version = cc_host::environment::version(&program.to_string_lossy());
     let sealer = here.lab.sealer()?;
     let mut environment = here.environment();
-    environment.claude = Some(setup::describe(&claude, arm_of, version, &sealer)?);
+    let cold = which.iter().any(|which| which.cache == Cache::Cold);
+    environment.claude = Some(setup::describe(&claude, arm_of, version, cold, &sealer)?);
     let turns = Turns::begin(here.places)?;
     let plugins = here.loaded.plugins(arm)?;
     plugins::note(&mut environment, &plugins);

@@ -5,8 +5,11 @@
 
 use crate::event::{Pressure, Thermal};
 use crate::id::HostId;
+use crate::private::Sealer;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 /// Where something ran. What nobody found out is not there.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -69,6 +72,9 @@ pub struct ClaudeSetup {
     pub permission_mode: Option<String>,
     /// The fingerprint of everything else that sets it up: settings, instructions, servers, hooks.
     pub configuration: Option<String>,
+    /// Which folder it took for the one of the user. Nothing if nobody knows, as in records from before this was written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_folder: Option<UserFolder>,
     /// The plugins that somebody gave to the session, by their names, and a fingerprint of what each one has. Never where
     /// they were.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -76,6 +82,24 @@ pub struct ClaudeSetup {
     /// The terminal or the multiplexer that showed it. Nothing: none, or ours, that draws nothing.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub terminal: Option<TerminalSetup>,
+}
+
+/// The folder where Claude Code looks for what is of the user, which is `~/.claude` if nobody says another one.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UserFolder {
+    /// One that was made for the run, with nothing of anybody.
+    Made,
+    /// One that was there: the fingerprint of its real path, with the key of the lab.
+    There(String),
+}
+
+impl UserFolder {
+    /// The one at this path. Nothing if it is not there.
+    pub fn at(path: &Path, sealer: &Sealer) -> Option<Self> {
+        let real = std::fs::canonicalize(path).ok()?;
+        Some(Self::There(sealer.fingerprint(real.as_os_str().as_bytes())))
+    }
 }
 
 /// A terminal or a multiplexer that somebody else made.
@@ -99,8 +123,9 @@ pub struct Difference {
     pub other: String,
 }
 
-/// What changes by itself from one run to the next. It is written down, and it does not forbid to compare.
-const STATE: [&str; 4] = ["thermal", "memory_pressure", "load_1m", "power"];
+/// What changes by itself from one run to the next. It is written down, and it does not forbid to compare. Nor does the
+/// folder of the user: what is in it counts, and `claude.configuration` says that.
+const STATE: [&str; 5] = ["thermal", "memory_pressure", "load_1m", "power", "claude.user_folder"];
 
 impl Environment {
     /// What is not the same, apart from the names in `allowed` and from the state of the machine, which changes by
@@ -171,6 +196,26 @@ mod tests {
         assert_eq!(found[1].other, "unknown");
         assert_eq!(one.differences(&two, &["claude.version", "tools"]), []);
         assert_eq!(one.differences(&two, &["claude.v", "too"]).len(), 2);
+    }
+
+    #[test]
+    fn a_folder_of_the_user_is_known_by_its_real_path_and_does_not_say_it() {
+        let place = tempfile::tempdir().unwrap();
+        let (sealer, folder, link) = (Sealer::new([1; 32]), place.path().join("ada"), place.path().join("link"));
+        std::fs::create_dir(&folder).unwrap();
+        std::os::unix::fs::symlink(&folder, &link).unwrap();
+        let one = UserFolder::at(&folder, &sealer).unwrap();
+        assert_eq!(UserFolder::at(&link, &sealer), Some(one.clone()));
+        assert_ne!(UserFolder::at(place.path(), &sealer), Some(one.clone()));
+        assert_eq!(UserFolder::at(&place.path().join("nothing"), &sealer), None);
+        assert!(!serde_json::to_string(&one).unwrap().contains("ada"));
+        // Runs from before it was written down can be compared with those of now.
+        let of = |user_folder| Environment {
+            claude: Some(ClaudeSetup { user_folder, ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(of(None).differences(&of(Some(one)), &[]), []);
+        assert_eq!(of(None).differences(&of(Some(UserFolder::Made)), &[]), []);
     }
 
     #[test]

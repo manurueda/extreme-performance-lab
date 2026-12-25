@@ -82,7 +82,12 @@ fn last_state(lab: &Lab, id: &ExperimentId) -> Result<Option<(Folder, State)>> {
 
 /// Whether this computer has something of this experiment in place, or was putting it there.
 pub fn in_place(lab: &Lab, id: &ExperimentId) -> Result<bool> {
-    Ok(last_state(lab, id)?.is_some())
+    Ok(folder_of(lab, id)?.is_some())
+}
+
+/// The folder of this computer where it is, if it is in place here.
+pub fn folder_of(lab: &Lab, id: &ExperimentId) -> Result<Option<PathBuf>> {
+    Ok(last_state(lab, id)?.map(|(_, state)| state.target))
 }
 
 /// What changed the last time that this was adopted here, also if it went back since.

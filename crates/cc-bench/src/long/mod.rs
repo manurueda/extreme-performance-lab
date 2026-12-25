@@ -114,7 +114,8 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
     let program = setup::program(&claude)?;
     let version = cc_host::environment::version(&program.to_string_lossy());
     let mut environment = here.environment();
-    environment.claude = Some(setup::describe(&claude, arm_of, version, &here.lab.sealer()?)?);
+    let cold = which.cache == Cache::Cold;
+    environment.claude = Some(setup::describe(&claude, arm_of, version, cold, &here.lab.sealer()?)?);
     let plugins = here.loaded.plugins(arm)?;
     plugins::note(&mut environment, &plugins);
     let (going, mut state) = match before {
@@ -190,7 +191,7 @@ pub(crate) fn slot(here: &Here<'_>, arm: usize, which: Which, left_usd: Option<f
         for_ms: for_s * 1e3,
         cuts_ms: cuts_s.iter().map(|cut| cut * 1e3).collect(),
         facts: *facts,
-        cold: which.cache == Cache::Cold,
+        cold,
         block: which.block,
         left_usd,
         paid,

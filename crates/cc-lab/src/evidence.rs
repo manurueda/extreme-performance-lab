@@ -283,6 +283,10 @@ fn evidence(
     let mut environment = valid.first().map(|run| run.environment.clone()).unwrap_or_default();
     (environment.thermal, environment.memory_pressure, environment.load_1m, environment.power) =
         (None, None, None, None);
+    // The first one does not speak for the others.
+    if let Some(claude) = &mut environment.claude {
+        claude.user_folder = None;
+    }
     // This goes into Git, and who gives somebody their connection is theirs. The same one has the same fingerprint.
     if let Some(isp) = &environment.isp {
         let print = lab.sealer()?.fingerprint(isp.as_bytes());
@@ -295,8 +299,11 @@ fn evidence(
     let named =
         valid.iter().filter(checked).flat_map(|run| run.critical.iter().chain(&experiment.decision.critical_checks));
     let critical = Some(named.collect::<BTreeSet<_>>().len());
+    let user_folder = |run: &&RunRecord| run.environment.claude.as_ref()?.user_folder.clone();
+    let user_folders = valid.iter().map(user_folder).collect::<Option<BTreeSet<_>>>();
     let hosts: BTreeSet<HostId> = valid.iter().filter_map(|run| run.environment.host.clone()).collect();
-    Ok(Evidence { dataset, hosts, environment, runs: marks, blocks: blocks.len(), began, critical, notes })
+    let blocks = blocks.len();
+    Ok(Evidence { dataset, hosts, environment, runs: marks, blocks, began, user_folders, critical, notes })
 }
 
 /// Adds what is not the same, once for each thing.

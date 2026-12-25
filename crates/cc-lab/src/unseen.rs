@@ -1,14 +1,14 @@
 //! What nobody has looked at when a person approves. It forbids nothing: it says so, and wants a yes of its own.
 
-use crate::adopt::in_place;
+use crate::adopt::folder_of;
 use crate::ledger::{Comparison, Life, Stand, Step};
 use crate::register::Registered;
 use crate::stale;
 use anyhow::Result;
 use jiff::Timestamp;
+use lab_core::environment::UserFolder;
 use lab_core::experiment::Claude;
 use lab_core::lab::Lab;
-use lab_core::run::Cache;
 use lab_core::{ExperimentId, HostId};
 use std::collections::BTreeMap;
 
@@ -47,7 +47,10 @@ pub fn apart(lab: &Lab, one: &Registered, life: &Life) -> Result<BTreeMap<Experi
     for (id, other) in lives.iter().filter(|(id, life)| **id != one.experiment.id && life.stand() == Stand::Adopted) {
         let adopted = other.last_of(|step| matches!(step, Step::Adopted { .. }));
         let Some((at, Step::Adopted { target, .. })) = adopted.map(|entry| (entry.at, &entry.step)) else { continue };
-        let is_here = || in_place(lab, id).unwrap_or(false).then(here).flatten();
+        let is_here = || {
+            let folder = folder_of(lab, id).ok()??;
+            Some((here()?, UserFolder::at(&folder, &lab.sealer().ok()?)?))
+        };
         let whys: Option<Vec<_>> = comparisons(life).map(|found| why_not(one, found, at, target, is_here)).collect();
         // One of the two is enough.
         if let Some(why) = whys.and_then(|whys| whys.into_iter().next()) {
@@ -57,14 +60,17 @@ pub fn apart(lab: &Lab, one: &Registered, life: &Life) -> Result<BTreeMap<Experi
     Ok(all)
 }
 
-/// Why nobody can say that these runs had what was put in this place at this moment. `is_here` is this computer, if it
-/// is in place on this one.
+/// A computer where something is in place, and in which folder of it.
+type Place = (HostId, UserFolder);
+
+/// Why nobody can say that these runs had what was put in this place at this moment. `is_here` is this computer and that
+/// folder, if it is in place on this one.
 fn why_not(
     one: &Registered,
     found: &Comparison,
     at: Timestamp,
     target: &str,
-    is_here: impl Fn() -> Option<HostId>,
+    is_here: impl Fn() -> Option<Place>,
 ) -> Option<String> {
     let Some(began) = found.evidence.began else {
         return Some("nobody wrote down when these runs began".into());
@@ -72,19 +78,41 @@ fn why_not(
     if began < at {
         return Some("it was put in place after these runs began".into());
     }
-    if target != "~/.claude" {
-        return Some(format!("nobody knows: it is in {target}, and no run says whether it read that"));
+    let place = is_here().filter(|(here, _)| found.evidence.hosts.iter().eq([here]));
+    let Some((_, folder)) = place else {
+        return Some("nobody knows whether it was in place on the computer of these runs".into());
+    };
+    let Some(read) = &found.evidence.user_folders else {
+        return Some("nobody knows: these runs do not say which folder of the user they read".into());
+    };
+    if !read.iter().eq([&folder]) {
+        return Some(if target != "~/.claude" {
+            format!("nobody knows: it is in {target}, and no run says whether it read that")
+        } else if read.contains(&folder) {
+            "some of these runs read another folder than ~/.claude, where it is".into()
+        } else {
+            "these runs did not read ~/.claude, where it is".into()
+        });
     }
-    let Claude { setting_sources, .. } = stale::setup_of(one, |arm| arm.name == found.arm);
+    let Claude { setting_sources, arguments, .. } = stale::setup_of(one, |arm| arm.name == found.arm);
     if setting_sources.is_some_and(|sources| !sources.iter().any(|source| source == "user")) {
-        return Some("these runs did not read ~/.claude, where it is".into());
+        return Some(format!("these runs did not read the settings of the user in {target}, where it is"));
     }
-    if one.experiment.schedule.cache.contains(&Cache::Cold) {
-        return Some("the cold ones of these runs did not read ~/.claude, where it is".into());
-    }
-    let same = is_here().is_some_and(|here| found.evidence.hosts.iter().eq([&here]));
-    (!same).then(|| "nobody knows whether it was in place on the computer of these runs".into())
+    let arms = lab_stats::design::arms(&one.experiment).unwrap_or_default();
+    let env = arms.iter().filter(|other| other.arm.name == found.arm).flat_map(|other| other.arm.env.keys());
+    let less = arguments.iter().chain(env).find(|word| LESS.contains(&word.split('=').next().unwrap_or_default()));
+    less.map(|word| format!("nobody knows how much of {target}, where it is, these runs read with `{word}`"))
 }
+
+/// Arguments and variables of an arm with which Claude Code reads less of the folder of the user, or that say it by hand.
+const LESS: [&str; 6] = [
+    "--bare",
+    "--safe-mode",
+    "--setting-sources",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
+    "CLAUDE_CODE_SAFE_MODE",
+    "CLAUDE_CODE_SIMPLE",
+];
 
 #[cfg(test)]
 mod tests {
@@ -130,23 +158,49 @@ mod tests {
             one
         };
         let time = |second| Timestamp::from_second(second).unwrap();
-        let ask = |more: &str, began: Option<i64>, target: &str, here: Option<&str>| {
+        let there = |name: &str| UserFolder::There(name.into());
+        let ask = |more: &str, began: Option<i64>, target: &str, here: Option<&str>, read: Option<&[UserFolder]>| {
             let mut found = comparison("h-1", &["r-1"], Answer::Adopt, None);
             found.evidence.began = began.map(time);
-            why_not(&one(more), &found, time(100), target, || here.map(HostId::from)).unwrap_or_default()
+            found.evidence.user_folders = read.map(|read| read.iter().cloned().collect());
+            let here = || Some((HostId::from(here?), there("usual")));
+            why_not(&one(more), &found, time(100), target, here).unwrap_or_default()
         };
         let (user, project) = ("claude = {}", "claude = { setting_sources = [\"project\"] }");
-        assert_eq!(ask(user, Some(101), "~/.claude", Some("h-1")), "");
+        let usual = [there("usual")];
+        assert_eq!(ask(user, Some(101), "~/.claude", Some("h-1"), Some(&usual)), "");
+        // Wherever the folder of the user is, what is in it was read.
+        assert_eq!(ask(user, Some(101), "~/.claude-work", Some("h-1"), Some(&usual)), "");
         for (more, began, target, here, why) in [
             (user, None, "~/.claude", Some("h-1"), "nobody wrote down when"),
             (user, Some(99), "~/.claude", Some("h-1"), "after these runs began"),
-            (user, Some(101), "~/app", Some("h-1"), "nobody knows: it is in ~/app"),
-            (project, Some(101), "~/.claude", Some("h-1"), "did not read ~/.claude"),
+            (project, Some(101), "~/.claude", Some("h-1"), "did not read the settings of the user"),
             (user, Some(101), "~/.claude", Some("h-2"), "nobody knows whether"),
             (user, Some(101), "~/.claude", None, "nobody knows whether"),
         ] {
-            let said = ask(more, began, target, here);
+            let said = ask(more, began, target, here, Some(&usual));
             assert!(said.contains(why), "{said:?} is not {why:?}");
+        }
+        let (work, made) = (there("work"), UserFolder::Made);
+        for (target, read, why) in [
+            // The shell or the arm had `CLAUDE_CONFIG_DIR` or another `HOME`.
+            ("~/.claude", Some(&[work.clone()][..]), "these runs did not read ~/.claude"),
+            ("~/.claude", Some(&[made]), "these runs did not read ~/.claude"),
+            ("~/.claude", Some(&[there("usual"), work.clone()]), "some of these runs read another folder"),
+            ("~/.claude", Some(&[]), "did not read ~/.claude"),
+            ("~/.claude", None, "do not say which folder"),
+            ("~/app", Some(&[work]), "nobody knows: it is in ~/app"),
+        ] {
+            let said = ask(user, Some(101), target, Some("h-1"), read);
+            assert!(said.contains(why), "{said:?} is not {why:?}");
+        }
+        for (more, word) in [
+            ("claude = { arguments = [\"--bare\"] }", "`--bare`"),
+            ("claude = { arguments = [\"--setting-sources=project\"] }", "`--setting-sources=project`"),
+            ("env = { CLAUDE_CODE_SIMPLE = \"1\" }", "`CLAUDE_CODE_SIMPLE`"),
+        ] {
+            let said = ask(more, Some(101), "~/.claude", Some("h-1"), Some(&usual));
+            assert!(said.contains(word), "{said:?} does not say {word}");
         }
     }
 }

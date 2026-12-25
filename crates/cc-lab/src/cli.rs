@@ -445,6 +445,7 @@ fn ready(life: &Life, one: &Registered, what: &str) -> Result<()> {
             runs: Vec::new(),
             blocks: 0,
             began: None,
+            user_folders: None,
             critical: None,
             notes: Vec::new(),
         },
