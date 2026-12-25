@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tells the stack how this machine and this lab are: it asks our programs, and sends numbers and nothing else.
 
-    python3 deploy/feed.py --lab .        until Ctrl-C
+    python3 deploy/feed.py --lab .                until Ctrl-C
+    python3 deploy/feed.py --lab . --run last     the trace of a run that has ended, once
 
 Claude Code sends its own telemetry. This adds what it does not know: processors, memory, builds, agents that are alive
 and tasks that were accepted. What cannot be asked is not sent, so its panel says nothing and not zero.
@@ -10,11 +11,15 @@ and tasks that were accepted. What cannot be asked is not sent, so its panel say
 - Builds: `cc-resources status --json`.
 - Agents: the events of the runs that are going on, in `data/runs/` of the lab.
 - Tasks: the `run.json` that appear there after this begins, only those with the real provider.
+- The trace of a run: `cc-report run --json`. It is only sent if somebody asks, because reading a run takes this computer
+  from whatever is being measured. Sending it twice does not make two.
 
 It needs nothing but Python, and only talks to this computer unless you say another address.
 """
 
 import argparse
+import datetime
+import hashlib
 import json
 import os
 import pathlib
@@ -184,10 +189,77 @@ def total(name, unit, values, began):
     return {"name": name, "unit": unit, "sum": {"aggregationTemporality": 2, "isMonotonic": True, "dataPoints": points}}
 
 
-def send(url, metrics):
+def spans(report):
+    """What `cc-report` says of a run, as a trace: the run, its agents, and what each one did.
+
+    Of a name only what cannot be of somebody goes: the model, and the tools that Claude Code itself brings. Whoever
+    starts a build or writes a check gives it any name that they like, so theirs stays here."""
+    run, view, started = report["run_id"], report["view"], report["started"]
+    # Python before 3.11 does not read nine digits after the second.
+    second = datetime.datetime.fromisoformat(started[:19] + "+00:00").timestamp()
+    began = int(second) * 10**9 + int(float("0" + started[19:].rstrip("Z")) * 1e9)
+
+    # The same run always has the same numbers.
+    def number(size, *what):
+        return hashlib.sha256("\0".join(map(str, ("cc-lab", run, *what))).encode()).hexdigest()[:size]
+
+    def span(ids, parent, name, one, **more):
+        says = {"cc_lab.run": run, "cc_lab.sure": one.get("sure", True), **more}
+        made = {
+            "traceId": number(32),
+            "spanId": number(16, *ids),
+            "name": f"cc_lab.{name}",
+            "kind": 1,
+            "startTimeUnixNano": str(began + int(one["begin_ms"] * 1e6)),
+            "endTimeUnixNano": str(began + int(one["end_ms"] * 1e6)),
+            "attributes": [{"key": key, "value": {"stringValue": str(text)}} for key, text in says.items()],
+            "status": {"code": 2 if one.get("ok") is False else 0},
+        }
+        return {**made, "parentSpanId": number(16, *parent)} if parent else made
+
+    def whose(who):
+        return who["agent"] if isinstance(who, dict) else who
+
+    whole = {"begin_ms": 0, "end_ms": view["length_ms"]}
+    out = [span(["run"], None, "run", whole, **{"cc_lab.dataset": report["dataset"]})]
+    for lane in view["lanes"]:
+        who, above = whose(lane["who"]), lane["parent"]
+        parent = ["agent", whose(above)] if above else ["run"]
+        out.append(span(["agent", who], parent, "agent", lane, agent_id=who))
+        for piece in lane["pieces"]:
+            kind, name, more = piece["kind"], piece["name"], {"cc_lab.phase": piece["phase"]}
+            if kind == "request":
+                more["model"] = name
+            elif kind == "tool":
+                more["tool_name_safe"] = name if name.isalpha() else "of a server"
+            out.append(span(["piece", piece["piece"]], ["agent", who], kind, piece, **more))
+    return out
+
+
+def trace(url, home, run):
+    """Sends the trace of a run that has ended. Says why if it cannot."""
+    try:
+        command = ["cc-report", "--lab", str(home), "--json", "run", run]
+        report = json.loads(subprocess.run(command, capture_output=True, timeout=300, check=True, text=True).stdout)
+    except subprocess.CalledProcessError as problem:
+        return problem.stderr.strip()
+    except (OSError, subprocess.SubprocessError, ValueError) as problem:
+        return f"cc-report does not say what there was in {run}: {problem}"
+    if report["goes_on"] or not report["view"] or not report["started"]:
+        return f"{report['run_id']} has not ended, or its events are not here any more"
+    made = spans(report)
+    try:
+        send(url, "traces", "resourceSpans", "scopeSpans", {"spans": made})
+    except OSError as problem:
+        return f"{url} does not take it: {problem}"
+    print(f"{len(made)} spans of {report['run_id']}, in the trace {made[0]['traceId']}")
+    return None
+
+
+def send(url, signal, outer, inner, what):
     who = {"attributes": [{"key": "service.name", "value": {"stringValue": "cc-lab"}}]}
-    body = json.dumps({"resourceMetrics": [{"resource": who, "scopeMetrics": [{"metrics": metrics}]}]}).encode()
-    request = urllib.request.Request(f"{url}/v1/metrics", body, {"Content-Type": "application/json"})
+    body = json.dumps({outer: [{"resource": who, inner: [what]}]}).encode()
+    request = urllib.request.Request(f"{url}/v1/{signal}", body, {"Content-Type": "application/json"})
     urllib.request.urlopen(request, timeout=5).close()
 
 
@@ -205,12 +277,18 @@ def main():
     options.add_argument("--lab", help="the folder of the lab. Without it, CC_LAB_HOME or the nearest one with a lab.toml")
     options.add_argument("--to", default="http://127.0.0.1:4318", help="where the Collector is")
     options.add_argument("--every", type=float, default=5.0, help="how often, in seconds")
+    options.add_argument("--run", help="send the trace of this run that has ended, or of the `last` one, and stop")
     said = options.parse_args()
     if not 0.1 <= said.every <= 60:
         options.error("--every goes from 0.1 to 60")
     home = lab(said.lab)
     if home is None:
         options.error("there is no lab here: say --lab FOLDER")
+    if said.run:
+        problem = trace(said.to, home, said.run)
+        if problem:
+            print(problem, file=sys.stderr)
+        return 2 if problem else 0
 
     machine = None
     if host := shutil.which("cc-host"):
@@ -228,7 +306,7 @@ def main():
             metrics += machine.metrics(said.every) if machine else []
             metrics += builds(resources, home) if resources else []
             try:
-                send(said.to, metrics)
+                send(said.to, "metrics", "resourceMetrics", "scopeMetrics", {"metrics": metrics})
                 if down:
                     print("it answers again", file=sys.stderr)
                 down = False

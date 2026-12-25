@@ -217,6 +217,51 @@ RESOURCES = {
 HOST = {"v": 1, "kind": "host_sample", "cpu": 0.5, "gpu": 0.1, "memory_used_bytes": 2**34, "swap_used_bytes": 0}
 
 
+def piece(number, kind, name, phase, **more):
+    what = {"piece": number, "kind": kind, "name": name, "phase": phase}
+    return {**what, "begin_ms": 100, "end_ms": 900, "sure": True, **more}
+
+
+# What `cc-report --json run` says of a run with a subagent that builds. Whatever somebody could have named is a secret.
+REPORT = {
+    "run_id": "r-" + os.urandom(4).hex(),
+    "dataset": "simulated",
+    "goes_on": False,
+    "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - 60)) + ".123456789Z",
+    "arm": SECRET,
+    "view": {
+        "length_ms": 1000.5,
+        "lanes": [
+            {
+                "who": "main",
+                "agent_type": None,
+                "parent": None,
+                "begin_ms": 0,
+                "end_ms": 1000.5,
+                "sure": True,
+                "pieces": [
+                    piece(1, "request", "claude-opus-5-6", "ttft"),
+                    piece(2, "check", SECRET, "validation", ok=True),
+                ],
+            },
+            {
+                "who": {"agent": "a-1"},
+                "agent_type": SECRET,
+                "parent": "main",
+                "begin_ms": 50,
+                "end_ms": 950,
+                "sure": False,
+                "pieces": [
+                    piece(3, "tool", "Bash", "tools"),
+                    piece(4, "tool", f"mcp__{SECRET}__look", "mcp"),
+                    piece(5, "build", f"cargo test {SECRET}", "build", ok=False),
+                ],
+            },
+        ],
+    },
+}
+
+
 @contextlib.contextmanager
 def feeding():
     """`feed.py` with a lab that is made up, and programs that always answer the same."""
@@ -227,6 +272,7 @@ def feeding():
         for name, body in {
             "cc-host": f"while :; do echo '{json.dumps(HOST)}'; sleep 1; done",
             "cc-resources": f"echo '{json.dumps(RESOURCES)}'",
+            "cc-report": f"echo '{json.dumps(REPORT)}'",
         }.items():
             (programs / name).write_text(f"#!/bin/sh\n{body}\n")
             (programs / name).chmod(0o755)
@@ -252,6 +298,10 @@ def feeding():
                 (runs / f"r-{number}").mkdir()
                 record = {"dataset": dataset, "task": "EP-01", "outcome": {"is": outcome}, "cost_usd": {"known": 0.5}}
                 (runs / f"r-{number}/run.json").write_text(json.dumps(record))
+            # Twice, and it has to be there once.
+            for _ in range(2):
+                sent = subprocess.run([*command, "--run", "last"], env={**os.environ, "PATH": path})
+                expect(sent.returncode == 0, "the feed sends the trace of a run")
             yield
         finally:
             child.terminate()
@@ -305,6 +355,26 @@ def check_arrival():
         "what is said only once counts as an increase",
         lambda: query("sum(increase(claude_code_cost_usage_USD_total[10m]))")[0][1] > 0,
     )
+
+
+def check_builds():
+    """A build of a run is in Jaeger, under the agent that asked for it."""
+    where = {"service": "cc-lab", "operation": "cc_lab.build", "tags": json.dumps({"cc_lab.run": REPORT["run_id"]})}
+
+    def whole():
+        found = ask(f"{JAEGER}/api/traces?" + urllib.parse.urlencode({**where, "lookback": "1h", "limit": 20}))["data"]
+        return found if sum(len(one["spans"]) for one in found) >= 8 else None
+
+    found = wait("the build of a run is in Jaeger", whole) or []
+    expect(len(found) == 1 and len(found[0]["spans"]) == 8, "a run that is sent twice is there once")
+    expect(SECRET not in json.dumps(found), "no name of a build, a check, a server or an agent is there")
+    if found:
+        spans = {one["spanID"]: one for one in found[0]["spans"]}
+        build = next(one for one in spans.values() if one["operationName"] == "cc_lab.build")
+        above = [spans[one["spanID"]] for one in build["references"]]
+        tags = {one["key"]: one["value"] for agent in above for one in agent["tags"]}
+        expect(tags.get("agent_id") == "a-1", "it is under the agent that asked for it")
+        expect(build["duration"] == 800_000, "it takes as long as it took")
 
 
 def check_feed():
@@ -376,6 +446,7 @@ def main():
     check_arrival()
     with feeding():
         check_feed()
+        check_builds()
         check_privacy()
         check_grafana()
     print(f"\n{len(problems)} wrong" if problems else "\nEverything is as it should be.")
