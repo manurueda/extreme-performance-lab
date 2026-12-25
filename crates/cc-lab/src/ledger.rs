@@ -85,6 +85,12 @@ pub enum Step {
         /// What it touches that wants a yes of its own, and got one.
         #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
         touches: BTreeSet<Touches>,
+        /// Whether they know that no critical check looked at it, as far as anybody can tell.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unchecked: bool,
+        /// What was in place already, and they know that nobody has measured together with it.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        apart: BTreeSet<ExperimentId>,
     },
     /// A person does not want it. This is an answer too, and stays.
     Rejected {
@@ -123,6 +129,12 @@ pub struct Evidence {
     pub runs: Vec<RunMark>,
     /// In how many blocks.
     pub blocks: usize,
+    /// When the first of them began. Files from before this was written down do not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub began: Option<Timestamp>,
+    /// How many critical checks looked at their work. Files from before this was written down do not say it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub critical: Option<usize>,
     /// What whoever reads it has to know: runs that were left out, for example.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub notes: Vec<String>,
@@ -646,6 +658,8 @@ pub(crate) mod tests {
                 })
                 .collect(),
             blocks: 5,
+            began: None,
+            critical: None,
             notes: Vec::new(),
         }
     }
@@ -680,7 +694,13 @@ pub(crate) mod tests {
     }
 
     fn approved() -> Step {
-        Step::Approved { arm: "C".into(), change: "abc".into(), touches: BTreeSet::new() }
+        Step::Approved {
+            arm: "C".into(),
+            change: "abc".into(),
+            touches: BTreeSet::new(),
+            unchecked: false,
+            apart: BTreeSet::new(),
+        }
     }
 
     fn adopted() -> Step {

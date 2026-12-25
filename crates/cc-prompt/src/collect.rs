@@ -7,6 +7,7 @@
 use crate::done::{Of, RUNS};
 use crate::files;
 use anyhow::{Context, Result, ensure};
+use lab_core::experiment::Experiment;
 use lab_core::lab::Lab;
 use lab_core::run::{Cache, Outcome, RunRecord};
 use lab_core::{ExperimentId, RunId};
@@ -73,6 +74,10 @@ pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path
     let runs = lab.runs();
     let entries = std::fs::read_dir(&runs).with_context(|| format!("{} cannot be read", runs.display()))?;
     let mut seen = BTreeSet::new();
+    // The criteria are those that were written before. Of an experiment whose file is not here, they are the usual ones.
+    let file = lab.experiments().join(format!("{experiment}.toml"));
+    let criteria =
+        if file.is_file() { lab_core::read_toml::<Experiment>(&file)?.decision.criteria } else { Vec::new() };
     let mut found = Vec::new();
     for entry in entries {
         let folder = entry?.path();
@@ -87,6 +92,7 @@ pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path
     found.sort_by(|(_, one), (_, other)| (one.started.utc, &one.run_id).cmp(&(other.started.utc, &other.run_id)));
     let mut ids: [BTreeMap<String, RunId>; 2] = Default::default();
     let mut without_patch = Vec::new();
+    let mut tasks = BTreeMap::new();
     for (folder, run) in found {
         let (Some(side), Some(name)) = (arms.iter().position(|arm| *arm == run.arm), name(&run)) else {
             seen.insert(run.arm);
@@ -101,6 +107,7 @@ pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path
             }
             Ok(()) => {
                 // Somebody may have run it again after a first try that failed.
+                tasks.extend(run.task.map(|task| (name.clone(), task)));
                 ids[side].insert(name.clone(), run.run_id);
                 work[side].insert(name, found);
                 continue;
@@ -148,6 +155,8 @@ pub fn collect(lab: &Lab, experiment: &ExperimentId, arms: [&str; 2], out: &Path
         arms: arms.map(str::to_owned),
         without_patch,
         runs: baseline.keys().filter_map(both).collect(),
+        tasks: tasks.into_iter().filter(|(name, _)| baseline.contains_key(name)).collect(),
+        criteria,
     };
     files::write_new(&out.join(RUNS), &serde_json::to_vec_pretty(&of)?)?;
     let [one, other] = places;
@@ -181,6 +190,13 @@ mod tests {
         run(&lab, "A", 1, Outcome::Accepted, Some("three"));
         run(&lab, "C", 1, Outcome::TimedOut, Some("half"));
         run(&lab, "A", 2, Outcome::Accepted, Some("four"));
+        let text = "id = \"EXP-0002\"\ntitle = \"t\"\nline = \"prompts\"\nhypothesis = \"h\"\nimpact = \"low\"\n\
+                    owner = \"o\"\nrollback = \"r\"\nmetrics = { primary = \"tvc_ms\" }\n\
+                    workload = { kind = \"claude\", tasks = [\"EP-01\"] }\n\
+                    decision = { review = true, criteria = [\"safe: no secret gets out\"] }\n\
+                    arm = [{ name = \"A\", role = \"baseline\" }, { name = \"C\" }]\n";
+        std::fs::create_dir_all(lab.experiments()).unwrap();
+        std::fs::write(lab.experiments().join("EXP-0002.toml"), text).unwrap();
         // Without a record it goes on, and is nobody's.
         std::fs::create_dir_all(lab.runs().join("r-now")).unwrap();
         let out = home.path().join("work");
@@ -197,6 +213,11 @@ mod tests {
         let packets = home.path().join("packets");
         let ready = crate::review::prepare(side("A", &made.baseline), side("C", &made.candidate), &packets, &key, 7);
         assert_eq!(ready.unwrap().packets, 1);
+        // The criteria are those of the experiment, for whoever fills the sheet and in the key.
+        let sheet: crate::review::Sheet = lab_core::read_toml(&packets.join("sheet.toml")).unwrap();
+        assert_eq!(sheet.packets[0].scores[0].criterion, "safe: no secret gets out");
+        let key: crate::review::Key = lab_core::read_toml(&key).unwrap();
+        assert_eq!((key.criteria.len(), key.rubric), (1, sheet.rubric));
 
         assert!(collect(&lab, &id, ["A", "C"], &out).is_err(), "nothing is written over");
         let nobody = collect(&lab, &id, ["A", "B"], &home.path().join("other")).unwrap_err().to_string();

@@ -166,6 +166,7 @@ impl Place {
         let mut sheet: Sheet = lab_core::read_toml(&at("packets/sheet.toml")).unwrap();
         for (row, hidden) in sheet.packets.iter_mut().zip(&key.packets) {
             row.better = if hidden.candidate == review::Which::One { "one" } else { "two" }.to_owned();
+            row.scores.iter_mut().for_each(|by| (by.one, by.two) = (4.0, 4.0));
         }
         let opened = review::open(&key, &[sheet.clone()], 0.95).unwrap();
         assert!(cc_prompt::done::keep(&self.lab, &key, &[sheet], &opened).unwrap().is_some());
@@ -231,7 +232,7 @@ fn an_experiment_that_wants_a_review_is_not_whole_without_it() {
     // The review itself, as `cc-prompt` does it.
     place.review();
     let text = place.good(&["measured", "EXP-0001"]);
-    assert!(text.contains("is done: 20 of 20 pairs"), "{text}");
+    assert!(text.contains("is done: 20 of 20 pairs") && text.contains("clear 4.0 and 4.0"), "{text}");
 }
 
 #[test]
@@ -316,6 +317,58 @@ fn what_touches_more_than_it_seems_wants_a_yes_of_its_own() {
     assert_eq!(std::fs::read_to_string(target.join("settings.json")).unwrap(), new);
     let page = place.good(&["record", "EXP-0001"]);
     assert!(page.contains("and what it touches of security, and what it touches of the network"), "{page}");
+}
+
+#[test]
+fn whoever_approves_knows_that_no_critical_check_looked() {
+    let place = place_with(&EXPERIMENT.replace("critical_checks = [\"tests\"]", ""));
+    place.until_the_person();
+    let approve = ["approve", "EXP-0001", "--by", "Grace"];
+    let (code, screen) = place.at_a_terminal(&approve, "approve EXP-0001");
+    assert!(code == 1 && screen.contains("No critical check took part"), "{screen}");
+    let (code, screen) = place.at_a_terminal(&approve, "unchecked of EXP-0001\napprove EXP-0001");
+    assert_eq!(code, 0, "{screen}");
+    let page = place.good(&["record", "EXP-0001"]);
+    assert!(page.contains("knowing of no critical check that looked at it"), "{page}");
+}
+
+#[test]
+fn what_is_in_place_and_was_not_measured_with_it_wants_a_yes_too() {
+    let place = place();
+    place.until_the_person();
+    let second = "EXP-0002";
+    write(&place.lab.root().join("experiments/EXP-0002.toml"), &EXPERIMENT.replace("EXP-0001", second));
+    place.good(&["propose", second]);
+    for (host, steps) in [("h-1", &["baseline", "measured"][..]), ("h-2", &["reproduced"])] {
+        place.measure(host, 0.5, |run| run.experiment = Some(second.into()));
+        steps.iter().for_each(|step| drop(place.good(&[step, second])));
+    }
+    let new = place.folder.path().join("another");
+    write(&new.join("rules/short.md"), "Be short.\n");
+    let target = place.target();
+    let to = ["--target", target.to_str().unwrap()];
+    place.good(&[&["change", second, "--from", new.to_str().unwrap()][..], &to].concat());
+
+    // Nothing is in place yet, so nobody is asked.
+    let approve =
+        |id: &str, writes: &str| place.at_a_terminal(&[&["approve", id, "--by", "Grace"][..], &to].concat(), writes);
+    let adopt = |id: &str| place.at_a_terminal(&[&["adopt", id][..], &to].concat(), &format!("adopt {id}"));
+    for id in ["EXP-0001", second] {
+        let (code, screen) = approve(id, &format!("approve {id}"));
+        assert!(code == 0 && !screen.contains("in place already"), "{screen}");
+    }
+    assert_eq!(adopt("EXP-0001").0, 0);
+    // Now there is, and the yes was from before.
+    let (code, screen) = adopt(second);
+    assert!(code == 1 && screen.contains("EXP-0001 is in place, and not measured together with it"), "{screen}");
+    let (code, screen) = approve(second, "approve EXP-0002");
+    assert!(code == 1 && screen.contains("EXP-0001: it was put in place after these runs began"), "{screen}");
+    let (code, screen) = approve(second, "combination of EXP-0002\napprove EXP-0002");
+    assert_eq!(code, 0, "{screen}");
+    let (code, screen) = adopt(second);
+    assert_eq!(code, 0, "{screen}");
+    let page = place.good(&["record", second]);
+    assert!(page.contains("knowing that nobody measured it with EXP-0001"), "{page}");
 }
 
 #[test]

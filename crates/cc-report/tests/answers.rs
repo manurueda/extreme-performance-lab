@@ -59,7 +59,7 @@ fn an_experiment_says_who_won_and_shows_every_failure() {
 #[test]
 fn a_review_that_is_wanted_is_missing_until_somebody_does_it() {
     use cc_prompt::done::{Better, Done, Of};
-    use cc_prompt::review::{Key, Sheet, open};
+    use cc_prompt::review::{Key, Sheet, open, rubric};
     let (_folder, lab) = lab();
     experiment(&lab, "EXP-0001", TWO_ARMS);
     let mut runs = half("EXP-0001");
@@ -84,16 +84,30 @@ fn a_review_that_is_wanted_is_missing_until_somebody_does_it() {
                 (format!("EP-01-{block:03}"), [id("a"), id("c")])
             })
             .collect(),
+        tasks: Default::default(),
+        criteria: Vec::new(),
     };
+    let criteria = lab_core::experiment::Decision::default().criteria();
+    let rubric = rubric(&criteria);
     let (baseline, candidate) = ("A".to_owned(), "C".to_owned());
-    let key =
-        Key { review: "ab".into(), seed: 1, baseline, candidate, identical: Vec::new(), of: None, packets: Vec::new() };
-    let sheet = Sheet { review: "ab".into(), reviewer: "ada".into(), packets: Vec::new() };
+    let key = Key {
+        review: "ab".into(),
+        seed: 1,
+        baseline,
+        candidate,
+        criteria,
+        rubric: rubric.clone(),
+        identical: Vec::new(),
+        of: None,
+        packets: Vec::new(),
+    };
+    let sheet = Sheet { review: "ab".into(), rubric: rubric.clone(), reviewer: "ada".into(), packets: Vec::new() };
     let better = of.runs.keys().enumerate();
     let better = better.map(|(at, name)| (name.clone(), if at < 6 { Better::Baseline } else { Better::Candidate }));
     let done = Done {
         v: 1,
         review: "ab".into(),
+        rubric,
         better: better.collect(),
         of,
         at: SystemClock.now().utc,

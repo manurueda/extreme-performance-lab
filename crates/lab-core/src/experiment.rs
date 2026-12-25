@@ -484,6 +484,25 @@ pub struct Decision {
     /// `cc-prompt review`. Checks do not see all that is wrong with a piece of work.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub review: bool,
+    /// What whoever reviews judges by: a word, or a word and what it means, `correct: it does what was asked`. Each one
+    /// gets a score for each work. Without any they are [`CRITERIA`].
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub criteria: Vec<String>,
+}
+
+/// What a review judges by if its experiment says nothing else.
+pub const CRITERIA: [&str; 4] = [
+    "correct: it does what was asked, and breaks nothing",
+    "complete: nothing that was asked is missing",
+    "clear: easy to read, and to change later",
+    "no more: nothing is there that nobody asked for",
+];
+
+impl Decision {
+    /// What whoever reviews judges by.
+    pub fn criteria(&self) -> Vec<String> {
+        if self.criteria.is_empty() { CRITERIA.map(str::to_owned).into() } else { self.criteria.clone() }
+    }
 }
 
 impl Default for Decision {
@@ -495,6 +514,7 @@ impl Default for Decision {
             confidence: 0.95,
             critical_checks: Vec::new(),
             review: false,
+            criteria: Vec::new(),
         }
     }
 }
@@ -778,6 +798,14 @@ impl Experiment {
                 problems
                     .push("`decision.review` is for the kind claude: nothing else leaves work to look at".to_owned());
             }
+        }
+        let criteria = &self.decision.criteria;
+        if !criteria.is_empty() && !self.decision.review {
+            problems.push("`decision.criteria` are for a review, and there is no `review = true`".to_owned());
+        }
+        let different: BTreeSet<&str> = criteria.iter().map(|one| one.trim()).collect();
+        if different.contains("") || different.len() < criteria.len() {
+            problems.push("one of `decision.criteria` is empty or is there twice".to_owned());
         }
         for arm in self.setups() {
             for one in arm.offers.iter().filter(|one| !is_one_word(one.strip_prefix(TOOL).unwrap_or(one))) {
@@ -1170,7 +1198,38 @@ mod tests {
         // What an arm of before says is written as before: its text is in fingerprints.
         let plain =
             serde_json::to_string(&Arm::default()).unwrap() + &serde_json::to_string(&Decision::default()).unwrap();
-        assert!(!plain.contains("cuts") && !plain.contains("review") && !plain.contains("asked"), "{plain}");
+        assert!(
+            !plain.contains("cuts")
+                && !plain.contains("review")
+                && !plain.contains("criteria")
+                && !plain.contains("asked"),
+            "{plain}"
+        );
+    }
+
+    #[test]
+    fn a_review_has_its_criteria_or_ours() {
+        let one = |decision: &str| {
+            experiment(&format!(
+                "decision = {{ {decision} }}\n[workload]\nkind = \"claude\"\ntasks = [\"EP-01\"]\n\
+                 claude = {{ model = \"claude-opus-5-6\", effort = \"low\" }}\n\
+                 [[arm]]\nname = \"A\"\nrole = \"baseline\"\n[[arm]]\nname = \"C\"\n"
+            ))
+        };
+        assert_eq!(one("review = true").decision.criteria(), CRITERIA);
+        let own = one("review = true, criteria = [\"safe\", \"short\"]");
+        assert_eq!(
+            (own.problems(), own.decision.criteria()),
+            (Vec::new(), vec!["safe".to_owned(), "short".to_owned()])
+        );
+        for (decision, wrong) in [
+            ("criteria = [\"safe\"]", "for a review"),
+            ("review = true, criteria = [\"safe\", \"safe \"]", "twice"),
+            ("review = true, criteria = [\" \"]", "empty"),
+        ] {
+            let problems = one(decision).problems();
+            assert!(problems.len() == 1 && problems[0].contains(wrong), "{problems:?}");
+        }
     }
 
     #[test]

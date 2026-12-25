@@ -658,7 +658,7 @@ fn reviews(definition: Option<&Experiment>, runs: &[RunRecord], kept: &[Done]) -
     let Some(one) = definition.filter(|one| one.decision.review && !runs.is_empty()) else { return Vec::new() };
     // If its arms make no sense, that was said above.
     let pairs = done::wanted(one).unwrap_or_default();
-    pairs.iter().map(|arms| done::state(runs, arms, kept, one.decision.confidence)).collect()
+    pairs.iter().map(|arms| done::state(runs, arms, kept, &one.decision)).collect()
 }
 
 /// What makes an arm what it is: how Claude Code is set up, or which program it is.

@@ -65,12 +65,22 @@ cc-prompt review open --key private/review.toml packets/sheet.toml
 
 `collect` takes what two arms of an experiment changed, from `data/runs/` of the lab, and makes the two folders that `make` wants. It says which results it leaves out, because only one of the arms delivered them.
 
-Each folder has a file or a folder for each result, with the same names in both. The reviewer gets `packets`, with a `one` and a `two` in each, and fills `sheet.toml`. `open` refuses until the sheet is full. Then it says how often the candidate was the better one, with its interval, and whether the reviewers just preferred the first one. With several sheets, each packet counts once.
+Each folder has a file or a folder for each result, with the same names in both. The reviewer gets `packets`, with a `one` and a `two` in each, and fills `sheet.toml`: which one is better, and a score from 1 to 5 for each one by each criterion. `open` refuses until the sheet is full. Then it says how often the candidate was the better one, with its interval, what each arm got by each criterion, and whether the reviewers just preferred the first one. With several sheets, each packet counts once.
 
-If the work came from `collect`, the key knows of which runs it is, and `open` keeps what came out in `data/reviews/` of the lab (`--lab` says which one). An experiment that wants a review has `review = true` in `[decision]`:
+Everybody judges by the same criteria, and they are written before: `criteria` next to `review`, in the experiment. Without them, or with two folders that are of no experiment, they are ours: correct, complete, clear, and no more than what was asked.
+
+```toml
+[decision]
+review = true
+criteria = ["correct: it does what was asked, and breaks nothing", "safe: no secret gets out"]
+```
+
+The sheet has them, and their fingerprint is in the sheet, in the key and in what is kept. A sheet that was filled in by other criteria is refused, and a review by other criteria than those of the experiment does not count for it.
+
+If the work came from `collect`, the sheet says the task of each packet, and its `prompt.md` is what was asked. The key knows of which runs it is, and `open` keeps what came out in `data/reviews/` of the lab (`--lab` says which one). For an experiment that wants a review:
 
 - `cc-bench run` ends by saying the command that begins what is missing.
-- `cc-report experiment` says if it was done and how often each arm was the better one, or for how many pairs it is missing.
+- `cc-report experiment` says if it was done and how often each arm was the better one and its scores, or for how many pairs it is missing.
 - `cc-lab measured` and `cc-lab reproduced` refuse until every pair of runs was looked at. What the reviewers preferred goes into the evidence, and the person who approves decides what it means.
 
 More runs need another review, only of what is new or of all: each pair counts with the last one that looked at those two runs.

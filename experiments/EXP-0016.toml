@@ -1,5 +1,5 @@
-# Cost: 200 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001.
+# Cost: 300 runs of Claude Code, each as long as its task allows. 100 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001.
 # Synthetic: that four runs begin at once. The tasks and the service are real.
 id = "EXP-0016"
 title = "What changes from one folder to another, out of the system prompt"
@@ -12,7 +12,7 @@ rollback = "Take out the argument."
 
 [workload]
 kind = "claude"
-tasks = ["EP-01", "EP-05"]
+tasks = ["EP-01", "EP-05", "EP-02"]
 copies = [1, 4]
 
 [workload.claude]

@@ -1,5 +1,6 @@
-# Cost: 100 runs of Claude Code, each as long as its task allows, four of them at once in the second level. The money is
-# these runs times `cost_usd` of the same tasks in EXP-0001 and EXP-0041. It needs cc-resources in the PATH.
+# Cost: 150 runs of Claude Code, each as long as its task allows. 50 of them are of reserved tasks, and only run with
+# `--reserved`. Four go at once in the second level. The money is these runs times `cost_usd` of the same tasks in
+# EXP-0001 and EXP-0041. It needs cc-resources in the PATH. EP-08 builds and tests three repositories.
 # Synthetic: how many copies begin at once, which we choose. The tasks and the service are real.
 id = "EXP-0052"
 title = "Turns for the builds of several sessions at once"
@@ -15,7 +16,7 @@ rollback = "Take the paragraph out of CLAUDE.md, and `cc-resources stop`."
 
 [workload]
 kind = "claude"
-tasks = ["dardo-recordings", "EP-10"]
+tasks = ["dardo-recordings", "EP-10", "EP-08"]
 # All copies of a level ask the same server for their turns. Alone, it can only cost something.
 copies = [1, 4]
 

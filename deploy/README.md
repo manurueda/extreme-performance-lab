@@ -35,11 +35,20 @@ $ python3 deploy/feed.py --lab .
 
 It asks `cc-host` and `cc-resources`, looks at the runs of the lab, and sends numbers and nothing else.
 
+Claude Code says nothing of builds in its traces. A run of the lab that has ended has them, and this puts it into Jaeger, as the service `cc-lab`:
+
+```console
+$ python3 deploy/feed.py --lab . --run last
+```
+
+There is a line for the run, for each agent, and for each request, tool, build, wait for a turn and check, as in the timeline of `cc-report run`, which it asks. Only builds that went through `cc-resources` are known. It sends once, and only if you ask, because reading a run takes this computer from whatever is being measured. Sent again it takes its own place. A run with more than 2,000 pieces has the longest ones.
+
 To stop it: `docker compose -f deploy/compose.yaml down`. With `-v`, what it kept goes too.
 
 ## What it keeps
 
 - **Of a trace, only what is on a list.** Times, tokens, models, identifiers of sessions and agents, and whether it went well. Any other attribute is deleted before it reaches Jaeger, also those that a new version of Claude Code may bring. Traces stay for a week.
+- **Of a run of the lab, times and kinds.** Its number, those of its agents, the models and the tools that Claude Code itself brings. No command, no path, and no name that somebody gave to a build, a check, a server or a type of agent.
 - **Of the metrics, sums over all sessions.** They are made again in the Collector with a few labels, so who you are and which session it was never reach Prometheus. They stay for 30 days, or 2 GB.
 - **Of the events, nothing.** They are counted and thrown away. From them come the times to the first event and the errors, which Claude Code gives in no metric.
 

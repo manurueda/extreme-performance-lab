@@ -3,10 +3,13 @@
 //! Whoever knows which one is the new one sees it better than it is. So a reviewer gets numbered packets with a `one`
 //! and a `two`, in an order that was drawn for each, and a sheet to fill. Which is which is in a key that stays with
 //! whoever prepared it, and is only used when the sheet is full.
+//!
+//! Everybody judges by the same criteria, that were fixed before: those of the experiment, or [`CRITERIA`].
 
 use crate::done::Of;
 use crate::files;
 use anyhow::{Context, Result, bail, ensure};
+use lab_core::experiment::CRITERIA;
 use lab_stats::{Bootstrap, Interval, Rng, wilson};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -36,15 +39,32 @@ pub struct Row {
     /// Which one is better: `one`, `two` or `same`. Empty until somebody looks.
     #[serde(default)]
     pub better: String,
-    /// How good the first one is, from 1 to 5, if somebody wants to say it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub score_one: Option<f64>,
-    /// How good the second one is.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub score_two: Option<f64>,
+    /// Of which task it is, if the work came from a lab. Its `prompt.md` says what was asked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub task: String,
     /// Why.
     #[serde(default)]
     pub notes: String,
+    /// How good each one is, by each criterion.
+    #[serde(rename = "score", default)]
+    pub scores: Vec<Score>,
+}
+
+/// How good the two of a packet are by one criterion, from 1 to 5. A zero is that nobody has said it yet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Score {
+    /// The criterion, as the experiment says it.
+    pub criterion: String,
+    /// The first one.
+    pub one: f64,
+    /// The second one.
+    pub two: f64,
+}
+
+/// The fingerprint of some criteria. Reviews with the same one were judged by the same.
+pub fn rubric(criteria: &[String]) -> String {
+    lab_core::private::sha256(criteria.join("\n").as_bytes())
 }
 
 /// What a reviewer fills.
@@ -53,6 +73,8 @@ pub struct Row {
 pub struct Sheet {
     /// Which review it is of, so that nobody opens it with the key of another one.
     pub review: String,
+    /// The fingerprint of the criteria: see [`rubric`].
+    pub rubric: String,
     /// Who looked.
     #[serde(default)]
     pub reviewer: String,
@@ -73,6 +95,10 @@ pub struct Key {
     pub baseline: String,
     /// What the candidate is called.
     pub candidate: String,
+    /// What everybody judges by.
+    pub criteria: Vec<String>,
+    /// Their fingerprint: see [`rubric`].
+    pub rubric: String,
     /// Results that were equal to the last byte. Nobody has to look at them, and they count as a draw.
     #[serde(default)]
     pub identical: Vec<String>,
@@ -191,7 +217,11 @@ pub fn prepare(baseline: Side, candidate: Side, out: &Path, key: &Path, seed: u6
 
     let mut warnings = Vec::new();
     let mut hidden = Vec::new();
-    let mut fingerprint = String::new();
+    let criteria = of.as_ref().map(|of| of.criteria.clone()).filter(|criteria| !criteria.is_empty());
+    let criteria = criteria.unwrap_or_else(|| CRITERIA.map(str::to_owned).into());
+    let rubric = rubric(&criteria);
+    // The same work by other criteria is another review.
+    let mut fingerprint = rubric.clone();
     files::fresh_folder(out)?;
     let place = out.canonicalize().with_context(|| out.display().to_string())?;
     let beside = key.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
@@ -232,12 +262,25 @@ pub fn prepare(baseline: Side, candidate: Side, out: &Path, key: &Path, seed: u6
     warnings.dedup();
 
     let review = lab_core::private::sha256(fingerprint.as_bytes())[..12].to_owned();
-    let row = |number| Row { number, better: String::new(), score_one: None, score_two: None, notes: String::new() };
-    let sheet =
-        Sheet { review: review.clone(), reviewer: String::new(), packets: (1..=pairs.len()).map(row).collect() };
+    let score = |criterion: &String| Score { criterion: criterion.clone(), one: 0.0, two: 0.0 };
+    let task = |name: &String| of.as_ref().and_then(|of| of.tasks.get(name)).map(ToString::to_string);
+    let row = |hidden: &Hidden| Row {
+        number: hidden.number,
+        better: String::new(),
+        task: task(&hidden.name).unwrap_or_default(),
+        notes: String::new(),
+        scores: criteria.iter().map(score).collect(),
+    };
+    let sheet = Sheet {
+        review: review.clone(),
+        rubric: rubric.clone(),
+        reviewer: String::new(),
+        packets: hidden.iter().map(row).collect(),
+    };
     let help = "# For each packet look at `one` and `two` in its folder, and write which one is better:\n\
                 #   better = \"one\", \"two\" or \"same\"\n\
-                # If you want, say how good each one is, from 1 to 5: score_one = 4, score_two = 2.5\n\
+                # Then say how good each one is by each criterion, from 1 (bad) to 5 (good): one = 4, two = 2.5\n\
+                # Do not change the criteria: everybody judges by the same ones.\n\
                 # Nobody but whoever prepared this knows which is which. Do not ask until you have finished.\n\n";
     files::write_new(&out.join("sheet.toml"), format!("{help}{}", toml::to_string(&sheet)?).as_bytes())?;
     let made = Prepared { review: review.clone(), packets: pairs.len(), identical: identical.len(), warnings };
@@ -246,6 +289,8 @@ pub fn prepare(baseline: Side, candidate: Side, out: &Path, key: &Path, seed: u6
         seed,
         baseline: baseline.name.to_owned(),
         candidate: candidate.name.to_owned(),
+        criteria,
+        rubric,
         identical,
         of,
         packets: hidden,
@@ -274,8 +319,9 @@ pub struct Opened {
     /// How often the candidate was the better one, when one of them was. Over a half it wins. Nothing if there was
     /// never a better one.
     pub preferred: Option<Interval>,
-    /// How much higher the scores of the candidate are, if somebody gave them for two packets or more.
-    pub score_difference: Option<Interval>,
+    /// What came out by each criterion. Reviews from before there were criteria have none.
+    #[serde(default)]
+    pub criteria: Vec<Judged>,
     /// How often the first one of a packet was the better one. Far from a half, the reviewers look at the place and not
     /// at the work.
     pub first_preferred: Option<Interval>,
@@ -283,6 +329,29 @@ pub struct Opened {
     pub agreed: Option<(usize, usize)>,
     /// Task by task, with what most reviewers said.
     pub packets: Vec<(String, Which)>,
+    /// The same packets: by each criterion, the score of the baseline and the one of the candidate.
+    #[serde(default)]
+    pub scores: Vec<Vec<[f64; 2]>>,
+}
+
+/// What came out by one criterion. The scores are from 1 to 5, and those that were identical have none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Judged {
+    /// The criterion.
+    pub criterion: String,
+    /// The mean of the baseline.
+    pub baseline: f64,
+    /// The mean of the candidate.
+    pub candidate: f64,
+    /// How much higher the candidate is, if there are two packets or more.
+    pub difference: Option<Interval>,
+}
+
+impl Judged {
+    /// The word of the criterion, without what it means.
+    pub fn word(&self) -> &str {
+        self.criterion.split(':').next().unwrap_or_default().trim()
+    }
 }
 
 /// Puts full sheets and their key together. Each packet counts once, with what most reviewers said of it.
@@ -290,9 +359,12 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
     ensure!(!sheets.is_empty(), "there is no sheet");
     ensure!(confidence > 0.0 && confidence < 1.0, "the confidence goes from 0 to 1");
     let mut votes: Vec<Vec<Which>> = vec![Vec::new(); key.packets.len()];
-    let mut scores: Vec<Vec<f64>> = vec![Vec::new(); key.packets.len()];
+    // By packet, by reviewer and by criterion: the baseline and the candidate.
+    let mut scores: Vec<Vec<Vec<[f64; 2]>>> = vec![Vec::new(); key.packets.len()];
+    ensure!(rubric(&key.criteria) == key.rubric, "the criteria of this key were changed after it was made");
     for sheet in sheets {
         let whose = if sheet.reviewer.is_empty() { "a sheet" } else { &sheet.reviewer };
+        ensure!(sheet.rubric == key.rubric, "{whose} was filled in by other criteria than those of this review");
         ensure!(sheet.review == key.review, "{whose} is of the review {}, and the key of {}", sheet.review, key.review);
         let mut empty = Vec::new();
         for (place, hidden) in key.packets.iter().enumerate() {
@@ -309,15 +381,23 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
                 }
                 other => bail!("{whose} says `{other}` of packet {:03}: it is one, two or same", hidden.number),
             };
-            votes[place].push(vote);
-            if let (Some(one), Some(two)) = (row.score_one, row.score_two) {
-                ensure!(
-                    [one, two].iter().all(|score| (1.0..=5.0).contains(score)),
-                    "scores go from 1 to 5: packet {:03}",
-                    hidden.number
-                );
-                scores[place].push(if hidden.candidate == Which::One { one - two } else { two - one });
+            ensure!(
+                row.scores.iter().map(|score| &score.criterion).eq(&key.criteria),
+                "{whose} has other criteria in packet {:03} than those of this review",
+                hidden.number
+            );
+            let mut said = Vec::new();
+            for Score { criterion, one, two } in &row.scores {
+                if [one, two].contains(&&0.0) {
+                    empty.push(format!("{:03} ({criterion})", hidden.number));
+                    continue;
+                }
+                let good = [one, two].iter().all(|score| (1.0..=5.0).contains(*score));
+                ensure!(good, "scores go from 1 to 5: packet {:03}", hidden.number);
+                said.push(if hidden.candidate == Which::One { [*two, *one] } else { [*one, *two] });
             }
+            votes[place].push(vote);
+            scores[place].push(said);
         }
         // Once somebody knows which is which, what is left would not be blind any more.
         ensure!(empty.is_empty(), "{whose} is not full, and nothing is opened until it is: {}", empty.join(", "));
@@ -332,9 +412,27 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
     let decided: Vec<Which> = votes.iter().map(|votes| most(votes)).collect();
     let wins = key.packets.iter().zip(&decided).filter(|(hidden, which)| hidden.candidate == **which).count();
     let decisive = decided.iter().filter(|which| **which != Which::Same).count();
-    let means: Vec<f64> =
-        scores.iter().filter(|some| !some.is_empty()).map(|some| lab_stats::describe::mean(some)).collect();
+    let mean = |all: &mut dyn Iterator<Item = f64>| lab_stats::describe::mean(&all.collect::<Vec<_>>());
+    // Each packet counts once here too, with the mean of its reviewers.
+    let scores: Vec<Vec<[f64; 2]>> = scores
+        .iter()
+        .map(|each| {
+            let of = |at: usize| [0, 1].map(|side| mean(&mut each.iter().map(|said| said[at][side])));
+            (0..key.criteria.len()).map(of).collect()
+        })
+        .collect();
     let bootstrap = Bootstrap { confidence, seed: key.seed, ..Bootstrap::default() };
+    let judged = |(at, criterion): (usize, &String)| Judged {
+        criterion: criterion.clone(),
+        baseline: mean(&mut scores.iter().map(|packet| packet[at][0])),
+        candidate: mean(&mut scores.iter().map(|packet| packet[at][1])),
+        difference: bootstrap.bca(scores.len(), |chosen| {
+            let higher = |&one: &usize| scores[one][at][1] - scores[one][at][0];
+            Some(chosen.iter().map(higher).sum::<f64>() / chosen.len() as f64)
+        }),
+    };
+    // If all of them were identical, nobody judged anything.
+    let criteria = key.criteria.iter().enumerate().filter(|_| !scores.is_empty()).map(judged).collect();
     let several = votes.iter().filter(|votes| votes.len() > 1);
     let agree = several.clone().filter(|votes| votes.iter().all(|vote| *vote == votes[0])).count();
     Ok(Opened {
@@ -343,11 +441,11 @@ pub fn open(key: &Key, sheets: &[Sheet], confidence: f64) -> Result<Opened> {
         baseline_better: decisive - wins,
         draws: decided.len() - decisive + key.identical.len(),
         preferred: wilson(wins as u64, decisive as u64, confidence),
-        score_difference: bootstrap
-            .bca(means.len(), |chosen| Some(chosen.iter().map(|&one| means[one]).sum::<f64>() / chosen.len() as f64)),
+        criteria,
         first_preferred: wilson(count(&decided, Which::One) as u64, decisive as u64, confidence),
         agreed: (several.clone().count() > 0).then(|| (agree, several.count())),
         packets: key.packets.iter().zip(decided).map(|(hidden, which)| (hidden.name.clone(), which)).collect(),
+        scores,
     })
 }
 
@@ -403,7 +501,12 @@ mod tests {
                 let path = if one.is_dir() { one.join("src/main.rs") } else { one.with_extension("md") };
                 let good = std::fs::read_to_string(path).unwrap().starts_with("good");
                 row.better = if good { "one" } else { "two" }.to_owned();
-                (row.score_one, row.score_two) = if good { (Some(4.0), Some(2.0)) } else { (Some(2.0), Some(4.0)) };
+                // By the last criterion both are the same.
+                let last = row.scores.len() - 1;
+                for score in &mut row.scores[..last] {
+                    (score.one, score.two) = if good { (4.0, 2.0) } else { (2.0, 4.0) };
+                }
+                (row.scores[last].one, row.scores[last].two) = (3.0, 3.0);
             }
             sheet
         }
@@ -417,7 +520,12 @@ mod tests {
         let opened = open(&home.key("private/key.toml"), &[home.fill("out")], 0.95).unwrap();
         assert_eq!((opened.candidate_better, opened.baseline_better, opened.draws), (21, 0, 1));
         assert!(opened.preferred.unwrap().low > 0.8);
-        assert_eq!(opened.score_difference.unwrap().estimate, 2.0);
+        let scores = |one: &Judged| (one.baseline, one.candidate, one.difference.unwrap().estimate);
+        assert_eq!(
+            opened.criteria.iter().map(Judged::word).collect::<Vec<_>>(),
+            ["correct", "complete", "clear", "no more"]
+        );
+        assert_eq!(opened.criteria.iter().map(scores).collect::<Vec<_>>()[2..], [(2.0, 4.0, 2.0), (3.0, 3.0, 0.0)]);
         // The place was drawn: half of the time each.
         assert!((opened.first_preferred.unwrap().estimate - 0.5).abs() < 0.03);
         assert_eq!(opened.agreed, None);
@@ -470,6 +578,11 @@ mod tests {
         let mut sheet = full.clone();
         sheet.packets[1].better.clear();
         assert!(open(&key, &[sheet.clone()], 0.95).unwrap_err().to_string().contains("not full"));
+        let mut unsaid = full.clone();
+        unsaid.packets[1].scores[2].two = 0.0;
+        assert!(open(&key, &[unsaid.clone()], 0.95).unwrap_err().to_string().contains("002 (clear"));
+        unsaid.packets[1].scores[2].two = 6.0;
+        assert!(open(&key, &[unsaid], 0.95).unwrap_err().to_string().contains("from 1 to 5"));
         sheet.packets[1].better = "left".into();
         assert!(open(&key, &[sheet], 0.95).is_err());
         let other = Sheet { review: "another".into(), ..full.clone() };
@@ -477,6 +590,23 @@ mod tests {
         let missing = Sheet { packets: full.packets[1..].to_vec(), ..full };
         assert!(open(&key, &[missing], 0.95).is_err());
         assert!(open(&key, &[], 0.95).is_err());
+    }
+
+    #[test]
+    fn a_sheet_by_other_criteria_is_refused() {
+        let home = Home::new(3);
+        home.prepare("out", "key.toml", 1).unwrap();
+        let (key, full) = (home.key("key.toml"), home.fill("out"));
+        let refused = |key: &Key, sheet: Sheet| open(key, &[sheet], 0.95).unwrap_err().to_string();
+        let other = Sheet { rubric: rubric(&["short".into()]), ..full.clone() };
+        assert!(refused(&key, other).contains("by other criteria"));
+        let mut changed = full.clone();
+        changed.packets[0].scores[0].criterion = "short".into();
+        assert!(refused(&key, changed).contains("other criteria in packet 001"));
+        let mut looser = key.clone();
+        looser.criteria.pop();
+        assert!(refused(&looser, full.clone()).contains("changed after it was made"));
+        assert!(open(&key, &[full], 0.95).is_ok());
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! - [`person`]: whether there is somebody at the terminal.
 //! - [`change`]: the files that an experiment wants to change, as they have to be before and after.
 //! - [`touches`]: what of them wants a yes of its own.
+//! - [`unseen`]: what nobody has looked at when a person approves, that wants one too.
 //! - [`adopt`]: puts them there, and brings back what there was.
 //! - [`files`]: several files at once, all of them or none.
 //! - [`redact`] and [`diff`]: what changes, without secrets.
@@ -29,6 +30,7 @@ pub mod siblings;
 pub mod stale;
 pub mod status;
 pub mod touches;
+pub mod unseen;
 
 /// It could be done, and the answer is no.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, serde::Serialize)]

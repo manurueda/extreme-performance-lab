@@ -580,12 +580,14 @@ fn review(asked: Review) -> Result<Answer> {
                 }
                 None => text.push_str("There was never a better one.\n"),
             }
-            if let Some(score) = &opened.score_difference {
-                let _ = writeln!(
-                    text,
-                    "Its scores are {:+.2} (from {:+.2} to {:+.2}).",
-                    score.estimate, score.low, score.high
-                );
+            for one in &opened.criteria {
+                let higher = one
+                    .difference
+                    .as_ref()
+                    .map(|by| format!(": {candidate} is {:+.2} (from {:+.2} to {:+.2})", by.estimate, by.low, by.high));
+                let (word, old, new) = (one.word(), one.baseline, one.candidate);
+                let higher = higher.unwrap_or_default();
+                let _ = writeln!(text, "{word}, from 1 to 5: {baseline} {old:.2}, {candidate} {new:.2}{higher}.");
             }
             if let Some(first) = opened.first_preferred.as_ref().filter(|first| !first.contains(0.5)) {
                 let _ = writeln!(

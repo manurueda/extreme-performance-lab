@@ -9,14 +9,13 @@ use crate::files::{Content, NothingChanged, Swap, read, remove_empty, swap_all};
 use crate::ledger::{Life, Stand, Step};
 use crate::register::Registered;
 use crate::touches::{self, Homes};
-use crate::{Refused, change};
+use crate::{Refused, change, unseen};
 use anyhow::{Context, Result, bail, ensure};
 use lab_core::folder::{Folder, Kind};
 use lab_core::lab::Lab;
 use lab_core::private::{scrub, sha256};
 use lab_core::{ExperimentId, RunId};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const STATE: &str = "state.json";
@@ -158,16 +157,22 @@ pub fn adopt(
     let real = std::fs::canonicalize(target).with_context(|| target.display().to_string())?;
     let folder = Folder::open(&real).with_context(|| real.display().to_string())?;
     let swaps = set.against(&folder)?;
-    let said_yes = match life.last_of(|step| matches!(step, Step::Approved { .. })).map(|entry| &entry.step) {
-        Some(Step::Approved { touches, .. }) => touches.clone(),
-        _ => BTreeSet::new(),
-    };
+    let (said_yes, known_apart) =
+        match life.last_of(|step| matches!(step, Step::Approved { .. })).map(|entry| &entry.step) {
+            Some(Step::Approved { touches, apart, .. }) => (touches.clone(), apart.clone()),
+            _ => Default::default(),
+        };
     let touched = touches::of(&swaps, Some(&real), &Homes::here());
+    // Something else can have been put in place since somebody approved this.
+    let apart = unseen::apart(lab, one, life)?;
+    let alone = apart.iter().filter(|(other, _)| !known_apart.contains(other)).map(|(other, why)| {
+        format!("{other} is in place, and not measured together with it ({why}): `cc-lab approve {id}` again")
+    });
     let missing = touched.iter().filter(|(what, _)| !said_yes.contains(what)).map(|(what, why)| {
         let (what, why) = (what.words(), why.join("; "));
         format!("it touches {what} ({why}), and nobody has said yes to that: `cc-lab approve {id}` with this --target")
     });
-    Refused::unless_empty(format!("{id} is not adopted"), missing.collect())?;
+    Refused::unless_empty(format!("{id} is not adopted"), missing.chain(alone).collect())?;
     say(&format!("{}\nThis changes in {}:\n{}", one.experiment.title, real.display(), show(&swaps)));
     // The yes was to what it touched where somebody looked at it, and here it can be more.
     for (what, why) in &touched {
@@ -376,7 +381,9 @@ mod tests {
         for (step, by) in whole() {
             let step = match step {
                 Step::Proposed { .. } => Step::Proposed { parts: one.fixed.clone() },
-                Step::Approved { arm, touches, .. } => Step::Approved { arm, change: set.sha256.clone(), touches },
+                Step::Approved { arm, touches, unchecked, apart, .. } => {
+                    Step::Approved { arm, change: set.sha256.clone(), touches, unchecked, apart }
+                }
                 other => other,
             };
             life.add(&lab, &"EXP-0001".into(), &one.fixed, step, by, "").unwrap();

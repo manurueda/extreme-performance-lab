@@ -11,7 +11,7 @@ A lab that makes things faster can also make them wrong, and a wrong result that
 | **Claude Code changes** | Its version is in every run, and two versions are not in one table unless [that is the question](../crates/lab-core/src/experiment.rs). What it says and we do not know is kept as it came, and is not a mistake. After an update, the baseline runs again: [programme.md](programme.md) | Its telemetry of traces is a beta, and names can change. Then a number becomes unknown, and not zero |
 | **Limits of the service** | We wait what the service says, [count the retries](metrics.md#service), and an experiment [stops by itself](../crates/lab-core/src/experiment.rs) after some failures in a row that are not of the work. Nobody avoids a limit | A limit slows both arms, but not always by as much. That is why they take turns |
 | **Secrets that get out** | Sizes and [sealed fingerprints](../crates/lab-core/src/private.rs) are kept, not content: [what was said goes when its run ends](../crates/cc-bench/README.md#what-stays-of-a-run), apart from the work that was delivered. No program reads a credential or opens TLS. What is measured is [never in Git](../.gitignore), and can be [put away encrypted](../crates/lab-store). The [Collector](../deploy/collector.yaml) only lets through what is on a list, and [a test](../deploy/check.py) plants secrets and looks for them | What Claude Code itself keeps in its own folder is its own business. And in a task with a private repository, its checks print what they print |
-| **Worse work because something was compressed** | Whoever makes an output shorter keeps the whole one, and says where. Each arm has its rate of accepted work, and [a limit written before](../crates/lab-core/src/experiment.rs) on how much worse it may be. A critical check that fails blocks a candidate, however fast it is. The last word is of [tasks that nobody looked at](../crates/lab-core/src/task.rs) while they optimised | Tests see what they test. That is why some reviews are blind, and why a person decides |
+| **Worse work because something was compressed** | Whoever makes an output shorter keeps the whole one, and says where. Each arm has its rate of accepted work, and [a limit written before](../crates/lab-core/src/experiment.rs) on how much worse it may be. A critical check that fails blocks a candidate, however fast it is, and if there was none, whoever approves [has to say yes to that](../crates/cc-lab/README.md#what-nobody-has-looked-at). The last word is of [tasks that nobody looked at](../crates/lab-core/src/task.rs) while they optimised | Tests see what they test. That is why some reviews are blind, and why a person decides |
 
 ## Risks of measuring
 
@@ -24,7 +24,7 @@ A lab that makes things faster can also make them wrong, and a wrong result that
 | Learning the tasks by heart | Some of them are reserved for the end, and `cc-bench` leaves them out until somebody says `--reserved` |
 | The machine gets hot, or somebody uses it | Arms take turns, in an order that is drawn. Heat, power and load are in the record |
 | A run that somebody killed goes on beside the next one | The next `cc-bench run` first [ends what it left](../crates/cc-bench/README.md#what-it-cannot-know) |
-| Adding up improvements | The combination is measured. Nobody adds percentages |
+| Adding up improvements | The combination is measured. Nobody adds percentages. `cc-lab approve` says what is in place already and was not measured together with the change, and wants a yes for it |
 
 ## Risks of the lab itself
 

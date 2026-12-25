@@ -1,5 +1,5 @@
-# Cost: 90 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
-# tasks in EXP-0001.
+# Cost: 120 runs of Claude Code, each as long as its task allows. 30 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001.
 # Synthetic: the guide, which we wrote for this. The tasks and the service are real.
 # EP-05 has documents and no code, so the rule for `**/*.rs` should never load there: that task says what that saves.
 # The guide changed on 2026-12-25, in all the arms in the same way, so that a program can say whether its rules were kept.
@@ -18,7 +18,7 @@ rollback = "Put the text back into CLAUDE.md."
 
 [workload]
 kind = "claude"
-tasks = ["EP-01", "EP-03", "EP-05"]
+tasks = ["EP-01", "EP-03", "EP-05", "EP-02"]
 
 [workload.claude]
 model = "claude-opus-5-6"
