@@ -5,7 +5,7 @@ Every change is tested on Linux, and what is only for a Mac is compiled and lint
 - [`mac`](../.github/workflows/mac.yml) runs all the tests, before a release.
 - [`mac-look`](../.github/workflows/mac-look.yml) asks each program what only a Mac can answer. It opens windows of each terminal, takes pictures of the screen meanwhile, and keeps every answer for somebody to read. [What they said](../results/2026-12-github-mac/README.md).
 
-The last time that all the tests ran was on 24 December 2026, at `1224189`: [all 1,055 passed](https://github.com/manurueda/extreme-performance-lab/actions/runs/51658149321), on macOS 26 with an Apple processor.
+The last time that all the tests ran was on 25 December 2026, at `bea20fd`: [all 1,318 passed](https://github.com/manurueda/extreme-performance-lab/actions/runs/51693717916), on macOS 26 with an Apple processor.
 
 Both were worth it, because they found what Linux cannot:
 
