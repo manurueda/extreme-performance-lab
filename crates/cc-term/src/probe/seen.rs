@@ -43,11 +43,11 @@ impl Seen {
         match self {
             Self::Front => None,
             Self::Hidden if cfg!(target_os = "macos") => {
-                Some("Its application was hidden, with all its windows, and it still was at the end.")
+                Some("What counts was measured with its application hidden, that still was at the end.")
             }
             Self::Hidden => Some(
-                "Its windows were unmapped, and still were at the end. An application that is hidden on a Mac is \
-                 something else.",
+                "What counts was measured with its windows unmapped, that still were at the end. An application that \
+                 is hidden on a Mac is something else.",
             ),
         }
     }
@@ -249,7 +249,7 @@ mod system {
         /// Sends one of `hide`, `isHidden` and `isActive`.
         fn says(&self, name: &CStr) -> bool {
             with_pool(|| {
-                // SAFETY: we have the object, and each of the three takes nothing and gives a BOOL, that has one byte on
+                // SAFETY: we have the object, and each of the three takes nothing and gives a BOOL, of one byte on
                 // every Mac.
                 unsafe {
                     let send: unsafe extern "C" fn(Object, Object) -> u8 =
