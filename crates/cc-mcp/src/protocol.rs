@@ -87,6 +87,9 @@ pub struct Tool {
     /// Only in `2025-11-25`: whether it can or must be called as a task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution: Option<Value>,
+    /// What it says to one client and not to all.
+    #[serde(default, rename = "_meta", skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Value>,
 }
 
 /// What a tool says about itself. Nobody checks it, so it is as true as the server is honest.
@@ -138,6 +141,11 @@ impl Tool {
     /// Whether it cannot be called as any other.
     pub fn only_as_a_task(&self) -> bool {
         self.execution.as_ref().is_some_and(|execution| execution["taskSupport"] == "required")
+    }
+
+    /// How many characters it asks Claude Code to let through in one answer.
+    pub fn asks_for_chars(&self) -> Option<u64> {
+        self.meta.as_ref()?.get("anthropic/maxResultSizeChars")?.as_u64()
     }
 
     /// The names of what it cannot do without.

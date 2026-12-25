@@ -34,6 +34,8 @@ pub struct Uses {
     pub failed: u64,
     /// How large each answer was, as far as somebody says it.
     pub answer_bytes: Vec<u64>,
+    /// Those of them that are known to be of a use that failed.
+    pub error_bytes: Vec<u64>,
     /// How long each one took, as far as somebody saw it.
     pub took_ms: Vec<f64>,
     /// In how many of those nobody says it, and it is the time between its beginning and its end.
@@ -114,7 +116,8 @@ impl Usage {
                         let seen = seen.entry(call).or_default();
                         seen.which = seen.which.take().or_else(|| which(&tool, None));
                         seen.ok = seen.ok.or(ok);
-                        seen.bytes = seen.bytes.or(output.map(|output| output.bytes));
+                        // One can see the answer, and another only what Claude Code put in its place.
+                        seen.bytes = seen.bytes.max(output.map(|output| output.bytes));
                         seen.said_ms = seen.said_ms.or(duration_ms.filter(|ms| ms.is_finite() && *ms >= 0.0));
                         // Two sources do not see it at the same moment, so both ends have to be of the same one.
                         let began = seen.started.iter().find(|(source, _)| *source == event.source);
@@ -133,6 +136,7 @@ impl Usage {
             uses.told += u64::from(one.ok.is_some());
             uses.failed += u64::from(one.ok == Some(false));
             uses.answer_bytes.extend(one.bytes);
+            uses.error_bytes.extend(one.bytes.filter(|_| one.ok == Some(false)));
             uses.between += u64::from(one.said_ms.is_none() && one.between_ms.is_some());
             uses.took_ms.extend(one.said_ms.or(one.between_ms));
         }
@@ -141,6 +145,7 @@ impl Usage {
         }
         for uses in usage.servers.values_mut().flat_map(BTreeMap::values_mut) {
             uses.answer_bytes.sort_unstable();
+            uses.error_bytes.sort_unstable();
             uses.took_ms.sort_by(f64::total_cmp);
         }
         usage.sessions = sessions.len() as u64;
@@ -161,21 +166,38 @@ impl Usage {
         self.server(server).get(&plain(tool)).cloned().unwrap_or_default()
     }
 
+    /// How each tool of this server was used, first the `known` ones in their order, and then the others.
+    pub fn each(&self, server: &str, known: &[&str]) -> Vec<(String, Uses)> {
+        let mut used = self.server(server);
+        let mut all: Vec<(String, Uses)> =
+            known.iter().map(|tool| ((*tool).to_owned(), used.remove(&plain(tool)).unwrap_or_default())).collect();
+        all.extend(used);
+        all
+    }
+
     /// Each tool of this server: those that were used, and of the `known` ones also those that were not.
     pub fn tools(&self, server: &str, known: &[&str]) -> Observed<Vec<ToolUse>> {
         if self.sessions == 0 {
             return Observed::unknown("there is no session in the records");
         }
-        let mut used = self.server(server);
-        let mut all: Vec<ToolUse> =
-            known.iter().map(|tool| used.remove(&plain(tool)).unwrap_or_default().summary(tool)).collect();
-        all.extend(used.iter().map(|(tool, uses)| uses.summary(tool)));
+        let mut all: Vec<ToolUse> = self.each(server, known).iter().map(|(tool, uses)| uses.summary(tool)).collect();
         all.sort_by(|a, b| b.times.cmp(&a.times).then_with(|| a.tool.cmp(&b.tool)));
         Observed::Known(all)
     }
 }
 
 impl Uses {
+    /// How large the answers were that are not known to be errors, the smallest first.
+    pub fn good_bytes(&self) -> Vec<u64> {
+        let mut good = self.answer_bytes.clone();
+        for error in &self.error_bytes {
+            if let Ok(at) = good.binary_search(error) {
+                good.remove(at);
+            }
+        }
+        good
+    }
+
     fn summary(&self, tool: &str) -> ToolUse {
         // What only some of the uses have is worked out from those.
         let of = |known: u64, what: &str| {
@@ -338,6 +360,10 @@ mod tests {
             exit_code: None,
         };
         let started = |tool: &str| Body::ToolStarted { tool: tool.into(), mcp_server: None, input: None };
+        // The stream has the message that Claude Code put in place of the answer, and the telemetry how large that was.
+        for (source, bytes) in [(Source::Cli, 300), (Source::Otel, 80_000)] {
+            write(source, "c1", finished("mcp__docs__dump", Some(false), None, Some(bytes)));
+        }
         for number in 1..=20u32 {
             let call = format!("a{number}");
             write(Source::Cli, &call, started("mcp__docs__search"));
@@ -355,8 +381,13 @@ mod tests {
             write(Source::Cli, call, finished("mcp__docs__get", None, None, None));
         }
         let usage = Usage::read(std::slice::from_ref(&path)).unwrap();
+        let dump = usage.tool("docs", "dump");
+        assert_eq!(
+            (&dump.answer_bytes[..], &dump.error_bytes[..], dump.good_bytes().len()),
+            (&[80_000][..], &[80_000][..], 0)
+        );
         let tools = usage.tools("docs", &["search", "list", "get"]);
-        let [search, get, list] = &tools.measured().unwrap()[..] else { panic!("{tools:?}") };
+        let [search, get, _, list] = &tools.measured().unwrap()[..] else { panic!("{tools:?}") };
         assert_eq!((search.tool.as_str(), search.times, &search.failed), ("search", 20, &Observed::Known(1)));
         assert_eq!(search.answer_bytes_p50, Observed::Known(1000));
         assert_eq!(search.answer_bytes_max, Observed::Known(2000));

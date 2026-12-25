@@ -3,9 +3,11 @@
 //! Everything here is a reason that a person can check. It proposes and changes nothing.
 
 use crate::catalog::{Entry, SEEN_LATER, ToolEntry};
+use crate::concurrency::{self, Loads, ToolLoad};
 use crate::needs::Needs;
 use crate::protocol::Hints;
 use crate::usage::{ToolUse, Usage};
+use crate::{answers, repeats};
 use lab_core::Observed;
 use lab_core::run::Dataset;
 use regex::Regex;
@@ -94,6 +96,8 @@ pub struct Verdict {
     pub uses: Option<u64>,
     /// The same for each tool, with how many failed, how large the answers were and how long they took.
     pub tools: Observed<Vec<ToolUse>>,
+    /// How each tool that was measured does with several calls at once.
+    pub concurrency: Observed<Vec<ToolLoad>>,
     /// Who did the thinking in the runs of those events, if their records say it.
     pub dataset: Option<Dataset>,
     /// What it depends on.
@@ -106,12 +110,12 @@ pub struct Verdict {
 
 /// Looks at all the servers together, because some problems are between two of them. Those that nobody sees because of
 /// another one with the same name are left out.
-pub fn audit(entries: &[Entry], usage: Option<&Usage>) -> Vec<Verdict> {
+pub fn audit(entries: &[Entry], usage: Option<&Usage>, loads: Option<&Loads>) -> Vec<Verdict> {
     let entries: Vec<&Entry> = entries.iter().filter(|entry| entry.hidden_by.is_none()).collect();
-    entries.iter().map(|entry| one(entry, &entries, usage)).collect()
+    entries.iter().map(|entry| one(entry, &entries, usage, loads)).collect()
 }
 
-fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
+fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>, loads: Option<&Loads>) -> Verdict {
     let mut findings = Vec::new();
     let mut find = |level, check, tool: Option<&ToolEntry>, what: String| {
         findings.push(Finding { level, check, tool: tool.map(|tool| tool.name.clone()), what });
@@ -219,10 +223,23 @@ fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
         let what = format!("{other} has the same tools: {}", names.iter().cloned().collect::<Vec<_>>().join(", "));
         find(Level::Warning, "twice", None, what);
     }
+    if let Some(what) = said_again(tools) {
+        // Only if they are always in front of the model it pays for all of them in each session.
+        let costs = entry.always_load == Some(true) && what.1 >= 1000;
+        find(if costs { Level::Warning } else { Level::Note }, "repeats", None, what.0);
+    }
+    findings.extend(entry.looked.as_ref().and_then(answers::unstructured));
+    let known: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
+    for (name, uses) in usage.map(|usage| usage.each(&entry.name, &known)).unwrap_or_default() {
+        let tool = tools.iter().find(|tool| tool.name == name).map(|tool| &tool.tool);
+        findings.extend(tool.and_then(|tool| answers::large(tool, &uses)));
+        findings.extend(answers::cut(&name, tool, &uses));
+    }
+    let concurrency = concurrency::of(entry, loads);
+    findings.extend(concurrency.value().map(|tools| concurrency::findings(tools)).unwrap_or_default());
     findings.sort_by_key(|finding| std::cmp::Reverse(finding.level));
     let uses = usage.map(|usage| usage.server(&entry.name).values().map(|uses| uses.times).sum());
     let (proposal, reasons) = propose(entry, &origin, &findings, &twins, uses, usage);
-    let known: Vec<&str> = tools.iter().map(|tool| tool.name.as_str()).collect();
     Verdict {
         server: entry.name.clone(),
         origin,
@@ -232,6 +249,7 @@ fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
             || Observed::unknown("nobody gave records of runs (`--usage`)"),
             |usage| usage.tools(&entry.name, &known),
         ),
+        concurrency,
         dataset: usage.and_then(|usage| usage.dataset),
         needs: entry.needs.clone(),
         proposal,
@@ -260,8 +278,25 @@ fn not_again(tools: &[ToolEntry]) -> Option<String> {
         .then(|| format!("if an answer is lost, nobody may try these again without looking first: {all}"))
 }
 
+/// What several tools say again, and about how many tokens that is in all.
+fn said_again(tools: &[ToolEntry]) -> Option<(String, u64)> {
+    let repeated = repeats::repeated(tools);
+    let tokens = repeated.iter().map(repeats::Repeated::again).sum();
+    let each: Vec<String> = repeated
+        .iter()
+        .map(|one| {
+            let tools: Vec<&str> = one.tools.iter().map(String::as_str).collect();
+            format!("{} (about {} tokens) in {}", one.at, one.tokens, some_of(&tools))
+        })
+        .collect();
+    let each: Vec<&str> = each.iter().map(String::as_str).collect();
+    let all = some_of(&each);
+    let what = format!("several of its tools say the same again, about {tokens} tokens in all: {all}");
+    (!repeated.is_empty()).then_some((what, tokens))
+}
+
 /// The first names, and how many more there are.
-fn some_of(names: &[&str]) -> String {
+pub(crate) fn some_of(names: &[&str]) -> String {
     const SHOWN: usize = 5;
     let shown = names[..names.len().min(SHOWN)].join(", ");
     if names.len() > SHOWN { format!("{shown} and {} more", names.len() - SHOWN) } else { shown }
@@ -379,15 +414,22 @@ fn sounds_like_writing(name: &str) -> Option<String> {
         "deploy", "publish",
     ];
     // `getUpdates` and `list_edits` are about something that others wrote.
+    let first = words(name).into_iter().next()?;
+    WORDS.contains(&first.as_str()).then_some(first)
+}
+
+/// The words of a name such as `pageSize` or `page_size`.
+pub(crate) fn words(name: &str) -> Vec<String> {
     let mut words = String::new();
+    let mut small = false;
     for char in name.chars() {
-        if char.is_uppercase() {
+        if char.is_uppercase() && small {
             words.push('_');
         }
+        small = !char.is_uppercase();
         words.extend(char.to_lowercase());
     }
-    let first = words.split(['_', '-', '.']).find(|word| !word.is_empty())?.to_owned();
-    WORDS.contains(&first.as_str()).then_some(first)
+    words.split(['_', '-', '.', ' ']).filter(|word| !word.is_empty()).map(str::to_owned).collect()
 }
 
 /// What text looks like when it is for the model and not about the tool. A person has to read what is found.
@@ -551,6 +593,7 @@ mod tests {
     use crate::client::Hello;
     use crate::config::Scope;
     use crate::protocol::{Era, Tool};
+    use crate::usage::Uses;
     use serde_json::{Value, json};
 
     fn entry(name: &str, how: &str, tools: Option<Value>) -> Entry {
@@ -685,7 +728,7 @@ mod tests {
             hidden,
             entry("gone", "/opt/gone", None),
         ];
-        let verdicts = audit(&all, None);
+        let verdicts = audit(&all, None, None);
         let of = |name: &str| verdicts.iter().find(|one| one.server == name).unwrap();
         assert_eq!(verdicts.len(), 7);
         assert_eq!(of("gone").reasons, ["the program /opt/gone is not there"]);
@@ -700,7 +743,7 @@ mod tests {
 
         let mut usage = Usage { sessions: 9, ..Usage::default() };
         usage.servers.entry("good".into()).or_default().entry("read".into()).or_default().times = 20;
-        let verdicts = audit(&all, Some(&usage));
+        let verdicts = audit(&all, Some(&usage), None);
         let of = |name: &str| verdicts.iter().find(|one| one.server == name).unwrap();
         assert_eq!((of("loose").proposal, of("copy").proposal), (Proposal::Retire, Proposal::Retire));
         assert_eq!((of("good").proposal, of("good").uses), (Proposal::Optimise, Some(20)));
@@ -712,7 +755,7 @@ mod tests {
     fn what_nobody_may_try_again_is_said_once() {
         let tool = |name: &str, hints: Value| json!({"name": name, "description": "A.", "inputSchema": {}, "annotations": hints});
         let found = |tools: Value| {
-            let verdict = audit(&[entry("one", "/opt/one", Some(tools))], None).remove(0);
+            let verdict = audit(&[entry("one", "/opt/one", Some(tools))], None, None).remove(0);
             let about = |finding: &Finding| finding.tool.is_none() && matches!(finding.check, "retries" | "effects");
             let findings: Vec<_> =
                 verdict.findings.into_iter().filter(about).map(|one| (one.level, one.what)).collect();
@@ -735,6 +778,52 @@ mod tests {
         assert_eq!((proposal, both.len(), both[0].0), (Proposal::Optimise, 1, Level::Warning));
         let (proposal, both) = found(json!([tool("get", json!({"readOnlyHint": true, "idempotentHint": false}))]));
         assert_eq!((proposal, both.len(), both[0].0), (Proposal::Keep, 1, Level::Note));
+    }
+
+    #[test]
+    fn large_answers_and_what_is_said_twice_have_their_place_in_the_proposal() {
+        let schema = json!({"type": "object", "properties": {"where": {"description": "x".repeat(4000)}}});
+        let hints = json!({"readOnlyHint": true});
+        let tool = |name: &str| json!({"name": name, "description": "A.", "inputSchema": schema, "annotations": hints});
+        let mut one = entry("one", "/opt/one", Some(json!([tool("list"), tool("find")])));
+        let found = |one: &Entry, usage: Option<&Usage>| {
+            let verdict = audit(std::slice::from_ref(one), usage, None).remove(0);
+            let checks: Vec<_> = verdict.findings.iter().map(|one| (one.level, one.check)).collect();
+            (verdict.proposal, checks)
+        };
+        // Notes change nothing.
+        let notes = [(Level::Note, "repeats"), (Level::Note, "structure")];
+        assert_eq!(found(&one, None), (Proposal::Keep, notes.to_vec()));
+        let mut usage = Usage { sessions: 1, ..Usage::default() };
+        let tools = usage.servers.entry("one".into()).or_default();
+        tools.insert("list".into(), Uses { times: 3, answer_bytes: vec![10, 20, 45_000], ..Uses::default() });
+        // This one is not in its list any more, so nobody knows what it takes or which limit it asks for.
+        tools.insert("old".into(), Uses { times: 1, answer_bytes: vec![90_000], ..Uses::default() });
+        let (proposal, checks) = found(&one, Some(&usage));
+        assert_eq!(proposal, Proposal::Optimise);
+        let more = [(Level::Warning, "answers"), notes[0], notes[1], (Level::Note, "cut"), (Level::Note, "cut")];
+        assert_eq!(checks, more);
+        // With all of it always in front of the model, it costs. And before 2025-06-18 nobody could say how answers are.
+        one.always_load = Some(true);
+        one.looked.as_mut().unwrap().hello.version = "2025-03-26".into();
+        let (proposal, checks) = found(&one, None);
+        assert_eq!((proposal, checks), (Proposal::LoadOnDemand, vec![(Level::Warning, "repeats")]));
+    }
+
+    #[test]
+    fn whoever_was_not_measured_hears_how() {
+        let tool = |name: &str, hints: Value| json!([{"name": name, "inputSchema": {}, "annotations": hints}]);
+        let why =
+            |tools: Option<Value>| match audit(&[entry("a b", "/opt/one", tools)], None, None).remove(0).concurrency {
+                Observed::Unknown(why) => why,
+                other => panic!("{other:?}"),
+            };
+        assert!(why(None).starts_with("not measured. `cc-mcp load 'a b' > load.jsonl`"));
+        assert_eq!(why(Some(json!([]))), "it has no tools");
+        let good = why(Some(tool("now", json!({"readOnlyHint": true, "openWorldHint": false}))));
+        assert_eq!(good, "not measured. `cc-mcp load 'a b' > load.jsonl` does it, and `--load` reads it");
+        assert!(why(Some(tool("web", json!({"readOnlyHint": true})))).contains("can go outside"));
+        assert!(why(Some(tool("add", json!({})))).contains("no tool says that it only reads"));
     }
 
     #[test]

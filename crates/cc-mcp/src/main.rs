@@ -6,6 +6,7 @@ use cc_mcp::cases::{Case, Cases};
 use cc_mcp::catalog::Entry;
 use cc_mcp::client::{Client, Options};
 use cc_mcp::compare::{self, compare};
+use cc_mcp::concurrency::Loads;
 use cc_mcp::config::{Found, Places, Server, read_here};
 use cc_mcp::load::{self, percentile};
 use cc_mcp::needs::Needs;
@@ -58,6 +59,9 @@ enum What {
         /// Events of the lab (`events.jsonl`), to know how often each tool was used.
         #[arg(long, value_name = "FILE")]
         usage: Vec<PathBuf>,
+        /// What `cc-mcp load` printed, to know how each server does with several calls at once.
+        #[arg(long, value_name = "FILE")]
+        load: Vec<PathBuf>,
     },
     /// Uses the tools of a server, several at once, and prints a measure for each.
     Load {
@@ -335,12 +339,21 @@ async fn run(cli: &Cli) -> Result<bool> {
             }
             Ok(true)
         }
-        What::Audit { which, allowed, usage } => {
+        What::Audit { which, allowed, usage, load } => {
             let usage = if usage.is_empty() { None } else { Some(Usage::read(usage)?) };
             if let Some(broken) = usage.as_ref().map(|usage| usage.broken).filter(|broken| *broken > 0) {
                 eprintln!("cc-mcp: {broken} lines of the events make no sense");
             }
-            let verdicts = audit(&entries(which, allowed).await?, usage.as_ref());
+            let loads = if load.is_empty() { None } else { Some(Loads::read(load)?) };
+            if let Some(broken) = loads.as_ref().map(|loads| loads.broken).filter(|broken| *broken > 0) {
+                eprintln!("cc-mcp: {broken} lines of the measures make no sense");
+            }
+            let verdicts = audit(&entries(which, allowed).await?, usage.as_ref(), loads.as_ref());
+            for name in loads.iter().flat_map(Loads::servers) {
+                if !verdicts.iter().any(|one| one.server == name) {
+                    eprintln!("cc-mcp: {} was measured and is not here", readable(name));
+                }
+            }
             for verdict in &verdicts {
                 say(&if cli.json { serde_json::to_string(verdict)? } else { readable(&judged(verdict)) })?;
             }
@@ -580,7 +593,7 @@ fn judged(verdict: &Verdict) -> String {
         let tool = finding.tool.as_ref().map(|tool| format!("{tool}: ")).unwrap_or_default();
         text += &format!("\n  {level} ({}): {tool}{}", finding.check, finding.what);
     }
-    text + &needed(&verdict.needs) + &used(verdict)
+    text + &needed(&verdict.needs) + &used(verdict) + &at_once(verdict)
 }
 
 /// What a server depends on.
@@ -638,6 +651,27 @@ fn used(verdict: &Verdict) -> String {
             size(&tool.answer_bytes_max, &tool.answer_tokens_max),
             time(&tool.took_ms_p50),
             time(&tool.took_ms_p95),
+        );
+    }
+    text
+}
+
+/// How each tool of a server does with several calls at once.
+fn at_once(verdict: &Verdict) -> String {
+    let tools = match &verdict.concurrency {
+        Observed::Unknown(why) => return format!("\n  several at once: {why}"),
+        Observed::Known(tools) | Observed::Estimated { value: tools, .. } => tools,
+    };
+    let mut text = "\n  several at once:".to_owned();
+    for tool in tools {
+        let tried: Vec<String> = tool.tried.iter().map(|one| one.at_once.to_string()).collect();
+        text += &format!(
+            "\n  - {} ({}), with {}: no faster from {}, fails from {}",
+            tool.tool,
+            tool.era,
+            tried.join(", "),
+            shown(&tool.no_faster_from, u64::to_string),
+            shown(&tool.fails_from, |from| from.map_or_else(|| "none of them".to_owned(), |from| from.to_string())),
         );
     }
     text

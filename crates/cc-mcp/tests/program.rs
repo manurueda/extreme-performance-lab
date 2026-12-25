@@ -182,6 +182,39 @@ fn a_load_uses_only_what_it_may() {
     assert_eq!(std::fs::read_to_string(&log).unwrap().matches("hello").count(), 40);
 }
 
+/// What a load prints is what an audit takes, and without it each server says how to have it.
+#[test]
+fn an_audit_knows_what_a_load_found() {
+    let home = tempfile::tempdir().unwrap();
+    let config = config(home.path(), &[("one", &["test-server"]), ("two", &["test-server"])]);
+    let done = run(&["load", "one", "--config", &config, "--calls", "20", "--at-once", "4,1"]);
+    let file = home.path().join("load.jsonl");
+    std::fs::write(&file, &done.stdout).unwrap();
+    let audit =
+        |more: &[&str]| run(&[more, &["audit", "--config", &config, "--load", file.to_str().unwrap()]].concat());
+    let verdicts: Vec<Value> = lines(&audit(&["--json"]));
+    let tools = verdicts[0]["concurrency"]["known"].as_array().unwrap();
+    let of = |name: &str| tools.iter().find(|one| one["tool"] == name).unwrap();
+    assert_eq!(tools.len(), 5);
+    let tried = of("count")["tried"].as_array().unwrap();
+    assert_eq!(tried.iter().map(|one| one["at_once"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 4]);
+    assert!(tried.iter().all(|one| one["calls"] == 20 && one["calls_per_s"].as_f64().unwrap() > 0.0), "{tried:?}");
+    assert_eq!((&of("count")["era"], &of("count")["fails_from"]), (&json!("modern"), &json!({"known": null})));
+    // It always fails, so it is not because they are several.
+    assert_eq!(of("fails")["tried"][0]["failures"], json!({"tool error": 20}));
+    assert!(of("fails")["fails_from"]["unknown"].is_string());
+    assert!(verdicts[1]["concurrency"]["unknown"].as_str().unwrap().contains("cc-mcp load two"), "{verdicts:?}");
+
+    let people = String::from_utf8_lossy(&audit(&[]).stdout).into_owned();
+    for line in
+        ["- count (modern), with 1, 4: no faster from ", "fails from none of them", "several at once: not measured"]
+    {
+        assert!(people.contains(line), "{line:?} is not in\n{people}");
+    }
+    std::fs::write(&file, "{}\n").unwrap();
+    assert_eq!(audit(&[]).status.code(), Some(2));
+}
+
 #[test]
 fn one_in_place_of_another() {
     let home = tempfile::tempdir().unwrap();
