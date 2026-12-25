@@ -305,6 +305,15 @@ impl Plan {
         for warning in &self.warnings {
             let _ = writeln!(text, "  warning: {warning}");
         }
+        let copies: BTreeSet<u32> = self.order.iter().flat_map(|line| line.copies.iter().copied()).collect();
+        if copies.len() > 1 {
+            let _ = writeln!(
+                text,
+                "  in each block it goes up from {} at once, and stops when more of them get no more done, nobody can \
+                 work, or the machine is full",
+                copies.first().unwrap_or(&1)
+            );
+        }
         if !self.if_asked.is_empty() {
             let names: Vec<_> = self.if_asked.iter().map(|name| format!("--with \"{name}\"")).collect();
             let _ = writeln!(text, "  only if somebody asks, and not in here: {}", names.join(", "));

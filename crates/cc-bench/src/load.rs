@@ -136,14 +136,17 @@ pub fn level(
     Ok(Level { outcome, measure, per_s, machine })
 }
 
-/// Why a machine should not get more, if it should not: it is short of memory or too hot.
+/// With less room than this on the disk, what a run says is about the disk.
+const LEAST_DISK: u64 = 1 << 30;
+
+/// Why a machine should not get more, if it should not: it is short of memory, too hot, or has no room on its disk.
 pub fn full(machine: &HostSample) -> Option<&'static str> {
     if machine.memory_pressure == Some(Pressure::Critical) {
         Some("the machine is out of memory")
     } else if machine.thermal == Some(Thermal::Critical) {
         Some("the machine is too hot")
     } else {
-        None
+        machine.disk_free_bytes.is_some_and(|free| free < LEAST_DISK).then_some("the disk is full")
     }
 }
 

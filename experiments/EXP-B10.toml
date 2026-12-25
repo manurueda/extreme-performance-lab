@@ -1,7 +1,8 @@
 # Cost: 2550 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same
 # tasks in EXP-0001: it is the most expensive one by far. Before it is proposed, leave in `copies` only what you can
-# pay: nearly all of it is in the last levels. It stops at `--limit-usd`, and by itself when several in a row fail for
-# the service or the machine.
+# pay: nearly all of it is in the last levels. It stops at `--limit-usd`. In each block it goes up, and leaves out the
+# levels that are left when two of them in a row did not get 5% more done, when nobody could work, or when the machine
+# was full for 10 s, and then it stops that level in the middle.
 # Synthetic: how many runs begin at once, which we choose. How many agents each of them launches is for Claude to
 # choose, and we count them.
 # The report has a table by how many ran at once. The tokens per second of all of them together, and the p95 of a request

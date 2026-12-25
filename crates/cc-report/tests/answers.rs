@@ -849,15 +849,24 @@ fn more_at_once_is_only_better_while_more_gets_done() {
             runs.push(one);
         }
     }
+    // Nobody tried eight in two blocks, for the same reason.
+    for block in 0..2 {
+        let mut one = run(&format!("r-8-{block}"), "EXP-0001", "A", block, 1.0);
+        (one.copies, one.outcome, one.tvc_ms) = (8, Outcome::Stopped { why: "that is enough".into() }, None);
+        one.metrics.insert("climb_ended_at_copies".into(), lab_core::Observed::Known(4.0));
+        runs.push(one);
+    }
     write(&lab, &runs);
     let found = &lines(&lab, &["experiment", "EXP-0001"], 0)[0];
     let levels = found["at_once"].as_array().unwrap();
     let goodput = |n: usize| levels[n]["goodput_per_h"]["estimated"]["value"].as_f64().unwrap();
+    let ends = found["ends"].as_array().unwrap();
+    assert_eq!((ends.len(), &ends[0]["copies"], &ends[0]["blocks"]), (1, &4.into(), &2.into()), "{ends:?}");
     assert_eq!((levels.len(), levels[1]["copies"].as_u64(), levels[1]["runs"].as_u64()), (2, Some(4), Some(4)));
     assert!((goodput(0) - 6.0).abs() < 1e-9 && (goodput(1) - 12.0).abs() < 1e-9, "{levels:?}");
     assert_eq!(levels[1]["others"]["throttled"], 3.0);
     let text = said(&lab, &["experiment", "EXP-0001"], 0);
-    assert!(text.contains("By how many ran at once"), "{text}");
+    assert!(text.contains("By how many ran at once") && text.contains("that is enough"), "{text}");
     // With one number of them there is nothing to say.
     write(&lab, &half("EXP-0002"));
     experiment(&lab, "EXP-0002", TWO_ARMS);

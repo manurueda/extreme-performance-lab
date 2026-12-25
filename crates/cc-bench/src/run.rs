@@ -1,6 +1,7 @@
 //! Runs an experiment: one place of its order after another, writing down each run when it ends, whatever its end was.
 
 use crate::claude;
+use crate::climb::{self, Below};
 use crate::command::{self, Place, Programs};
 use crate::copy::Places;
 use crate::experiments::Loaded;
@@ -35,8 +36,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-/// With less room than this on the disk, what a run says is about the disk.
-const LEAST_DISK: u64 = 1 << 30;
 /// The tools whose version is written down, if they are there and somebody uses them or could.
 const TOOLS: [&str; 20] = [
     "git",
@@ -70,8 +69,8 @@ const TOGETHER: &str = "it ran at once with others that we stopped, so all of th
 const LONG_ENOUGH: Duration = Duration::from_secs(1);
 /// And then the machine is looked at this often.
 const EACH: Duration = Duration::from_millis(500);
-/// The number that says that a climb is over, and with how many at once.
-const CLIMB_ENDED: &str = "climb_ended_at_copies";
+/// How long a machine that is full has to get over it. Perhaps what filled it has just ended.
+const TO_GET_OVER_IT: Duration = Duration::from_secs(120);
 
 /// How long whoever says what is here may take.
 const NEEDS: Duration = Duration::from_secs(60);
@@ -94,6 +93,8 @@ pub struct Options {
     /// In the place of the moments at which the experiment cuts a long session: a cut comes when this file is there, and
     /// the file goes. For tests, that want a cut at one exact moment and cannot wait for a clock. No command has it.
     pub cut_when: Option<PathBuf>,
+    /// The machine is full while this file is there. For tests, that cannot fill one. No command has it.
+    pub full_when: Option<PathBuf>,
 }
 
 /// What happened with an experiment.
@@ -130,6 +131,8 @@ pub struct Summary {
 pub(crate) struct Here<'a> {
     /// See [`Options::cut_when`].
     pub cut_when: Option<&'a Path>,
+    /// See [`Options::full_when`].
+    full_when: Option<&'a Path>,
     pub lab: &'a Lab,
     pub loaded: &'a Loaded,
     pub places: &'a Places,
@@ -179,6 +182,18 @@ impl Here<'_> {
         let alone = self.loaded.scenario().is_none()
             && !matches!(self.loaded.experiment.workload, Workload::Claude { .. } | Workload::Long { .. });
         (alone && !one.is_some_and(starts)).then_some("nothing here starts Claude Code")
+    }
+
+    /// Why nothing should run now, if the machine does not get over it by itself.
+    fn full(&self, sampler: &mut Sampler) -> Option<&'static str> {
+        let mut why = climb::full_now(sampler, self.full_when)?;
+        eprintln!("  {why}, so the next run waits, {} s at most", TO_GET_OVER_IT.as_secs());
+        let until = Instant::now() + TO_GET_OVER_IT;
+        while !self.stop.asked() && Instant::now() < until {
+            rest(Duration::from_secs(1), self.stop);
+            why = climb::full_now(sampler, self.full_when)?;
+        }
+        Some(why)
     }
 }
 
@@ -347,12 +362,16 @@ fn run_alone(
             seen.remember(&record.arm, &record.environment);
         }
     }
+    let mut order: Vec<Slot> = slots(loaded)?;
+    for (_, record) in &records {
+        same_place(record, loaded, &order)?;
+    }
     let done: Vec<&RunRecord> =
         records.iter().map(|(_, record)| record).filter(|one| of_these(one) && is_done(one)).collect();
 
-    let cut_when = options.cut_when.as_deref();
     let here = Here {
-        cut_when,
+        cut_when: options.cut_when.as_deref(),
+        full_when: options.full_when.as_deref(),
         lab,
         loaded,
         places,
@@ -378,7 +397,6 @@ fn run_alone(
         left_out: BTreeMap::new(),
         reviews: Vec::new(),
     };
-    let mut order: Vec<Slot> = slots(loaded)?;
     order.retain(|slot| wanted(loaded, &options.choice, slot));
     summary.left_out = missing_here(&here, &order)?;
     for (arm, why) in &summary.left_out {
@@ -391,7 +409,13 @@ fn run_alone(
     let mut sampler = Sampler::new(lab.root());
     let (mut in_a_row, mut rested) = (0_u32, true);
     let (hidden, mut nobody_says) = (spends::hidden(loaded), false);
+    // What has run now in this block, for the levels above.
+    let mut now: Vec<RunRecord> = Vec::new();
     for slot in order.iter().filter(|slot| !nothing_left && missing(slot)) {
+        now.retain(|record| record.block == slot.block);
+        if !slot.warmup && climb::is_over(loaded, slot, &now) {
+            continue;
+        }
         if !std::mem::take(&mut rested) {
             rest(Duration::from_secs_f64(experiment.schedule.rest_s), stop);
         }
@@ -400,13 +424,16 @@ fn run_alone(
         } else if purse.left().is_some_and(|left| left <= 0.0) {
             Some(format!("the {:.2} USD are spent", purse.limit.unwrap_or_default()))
         } else {
-            full(&sampler.sample()).map(|why| format!("{why}, so what it measured would be about that"))
+            here.full(&mut sampler).map(|why| format!("{why}, so what it measured would be about that"))
         };
         if why.is_some() {
             summary.ended_early = why;
             break;
         }
         let left_usd = purse.left();
+        let is_below = |record: &&RunRecord| climb::is_of(loaded, slot, record) && record.copies < slot.copies;
+        let below: Vec<&RunRecord> = done.iter().copied().chain(&now).filter(is_below).collect();
+        let below = Below::of(&below, experiment.schedule.stop_after_failures);
         let mut finish = |going: Going, mut found: Found| -> Result<Outcome> {
             let arm = &loaded.arms[slot.arm].arm.name;
             if !slot.warmup {
@@ -436,10 +463,11 @@ fn run_alone(
                 summary.accepted += u64::from(record.outcome.accepted());
                 summary.with_problems += u64::from(!record.problems.is_empty());
                 tell(&record);
+                now.push(record);
             }
             Ok(outcome)
         };
-        let ends = slot_ends(&here, slot, &done, left_usd, &mut finish)?;
+        let ends = slot_ends(&here, slot, &done, below, left_usd, &mut finish)?;
         purse.spent += ends.spent_usd;
         for outcome in &ends.outcomes {
             in_a_row = if matches!(outcome, Outcome::Failed { .. }) { in_a_row + 1 } else { 0 };
@@ -530,11 +558,12 @@ struct Ends {
     spent_usd: f64,
 }
 
-/// Runs what is in one place of the order.
+/// Runs what is in one place of the order. `below` is what this arm did in this block with fewer runs at once.
 fn slot_ends(
     here: &Here<'_>,
     slot: &Slot,
     done: &[&RunRecord],
+    below: Below,
     left_usd: Option<f64>,
     finish: &mut dyn FnMut(Going, Found) -> Result<Outcome>,
 ) -> Result<Ends> {
@@ -652,7 +681,7 @@ fn slot_ends(
                 if let Some((at, why)) = &enough {
                     // The first level that nobody tried says why, and there is no need for the others to say it too.
                     found.outcome = Outcome::Stopped { why: why.clone() };
-                    found.metric(CLIMB_ENDED, f64::from(*at));
+                    found.metric(climb::ENDED, f64::from(*at));
                     finish(going, found)?;
                     break;
                 }
@@ -688,14 +717,40 @@ fn slot_ends(
             let task = task.context("there is no task")?;
             let all: Vec<_> =
                 (0..slot.copies).map(|copy| which(slot.copies, slot.block * slot.copies + copy)).collect();
-            let all = claude::slot(here, slot.arm, task, &all, warmup, left_usd)?;
+            if let Some((at, why)) = below.enough {
+                // The first level that nobody tried says why, as one of its runs, and the others above it say nothing.
+                let going = here.begin(&all[0], warmup)?;
+                let mut found = Found::new(Outcome::Stopped { why }, SystemClock.now(), here.environment());
+                found.metric(climb::ENDED, f64::from(at));
+                finish(going, found)?;
+                return Ok(Ends { outcomes, spent_usd });
+            }
+            let work = || claude::slot(here, slot.arm, task, &all, warmup, left_usd);
+            let all = match slot.copies {
+                1 => work(),
+                copies => climb::watched(here.lab.root(), here.full_when, copies, here.stop, work),
+            }?;
+            let too_much = here.stop.over();
             let broken = all.iter().any(|(_, found)| !found.outcome.counts());
             for (going, mut found) in all {
                 // Those that ended before we stopped the others are the fast ones.
                 if broken && found.outcome.counts() {
                     found.problems.push(TOGETHER.to_owned());
                 }
+                if let Some(why) = too_much.as_ref().filter(|_| broken) {
+                    // It is an answer about this level, and nobody tries it again.
+                    found.metric(climb::ENDED, f64::from(slot.copies));
+                    if found.outcome == claude::stopped() {
+                        found.outcome = Outcome::Stopped { why: why.clone() };
+                    }
+                }
                 outcomes.push(finish(going, found)?);
+            }
+            // That too many of them fail is what a climb looks for. Only if nobody could ever work is something wrong with
+            // all of it.
+            if below.worked {
+                let is_other = |why: &String| too_much.as_ref() != Some(why);
+                outcomes.retain(|outcome| matches!(outcome, Outcome::Stopped { why } if is_other(why)));
             }
         }
     }
@@ -804,13 +859,14 @@ fn levels(loaded: &Loaded, slot: &Slot, done: &[&RunRecord]) -> Vec<u32> {
     match &loaded.experiment.workload {
         Workload::Load { copies, .. } => {
             let tried: Vec<_> = here.collect();
-            if !slot.warmup && tried.iter().any(|record| record.metrics.contains_key(CLIMB_ENDED)) {
+            if !slot.warmup && tried.iter().any(|record| record.metrics.contains_key(climb::ENDED)) {
                 return Vec::new();
             }
             let missing = |copies: &u32| slot.warmup || !tried.iter().any(|record| record.copies == *copies);
             ladder(copies).into_iter().filter(missing).collect()
         }
         _ if !slot.warmup && here.by_ref().count() >= slot.copies as usize => Vec::new(),
+        _ if !slot.warmup && climb::is_over(loaded, slot, done.iter().copied()) => Vec::new(),
         _ => vec![slot.copies],
     }
 }
@@ -819,7 +875,7 @@ fn levels(loaded: &Loaded, slot: &Slot, done: &[&RunRecord]) -> Vec<u32> {
 /// those that ran at once with it.
 fn is_done(record: &RunRecord) -> bool {
     let alone = !record.problems.iter().any(|problem| problem == TOGETHER);
-    record.outcome.counts() && alone || record.metrics.contains_key(CLIMB_ENDED)
+    record.outcome.counts() && alone || record.metrics.contains_key(climb::ENDED)
 }
 
 /// Nobody goes on with a task that is another one now: with other checks, what is accepted is something else.
@@ -831,6 +887,22 @@ fn same_task(record: &RunRecord, now: &BTreeMap<TaskId, String>) -> Result<()> {
             "the task {task} has changed since the run {}: what was measured is of another one. Give the new one \
              another id",
             record.run_id
+        );
+    }
+    Ok(())
+}
+
+/// Nobody goes on with runs that were in another order, as those of an older version can be: they would be taken for what
+/// has their place now.
+fn same_place(record: &RunRecord, loaded: &Loaded, order: &[Slot]) -> Result<()> {
+    let Some(slot) = order.iter().find(|slot| slot.order == record.order) else { return Ok(()) };
+    let climbs = matches!(loaded.experiment.workload, Workload::Load { .. });
+    if !climb::is_of(loaded, slot, record) || !(climbs || record.copies == slot.copies) {
+        bail!(
+            "the run {} had another place in the order of {}, so it is of another version of cc-bench. Give the \
+             experiment another id",
+            record.run_id,
+            loaded.experiment.id
         );
     }
     Ok(())
@@ -876,12 +948,6 @@ fn tools(loaded: &Loaded) -> Vec<&'static str> {
     let is_named = |tool: &str| named.iter().any(|word| Path::new(word).file_name().is_some_and(|name| name == tool));
     let tools = TOOLS.iter().enumerate().filter(|(at, tool)| *at < ALWAYS || is_named(tool));
     tools.map(|(_, tool)| *tool).collect()
-}
-
-/// Why nothing should run now.
-fn full(machine: &HostSample) -> Option<&'static str> {
-    let disk = machine.disk_free_bytes.is_some_and(|free| free < LEAST_DISK);
-    load::full(machine).or(disk.then_some("the disk is full"))
 }
 
 fn rest(time: Duration, stop: &Stop) {

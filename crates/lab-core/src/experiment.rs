@@ -180,8 +180,9 @@ pub enum Workload {
         /// What all the arms have in common.
         #[serde(default)]
         claude: Claude,
-        /// How many runs at once, each with a copy of the task of its own. How many agents each of them launches is for
-        /// Claude to decide, and for us to count.
+        /// How many runs at once, each with a copy of the task of its own: `[1, 2, 4, 8]` goes up in each block, and the
+        /// machine and the service say where it ends. How many agents each of them launches is for Claude to decide, and
+        /// for us to count.
         #[serde(default = "one_copy")]
         copies: Vec<u32>,
         /// How many times Claude Code is told which checks failed, and goes on in the same session. None: what it first

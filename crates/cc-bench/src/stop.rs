@@ -4,8 +4,8 @@
 //! for something also looks at a [`Stop`], ends what was running, and writes down that it was stopped.
 
 use std::io;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Somebody pressed Ctrl-C, or told us to end. A signal can come at any moment, so it is only a flag.
 static SIGNALLED: AtomicBool = AtomicBool::new(false);
@@ -15,6 +15,8 @@ static SIGNALLED: AtomicBool = AtomicBool::new(false);
 pub struct Stop {
     asked: Arc<AtomicBool>,
     signals: bool,
+    /// Why what runs now has to end, and nothing more than that.
+    enough: Arc<Mutex<Option<String>>>,
 }
 
 impl Stop {
@@ -29,7 +31,7 @@ impl Stop {
                 return Err(io::Error::last_os_error());
             }
         }
-        Ok(Self { asked: Arc::default(), signals: true })
+        Ok(Self { signals: true, ..Self::default() })
     }
 
     /// Asks everybody who looks at this one to stop.
@@ -37,12 +39,46 @@ impl Stop {
         self.asked.store(true, Ordering::SeqCst);
     }
 
+    /// Asks what runs now to stop, for this reason. Whoever started it calls [`Stop::over`] when it has ended, and goes on
+    /// with something else.
+    pub fn enough(&self, why: String) {
+        *self.why() = Some(why);
+    }
+
+    /// Why only what ran had to stop, if that was so. From here on nobody asks for it any more.
+    pub fn over(&self) -> Option<String> {
+        self.why().take()
+    }
+
+    fn why(&self) -> MutexGuard<'_, Option<String>> {
+        self.enough.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     /// Whether somebody has asked.
     pub fn asked(&self) -> bool {
-        self.asked.load(Ordering::SeqCst) || self.signals && SIGNALLED.load(Ordering::SeqCst)
+        let all = self.asked.load(Ordering::SeqCst) || self.signals && SIGNALLED.load(Ordering::SeqCst);
+        all || self.why().is_some()
     }
 }
 
 extern "C" fn heard(_: libc::c_int) {
     SIGNALLED.store(true, Ordering::SeqCst);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_runs_now_can_stop_without_all_the_rest() {
+        let stop = Stop::default();
+        let other = stop.clone();
+        other.enough("the machine is full".to_owned());
+        assert!(stop.asked());
+        assert_eq!((stop.over().as_deref(), stop.over(), stop.asked()), (Some("the machine is full"), None, false));
+        // Whoever wants everything to stop is still heard.
+        other.ask();
+        other.enough("the machine is full".to_owned());
+        assert!(stop.over().is_some() && stop.asked());
+    }
 }

@@ -188,9 +188,17 @@ fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool>
             Ok(true)
         }
         Command::Run { experiments, resume, choice, spend, without_permissions, limit_usd, keep_conversation } => {
-            let cut_when = None;
-            let options =
-                Options { resume, choice, spend, without_permissions, limit_usd, keep_conversation, cut_when };
+            let (cut_when, full_when) = (None, None);
+            let options = Options {
+                resume,
+                choice,
+                spend,
+                without_permissions,
+                limit_usd,
+                keep_conversation,
+                cut_when,
+                full_when,
+            };
             run_all(&lab, &common, &experiments, options, stop)
         }
         Command::InsideTerminal { .. } | Command::Delivered { .. } => bail!("somebody else starts these"),

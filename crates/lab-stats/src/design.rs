@@ -35,8 +35,10 @@ pub struct Slot {
 ///
 /// In each block every arm runs once with every task, for each number of copies and each state of the caches, in an
 /// order that is drawn for that block. If the caches are cold and warm, first come all the runs of one state and then
-/// those of the other, as the experiment has them. The same seed gives the same order for ever, and with more blocks
-/// those that were there do not change: an experiment can go on where it stopped.
+/// those of the other, as the experiment has them. How many run at once goes up inside of that, and is not drawn, so
+/// that whoever runs it can stop before the machine or the service has more than it can take. The same seed gives the
+/// same order for ever, and with more blocks those that were there do not change: an experiment can go on where it
+/// stopped.
 ///
 /// To warm up, each arm runs `warmup` times before everything, with one task after another.
 pub fn schedule(schedule: &Schedule, arms: usize, tasks: usize, copies: &[u32]) -> Result<Vec<Slot>, Error> {
@@ -64,17 +66,19 @@ pub fn schedule(schedule: &Schedule, arms: usize, tasks: usize, copies: &[u32]) 
         Rng::part(schedule.seed, u64::MAX - u64::from(round)).shuffle(&mut some);
         add(some);
     }
+    let mut upwards = copies.to_vec();
+    upwards.sort_unstable();
     for block in 0..schedule.blocks {
         let mut rng = Rng::part(schedule.seed, u64::from(block));
         for &cache in &schedule.cache {
-            let mut some = Vec::with_capacity(arms * tasks * copies.len());
-            for &copies in copies {
+            for &copies in &upwards {
+                let mut some = Vec::with_capacity(arms * tasks);
                 for task in 0..tasks {
                     some.extend((0..arms).map(|arm| Slot { block, arm, task, cache, copies, ..plain }));
                 }
+                rng.shuffle(&mut some);
+                add(some);
             }
-            rng.shuffle(&mut some);
-            add(some);
         }
     }
     Ok(slots)
@@ -364,6 +368,15 @@ mod tests {
             // More blocks do not change those that were there.
             let more = schedule(&plan(blocks + 3, seed), arms, tasks, &[1, 4]).unwrap();
             prop_assert_eq!(&more[..slots.len()], &slots[..]);
+        }
+    }
+
+    #[test]
+    fn how_many_run_at_once_goes_up_in_each_block() {
+        let slots = schedule(&plan(2, 1), 3, 2, &[4, 1, 16]).unwrap();
+        for part in slots.chunks(3 * 2 * 3) {
+            assert!(part.iter().all(|slot| (slot.block, slot.cache) == (part[0].block, part[0].cache)));
+            assert!(part.windows(2).all(|two| two[0].copies <= two[1].copies), "{part:?}");
         }
     }
 

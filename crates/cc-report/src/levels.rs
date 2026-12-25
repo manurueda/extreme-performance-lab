@@ -7,9 +7,9 @@ use crate::say;
 use anyhow::Result;
 use lab_core::event::Source;
 use lab_core::experiment::Role;
-use lab_core::run::RunRecord;
+use lab_core::run::{Outcome, RunRecord};
 use lab_core::{Observed, RunId};
-use lab_stats::compare;
+use lab_stats::compare::{self, TaskKey};
 use lab_stats::describe::{median, percentile, samples_needed};
 use lab_store::{Raw, Store};
 use lab_trace::{Edge, Trace};
@@ -50,6 +50,21 @@ pub struct Latency {
     pub p50: Observed<f64>,
     /// Only with 20 requests or more.
     pub p95: Observed<f64>,
+}
+
+/// Where an arm got no further, although the experiment has more levels.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct End {
+    /// The arm.
+    pub arm: String,
+    /// The task, and how its caches were.
+    pub task: String,
+    /// With how many at once.
+    pub copies: u32,
+    /// What was seen there.
+    pub why: String,
+    /// In how many blocks.
+    pub blocks: usize,
 }
 
 /// What tells who has no more to give: the service or the machine.
@@ -162,6 +177,20 @@ pub fn at_once(
     found
 }
 
+/// Where each arm got no further, and why, as the runs say it that whoever climbed left there.
+pub fn ends(runs: &[RunRecord]) -> Vec<End> {
+    let mut found = BTreeMap::<End, BTreeSet<u32>>::new();
+    for run in runs {
+        let at = run.metrics.get("climb_ended_at_copies").and_then(Observed::value);
+        if let (Some(at), Outcome::Stopped { why }) = (at, &run.outcome) {
+            let task = TaskKey { copies: 1, ..TaskKey::of(run) }.to_string();
+            let end = End { arm: run.arm.clone(), task, copies: *at as u32, why: why.clone(), blocks: 0 };
+            found.entry(end).or_default().insert(run.block);
+        }
+    }
+    found.into_iter().map(|(end, blocks)| End { blocks: blocks.len(), ..end }).collect()
+}
+
 /// What all the runs that went at once wrote, by the time from when the first one began until the last one ended. The
 /// groups of a level went one after another, so their times do add up.
 fn together(here: &[&RunRecord]) -> Observed<f64> {
@@ -224,6 +253,16 @@ impl Latency {
             other => say::observed(metric, other),
         }
     }
+}
+
+/// The table for people of where it got no further.
+pub fn ends_table(ends: &[End]) -> Table {
+    let mut table = Table::new(&["arm", "task", ">at once", ">blocks", "why"]);
+    for one in ends {
+        let (copies, blocks) = (one.copies.to_string(), one.blocks.to_string());
+        table.row(vec![one.arm.clone(), one.task.clone(), copies, blocks, one.why.clone()]);
+    }
+    table
 }
 
 /// The table for people. What only Claude Code has is not there if no level says it.

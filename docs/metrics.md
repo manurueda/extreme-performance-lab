@@ -175,7 +175,7 @@ Only `cc-report waiting` has these, from many requests to one model. They are **
 | `io_read_bytes`, `io_write_bytes` | To and from the disk |
 | `queue_ms` | How long a build waited for its turn of `cc-resources`. Unknown if none asked for one |
 | `runs_per_s` | Under load: programs that ended well in each second |
-| `climb_ended_at_copies` | Under load that grows: with how many at once it was given up, because several levels in a row had failed. The levels after it did not run |
+| `climb_ended_at_copies` | With more and more at once, programs or runs of Claude Code: with how many it was given up in this block, because more of them did not get more done, none of them could work, or the machine was full. The levels after it did not run. The first of those has one run that was stopped, with the reason, and so does each run of a level that was cut in the middle |
 | `failed_ratio` | Of the programs under load, or of the tries of a probe, how many failed. Their times are in no other number |
 
 ## Builds beside agents

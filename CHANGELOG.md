@@ -47,6 +47,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 ### Changed
 
 - **`cc-bench` no longer leaves the conversation in the folder of a run that has ended.** It is deleted, or encrypted for `encrypt_to`. With `--keep-conversation` it stays.
+- **How many runs of Claude Code go at once is not drawn any more: it goes up in each block**, and stops when more of them get no more done, none can work, or the machine is full. The report says where and why. So an experiment with several numbers in `copies` that was left in the middle cannot go on, and `cc-bench` says it.
 - **`min_improvement` is 0 when an experiment does not say it, and it was 0.05.** So an experiment without that line can be adopted now with less than 5% better. Each of ours says its own in its file, nearly always 0.05, and so does the draft of `cc-lab propose`.
 - **`drain_ms` of `cc-term probe terminals` ends with another question to the terminal**, so do not compare it with older numbers.
 - `cc-lab propose` begins with three arms: how it is now, what is proposed, and a third way.

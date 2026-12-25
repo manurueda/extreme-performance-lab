@@ -1,7 +1,7 @@
 //! What an experiment says: each arm, each arm against the baseline, and every single run.
 
 use crate::doc::{Doc, Table};
-use crate::levels::{self, AtOnce, Requests};
+use crate::levels::{self, AtOnce, End, Requests};
 use crate::say;
 use anyhow::Result;
 use cc_prompt::done::{self, Done};
@@ -45,6 +45,8 @@ pub struct ExperimentReport {
     pub against: Vec<Against>,
     /// Each arm by how many ran at once, if there was more than one number of them.
     pub at_once: Vec<AtOnce>,
+    /// Where more at once were not tried, and why.
+    pub ends: Vec<End>,
     /// What was wrong with the service, the network or the machine while some of these ran, by arm. Those runs are in the
     /// numbers like the others: whether they should be is for a person.
     pub incidents: Vec<InIncident>,
@@ -562,6 +564,7 @@ pub fn report(
         title: definition.map(|one| one.title.clone()),
         hypothesis: definition.map(|one| one.hypothesis.clone()),
         at_once: levels::at_once(&names, &runs, requests, &metric),
+        ends: levels::ends(&runs),
         metric,
         more_is_better,
         arms,
@@ -918,6 +921,7 @@ impl ExperimentReport {
         doc.table(&self.heading(said_no), self.checks_table());
         doc.table(&self.heading("How the machine was"), self.machine_table());
         doc.table(&self.heading("By how many ran at once"), levels::table(&self.at_once, &self.metric));
+        doc.table(&self.heading("Where more at once were not tried"), levels::ends_table(&self.ends));
         doc.table(&self.heading("Other metrics: medians of accepted runs"), self.medians_table());
         doc.table(&self.heading("Runs in an incident"), self.incidents_table());
         doc.table(&self.heading("Every run"), self.results_table());

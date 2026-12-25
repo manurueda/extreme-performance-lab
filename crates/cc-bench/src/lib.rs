@@ -8,6 +8,7 @@
 //! - [`command`], [`load`]: programs that are not Claude Code, once or many at a time.
 //! - [`run`]: runs an experiment, one place of its order after another.
 //! - [`claude`]: Claude Code with a task, and how it is set up.
+//! - `climb`: more and more runs of it at once, and when there should be no more.
 //! - [`long`]: Claude Code for hours, with one piece of work after another, cuts and all.
 //! - `own_lab`: the empty lab that each run has for itself, and who gives the turns to all that run at once.
 //! - [`network`]: how far the provider was just before a run and just after it.
@@ -22,6 +23,7 @@
 pub mod check;
 pub mod claude;
 pub mod cli;
+pub(crate) mod climb;
 pub mod command;
 pub mod copy;
 pub mod experiments;

@@ -46,6 +46,11 @@ case "$DOES" in
   error) subtype=error_during_execution; error=true; code=1 ;;
   broke) subtype=error_max_budget_usd; error=true; code=1 ;;
   half) if mkdir "$SAW/half" 2>/dev/null; then subtype=error_max_budget_usd; error=true; code=1; else echo hello > hello.txt; fi ;;
+  # The first three find a place, and nobody else.
+  few) for place in 1 2 3; do mkdir "$SAW/place-$place" 2>/dev/null && { echo hello > hello.txt; break; }; done
+    grep -q hello hello.txt || { echo "Error: there is no room" >&2; exit 1; } ;;
+  # The first one works, and the others fill the machine.
+  fills) if mkdir "$SAW/first" 2>/dev/null; then echo hello > hello.txt; else touch "$SAW/full"; sleep 600; fi ;;
   hooks) echo hello > hello.txt; for who in hook harness; do
     echo "{\"v\":1,\"mono_ns\":1,\"utc\":\"2026-12-24T00:00:00Z\",\"source\":\"$who\",\"kind\":\"note\",\"text\":\"said by $who\"}"
     done >> "$CC_LAB_EVENTS" ;;
@@ -698,6 +703,60 @@ fn what_ran_at_once_with_one_that_was_stopped_runs_again() {
         let count = lab.records().iter().filter(|record| record.arm == arm && record.valid()).count();
         assert_eq!(count, 2, "{arm}");
     }
+}
+
+#[test]
+fn more_run_at_once_only_while_somebody_can_work() {
+    let lab = lab(&["few", "good"], &workload("", "copies = [8, 1, 16, 4, 2]", 1));
+    let mut words = [&PAY[..], &["--only", "few"]].concat();
+    assert_eq!(lab.bench(&words).0, Some(0));
+    let records = lab.records();
+    let mut levels: Vec<_> = records.iter().map(|one| (one.copies, one.outcome.word())).collect();
+    levels.sort();
+    // There are three places, so none of the four could work.
+    let (worked, failed) = ([(1, "accepted"), (2, "accepted"), (2, "accepted")], [(4, "failed"); 4]);
+    assert_eq!(levels, [&worked[..], &failed[..], &[(8, "stopped")]].concat());
+    let last = records.iter().find(|record| record.copies == 8).unwrap();
+    assert!(matches!(&last.outcome, Outcome::Stopped { why } if why.contains("with 4 at once nobody could work")));
+    assert_eq!(last.metrics["climb_ended_at_copies"], Observed::Known(4.0));
+    // That is an answer, and nobody asks again.
+    words.push("--resume");
+    assert!(lab.bench(&words).1.contains("0 runs"));
+}
+
+#[test]
+fn a_level_that_fills_the_machine_is_cut_and_the_rest_goes_on() {
+    let lab = lab(&["fills", "good"], &workload("", "copies = [1, 2, 4]", 1));
+    let the_lab = lab_core::lab::Lab::open(lab.path()).unwrap();
+    let experiment = lab.path().join("experiments/EXP-0001.toml");
+    let loaded = cc_bench::experiments::Loaded::read(&the_lab, &experiment).unwrap();
+    let places = cc_bench::copy::Places::new(None, the_lab.data().join("git")).unwrap();
+    let full = lab.path().join("saw/full");
+    let options = cc_bench::run::Options {
+        spend: true,
+        limit_usd: Some(100.0),
+        full_when: Some(full.clone()),
+        ..Default::default()
+    };
+    // It gets over it as soon as those are gone.
+    let tell = |record: &RunRecord| {
+        if matches!(record.outcome, Outcome::Stopped { .. }) {
+            let _ = fs::remove_file(&full);
+        }
+    };
+    let stop = cc_bench::stop::Stop::default();
+    let summary = cc_bench::run::run(&the_lab, &loaded, &places, &options, &stop, tell).unwrap();
+    assert_eq!((summary.accepted, summary.ended_early), (1 + 1 + 2 + 4, None));
+    let records = lab.records();
+    let cut: Vec<_> = records.iter().filter(|record| record.arm == "fills" && record.copies > 1).collect();
+    assert_eq!(cut.len(), 2, "nobody tries four");
+    for record in cut {
+        let Outcome::Stopped { why } = &record.outcome else { panic!("{:?}", record.outcome) };
+        assert_eq!(why, "with 2 at once the machine is out of memory");
+    }
+    let mut words = PAY.to_vec();
+    words.push("--resume");
+    assert!(lab.bench(&words).1.contains("0 runs"));
 }
 
 #[test]
