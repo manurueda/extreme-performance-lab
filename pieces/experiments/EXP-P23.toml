@@ -1,0 +1,54 @@
+# Cost: 24 runs of the probe, of at most 30 min each. No tokens. As EXP-P22, with the profile that our programs are
+# released with: `lto = "thin"` and one piece for each library.
+# Synthetic: everything. No model takes part, so it says what a build costs and not what a task gains.
+id = "EXP-P23"
+title = "Two programs with LTO, made here or shared with another machine"
+line = "build"
+hypothesis = "With LTO most of the code is made again when a program is linked, and this machine links all of them if only libraries are shared. So that gives little, and whole programs give more."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures, and the other machine forgets what it made."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-remote",
+  "probe",
+  "spread",
+  "--what",
+  "{what}",
+  "--who",
+  "{who}",
+  "--samples",
+  "1",
+  "--release",
+  "--offline",
+  "--package",
+  "cc-net",
+  "--package",
+  "cc-mcp",
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["way_ms", "sent_bytes", "received_bytes", "machines_lost"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 8
+timeout_s = 1800.0
+
+[[arm]]
+name = "this machine"
+role = "baseline"
+vars = { who = "here", what = "crates" }
+
+[[arm]]
+name = "both, whole programs"
+vars = { who = "spread", what = "build" }
+
+[[arm]]
+name = "both, one library at a time"
+vars = { who = "spread", what = "crates" }

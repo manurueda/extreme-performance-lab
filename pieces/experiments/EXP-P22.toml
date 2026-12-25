@@ -1,14 +1,16 @@
-# Cost: 30 runs of the probe, of at most 30 min each. No tokens. It needs another machine in hosts.toml of this lab, with
-# the same toolchain, and `cargo fetch` on both.
-# Everybody begins from nothing each time. Two programs over many libraries that they share, as they are released. The
-# first arm is one `cargo build` of both, as anybody does it. Whole programs are made one by one, also on one machine.
-# Without another machine, `.github/measure/half.sh pieces` makes two of one with Linux, and says which half is ours: then
-# `taskset -c "$HALF" cc-bench --lab pieces run EXP-P22`. Both share the memory and the disk, so a real one gives less.
+# Cost: 24 runs of the probe, of at most 30 min each. No tokens. It needs another machine in hosts.toml of this lab,
+# with the same toolchain, and `cargo fetch` on both.
+# Everybody begins from nothing each time. Two programs over many libraries that they share. The first arm is one `cargo
+# build` of both, as anybody does it. Whole programs are made one by one, also on one machine.
+# The profile is what Cargo calls release when nobody changes it. EXP-P23 has ours, and EXP-P24 the one of every day. We
+# tried each of the three once before we wrote what to expect.
+# Without another machine, `.github/measure/half.sh pieces` makes two of one with Linux, and says which half is ours:
+# then `taskset -c "$HALF" cc-bench --lab pieces run EXP-P22`. Both share the memory, the disk and the heat.
 # Synthetic: everything. No model takes part, so it says what a build costs and not what a task gains.
 id = "EXP-P22"
-title = "Two programs made here, or shared with another machine, whole or one library at a time"
+title = "Two programs for release, made here or shared with another machine"
 line = "build"
-hypothesis = "With another machine as good as this one, a build that begins from nothing is a third faster if it makes the code of the libraries. If each one makes a whole program, both make the libraries that the two share, so it gains less."
+hypothesis = "With another machine as good as this one, the code of the libraries is shared, and that is more than half of the work. So the build is at least a tenth faster. If each machine makes a whole program, both make the libraries that the two share, and one waits for the other, so it gains less."
 impact = "low"
 owner = "manurueda"
 rollback = "Nothing to undo: it only measures, and the other machine forgets what it made."
@@ -41,18 +43,21 @@ secondary = ["way_ms", "sent_bytes", "received_bytes", "machines_lost"]
 min_improvement = 0.05
 
 [schedule]
-blocks = 10
+blocks = 8
 timeout_s = 1800.0
 
 [[arm]]
 name = "this machine"
 role = "baseline"
 vars = { who = "here", what = "crates" }
+env = { CARGO_PROFILE_RELEASE_LTO = "false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16" }
 
 [[arm]]
 name = "both, whole programs"
 vars = { who = "spread", what = "build" }
+env = { CARGO_PROFILE_RELEASE_LTO = "false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16" }
 
 [[arm]]
 name = "both, one library at a time"
 vars = { who = "spread", what = "crates" }
+env = { CARGO_PROFILE_RELEASE_LTO = "false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16" }

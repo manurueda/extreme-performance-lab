@@ -25,6 +25,10 @@ A lab inside of the lab, for what costs no money: what a piece takes, such as a 
 | [EXP-P19](experiments/EXP-P19.toml) | Builds and agents at once, and what they take from each other | build | `wall_ms` |
 | [EXP-P20](experiments/EXP-P20.toml) | Without plugins, with one that is empty, and with five that bring something | configuration | `tvc_ms` |
 | [EXP-P21](experiments/EXP-P21.toml) | Ten messages to a process that stays, or a new process for each one | runtime | `piece_first_request_ms_p50` |
-| [EXP-P22](experiments/EXP-P22.toml) | Two programs made here, or shared with another machine, whole or one library at a time | build | `wall_ms` |
+| [EXP-P22](experiments/EXP-P22.toml) | Two programs for release, made here or shared with another machine | build | `wall_ms` |
+| [EXP-P23](experiments/EXP-P23.toml) | Two programs with LTO, made here or shared with another machine | build | `wall_ms` |
+| [EXP-P24](experiments/EXP-P24.toml) | Two programs as every day, made here or shared with another machine | build | `wall_ms` |
 
 EXP-P10 to EXP-P16 and EXP-P19 to EXP-P21 start Claude Code with our provider. Their results are `simulated`, and `cc-report` never puts them in a table with the others.
+
+EXP-P22 to EXP-P24 need another machine, in `hosts.toml` of this lab. [`half.sh`](../.github/measure/half.sh) makes two of one with Linux, for whoever has only one.

@@ -1,0 +1,57 @@
+# Cost: 30 runs of the probe, of at most 30 min each. No tokens. As EXP-P22, with the profile of every day: `dev`. Cargo
+# builds the packages of the workspace in parts then, as on the computer of a person and not as on machines like those
+# of GitHub, and only this machine makes those.
+# Synthetic: everything. No model takes part, so it says what a build costs and not what a task gains.
+id = "EXP-P24"
+title = "Two programs as every day, made here or shared with another machine"
+line = "build"
+hypothesis = "In dev the code is a small part of the work, and the rest is always made here. So nobody waits less for a build of two programs, whatever they share."
+impact = "low"
+owner = "manurueda"
+rollback = "Nothing to undo: it only measures, and the other machine forgets what it made."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-remote",
+  "probe",
+  "spread",
+  "--what",
+  "{what}",
+  "--who",
+  "{who}",
+  "--samples",
+  "1",
+  "--offline",
+  "--package",
+  "cc-net",
+  "--package",
+  "cc-mcp",
+]
+
+[metrics]
+primary = "wall_ms"
+secondary = ["way_ms", "sent_bytes", "received_bytes", "machines_lost"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 1800.0
+
+[[arm]]
+name = "this machine"
+role = "baseline"
+vars = { who = "here", what = "crates" }
+env = { CARGO_INCREMENTAL = "1" }
+
+[[arm]]
+name = "both, whole programs"
+vars = { who = "spread", what = "build" }
+env = { CARGO_INCREMENTAL = "1" }
+
+[[arm]]
+name = "both, one library at a time"
+vars = { who = "spread", what = "crates" }
+env = { CARGO_INCREMENTAL = "1" }
