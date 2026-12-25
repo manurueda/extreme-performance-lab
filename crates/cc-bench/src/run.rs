@@ -8,6 +8,7 @@ use crate::files::Scratch;
 use crate::load::{self, Climb};
 use crate::long;
 use crate::network::around;
+use crate::own_lab;
 use crate::plan::{Choice, Plan, ladder, slots, wanted};
 use crate::program;
 use crate::record::{self, EXPERIMENT, Found, Going, Which};
@@ -23,6 +24,7 @@ use lab_core::experiment::{Arm, Experiment, Schedule, Workload, fill};
 use lab_core::lab::Lab;
 use lab_core::private::{scrub, sha256};
 use lab_core::run::{Cache, Dataset, Outcome, RunRecord};
+use lab_core::say;
 use lab_core::task::{Split, Task};
 use lab_core::{ExperimentId, Observed, TaskId};
 use lab_stats::design::Slot;
@@ -180,8 +182,13 @@ impl Here<'_> {
     }
 }
 
-/// Sends away what programs that were killed left, and what a session leaves that goes on another day.
+/// Ends whoever is still there of a program that was killed, and sends away what it left and what a session leaves that
+/// goes on another day.
 fn sweep(lab: &Lab) {
+    let left = own_lab::end_left(lab);
+    if left > 0 {
+        eprintln!("cc-bench: {} of a run that did not end well still worked, and now not", say::many(left, "program"));
+    }
     match conversation::sweep(lab) {
         Ok(left) => left.problems.iter().for_each(|problem| eprintln!("cc-bench: {problem}")),
         Err(problem) => eprintln!("cc-bench: what other runs left cannot be looked at: {problem}"),

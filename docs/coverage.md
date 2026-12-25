@@ -111,7 +111,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | Turns for builds, by processors, memory, heat and disk | [`cc-resources`](../crates/cc-resources) | **works**: `many_at_once_never_more_than_there_is`, `the_machine_decides_too` |
 | One jobserver for all | The same | **works** with real Cargos on Linux |
 | What a run keeps is only of that run, and those at once wait for their builds in one queue | `cc-bench run` | **works**: `each_run_has_a_lab_of_its_own_and_those_at_once_share_the_turns` |
-| What rustc, the linker and agents take from each other | `cc-resources probe beside`, [EXP-P19](../pieces/experiments/EXP-P19.toml) | **works**: `builds_and_agents_alone_and_at_once_and_what_is_built_is_the_same`, `the_linker_that_somebody_chose_is_the_one_that_links`. **To measure** |
+| What rustc, the linker and agents take from each other | `cc-resources probe beside`, [EXP-P19](../pieces/experiments/EXP-P19.toml) | **works**: `builds_and_agents_alone_and_at_once_and_what_is_built_is_the_same`, `the_linker_that_somebody_chose_is_the_one_that_links`. **Measured on Linux**, with agents that wait for no model: [EXP-P19](../results/2026-12-github-linux/EXP-P19.md) |
 | What the queue is worth | `cc-resources probe contention`, [EXP-0018](../experiments/EXP-0018.toml) | **works** as a probe: `with_the_queue_and_without_it`. **Measured on Linux**: [EXP-P09](../results/2026-12-github-linux/EXP-P09.md), [EXP-0018](../results/2026-12-github-linux/EXP-0018.md). **To measure** on the Mac |
 | Results by their content, that are never old | [`cc-cache`](../crates/cc-cache) | **works**: `any_change_is_another_key_and_it_says_which`, `a_damaged_result_is_a_miss_and_changes_nothing` |
 | sccache, incremental builds, fewer jobs | [EXP-0004](../experiments/EXP-0004.toml), [EXP-0026](../experiments/EXP-0026.toml) | Alone, **measured on Linux**: [EXP-0026](../results/2026-12-github-linux/EXP-0026.md), [EXP-B08](../results/2026-12-github-linux/EXP-B08.md). In tasks, **to measure** |
@@ -193,7 +193,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Stream, hooks, telemetry and machine in one file | [`cc-profiler`](../crates/cc-profiler) | **works**: `every_source_sees_what_really_happened`, with the real Claude Code and our provider |
 | No prompts and no results | [A list](../crates/cc-profiler/src/otlp/allow.rs) of what may stay | **works**: `nothing_private_of_the_real_one_stays` |
-| What was said to Claude Code goes when its run ends, or is encrypted | `cc-bench run`, `cc-report prune` | **works**: `nothing_that_was_said_outlives_a_run`, `if_somebody_can_open_it_what_was_said_is_encrypted`, `what_a_program_that_was_killed_left_goes_with_the_next_run`. [Where that ends](../crates/cc-bench/README.md#what-stays-of-a-run) |
+| What was said to Claude Code goes when its run ends, or is encrypted | `cc-bench run`, `cc-report prune` | **works**: `nothing_that_was_said_outlives_a_run`, `if_somebody_can_open_it_what_was_said_is_encrypted`, `what_a_program_that_was_killed_left_goes_with_the_next_run`, `whoever_comes_later_ends_what_a_killed_program_left`. [Where that ends](../crates/cc-bench/README.md#what-stays-of-a-run) |
 | Timeline by agent, and a critical path that does not add up what overlaps | `cc-report run` | **works**: `the_phases_add_up_and_the_path_has_no_holes` |
 | What each agent took, asked and wrote, in a table | `cc-report run` | **works**: `each_agent_has_its_figures_and_the_longest_ones_go_first` |
 | How long the machine was hot or short of memory in a run | `thermal_ratio`, `memory_pressure_ratio` | **works**: `a_moment_of_pressure_or_heat_is_seen_and_has_its_share_of_the_time`, `one_run_that_was_hot_or_short_of_memory_is_not_hidden_by_the_others`. Heat is **unseen** on a real Mac |
@@ -277,5 +277,5 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 
 All of these are ready, and only somebody with the right thing in front can say that they are right:
 
-- **On a real Mac:** the Neural Engine, efficiency cores, power modes, energy and heat, terminals and Metal with a real graphics processor, the profile of an organisation, and what is left when a program is ended with `SIGKILL`. [What a virtual one has proved](mac.md).
+- **On a real Mac:** the Neural Engine, efficiency cores, power modes, energy and heat, terminals and Metal with a real graphics processor, and the profile of an organisation. [What a virtual one has proved](mac.md).
 - **With the real provider:** any run at all. Every test with the real Claude Code uses [our own provider](../crates/cc-sim), so what a model writes in a summary, the limits of a real account, reasoning, and what a run costs have only been seen in recordings or in a script. That Claude Code acts on them, and what it says then, [is seen](../crates/cc-profiler/tests/seen.rs) with the real program.

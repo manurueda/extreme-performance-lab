@@ -261,7 +261,7 @@ One process of Claude Code stays, with one conversation, and gets each task as a
 - **Whoever left between two looks.** We look four times a second at what Claude Code has started. A program that left its group and its parent sooner than that is not ended.
 - **How the network was during a run.** We look before and after it, and what answers a handshake is the door of the provider. An address that your own settings bring is not seen, because we do not open them.
 - **What a clever cheat did around the hidden files.** They are replaced, and what is next to them is not. What decides how tests run, such as their configuration, should be hidden too.
-- **If this program itself is ended with `SIGKILL`**, a Mac leaves what it had started running. Linux does not.
+- **What goes on when somebody ends this program with `SIGKILL`.** On Linux Claude Code goes with it. On a Mac it goes on, and with the real provider that costs money. The next `cc-bench run` in that lab, whatever it runs, first ends whoever is in `data/processes.jsonl` and still there, and whoever listens in the folders that were left. So nobody else works where a session goes on. A setup or a check that ran then goes on until it ends by itself.
 
 ## What stays of a run
 

@@ -251,7 +251,7 @@ impl Shared {
     }
 
     fn accept(self: &Arc<Self>, stream: UnixStream) {
-        if !folder::same_user(&stream) {
+        if folder::same_user(&stream) != Some(true) {
             return;
         }
         // Somebody who does not read must not stop the others.

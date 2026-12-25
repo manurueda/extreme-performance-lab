@@ -867,7 +867,7 @@ impl Session<'_> {
 
     /// Writes the events of a process in a file of the run. With `listens`, whoever waits hears them.
     fn recorder(&self, events: &str, listens: bool) -> Result<(Arc<Recorder>, Arc<Survivors>)> {
-        let survivors = Arc::new(Survivors::new());
+        let survivors = Arc::new(Survivors::new(self.here.lab));
         let (heard, follow) = (self.heard.clone(), survivors.clone());
         let recorder = Recorder::open(self.going.folder.join(events), Some(self.going.id.clone()), cc_host::host_id())?
             .listen(move |event| {

@@ -50,9 +50,10 @@ pub fn claim(folder: &Path) -> Result<Option<File>> {
     }
 }
 
-/// Whether whoever is at the other end is the same user as we are.
-pub fn same_user(stream: &UnixStream) -> bool {
-    peer(stream) == Some(rustix::process::geteuid().as_raw())
+/// Whether whoever is at the other end is the same user as we are. Nothing if nobody can say it: a Mac does not know who
+/// somebody was that has gone.
+pub fn same_user(stream: &UnixStream) -> Option<bool> {
+    Some(peer(stream)? == rustix::process::geteuid().as_raw())
 }
 
 #[cfg(target_os = "linux")]
@@ -129,7 +130,7 @@ mod tests {
     #[test]
     fn we_are_ourselves() {
         let (one, _other) = UnixStream::pair().unwrap();
-        assert!(same_user(&one));
+        assert_eq!(same_user(&one), Some(true));
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("a.sock");
         assert_eq!(listener(&path), None);

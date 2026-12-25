@@ -11,6 +11,7 @@
 //!   runs/<run>/   run.json, events.jsonl and the raw results of one run
 //!   bench.lock    held by whoever runs an experiment
 //!   scratch.jsonl the folders outside of the lab that a run has made
+//!   processes.jsonl the processes that a run has started
 //!   lab.db        the same, to ask questions
 //! private/        inventories, and the key that seals fingerprints (never in Git, only for its owner)
 //! ```
@@ -182,6 +183,12 @@ impl Lab {
     /// before anything gets in, so that somebody else can take it away if the program that made it is killed.
     pub fn scratches(&self) -> PathBuf {
         self.data().join("scratch.jsonl")
+    }
+
+    /// The list of processes that runs have started, one on each line, so that somebody else can end them if the program
+    /// that started them is killed.
+    pub fn processes(&self) -> PathBuf {
+        self.data().join("processes.jsonl")
     }
 
     /// Holds this lab for whoever runs experiments in it, until the file is closed, which also happens if the program is

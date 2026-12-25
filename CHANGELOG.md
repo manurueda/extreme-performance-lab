@@ -52,6 +52,8 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Fixed
 
+- After a `cc-bench` that somebody had killed, its Claude Code went on, on a Mac also next to the one that took the session up. Now the next `cc-bench run` first ends all that was left.
+- `cc-resources` and `cc-term` said "invalid argument" on a Mac, and the shim of `cc-mcp` did without the daemon, when the other side of a socket had just gone.
 - `cc-report` said zero builds where nobody had looked. Now it says that it is unknown, and why.
 - `cc-term probe terminals` with several windows failed on a Mac with Alacritty 0.17, which sometimes hangs up on whoever asks for one more. Now it asks again.
 - The same with the Terminal of Apple, where several copies at once ended with an error. Now all the windows are of one copy.

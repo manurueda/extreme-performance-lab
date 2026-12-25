@@ -224,6 +224,17 @@ fn walk(folder: &Folder, at: &Path, all: &mut BTreeMap<String, u64>, deeper: usi
     Ok(())
 }
 
+/// Whether it is a folder of ours that is there. Whatever somebody writes in the list, only these go.
+pub fn is_scratch(path: &Path) -> bool {
+    let ours = path.file_name().and_then(OsStr::to_str).is_some_and(|name| name.starts_with(SCRATCH));
+    ours && path.is_absolute() && std::fs::symlink_metadata(path).is_ok_and(|is| is.is_dir())
+}
+
+/// If such a folder is a lab, or has one, their folders for sockets, which are somewhere else.
+pub fn sockets_of(scratch: &Path) -> [PathBuf; 2] {
+    [scratch.to_owned(), scratch.join(OWN_LAB)].map(|lab| lab_core::lab::sockets_of(&lab))
+}
+
 /// The folders outside of the lab that runs made and nobody needs.
 fn scratches(lab: &Lab, sends: bool, needed: Option<&BTreeSet<PathBuf>>, found: &mut Left) -> Result<(), Error> {
     let (list, Some(needed)) = (lab.scratches(), needed) else { return Ok(()) };
@@ -232,17 +243,14 @@ fn scratches(lab: &Lab, sends: bool, needed: Option<&BTreeSet<PathBuf>>, found: 
     }
     let mut stay = Vec::new();
     for path in jsonl::read_all::<PathBuf>(&list)?.0.into_iter().collect::<BTreeSet<_>>() {
-        // Whatever somebody writes in the list, only folders of ours go.
-        let ours = path.file_name().and_then(OsStr::to_str).is_some_and(|name| name.starts_with(SCRATCH));
-        if !ours || !path.is_absolute() || !std::fs::symlink_metadata(&path).is_ok_and(|is| is.is_dir()) {
+        if !is_scratch(&path) {
             continue;
         }
         if needed.contains(&path) {
             stay.push(path);
             continue;
         }
-        // If one of them is a lab, it has a folder for its sockets that is somewhere else.
-        let sockets = [path.clone(), path.join(OWN_LAB)].map(|lab| lab_core::lab::sockets_of(&lab));
+        let sockets = sockets_of(&path);
         let goes = || sockets.iter().chain([&path]).try_for_each(|folder| take_away(folder));
         if sends && let Err(why) = goes() {
             found.problems.push(format!("{} cannot be taken away: {why}", path.display()));

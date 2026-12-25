@@ -29,7 +29,7 @@ pub use child::{Finished, measure, measure_with};
 pub use environment::environment;
 pub use identity::{boot_id, host_id};
 pub use sampler::{Sampler, free_space};
-pub use tree::TreeSampler;
+pub use tree::{TreeSampler, Who};
 
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]

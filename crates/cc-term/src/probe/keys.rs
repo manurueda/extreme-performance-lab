@@ -19,6 +19,7 @@ use crate::signals;
 use crate::synth::{self, Length};
 use crate::tty::Outer;
 use lab_core::measure::{Measure, Unit};
+use lab_core::socket::unless_gone;
 use rustix::event::PollFlags;
 use rustix::process::Pid;
 use serde::{Deserialize, Serialize};
@@ -92,8 +93,9 @@ struct Line {
 
 impl Line {
     fn new(stream: UnixStream) -> io::Result<Self> {
-        stream.set_read_timeout(Some(PATIENCE))?;
-        stream.set_write_timeout(Some(PATIENCE))?;
+        // What it said before it went still counts.
+        unless_gone(stream.set_read_timeout(Some(PATIENCE)))?;
+        unless_gone(stream.set_write_timeout(Some(PATIENCE)))?;
         Ok(Self { from: BufReader::new(stream) })
     }
 

@@ -9,6 +9,7 @@
 
 use crate::sys;
 use lab_core::event::ProcessSample;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Somebody who is there.
@@ -67,6 +68,29 @@ impl Table for System {
 
     fn waited_io(&self) -> bool {
         sys::WAITED_IO
+    }
+}
+
+/// One process, that nobody mistakes for a later one with the same number. It can be written down.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Who {
+    /// Its number.
+    pub pid: u32,
+    /// When it began, as the system counts it.
+    began: u64,
+    /// In which start of the machine.
+    boot: Option<String>,
+}
+
+impl Who {
+    /// The one that has this number now.
+    pub fn now(pid: u32) -> Option<Self> {
+        Some(Self { pid, began: sys::start(pid)?, boot: crate::boot_id() })
+    }
+
+    /// Whether it is still there.
+    pub fn is_there(&self) -> bool {
+        Self::now(self.pid).as_ref() == Some(self)
     }
 }
 

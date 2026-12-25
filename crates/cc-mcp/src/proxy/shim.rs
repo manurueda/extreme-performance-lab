@@ -75,8 +75,12 @@ async fn connect(settings: &Settings, want: &Want) -> Result<Connection> {
             Err(problem) => problem,
         };
         tries += 1;
+        // The last one is what a Mac answers when we ask who somebody was that has gone.
         let hung_up = problem.downcast_ref::<std::io::Error>().is_some_and(|problem| {
-            matches!(problem.kind(), ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof)
+            matches!(
+                problem.kind(),
+                ErrorKind::ConnectionReset | ErrorKind::BrokenPipe | ErrorKind::UnexpectedEof | ErrorKind::NotConnected
+            )
         });
         if !hung_up || tries == TRIES {
             return Err(problem);

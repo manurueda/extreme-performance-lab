@@ -13,6 +13,8 @@ Both were worth it, because they found what Linux cannot:
 - The shared jobserver of `cc-resources` thought that its pipe was always empty.
 - `cc-term` found no terminal at all, and took a shell for a failure if somebody's configuration ended with a condition that was not true. Alacritty sometimes hung up on it, and copies of the Terminal of Apple ended with an error when several started at once.
 - `cc-disk` never knew whether Spotlight was on, because it asked about a folder and not about its volume.
+- When the other side of a socket has gone, a Mac refuses to say who it was, and how long a read may wait cannot be set any more. So a `cc-mcp shim` that met a daemon about to end did not look for the next one, and `cc-term` did not read the last words of a window.
+- After a `cc-bench` that was killed, its Claude Code went on in the folder of the session, next to the one that took the session up, and started another server for the turns.
 
 They are virtual machines. They have no battery, no Neural Engine, no efficiency cores, a graphics processor that is not a real one, one way to the network, and somebody else on the same hardware. So an answer there says that a program works, and nothing about how fast a real Mac is.
 
@@ -33,5 +35,5 @@ They are virtual machines. They have no battery, no Neural Engine, no efficiency
 - `cc-net how` on Wi-Fi, on cable and with a VPN.
 - The terminals with a real graphics processor, one window or a hundred: `cc-term probe terminals --open-windows --windows 1,5,10,25,50,100`. It takes the keyboard for some seconds each time.
 - A key until the program has it: `cc-term probe keys --open-windows`. It needs the permission of Accessibility, that only a person can give. The machines of GitHub have it, and there it works.
-- On a Mac nothing ends the children of a program that is killed with SIGKILL. If you do that to `cc-bench` or `cc-profiler`, look for a `claude` that is still running.
+- On a Mac nothing ends the children of a program that is killed with `SIGKILL`. The next `cc-bench run` ends those that a `cc-bench` left. After a `cc-profiler`, look for a `claude` that is still running.
 - The temperature, and what the whole machine draws. `cc-host sample` asks its sensors, and the machines of GitHub have none, so nobody has seen it work.

@@ -645,7 +645,7 @@ impl One<'_> {
 
     /// One turn: starts Claude Code, gives it the prompt and waits until it has ended with all that it started.
     fn turn(&self, going: &Going, ready: &Ready, say: &Say<'_>) -> Result<Turn> {
-        let survivors = Arc::new(Survivors::new());
+        let survivors = Arc::new(Survivors::new(self.here.lab));
         let heard = survivors.clone();
         let recorder = Recorder::open(going.folder.join(say.events), Some(going.id.clone()), cc_host::host_id())?
             .listen(move |event| heard.hear(event));

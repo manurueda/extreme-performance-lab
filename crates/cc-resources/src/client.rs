@@ -6,6 +6,7 @@ use crate::services::Spec;
 use crate::status::Status;
 use anyhow::{Context, Result, bail};
 use lab_core::lab::Lab;
+use lab_core::socket::unless_gone;
 use std::io::{self, BufReader, ErrorKind};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,9 @@ pub const RUN: &str = "CC_LAB_RUN_ID";
 /// The variable with the lab that gives the turns, if that is not the lab where everything else is. So those who may not
 /// share a cache can still share one machine.
 pub const TURNS: &str = "CC_RESOURCES_LAB";
+
+/// How many servers can go when somebody calls them, one after another.
+const TRIES: usize = 5;
 
 /// What somebody asks for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -188,7 +192,7 @@ pub fn stop(lab: &Lab) -> Result<bool> {
 }
 
 fn ask(stream: &mut UnixStream, request: &Request, limit: Option<Duration>) -> Result<Option<Reply>> {
-    stream.set_read_timeout(limit)?;
+    unless_gone(stream.set_read_timeout(limit))?;
     protocol::write(&mut *stream, request)?;
     Ok(protocol::read(&mut BufReader::new(stream))?)
 }
@@ -202,7 +206,7 @@ fn talk(
     mut goes_on: impl FnMut(&Reply) -> bool,
 ) -> Result<(UnixStream, Reply)> {
     // A server that was about to end can take the call and go. Then there is another one.
-    for _ in 0..5 {
+    for _ in 0..TRIES {
         let stream = reach(&lab.sockets(), lab, start)?;
         if protocol::write(&stream, request).is_err() {
             continue;
@@ -214,13 +218,13 @@ fn talk(
                 if left.is_zero() {
                     bail!("it was not its turn in time");
                 }
-                stream.set_read_timeout(Some(left))?;
+                unless_gone(stream.set_read_timeout(Some(left)))?;
             }
             match protocol::read::<Reply>(&mut from) {
                 Ok(Some(Reply::Refused { problem })) => bail!(problem),
                 Ok(Some(reply)) if goes_on(&reply) => {}
                 Ok(Some(reply)) => {
-                    stream.set_read_timeout(None)?;
+                    unless_gone(stream.set_read_timeout(None))?;
                     return Ok((stream, reply));
                 }
                 Ok(None) => break,
@@ -238,18 +242,23 @@ fn talk(
 /// The server, if there is one.
 fn connect(folder: &Path) -> Result<Option<UnixStream>> {
     let gone = |problem: &io::Error| matches!(problem.kind(), ErrorKind::NotFound | ErrorKind::ConnectionRefused);
-    match UnixStream::connect(folder::socket(folder)) {
-        Ok(stream) => {
-            // Somebody else could have made the folder before us.
-            folder::check(folder)?;
-            if !folder::same_user(&stream) {
-                bail!("{}: another user listens there", folder.display());
+    for _ in 0..TRIES {
+        match UnixStream::connect(folder::socket(folder)) {
+            Ok(stream) => {
+                // Somebody else could have made the folder before us.
+                folder::check(folder)?;
+                match folder::same_user(&stream) {
+                    Some(true) => return Ok(Some(stream)),
+                    Some(false) => bail!("{}: another user listens there", folder.display()),
+                    // It let us in and went. There can be another one now.
+                    None => {}
+                }
             }
-            Ok(Some(stream))
+            Err(problem) if gone(&problem) => return Ok(None),
+            Err(problem) => return Err(problem).with_context(|| format!("{}", folder.display())),
         }
-        Err(problem) if gone(&problem) => Ok(None),
-        Err(problem) => Err(problem).with_context(|| format!("{}", folder.display())),
     }
+    Ok(None)
 }
 
 /// The server, started if there is none.

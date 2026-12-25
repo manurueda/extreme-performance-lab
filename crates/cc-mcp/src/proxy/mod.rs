@@ -271,7 +271,7 @@ pub fn stop(socket: &Path) -> Result<()> {
 fn ask(socket: &Path, want: Want) -> Result<String> {
     use std::io::{BufRead, BufReader, Read, Write};
     let mut stream = std::os::unix::net::UnixStream::connect(socket).context("there is no daemon")?;
-    stream.set_read_timeout(Some(Duration::from_secs(30)))?;
+    lab_core::socket::unless_gone(stream.set_read_timeout(Some(Duration::from_secs(30))))?;
     let mut hello = serde_json::to_vec(&Hello { cc_mcp: VERSION, want })?;
     hello.push(b'\n');
     stream.write_all(&hello)?;

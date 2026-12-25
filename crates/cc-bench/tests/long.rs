@@ -212,9 +212,13 @@ fn the_lab_can_be_stopped_in_any_way_and_goes_on() {
     let began = Instant::now();
     let mut child = start(&lab, &again);
     until(&lab, 3);
+    // On a Mac nobody tells it that the lab has gone. It must not work where the session goes on.
+    let pid = lines(lab.path().join("saw/pieces")).last().unwrap()["pid"].as_u64().unwrap();
+    let orphan = cc_host::Who::now(pid.try_into().unwrap()).unwrap();
     signal(&child, "-KILL");
     child.wait().unwrap();
     let (code, said, _) = lab.bench(&again);
+    assert!(!orphan.is_there());
     with_the_lab += began.elapsed();
     assert_eq!(code, Some(0), "{said}");
     let records = lab.records();

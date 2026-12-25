@@ -15,12 +15,13 @@ use cc_host::TreeSampler;
 use cc_resources::client::{RUN, TURNS};
 use cc_resources::server::{Server, Settings, Stopper};
 use lab_core::event::{Body, Event, Source};
-use lab_core::jsonl::Reader;
+use lab_core::jsonl::{self, Reader};
 use lab_core::lab::{Lab, VARIABLE};
 use lab_core::{RunId, Stamp};
+use lab_store::conversation;
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::FileTypeExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -65,24 +66,40 @@ impl OwnLab {
         [(VARIABLE, path(&self.lab)), (TURNS, path(&turns.lab)), (RUN, run.as_str().to_owned())]
     }
 
-    /// Ends whoever still listens in this lab, with all that they started. A server that began by itself has left its group
-    /// and its parent, and nobody else would find it.
+    /// Ends whoever still listens in this lab, with all that they started.
     pub fn close(&self) {
-        let sockets = self.lab.sockets();
-        // A folder of somebody else, or a link, is not ours to look into.
-        if cc_resources::folder::check(&sockets).is_err() {
-            return;
-        }
-        for entry in std::fs::read_dir(&sockets).into_iter().flatten().flatten().take(SOCKETS) {
-            if entry.file_type().is_ok_and(|kind| kind.is_socket())
-                && let Some(pid) = cc_resources::folder::listener(&entry.path())
-                && pid != std::process::id()
-            {
-                survivors::end(&mut TreeSampler::new("server", pid));
-            }
-        }
-        take_away(&sockets);
+        end_listeners(&self.lab.sockets());
     }
+}
+
+/// Ends whoever listens in this folder, with all that they started, and takes it away. A server that began by itself has
+/// left its group and its parent, and nobody else would find it. Says how many there were.
+fn end_listeners(sockets: &Path) -> usize {
+    // A folder of somebody else, or a link, is not ours to look into.
+    if cc_resources::folder::check(sockets).is_err() {
+        return 0;
+    }
+    let mut ended = 0;
+    for entry in std::fs::read_dir(sockets).into_iter().flatten().flatten().take(SOCKETS) {
+        if entry.file_type().is_ok_and(|kind| kind.is_socket())
+            && let Some(pid) = cc_resources::folder::listener(&entry.path())
+            && pid != std::process::id()
+        {
+            ended += survivors::end(&mut TreeSampler::new("server", pid)).len();
+        }
+    }
+    take_away(sockets);
+    ended
+}
+
+/// Ends all that runs of this lab started and that is still there, because the program that would have ended it was
+/// killed. Only for whoever holds the lab. Says how many processes there were.
+pub(crate) fn end_left(lab: &Lab) -> usize {
+    // First whoever could start another server.
+    let processes = survivors::end_left(lab);
+    let folders = jsonl::read_all::<PathBuf>(&lab.scratches()).map(|(all, _)| all).unwrap_or_default();
+    let ours = folders.iter().filter(|folder| conversation::is_scratch(folder));
+    processes + ours.flat_map(|folder| conversation::sockets_of(folder)).map(|one| end_listeners(&one)).sum::<usize>()
 }
 
 impl Drop for OwnLab {

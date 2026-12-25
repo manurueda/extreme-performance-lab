@@ -20,7 +20,7 @@ pub async fn connect(to: SocketAddr, via: Option<&Interface>) -> Result<(TcpStre
     let stream = socket.connect(to).await.map_err(failed)?;
     let took = start.elapsed();
     // Every client that streams does this. Without it, the last small piece of a request may wait for an answer.
-    stream.set_nodelay(true).map_err(failed)?;
+    lab_core::socket::unless_gone(stream.set_nodelay(true)).map_err(failed)?;
     Ok((stream, took))
 }
 

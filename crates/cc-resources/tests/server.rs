@@ -9,7 +9,7 @@ use lab_core::event::{Body, Event, HostSample, Pressure, Thermal};
 use lab_core::lab::Lab;
 use std::collections::BTreeMap;
 use std::io::{BufReader, Read, Write};
-use std::os::unix::net::UnixStream;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -230,6 +230,28 @@ fn whoever_speaks_badly_is_told_and_bothers_nobody() {
     drop(UnixStream::connect(&socket).unwrap().write_all(b"{\"v\":1"));
     server.until("they have all gone", |status| status.active.is_empty() && status.waiting.is_empty());
     server.lease(ask("good", 2)).unwrap();
+}
+
+/// As one does that is about to end. A Mac does not even say who it was.
+#[test]
+fn a_server_that_lets_in_and_goes_is_not_the_last_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let lab = Lab::open(folder.path()).unwrap();
+    cc_resources::folder::prepare(&lab.sockets()).unwrap();
+    let listener = UnixListener::bind(cc_resources::folder::socket(&lab.sockets())).unwrap();
+    let servers = std::thread::spawn(move || {
+        for _ in 0..2 {
+            drop(listener.accept().unwrap());
+        }
+        let (stream, _) = listener.accept().unwrap();
+        protocol::read::<Request>(&mut BufReader::new(&stream)).unwrap().unwrap();
+        // It goes at once too, and what it said counts.
+        protocol::write(&stream, &Reply::Refused { problem: "the third one".into() }).unwrap();
+    });
+    let said = lease(&lab, &ask("a build", 1), &Start::Never, |_, _| ()).unwrap_err();
+    std::fs::remove_dir_all(lab.sockets()).unwrap();
+    assert_eq!(said.to_string(), "the third one");
+    servers.join().unwrap();
 }
 
 #[test]

@@ -11,6 +11,7 @@
 //! - [`incident`]: when something was wrong with the service, the network or the machine.
 //! - [`environment`]: where it ran, to know which runs can be compared.
 //! - [`folder`]: files inside of a folder, without following a link out of it.
+//! - [`socket`]: a socket whose other side has gone, which is not the same on a Mac and on Linux.
 //!
 //! Three rules hold everywhere:
 //!
@@ -33,6 +34,7 @@ pub mod observed;
 pub mod private;
 pub mod run;
 pub mod say;
+pub mod socket;
 pub mod task;
 
 pub use clock::{Clock, Stamp, SystemClock};

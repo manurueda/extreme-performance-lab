@@ -1,8 +1,12 @@
-//! Whoever Claude Code started and left behind, also outside of its group of processes.
+//! Whoever Claude Code started and left behind, also outside of its group of processes, and whoever we left behind if
+//! somebody killed us.
 
-use cc_host::TreeSampler;
+use cc_host::{TreeSampler, Who};
 use lab_core::event::{Body, Event};
+use lab_core::jsonl::{self, Writer};
+use lab_core::lab::Lab;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,16 +28,28 @@ pub struct Survivors {
 }
 
 impl Survivors {
-    /// Waits to hear which program it is.
-    pub fn new() -> Self {
+    /// Waits to hear which program it is. All that are seen are written in the list of the lab, for
+    /// [`end_left`].
+    pub fn new(lab: &Lab) -> Self {
+        let list = lab.processes();
         let (say, hear) = channel::<u32>();
         let stay = Arc::new(AtomicBool::new(false));
         let may_stay = stay.clone();
         let thread = std::thread::spawn(move || {
             let Ok(pid) = hear.recv() else { return Vec::new() };
             let mut tree = TreeSampler::new("claude", pid);
+            // Without the list there is only more to look for if somebody kills us.
+            let mut list = Writer::open(list).ok();
+            let mut written = BTreeSet::new();
             loop {
                 tree.sample();
+                for pid in tree.pids() {
+                    if written.insert(pid)
+                        && let (Some(list), Some(who)) = (&mut list, Who::now(pid))
+                    {
+                        let _ = list.write(&who);
+                    }
+                }
                 // Not later: whoever is left can hold the output of the program open, and then nobody knows that all of
                 // it was read.
                 let has_ended = !tree.pids().contains(&pid);
@@ -75,6 +91,19 @@ impl Survivors {
     }
 }
 
+/// Ends those that runs of this lab started and that are still there, because somebody killed the program that would have
+/// ended them, and forgets the list. On Linux Claude Code goes with that program, and what it had started stays. On a Mac
+/// all of them stay, and they would work in the folder where a session goes on. Only for whoever holds the lab. Says how
+/// many there were.
+pub(crate) fn end_left(lab: &Lab) -> usize {
+    let list = lab.processes();
+    let all = jsonl::read_all::<Who>(&list).map(|(all, _)| all).unwrap_or_default();
+    let there = all.iter().filter(|who| who.is_there());
+    let ended = there.map(|who| end(&mut TreeSampler::new("left", who.pid)).len()).sum();
+    let _ = std::fs::remove_file(list);
+    ended
+}
+
 /// Ends all that are there, and looks again: somebody can start another one meanwhile.
 pub(crate) fn end(tree: &mut TreeSampler) -> Vec<u32> {
     let mut ended = Vec::new();
@@ -104,15 +133,21 @@ mod tests {
     use std::process::{Command, Stdio};
     use std::time::Instant;
 
+    fn lab() -> (tempfile::TempDir, Lab) {
+        let folder = tempfile::tempdir().unwrap();
+        let lab = Lab::open(folder.path()).unwrap();
+        (folder, lab)
+    }
+
     #[test]
     fn a_program_that_left_its_group_is_ended_too() {
-        let folder = tempfile::tempdir().unwrap();
+        let (folder, lab) = lab();
         let file = folder.path().join("pid");
         // With job control each program of the background has a group of its own.
         let script = format!("set -m; sleep 600 & echo $! > '{}'; sleep 1", file.display());
         let mut command = Command::new("bash");
         let mut child = command.args(["-c", &script]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-        let survivors = Survivors::new();
+        let survivors = Survivors::new(&lab);
         let sample = ProcessSample { pid: child.id(), ..ProcessSample::default() };
         survivors.hear(&Event::new(SystemClock.now(), Source::Host, Body::ProcessSample(sample)));
         child.wait().unwrap();
@@ -124,19 +159,56 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         // Nobody ever said which program it was.
-        assert_eq!(Survivors::new().end(), 0);
-        assert!(!Survivors::new().cut());
+        assert_eq!(Survivors::new(&lab).end(), 0);
+        assert!(!Survivors::new(&lab).cut());
+    }
+
+    #[test]
+    fn whoever_comes_later_ends_what_a_killed_program_left() {
+        let (folder, lab) = lab();
+        assert_eq!(end_left(&lab), 0);
+        let file = folder.path().join("pid");
+        let script = format!("set -m; sleep 600 & echo $! > '{0}.new'; mv '{0}.new' '{0}'; wait", file.display());
+        let mut command = Command::new("bash");
+        let mut child = command.args(["-c", &script]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while !file.exists() {
+            assert!(Instant::now() < until, "it never started");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let survivors = Survivors::new(&lab);
+        let sample = ProcessSample { pid: child.id(), ..ProcessSample::default() };
+        survivors.hear(&Event::new(SystemClock.now(), Source::Host, Body::ProcessSample(sample)));
+        while std::fs::read_to_string(lab.processes()).unwrap_or_default().lines().count() < 2 {
+            assert!(Instant::now() < until, "nobody wrote them down");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Another one has the number of somebody who has gone.
+        let line = std::fs::read_to_string(lab.processes()).unwrap().lines().next().unwrap().to_owned();
+        let mut other: serde_json::Value = serde_json::from_str(&line).unwrap();
+        (other["pid"], other["began"]) = (std::process::id().into(), 1.into());
+        Writer::open(lab.processes()).unwrap().write(&other).unwrap();
+        let all = jsonl::read_all::<Who>(&lab.processes()).unwrap().0;
+        // As if somebody had killed us: nobody asks for the end any more.
+        std::mem::forget(survivors);
+        assert!(end_left(&lab) > 0);
+        assert!(!child.wait().unwrap().success() && !lab.processes().exists());
+        while all.iter().any(Who::is_there) {
+            assert!(Instant::now() < until, "somebody is still there");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!((all.len(), end_left(&lab)), (3, 0));
     }
 
     #[test]
     fn a_cut_leaves_who_has_a_group_of_its_own_until_the_end() {
-        let folder = tempfile::tempdir().unwrap();
+        let (folder, lab) = lab();
         let file = folder.path().join("pid");
         let script = format!("set -m; sleep 600 & echo $! > '{0}.new'; mv '{0}.new' '{0}'; wait", file.display());
         let mut command = Command::new("bash");
         command.args(["-c", &script]).stdout(Stdio::null()).stderr(Stdio::null());
         let mut child = std::os::unix::process::CommandExt::process_group(&mut command, 0).spawn().unwrap();
-        let survivors = Survivors::new();
+        let survivors = Survivors::new(&lab);
         let sample = ProcessSample { pid: child.id(), ..ProcessSample::default() };
         let until = Instant::now() + Duration::from_secs(20);
         while !file.exists() {
