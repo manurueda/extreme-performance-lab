@@ -12,6 +12,7 @@ Both were worth it, because they found what Linux cannot:
 - `cc-host` ended when the hardware did not have some property. Its probe of priorities could take more than an hour, because on a busy Mac the lowest ones hardly get a processor. And Instruments looks for no program in the PATH.
 - The shared jobserver of `cc-resources` thought that its pipe was always empty.
 - `cc-term` found no terminal at all, and took a shell for a failure if somebody's configuration ended with a condition that was not true. Alacritty sometimes hung up on it, and copies of the Terminal of Apple ended with an error when several started at once.
+- `cc-term` took the answer of a terminal that leaves a number out for none, so nothing of the Tern of Stencil was measured. And it opened that one each time with what it remembered of the last ones. They had not lasted, so every third window only offered to bring back the others.
 - `cc-disk` never knew whether Spotlight was on, because it asked about a folder and not about its volume.
 - When the other side of a socket has gone, a Mac refuses to say who it was, and how long a read may wait cannot be set any more. So a `cc-mcp shim` that met a daemon about to end did not look for the next one, and `cc-term` did not read the last words of a window.
 - After a `cc-bench` that was killed, its Claude Code went on in the folder of the session, next to the one that took the session up, and started another server for the turns.

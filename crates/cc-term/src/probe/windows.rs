@@ -212,16 +212,10 @@ impl Level<'_> {
         let patience = Duration::from_secs(60 + 4 * count as u64);
         let jobs = self.jobs(options, patience);
         let gate = Gate::new(&self.place);
-        // Who has answered with a problem does not come any more.
-        let mut is_lost = || {
-            let reports = jobs.iter().filter(|job| job.report.exists());
-            reports.filter_map(|job| inside::wait_report(&job.report, Duration::ZERO).ok()??.error).next()
-        };
-
         let mut seen = Seen::default();
         let mut watcher = Watcher::start();
         let mut opened = self.ours.open(&self.place, &jobs, &mut || gate.arrivals(step::READY, count).len())?;
-        let came = gate.everybody(step::READY, count, patience, &mut is_lost)?;
+        let came = opened.everybody(&gate, step::READY, count, patience, &jobs)?;
         seen.ready = came.iter().map(|came| Duration::from_nanos(came.saturating_sub(opened.launched_ns))).collect();
         let watched = self.seen.map(|seen| opened.watch(self.ours, seen, count)).transpose()?;
         if !signals::pause(SETTLE) {
@@ -230,14 +224,14 @@ impl Level<'_> {
 
         let before = self.ours.whose.each();
         seen.went_ns = gate.open(step::WRITE, SOON)?;
-        gate.everybody(step::WRITE, count, patience, &mut is_lost)?;
+        opened.everybody(&gate, step::WRITE, count, patience, &jobs)?;
         let after = self.ours.whose.each();
         seen.processes = after.len();
         seen.cpu = (!before.is_empty() && !after.is_empty()).then(|| processes::spent(&before, &after));
         seen.memory = [&before, &after].map(|each| processes::together(each).map(|usage| usage.memory_bytes));
 
         gate.open(step::ASK, SOON)?;
-        gate.everybody(step::REST, 1, patience, &mut is_lost)?;
+        opened.everybody(&gate, step::REST, 1, patience, &jobs)?;
         // They go when they are told to rest.
         if let Some(watched) = watched {
             seen.note = watched.end()?;

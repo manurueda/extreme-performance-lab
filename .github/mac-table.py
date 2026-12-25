@@ -73,9 +73,10 @@ def table(head, rows):
 
 names = {'rio': 'Rio', 'ghostty': 'Ghostty', 'alacritty': 'Alacritty', 'tern': 'Tern', 'tern-stencil': "Stencil's Tern", 'apple-terminal': 'Terminal of Apple', 'zellij': 'Zellij'}
 versions = {}
-# Those that were asked everything.
+# Those that were asked everything, and those that were asked about every terminal.
 whole = [look for look in looks if (look / 'inventory.txt').exists()]
-for look in whole:
+asked = [look for look in looks if (look / 'terminals.txt').exists()]
+for look in asked:
     for (probe, has) in words(look, 'terminals'):
         if probe == 'term.terminals':
             labels = dict(label.split('=', 1) for label in has)
@@ -83,7 +84,7 @@ for look in whole:
 rows = []
 for one in sorted(versions, key=lambda one: list(names).index(one)):
     def all_of(metric, probe='term.terminals', *more):
-        return ' · '.join(said(look, 'terminals', probe, metric, f'terminal={one}', *more) or '–' for look in whole)
+        return ' · '.join(said(look, 'terminals', probe, metric, f'terminal={one}', *more) or '–' for look in asked)
     rows.append([f'{names[one]} {versions[one]}', all_of('drain_ms'), all_of('start_ms'), all_of('memory_after_bytes'),
                  all_of('round_trip_ms', 'term.terminals.latency', 'load=idle', 'question=dsr')])
 terminals = table(['Terminal', '5 MB of output read', 'Until its window reads', 'Memory after that', 'A question answered'], rows)
@@ -166,7 +167,8 @@ keys = table(['Terminal', 'A key, at rest', 'While it reads'], rows)
 look, rows = last('terminals-seen'), []
 for one in there(look, 'terminals-seen', 'term.terminals'):
     def both(metric, probe='term.terminals', *more):
-        has = lambda seen: said(look, 'terminals-seen', probe, metric, f'terminal={one}', f'seen={seen}', *more) or 'it failed'
+        of = lambda seen, *what: said(look, 'terminals-seen', *what, f'terminal={one}', f'seen={seen}')
+        has = lambda seen: of(seen, probe, metric, *more) or ('–' if of(seen, 'term.terminals', 'drain_ms') else 'it failed')
         return [has('front'), has('hidden')]
     rows.append([names[one], *both('drain_ms'), *both('cpu_ms'), *both('round_trip_ms', 'term.terminals.latency', 'load=idle', 'question=dsr')])
 seen = table(['Terminal', '5 MB read, in front', 'Hidden', 'Processor, in front', 'Hidden', 'A question answered, in front', 'Hidden'], rows)
@@ -174,10 +176,12 @@ seen = table(['Terminal', '5 MB read, in front', 'Hidden', 'Processor, in front'
 look, rows = last('whole-task-runs'), []
 path = look / 'whole-task-runs.txt'
 for run in [json.loads(line) for line in path.read_text().splitlines() if line.startswith('{"arm"')] if path.exists() else []:
-    known = lambda key, unit: say(unit, run[key]['known']) if (run[key] or {}).get('known') is not None else 'nothing draws it'
+    without = 'unknown' if run['terminal'] else 'nothing draws it'
+    known = lambda key, unit: say(unit, run[key]['known']) if (run[key] or {}).get('known') is not None else without
     which = run['terminal'] and f"{names.get(run['terminal']['name'], run['terminal']['name'])} {run['terminal']['version']}"
-    how = '' if run['outcome']['is'] == 'accepted' else f", {run['outcome']['is']}"
-    rows.append([which or 'A terminal of ours', say('ms', run['tvc_ms']) + how, known('cpu', 'ms'), known('memory', 'bytes')])
+    # Whoever was not accepted has no time.
+    time = run['outcome']['is'] if run['tvc_ms'] is None else say('ms', run['tvc_ms'])
+    rows.append([which or 'A terminal of ours', time, known('cpu', 'ms'), known('memory', 'bytes')])
 whole_task = table(['Where', 'The whole task', 'Processor of the terminal', 'Its memory'], sorted(rows, key=lambda row: row[0].lower()))
 
 text = page.read_text()

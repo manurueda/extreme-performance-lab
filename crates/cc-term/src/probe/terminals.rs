@@ -437,10 +437,11 @@ fn one_window(
 /// Has the window as somebody wants it before our program inside begins, and looks at it again before that one ends.
 fn look_at(ours: &Ours, opened: &mut Opened, place: &Path, job: &Job, seen: Seen) -> io::Result<Option<&'static str>> {
     let gate = Gate::new(place);
-    gate.everybody(step::READY, 1, LIMIT, &mut || opened.is_lost(job))?;
+    let job = std::slice::from_ref(job);
+    opened.everybody(&gate, step::READY, 1, LIMIT, job)?;
     let watched = opened.watch(ours, seen, 1)?;
     gate.open(step::WRITE, Duration::ZERO)?;
-    gate.everybody(step::REST, 1, LIMIT, &mut || opened.is_lost(job))?;
+    opened.everybody(&gate, step::REST, 1, LIMIT, job)?;
     let note = watched.end()?;
     gate.open(step::REST, Duration::ZERO)?;
     Ok(note)
@@ -607,8 +608,12 @@ impl Ours {
             if at == 0 && jobs.len() > 1 && self.kind.shares() {
                 let end = Instant::now() + TO_OPEN;
                 while count_there() == 0 {
+                    if let Some(why) = opened.has_ended() {
+                        return Err(io::Error::other(why));
+                    }
                     if Instant::now() > end || !signals::pause(Duration::from_millis(10)) {
-                        return Err(io::Error::other("its first window did not begin, so there are no others"));
+                        let what = "its first window did not begin, so there are no others";
+                        return Err(nothing_came(what, opened.last_words()));
                     }
                 }
             }
@@ -994,14 +999,26 @@ impl Opened {
         })
     }
 
-    /// Why our program in a window will not get any further, if that is so.
-    fn is_lost(&mut self, job: &Job) -> Option<String> {
-        // Whoever says how it went ends, and its terminal too. So this is asked before looking for what it said.
-        let ended = self.has_ended();
-        match inside::wait_report(&job.report, Duration::ZERO) {
-            Ok(Some(report)) => report.error,
-            _ => ended,
-        }
+    /// Waits until so many of our programs have got to a step, and no longer than their terminal is there. It gives when
+    /// each one did.
+    pub(crate) fn everybody(
+        &mut self,
+        gate: &Gate,
+        step: &str,
+        count: usize,
+        limit: Duration,
+        jobs: &[Job],
+    ) -> io::Result<Vec<u64>> {
+        let came = gate.everybody(step, count, limit, &mut || {
+            // Whoever says how it went ends, and its terminal too. So this is asked before looking for what they said.
+            let ended = self.has_ended();
+            let reports = jobs.iter().filter_map(|job| inside::wait_report(&job.report, Duration::ZERO).ok()?);
+            reports.filter_map(|report| report.error).next().or(ended)
+        });
+        came.map_err(|problem| match problem.kind() {
+            io::ErrorKind::TimedOut => nothing_came(&problem.to_string(), self.last_words()),
+            _ => problem,
+        })
     }
 
     /// Waits for what our program in a window says of how it went, and no longer than its terminal is there.
@@ -1232,31 +1249,42 @@ mod tests {
             whose: Whose { path: app, folder: None },
             identifier: None,
         };
-        let open = |name: &str, script: &str, limit: Duration| {
+        let open = |name: &str, script: &str| {
             // Another file each time: whoever writes to a program that runs is told no.
             let _ = std::fs::remove_file(&program);
             std::fs::write(&program, format!("#!/bin/bash\n{script}\n")).unwrap();
             std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
             let place = folder.path().join(name);
             std::fs::create_dir(&place).unwrap();
-            let job = Job::new("x".into(), Size::USUAL, place.join("report"));
-            let mut opened = ours.open(&place, std::slice::from_ref(&job), &mut || 0).unwrap();
-            let start = Instant::now();
-            let problem = opened.report(&job, limit).unwrap_err();
-            opened.end(Duration::ZERO);
-            (problem, start.elapsed())
+            let jobs = [Job::new("x".into(), Size::USUAL, place.join("report"))];
+            let opened = ours.open(&place, &jobs, &mut || 0).unwrap();
+            (opened, Gate::new(&place), jobs)
         };
 
-        let limit = Duration::from_secs(60);
-        let (problem, time) = open("ends", "echo 'there is no screen' >&2; exit 3", limit);
-        assert_eq!(problem.to_string(), "it ended before our program in it did: there is no screen");
-        assert!(time < limit / 2, "{time:?}");
+        let long = Duration::from_secs(60);
+        let ended = "it ended before our program in it did: there is no screen";
+        let (mut opened, gate, jobs) = open("ends", "echo 'there is no screen' >&2; exit 3");
+        let start = Instant::now();
+        assert_eq!(opened.report(&jobs[0], long).unwrap_err().to_string(), ended);
+        assert_eq!(opened.everybody(&gate, step::READY, 1, long, &jobs).unwrap_err().to_string(), ended);
+        assert!(start.elapsed() < long / 2, "{:?}", start.elapsed());
 
         let waits =
             r#"mkdir -p "$STENCIL_LOG_DIR"; echo 'asks for a key' > "$STENCIL_LOG_DIR/tern.log"; exec sleep 60"#;
-        let (problem, _) = open("waits", waits, Duration::from_secs(5));
-        assert_eq!(problem.kind(), io::ErrorKind::TimedOut);
-        assert!(problem.to_string().ends_with("The last that it said: asks for a key"), "{problem}");
+        let (mut opened, gate, jobs) = open("waits", waits);
+        while opened.last_words().is_none() {
+            assert!(start.elapsed() < long, "it does not start");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let short = Duration::from_millis(100);
+        for problem in [
+            opened.report(&jobs[0], short).unwrap_err(),
+            opened.everybody(&gate, step::READY, 1, short, &jobs).unwrap_err(),
+        ] {
+            assert_eq!(problem.kind(), io::ErrorKind::TimedOut);
+            assert!(problem.to_string().ends_with("The last that it said: asks for a key"), "{problem}");
+        }
+        opened.end(Duration::ZERO);
     }
 
     #[test]
