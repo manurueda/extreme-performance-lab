@@ -26,6 +26,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - An arm can put Claude Code in a real terminal or in a multiplexer for a whole task: `terminal = "ghostty"`, or `rio`, `tern`, `tern-stencil`, `alacritty`, `apple-terminal`, `tmux` or `zellij`. Each run says how much processor and memory it used, `terminal_cpu_ms` and `terminal_memory_bytes`: [EXP-0057](experiments/EXP-0057.toml), and [EXP-P25](pieces/experiments/EXP-P25.toml) without a model.
 - `cc-disk worktree hook` makes the worktrees of Claude Code warm.
 - A task about code that somebody else wrote: six questions about a real program, whose answers are proved. **EXP-B06 and EXP-B12 have it, so do not compare their old runs with new ones.**
+- A task with video that looks worse since somebody made it faster. Its checks measure the picture and count the work. **EXP-B12 has it, so do not compare its old runs with new ones.**
 - `cc-net tunnel` takes a program out through the interface that somebody says, without opening what it says. With it, the first token of Claude Code can be compared between ways out ([EXP-0042](experiments/EXP-0042.toml)).
 - A command that starts Claude Code, as in B01 to B04, says its tokens, `cache_share`, and with only one request also `ttft_ms_p50` and `tps_active`, and not only its cost.
 - `cc-host` says the temperature of the hottest core of a Mac and what the whole machine draws, without root. Nobody has seen it on a real one yet.
