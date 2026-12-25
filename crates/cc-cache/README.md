@@ -15,7 +15,8 @@ It is also a library: `Cache::run(&Ask, How, &mut Watch)`.
 | The command | Its words, its program (the content of its file) and the folder where it runs |
 | Inputs | The content of every file of `--input`, also those that Git does not know, and whether they are programs. `.git` never |
 | Commit | The commit and its tree. With `--any-commit` the content of the inputs is enough |
-| Tools | For each `--tool`: its file, and what it says of its version. With Cargo or rustc, both of them without asking, and what they start: `cc`, `ld`, the words of `CC` and `CXX`, each `linker` of a `.cargo/config.toml` or a variable, and the program of a subcommand, such as `cargo-nextest`. On a Mac also the SDK: its place, its version and its build |
+| Tools | For each `--tool`: its file, and what it says of its version. With Cargo or rustc, both of them without asking. On a Mac also the SDK: its place, its version and its build |
+| What Cargo starts | The content of the file and where it really is, for `cc`, `ld`, the words of `CC` and `CXX`, each `linker`, `rustc`, `rustdoc` and wrapper of a `.cargo/config.toml` or a variable, and the program of a subcommand, such as `cargo-nextest`. Of a `RUSTC` also the compiler and the standard library that are next to it. **Nobody starts them to ask for their version**, because a script can do anything. Only a C compiler in `/usr/bin` is asked: on a Mac its file is the same whatever Xcode is there |
 | Configuration | With Cargo or rustc: `rust-toolchain.toml`, every `.cargo/config.toml` up to the root and in `CARGO_HOME`, and every `Cargo.toml` above |
 | Lock files | `Cargo.lock`, `package-lock.json`, `uv.lock`, `go.sum` and others like them, here and up to the root of the repository |
 | Variables | `PATH`, `HOME`, the language, the time zone, those of C compilers, those of Cargo if it takes part, and each `--env` |
@@ -56,7 +57,8 @@ cc-cache probe --samples 50 --files 1000
 ## What it cannot know
 
 - **Which files a command reads.** You say it. A file that you do not name can change without anybody seeing it, until one of the comparisons finds out. It warns if a pattern has no files, or if there are no patterns.
-- **Tools that nobody names and we do not look for.** With Cargo or rustc: a linker that is only in the flags (`-C linker=`, `-fuse-ld=mold`), what a build script or a `runner` starts, libraries of the system, and files that a `.cargo/config.toml` includes. With any other command: every program apart from its first word. Say `--tool mold`, or `--input` for a file. If a script starts Cargo, `--tool cargo` is what makes us look, and then the program of a subcommand needs a `--tool` too.
+- **Tools that nobody names and we do not look for.** With Cargo or rustc: a linker that is only in the flags (`-C linker=`, `-fuse-ld=mold`), what a build script or a `runner` starts, libraries of the system, files that a `.cargo/config.toml` includes, and what `--config` says. With any other command: every program apart from its first word. Say `--tool mold`, or `--input` for a file. If a script starts Cargo, `--tool cargo` is what makes us look, and then the program of a subcommand needs a `--tool` too.
+- **What a program that nobody named starts or loads.** Of a linker that is a script, a wrapper or a `cargo-something` there is its own file and no more. If it is small and starts another one, as the programs of rustup do, that one can change without anybody seeing it: `--tool` asks for its version. The `cargo`, `rustc` and what else is in a toolchain of rustup are known by what `cargo` and `rustc` say, so one of your own that is built again and says the same is not seen: name it with `RUSTC`.
 - What comes from the network, from the clock or from chance.
 - Files that were in an output folder before, and that the command does not make now: they stay, as they would if it ran.
 - The order between standard output and standard error. It gives first one and then the other.

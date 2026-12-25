@@ -55,6 +55,42 @@ impl Place {
     fn write(&self, path: &str, text: &str) {
         std::fs::write(self.work.join(path), text).unwrap();
     }
+
+    /// A program that writes in `started` that somebody started it.
+    fn program(&self, name: &str, version: &str) {
+        self.script(name, &format!("echo \"$0\" >> '{}' # {version}", self.work.join("started").display()));
+    }
+
+    fn script(&self, name: &str, text: &str) {
+        self.write(name, &format!("#!/bin/sh\n{text}\n"));
+        std::fs::set_permissions(self.work.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Tools of Rust that are ours. Only `cargo` and `rustc` can be started.
+    fn rust(&self) {
+        for folder in ["bin", ".cargo", "home/.cargo/bin"] {
+            std::fs::create_dir_all(self.work.join(folder)).unwrap();
+        }
+        for name in ["cargo", "rustc"] {
+            self.script(&format!("bin/{name}"), "cat \"$0.version\"");
+            self.write(&format!("bin/{name}.version"), "1.0");
+        }
+        for name in ["cc", "ld", "sccache", "clang", "cargo-nextest"] {
+            self.program(&format!("bin/{name}"), "1.0");
+        }
+    }
+
+    /// Neither the tools of this computer nor what its variables say.
+    fn only_its_tools(&self, command: &mut Command) {
+        command.env_clear().env("CC_CACHE_DIR", &self.cache).env("HOME", self.work.join("home"));
+        command.env("PATH", format!("{}:/usr/bin:/bin", self.work.join("bin").display()));
+    }
+
+    fn cargo(&self, folder: &str, words: &[&str], env: &[(&str, &str)]) -> Output {
+        let mut command = self.command(&[&["run", "--check-every", "0", "--", "cargo"], words].concat());
+        self.only_its_tools(&mut command);
+        command.current_dir(self.work.join(folder)).envs(env.iter().copied()).output().unwrap()
+    }
 }
 
 fn err(output: &Output) -> String {
@@ -64,6 +100,12 @@ fn err(output: &Output) -> String {
 #[track_caller]
 fn is(output: &Output, state: &str) {
     assert!(err(output).contains(&format!("cc-cache: {state} in")), "{state}: {}", err(output));
+}
+
+#[track_caller]
+fn changed(output: &Output, what: &str) {
+    is(output, "miss");
+    assert!(err(output).contains(&format!("{what} changed")), "{what}: {}", err(output));
 }
 
 #[test]
@@ -167,52 +209,148 @@ fn a_tool_is_its_file_and_what_it_says() {
 #[test]
 fn what_cargo_starts_is_in_the_key_without_a_name() {
     let place = place();
-    for folder in ["bin", ".cargo", "home/.cargo/bin"] {
-        std::fs::create_dir_all(place.work.join(folder)).unwrap();
-    }
-    let program = |name: &str, text: &str| {
-        place.write(name, &format!("#!/bin/sh\n{text}\n"));
-        std::fs::set_permissions(place.work.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    for name in ["cargo", "rustc", "cc", "clang", "cargo-nextest"] {
-        program(&format!("bin/{name}"), "cat \"$0.version\"");
-        place.write(&format!("bin/{name}.version"), "1.0");
-    }
-    program("link.sh", "echo 1.0");
+    place.rust();
+    place.program("link.sh", "1.0");
     place.write(
         ".cargo/config.toml",
         "alias.nt = 'nextest run'\n[target.x]\nlinker = 'cc'\n[target.y]\nlinker = './link.sh'\n",
     );
-    let ask = |words: &[&str]| {
-        let all = [&["run", "--check-every", "0", "--input", "src", "--", "cargo"], words].concat();
-        let mut command = place.command(&all);
-        // Neither the tools of this computer nor what its variables say.
-        for name in ["CXX", "CARGO_HOME", "SDKROOT", "DEVELOPER_DIR"] {
-            command.env_remove(name);
-        }
-        command.env("PATH", format!("{}:/usr/bin:/bin", place.work.join("bin").display()));
-        command.env("CC", "clang -m64").env("HOME", place.work.join("home")).output().unwrap()
-    };
+    let ask = |words: &[&str]| place.cargo(".", words, &[("CC", "sccache clang -m64")]);
     let nextest = ["nt"];
     is(&ask(&nextest), "miss");
     is(&ask(&nextest), "hit");
-    for name in ["cc", "clang", "cargo-nextest"] {
-        place.write(&format!("bin/{name}.version"), "1.1");
-        let newer = ask(&nextest);
-        is(&newer, "miss");
-        assert!(err(&newer).contains(&format!("version of {name} changed")), "{}", err(&newer));
+    for (file, name) in [
+        ("bin/cc", "cc"),
+        ("bin/ld", "ld"),
+        ("bin/sccache", "1 of CC"),
+        ("bin/clang", "2 of CC"),
+        ("bin/cargo-nextest", "cargo-nextest"),
+        ("link.sh", "of target.y.linker in configuration .cargo/config.toml"),
+        // Cargo takes the one in its own folder before one of the PATH.
+        ("home/.cargo/bin/cargo-nextest", "cargo-nextest"),
+    ] {
+        place.program(file, "1.1");
+        changed(&ask(&nextest), &format!("program {name}"));
+        is(&ask(&nextest), "hit");
     }
-    program("link.sh", "echo 1.1");
-    let linker = ask(&nextest);
-    assert!(err(&linker).contains("program ./link.sh changed"), "{}", err(&linker));
-    // Cargo takes the one in its own folder before one of the PATH.
-    program("home/.cargo/bin/cargo-nextest", "echo 2.0");
-    assert!(err(&ask(&nextest)).contains("program cargo-nextest changed"));
+    for name in ["cargo", "rustc"] {
+        place.write(&format!("bin/{name}.version"), "1.1");
+        changed(&ask(&nextest), &format!("version of {name}"));
+    }
     // Another command has nothing to do with it.
     is(&ask(&["build"]), "miss");
-    place.write("bin/cargo-nextest.version", "1.2");
-    program("home/.cargo/bin/cargo-nextest", "echo 2.1");
+    place.program("home/.cargo/bin/cargo-nextest", "1.2");
     is(&ask(&["build"]), "hit");
+}
+
+#[test]
+fn nobody_starts_what_nobody_named() {
+    let place = place();
+    place.rust();
+    for name in ["link.sh", "near.sh", "wrapper.sh", "rustc.sh"] {
+        place.program(name, "1.0");
+    }
+    place.write(".cargo/config.toml", "[build]\nrustc-wrapper = './wrapper.sh'\n[target.x]\nlinker = './link.sh'\n");
+    let env = [("CC", "sccache clang"), ("CARGO_TARGET_X_LINKER", "./near.sh"), ("RUSTC", "./rustc.sh")];
+    let ask = || place.cargo(".", &["nextest", "run"], &env);
+    is(&ask(), "miss");
+    is(&ask(), "hit");
+    let started = std::fs::read_to_string(place.work.join("started")).unwrap_or_default();
+    assert_eq!(started, "");
+}
+
+#[test]
+fn two_places_that_say_the_same_name_are_two_programs() {
+    let place = place();
+    place.rust();
+    std::fs::create_dir_all(place.work.join("sub/.cargo")).unwrap();
+    for folder in ["", "sub/"] {
+        place.write(&format!("{folder}.cargo/config.toml"), "[target.x]\nlinker = './link.sh'\n");
+        place.program(&format!("{folder}link.sh"), "1.0");
+    }
+    let ask = |env: &[(&str, &str)]| place.cargo("sub", &["build"], env);
+    is(&ask(&[]), "miss");
+    place.program("sub/link.sh", "1.1");
+    changed(&ask(&[]), "program of target.x.linker in configuration .cargo/config.toml");
+    place.program("link.sh", "1.1");
+    changed(&ask(&[]), "program of target.x.linker in configuration ../.cargo/config.toml");
+    // From the parent of `.cargo` in a file, and from where Cargo starts in a variable.
+    place.write("sub/.cargo/config.toml", "");
+    let variable = [("CARGO_TARGET_X_LINKER", "./link.sh")];
+    is(&ask(&variable), "miss");
+    place.program("sub/link.sh", "1.2");
+    changed(&ask(&variable), "program of CARGO_TARGET_X_LINKER");
+}
+
+#[test]
+fn what_is_in_the_place_of_rustc_counts_by_its_content() {
+    let place = place();
+    place.rust();
+    std::fs::create_dir_all(place.work.join("stage1/bin")).unwrap();
+    let mut version = 0;
+    let mut next = |file: &str| {
+        version += 1;
+        place.program(file, &version.to_string());
+    };
+    next("stage1/bin/tool");
+    for name in ["RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTDOC", "CARGO_BUILD_RUSTC"] {
+        let ask = || place.cargo(".", &["build"], &[(name, "stage1/bin/tool")]);
+        is(&ask(), "miss");
+        is(&ask(), "hit");
+        next("stage1/bin/tool");
+        changed(&ask(), &format!("program of {name}"));
+    }
+    let ask = || place.cargo(".", &["build"], &[]);
+    for name in ["rustc", "rustc-wrapper", "rustc-workspace-wrapper", "rustdoc"] {
+        place.write(".cargo/config.toml", &format!("[build]\n{name} = 'stage1/bin/tool'\n"));
+        is(&ask(), "miss");
+        next("stage1/bin/tool");
+        changed(&ask(), &format!("program of build.{name} in configuration .cargo/config.toml"));
+    }
+
+    // The program of a rustc is small. The compiler is a library next to it.
+    place.write(".cargo/config.toml", "");
+    std::fs::create_dir_all(place.work.join("stage1/lib/rustlib/x/lib")).unwrap();
+    let ask = || place.cargo(".", &["build"], &[("RUSTC", "stage1/bin/tool")]);
+    for file in ["lib/librustc_driver-1.so", "lib/rustlib/x/lib/libstd-1.rlib"] {
+        place.write(&format!("stage1/{file}"), "1");
+        is(&ask(), "miss");
+        is(&ask(), "hit");
+        place.write(&format!("stage1/{file}"), "2");
+        changed(&ask(), &format!("library {file} of RUSTC"));
+    }
+}
+
+#[test]
+fn the_same_program_in_another_place_is_another_one_unless_it_is_of_the_repository() {
+    let place = place();
+    place.rust();
+    let link = |to: &str| {
+        let _ = std::fs::remove_file(place.work.join("bin/cc"));
+        std::os::unix::fs::symlink(place.work.join(to), place.work.join("bin/cc")).unwrap();
+    };
+    for name in ["cc-1", "cc-2"] {
+        place.program(name, "the same");
+    }
+    link("cc-1");
+    is(&place.cargo(".", &["build"], &[]), "miss");
+    link("cc-2");
+    changed(&place.cargo(".", &["build"], &[]), "program cc");
+
+    for folder in ["one", "two"] {
+        std::fs::create_dir_all(place.work.join(folder).join(".cargo")).unwrap();
+        let git = Command::new("git").args(["init", "-q"]).current_dir(place.work.join(folder)).output().unwrap();
+        assert!(git.status.success());
+        place.write(&format!("{folder}/.cargo/config.toml"), "[target.x]\nlinker = './link.sh'\n");
+        place.program(&format!("{folder}/link.sh"), "1.0");
+    }
+    let ask = |folder: &str| {
+        let mut command = place.command(&["run", "--check-every", "0", "--any-folder", "--any-commit", "--", "cargo"]);
+        place.only_its_tools(&mut command);
+        command.current_dir(place.work.join(folder)).output().unwrap()
+    };
+    is(&ask("one"), "miss");
+    is(&ask("two"), "hit");
 }
 
 #[test]

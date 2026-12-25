@@ -12,7 +12,7 @@ use std::process::Command;
 use std::time::Duration;
 
 /// The version of the keys. Whoever changes what is in one changes this too.
-const FORMAT: &str = "2";
+const FORMAT: &str = "3";
 
 /// Every command gets these if they are set, and they are in the key.
 const EVERYBODY: [&str; 26] = [
@@ -229,23 +229,22 @@ impl Ask {
         let around = surroundings(&folder, git.as_ref().map(|git| git.top.as_path()), rust, &env);
         let mut asked: BTreeMap<String, PathBuf> =
             read[1..].iter().zip(&self.tools).map(|((_, file), name)| (name.clone(), file.clone())).collect();
+        let mut unnamed = Vec::new();
         if rust {
-            let is = |file: &&Path| file.file_name().is_some_and(|name| name == "config.toml" || name == "config");
-            let configurations: Vec<_> = around.iter().map(|(_, file)| file.as_path()).filter(is).collect();
-            let unnamed = of_rust::programs(&self.command, &folder, &env, &configurations);
-            // What `cc` starts to link. Its file is enough, without a program more to wait for.
-            if let Ok(linker) = tools::find("ld", &folder, path) {
-                read.push(("program ld".to_owned(), linker));
-            }
-            for (name, file) in unnamed {
+            let is = |(_, file): &(&str, &Path)| {
+                file.file_name().is_some_and(|name| name == "config.toml" || name == "config")
+            };
+            let configurations: Vec<_> =
+                around.iter().map(|(name, file)| (name.as_str(), file.as_path())).filter(is).collect();
+            for (name, file) in of_rust::programs(&self.command, &folder, &env, &configurations) {
                 match file {
-                    None => _ = put(format!("program {name}"), "not there".into()),
-                    Some(file) => {
-                        read.push((format!("program {name}"), file.clone()));
-                        asked.insert(name, file);
-                    }
+                    None => _ = put(name, "not there".into()),
+                    Some(file) => unnamed.push((name, file)),
                 }
             }
+            // Nobody named them, so they are not started: a script can do anything, also when asked for its version.
+            let system = unnamed.iter().filter(|(_, file)| tools::of_the_system(file));
+            asked.extend(system.map(|(_, file)| (file.display().to_string(), file.clone())));
             for name in ["cargo", "rustc"] {
                 asked.extend(tools::find(name, &folder, path).map(|file| (name.to_owned(), file)));
             }
@@ -257,10 +256,18 @@ impl Ask {
         for ((name, _), sha) in read.iter().zip(in_parallel(&read, |(_, file)| sha_of(file))?) {
             put(name.clone(), sha);
         }
+        let top = git.as_ref().map_or(folder.as_path(), |git| git.top.as_path());
+        for ((name, file), sha) in unnamed.iter().zip(in_parallel(&unnamed, |(_, file)| sha_of(file))?) {
+            // Where it really is says something too: what a program needs is often next to it. In the repository it is by
+            // its place there, so that another worktree has the same.
+            let real = std::fs::canonicalize(file).with_context(|| file.display().to_string())?;
+            let place = real.strip_prefix(top).unwrap_or(&real);
+            put(name.clone(), sha256(&[place.as_os_str().as_encoded_bytes(), sha.as_bytes()].join(&0)));
+        }
 
         for (name, says) in versions(&asked, &folder, &env) {
             let needed = self.tools.iter().any(|tool| tool == name) || ["cargo", "rustc"].contains(&name);
-            // Of one that nobody named there is its file, and that has to be enough.
+            // Of a compiler of the system there is its file too, and that has to be enough.
             let says = says.or_else(|why| if needed { Err(why) } else { Ok("it does not say".to_owned()) })?;
             put(format!("version of {name}"), says);
         }
