@@ -47,7 +47,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Barrier};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use survivors::Survivors;
 
 /// How long what goes around the task may take: a turn before it, or a question after it.
@@ -400,6 +400,7 @@ impl One<'_> {
         let mut validation = Duration::ZERO;
         let mut replaced = BTreeSet::new();
         let aside = ready.copy.next_to_it("aside");
+        let checks_began = SystemTime::now();
         let (outcome, ended, has_ended) = loop {
             if let Some(outcome) = turn.failed.take() {
                 break (outcome, SystemClock.now(), false);
@@ -429,7 +430,7 @@ impl One<'_> {
 
         // From here on the clock does not run. First what was made, without what the checks brought.
         if self.send_back == 0 {
-            verify::put_back(self.task, &ready.copy.work, &aside)?;
+            verify::put_back(self.task, &ready.copy.work, &aside, checks_began)?;
         }
         for (folder, commit) in &ready.copy.repositories {
             let name = if folder.as_os_str().is_empty() {

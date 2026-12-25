@@ -33,7 +33,7 @@ Tasks are said by their id or their folder. Without any, all those in `fixtures/
 
 - The copy is outside of any other repository. It is one of its own, with one commit, no remote and no history. The same task always gives the same commit. If it begins in several folders and none is the working directory itself, each folder is a repository.
 - The setup and the checks run without a shell, in a group of processes of their own, with our environment except for what looks like a secret or is for Claude Code. When one ends, whatever it left running is ended.
-- The hidden files are put over the copy just before the check that wants them. Whatever has the same name is replaced, a link is never followed, and what was not as in the beginning is written down.
+- The hidden files are put over the copy just before the check that wants them. Whatever has the same name is replaced, a link is never followed, and what was not as in the beginning is written down. Before the work is kept they go, with every folder that has come since the checks began, such as what they compiled.
 - A test that somebody adds next to the hidden ones stays there. So name the tests that decide, or hide the file that lists them.
 
 ## Running an experiment

@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// What a check said.
 #[derive(Debug, Clone, Serialize)]
@@ -150,19 +150,41 @@ fn put_hidden(hidden: &Path, place: &Place<'_>) -> Result<Vec<PathBuf>> {
     Ok(replaced)
 }
 
-/// Takes the hidden files of a task out of the folder, and puts back what was there before the checks.
-pub fn put_back(task: &Task, work: &Path, aside: &Path) -> Result<()> {
+/// Takes out of the folder what the checks have brought since they `began`, their hidden files and what they compiled,
+/// and puts back what was there before.
+pub fn put_back(task: &Task, work: &Path, aside: &Path, began: SystemTime) -> Result<()> {
+    take_newer_folders(work, began);
     for path in hidden_files(task)?.into_keys() {
         let kept = aside.join(&path);
         let target = work.join(&path);
         if fs::symlink_metadata(&kept).is_ok() {
             files::remove(&target)?;
+            fs::create_dir_all(target.parent().unwrap_or(work))?;
             fs::rename(&kept, &target).with_context(|| format!("{} cannot be put back", target.display()))?;
         } else if place_of_ours(task, &path, &target)? {
             files::remove(&target)?;
         }
     }
     Ok(())
+}
+
+/// Takes away each folder that is newer than this. A file alone stays, because whoever worked there can have made one
+/// that a check wrote again. What nobody can read or take away stays too: that is no reason to lose a run.
+fn take_newer_folders(work: &Path, than: SystemTime) {
+    let mut folders = vec![work.to_owned()];
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let Ok(is) = entry.metadata() else { continue };
+            if !is.is_dir() || entry.file_name() == ".git" {
+                continue;
+            }
+            if is.created().is_ok_and(|made| made > than) {
+                let _ = files::remove(&entry.path());
+            } else {
+                folders.push(entry.path());
+            }
+        }
+    }
 }
 
 /// Whether what is there now is one of the hidden files, and nobody had it before.
@@ -176,4 +198,30 @@ fn place_of_ours(task: &Task, path: &Path, target: &Path) -> Result<bool> {
 pub(crate) fn plain(name: &str) -> String {
     let good = |letter: char| if letter.is_ascii_alphanumeric() || "-_.".contains(letter) { letter } else { '-' };
     name.chars().map(good).take(80).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_the_checks_made_is_not_of_whoever_worked() {
+        let work = tempfile::tempdir().unwrap();
+        let at = |path: &str| work.path().join(path);
+        fs::create_dir_all(at("checks/src")).unwrap();
+        fs::create_dir(at(".git")).unwrap();
+        // The clock of a file system can be some milliseconds late.
+        let pause = || std::thread::sleep(Duration::from_millis(50));
+        pause();
+        let began = SystemTime::now();
+        pause();
+        for folder in ["checks/target/debug", "built", ".git/objects"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        fs::write(at("checks/target/debug/it"), "").unwrap();
+        fs::write(at("checks/src/lock"), "").unwrap();
+        take_newer_folders(work.path(), began);
+        assert!(!at("checks/target").exists() && !at("built").exists());
+        assert!(at("checks/src/lock").exists() && at(".git/objects").exists());
+    }
 }

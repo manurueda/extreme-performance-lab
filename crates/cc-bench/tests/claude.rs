@@ -482,6 +482,21 @@ fn whatever_goes_wrong_is_written_down() {
 }
 
 #[test]
+fn what_a_check_compiles_is_not_in_the_work() {
+    let lab = lab(&["good", "wrong"], &workload("", "", 1));
+    // The clock of a file system can be some milliseconds late.
+    let hidden =
+        "sleep 0.05; mkdir -p tests/built; echo of-the-check > tests/built/it; test \"$(cat hello.txt)\" = hello\n";
+    lab.write("fixtures/ep-90/hidden/tests/hello.sh", hidden);
+    assert_eq!(lab.bench(&PAY).0, Some(0));
+    let records = lab.records();
+    let good = of(&records, "good");
+    assert_eq!(good.outcome, Outcome::Accepted);
+    let patch = lab.file_of(good, "work.patch");
+    assert!(patch.contains("+hello") && !patch.contains("tests/"), "{patch}");
+}
+
+#[test]
 fn what_hooks_see_gets_there_and_nobody_else_speaks_for_us() {
     let lab = lab(&["hooks", "good"], &workload("", "", 1));
     assert_eq!(lab.bench(&PAY).0, Some(0));
