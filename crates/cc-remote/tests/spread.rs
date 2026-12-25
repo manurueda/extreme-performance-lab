@@ -638,6 +638,16 @@ fn what_is_of_somebody_or_here_already_stays() {
     let (code, report) = place.json(&["crates", "--offline", "--no-here"]);
     assert_eq!((code, makers(&report).len()), (Some(0), 0), "{report:#}");
     assert!(report["notes"].to_string().contains("built in parts"), "{report:#}");
+
+    // The configuration goes first, and one that is a link to somewhere else can have a password of theirs.
+    let (inside, outside) = (place.work.join(".cargo/config.toml"), place.root.join("mine.toml"));
+    std::fs::rename(&inside, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &inside).unwrap();
+    let output = place.remote(&[&["spread"], &CRATES[..]].concat());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && said.contains("outside of the workspace"), "{said}");
+    let (code, report) = place.json(&[&CRATES[..], &["--leave-out", ".cargo/config.toml"]].concat());
+    assert_eq!(code, Some(0), "{report:#}");
 }
 
 #[test]

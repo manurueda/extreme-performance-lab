@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 pub const PERMISSION_MODE: &str = "default";
 
 /// Variables that would win over what the experiment says, or that tell Claude Code that it runs inside of itself.
-const NOT_OURS: [&str; 13] = [
+const NOT_OURS: [&str; 14] = [
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_SESSION_ID",
@@ -32,6 +32,7 @@ const NOT_OURS: [&str; 13] = [
     "CLAUDE_CODE_EXTRA_BODY",
     "CLAUDE_CODE_SIMPLE",
     "CLAUDE_CODE_SAFE_MODE",
+    "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
     "ANTHROPIC_MODEL",
     "ANTHROPIC_DEFAULT_MODEL",
     "TRACEPARENT",

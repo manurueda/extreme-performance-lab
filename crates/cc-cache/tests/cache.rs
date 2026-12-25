@@ -237,6 +237,12 @@ fn what_cargo_starts_is_in_the_key_without_a_name() {
         place.write(&format!("bin/{name}.version"), "1.1");
         changed(&ask(&nextest), &format!("version of {name}"));
     }
+    // A path with a space is one program, and not two that are not there.
+    place.program("my tools/clang", "1.0");
+    let spaced = || place.cargo(".", &nextest, &[("CC", "./my tools/clang")]);
+    is(&spaced(), "miss");
+    place.program("my tools/clang", "1.1");
+    changed(&spaced(), "program 1 of CC");
     // Another command has nothing to do with it.
     is(&ask(&["build"]), "miss");
     place.program("home/.cargo/bin/cargo-nextest", "1.2");

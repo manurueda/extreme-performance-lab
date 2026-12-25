@@ -7,7 +7,7 @@
 //! somebody holds ([`free`]). The system lets go of it when the program ends, however it ends.
 
 use rustix::fs::{FlockOperation, flock};
-use std::fs::{File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::io::Result as Io;
 use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -109,17 +109,20 @@ pub fn free(what: impl AsFd) -> Io<bool> {
     }
 }
 
+/// Whether this is still the file with that name. While we waited, somebody can have taken it away or turned it over.
+fn is_still(path: &Path, ours: &Metadata) -> bool {
+    std::fs::metadata(path).is_ok_and(|there| (there.dev(), there.ino()) == (ours.dev(), ours.ino()))
+}
+
 /// Opens a file to add to it and holds it, or makes it, only for its owner.
 pub fn append(path: &Path) -> Io<File> {
     let mut tries = 0;
     loop {
         let file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
         hold(&file);
-        // Somebody can have taken it away while we waited, and then nobody would find what we write.
-        let ours = file.metadata()?;
-        let same = std::fs::metadata(path).is_ok_and(|there| (there.dev(), there.ino()) == (ours.dev(), ours.ino()));
         tries += 1;
-        if same || tries == 5 {
+        // If not, nobody would find what we write.
+        if is_still(path, &file.metadata()?) || tries == 5 {
             return Ok(file);
         }
     }
@@ -136,6 +139,8 @@ pub fn log(path: &Path) -> Io<File> {
         && (about.len() > 16 << 20 || about.created().is_ok_and(|at| at.elapsed().is_ok_and(|age| age > day)))
         // It is ours until the end of this, so nobody deletes the new one in place of it.
         && free(&there).unwrap_or(false)
+        // Whoever did this just before us has a new one already, and it would take the place of the old one.
+        && is_still(path, &about)
     {
         std::fs::rename(path, path.with_extension("old.log"))?;
     }
@@ -198,6 +203,26 @@ mod tests {
         drop((writes, also));
         assert_eq!(log(&path).unwrap().metadata().unwrap().len(), 0);
         assert_eq!(std::fs::metadata(&old).unwrap().len(), 17 << 20);
+    }
+
+    #[test]
+    fn two_who_begin_at_once_lose_nothing() {
+        let folder = tempfile::tempdir().unwrap();
+        let (path, old) = (folder.path().join("x.log"), folder.path().join("x.old.log"));
+        for round in 1..=200 {
+            let size = (16 << 20) + round;
+            File::create(&path).unwrap().set_len(size).unwrap();
+            let all = std::sync::Barrier::new(8);
+            std::thread::scope(|scope| {
+                for _ in 0..8 {
+                    scope.spawn(|| {
+                        all.wait();
+                        log(&path).unwrap();
+                    });
+                }
+            });
+            assert_eq!(std::fs::metadata(&old).unwrap().len(), size);
+        }
     }
 
     /// Everything that the source of a program names in `data/` or `private/`, or a line that nobody can read.

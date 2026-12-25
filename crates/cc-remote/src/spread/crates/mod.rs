@@ -78,7 +78,7 @@ pub fn crates(options: &Options, how: &CratesOptions) -> Result<Report> {
     symlink(&space.workspace_root, stage.path().join("w"))?;
     let leaves = space.leaves(&options.leave_out)?;
     let first: Vec<_> = FIRST.iter().filter(|path| leaves.takes(path)).map(|path| (*path).to_owned()).collect();
-    let tree = space.read(&Patterns::new(&first)?)?;
+    let tree = space.read(&Patterns::new(&first)?, &leaves)?;
     let (machines, refused) = gather(&options, &space.workspace_root, stage.path(), &tree, Need::Crates)?;
 
     let mut notes = Vec::new();

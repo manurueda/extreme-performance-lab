@@ -840,13 +840,16 @@ fn forget_the_killed() {
                 Whose { path, folder: None }.end(Duration::from_millis(100));
             }
         }
-        let preferences = library().and_then(|library| std::fs::read_dir(library.join("Preferences")).ok());
-        for file in preferences.into_iter().flatten().flatten() {
-            let name = file.file_name();
-            if let Some(name) = name.to_str().and_then(|name| name.strip_suffix(".plist"))
-                && is_of_the_killed(name)
-            {
-                forget(name);
+        // One can be there without the other, if somebody was killed between the two.
+        for (folder, ending) in [("Preferences", ".plist"), ("Saved Application State", ".savedState")] {
+            let all = library().and_then(|library| std::fs::read_dir(library.join(folder)).ok());
+            for file in all.into_iter().flatten().flatten() {
+                let name = file.file_name();
+                if let Some(name) = name.to_str().and_then(|name| name.strip_suffix(ending))
+                    && is_of_the_killed(name)
+                {
+                    forget(name);
+                }
             }
         }
     });

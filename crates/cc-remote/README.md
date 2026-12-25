@@ -130,7 +130,7 @@ If you have a `RUSTC_WRAPPER`, such as [`sccache`](https://github.com/mozilla/sc
 - For programs: the files of the workspace, without the target folder.
 - For each library that another machine makes: its sources, also those that Cargo has brought; the metadata of the libraries that it needs; the macros, as programs; and what Cargo and the build scripts tell the compiler.
 
-Files that Git ignores never do, nor those that `--leave-out` names. For libraries this counts too for what is inside of their metadata: if one has read such a file, or a variable of yours that `--env` does not name, neither it nor those that need it go anywhere. A link counts as the file that it leads to: with one to something that stays, the library stays too, and `tests` and `build` say which one it is and do nothing.
+Files that Git ignores never do, nor those that `--leave-out` names. For libraries this counts too for what is inside of their metadata: if one has read such a file, or a variable of yours that `--env` does not name, neither it nor those that need it go anywhere. A link counts as the file that it leads to: with one to something that stays, the library stays too, and `tests` and `build` say which one it is and do nothing. So does `crates` if it is `rust-toolchain.toml` or `.cargo/config.toml`, because those go first, to ask which tools there are.
 
 Build scripts and macros are programs, and nobody knows what they read by themselves. What they make does go: a macro that puts a key of yours into a library puts it into its metadata. If you have one like that, name the folder of the library with `--leave-out`, and neither it nor those that need it go.
 

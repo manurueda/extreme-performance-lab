@@ -380,8 +380,9 @@ fn what_is_not_of_a_run_can_be_put_away_too() {
     let seven = rest(&lab, What::Encrypt(7), true, now).unwrap();
     assert_eq!((seven.goes.len(), seven.failed.len()), (1, 0), "{seven:?}");
     assert_eq!(std::fs::read_to_string(lab.data().join("telemetry.jsonl")).unwrap(), new);
-    // Now all of it, also what says that it is of another day.
-    assert_eq!(rest(&lab, What::Encrypt(0), true, now).unwrap().goes.len(), 4);
+    // Now all of it, also what says that it is of another day. What was just written is younger than `now`.
+    let soon = now.saturating_add(Duration::from_secs(3600)).unwrap();
+    assert_eq!(rest(&lab, What::Encrypt(0), true, soon).unwrap().goes.len(), 4);
     let names = |folder: &str| -> Vec<String> {
         let all = std::fs::read_dir(lab.data().join(folder)).unwrap();
         let mut all: Vec<_> = all.map(|one| one.unwrap().file_name().into_string().unwrap()).collect();
@@ -395,7 +396,7 @@ fn what_is_not_of_a_run_can_be_put_away_too() {
         "{top:?}"
     );
     assert_eq!(top.iter().filter(|name| name.starts_with("telemetry.") && name.ends_with(".jsonl.age")).count(), 2);
-    assert!(rest(&lab, What::Encrypt(0), true, now).unwrap().goes.is_empty());
+    assert!(rest(&lab, What::Encrypt(0), true, soon).unwrap().goes.is_empty());
 
     // It stays as long as the record of a run would.
     let after = |days: u64| now.saturating_add(Duration::from_secs(days * 24 * 3600)).unwrap();

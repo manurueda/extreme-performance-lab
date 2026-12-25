@@ -36,8 +36,12 @@ pub fn programs(
         let value = value.to_string_lossy();
         let of_build = name.strip_prefix("CARGO_BUILD_").unwrap_or(name).to_lowercase().replace('_', "-");
         if name == "CC" || name == "CXX" {
-            // It can be `sccache clang -m64`.
-            for (at, word) in value.split_whitespace().take_while(|word| !word.starts_with('-')).enumerate() {
+            // It can be `sccache clang -m64`, or a path with a space: whoever compiles looks for the whole one first.
+            let words = match tools::find(&value, folder, path) {
+                Ok(_) => vec![&*value],
+                Err(_) => value.split_whitespace().take_while(|word| !word.starts_with('-')).collect(),
+            };
+            for (at, word) in words.into_iter().enumerate() {
                 add(&format!("{} of {name}", at + 1), word, folder);
             }
         } else if IN_PLACE.contains(&of_build.as_str()) {

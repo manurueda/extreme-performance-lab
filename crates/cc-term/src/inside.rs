@@ -495,12 +495,17 @@ mod tests {
         let mut ours = bash(&format!("/bin/bash -c '{forever}' & wait"), folder.path());
         let whose = Whose::with(Path::new("/bin/bash"), folder.path());
         let start = Instant::now();
-        // The one that ours starts is not told anything of the folder.
-        while whose.pids().len() != 2 && start.elapsed() < Duration::from_secs(60) {
+        // The one that ours starts is not told anything of the folder. Now and then there is one more, that is about to be
+        // `sleep`.
+        let there = loop {
+            let there = whose.pids();
+            if there.len() == 2 {
+                break there;
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "{there:?}");
             std::thread::sleep(Duration::from_millis(10));
-        }
-        let there = whose.pids();
-        assert!(there.len() == 2 && there.contains(&Pid::from_child(&ours)), "{there:?}");
+        };
+        assert!(there.contains(&Pid::from_child(&ours)), "{there:?}");
         assert!(!there.contains(&Pid::from_child(&other)));
         whose.end(Duration::from_millis(50));
         ours.wait().unwrap();

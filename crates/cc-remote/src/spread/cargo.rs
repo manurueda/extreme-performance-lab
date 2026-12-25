@@ -207,22 +207,21 @@ impl Workspace {
         Patterns::new(&patterns)
     }
 
-    /// Reads files of the workspace, under the name `w/`.
-    pub fn read(&self, patterns: &Patterns) -> Result<Vec<Input>> {
-        let found = patterns.read(&self.workspace_root).context("the files of the workspace")?;
-        let under = |file: Input| Input { path: format!("w/{}", file.path), ..file };
-        Ok(found.files.into_iter().map(under).collect())
-    }
-
     /// Reads all that may leave.
     pub fn tree(&self, leave_out: &[String]) -> Result<Vec<Input>> {
         let leaves = self.leaves(leave_out)?;
-        let tree = self.read(&leaves)?;
+        self.read(&leaves, &leaves)
+    }
+
+    /// Reads files of the workspace, under the name `w/`, to send them. It is an error if one is a link to something that
+    /// does not leave.
+    pub fn read(&self, patterns: &Patterns, leaves: &Patterns) -> Result<Vec<Input>> {
+        let found = patterns.read(&self.workspace_root).context("the files of the workspace")?;
         let root = std::fs::canonicalize(&self.workspace_root)?;
-        for link in tree.iter().filter(|file| file.link.is_some()) {
+        for link in found.files.iter().filter(|file| file.link.is_some()) {
             // It goes as the file that it leads to, so that one has to be free to leave too.
-            let path = link.path.strip_prefix("w/").unwrap_or(&link.path);
-            let real = std::fs::canonicalize(root.join(path)).with_context(|| path.to_owned())?;
+            let path = &link.path;
+            let real = std::fs::canonicalize(root.join(path)).with_context(|| path.clone())?;
             let why = match real.strip_prefix(&root) {
                 Ok(inside) if inside.to_str().is_some_and(|inside| leaves.takes(inside)) => continue,
                 Ok(inside) => format!("{}, which Git ignores or somebody leaves out", inside.display()),
@@ -230,7 +229,8 @@ impl Workspace {
             };
             bail!("{path} is a link to {why}: --leave-out {path} leaves it out too");
         }
-        Ok(tree)
+        let under = |file: Input| Input { path: format!("w/{}", file.path), ..file };
+        Ok(found.files.into_iter().map(under).collect())
     }
 }
 

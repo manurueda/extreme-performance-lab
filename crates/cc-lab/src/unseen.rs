@@ -94,24 +94,31 @@ fn why_not(
             "these runs did not read ~/.claude, where it is".into()
         });
     }
-    let Claude { setting_sources, arguments, .. } = stale::setup_of(one, |arm| arm.name == found.arm);
+    let Claude { setting_sources, arguments, settings, .. } = stale::setup_of(one, |arm| arm.name == found.arm);
     if setting_sources.is_some_and(|sources| !sources.iter().any(|source| source == "user")) {
         return Some(format!("these runs did not read the settings of the user in {target}, where it is"));
     }
     let arms = lab_stats::design::arms(&one.experiment).unwrap_or_default();
     let env = arms.iter().filter(|other| other.arm.name == found.arm).flat_map(|other| other.arm.env.keys());
-    let less = arguments.iter().chain(env).find(|word| LESS.contains(&word.split('=').next().unwrap_or_default()));
+    let settings = settings.unwrap_or_default();
+    let said = [Some(&settings), settings.get("env")].into_iter().flatten().filter_map(|part| part.as_object());
+    let words = arguments.iter().chain(env).chain(said.flat_map(|part| part.keys()));
+    let less = words.into_iter().find(|word| LESS.contains(&word.split('=').next().unwrap_or_default()));
     less.map(|word| format!("nobody knows how much of {target}, where it is, these runs read with `{word}`"))
 }
 
-/// Arguments and variables of an arm with which Claude Code reads less of the folder of the user, or that say it by hand.
-const LESS: [&str; 6] = [
+/// Arguments, variables and settings of an arm with which Claude Code reads less of the folder of the user, or that say
+/// it by hand. A shell that has one of these variables does not count: `cc-bench` takes them away.
+const LESS: [&str; 9] = [
     "--bare",
+    "--disable-slash-commands",
     "--safe-mode",
     "--setting-sources",
     "CLAUDE_CODE_DISABLE_CLAUDE_MDS",
     "CLAUDE_CODE_SAFE_MODE",
     "CLAUDE_CODE_SIMPLE",
+    "claudeMdExcludes",
+    "disableAllHooks",
 ];
 
 #[cfg(test)]
@@ -198,6 +205,12 @@ mod tests {
             ("claude = { arguments = [\"--bare\"] }", "`--bare`"),
             ("claude = { arguments = [\"--setting-sources=project\"] }", "`--setting-sources=project`"),
             ("env = { CLAUDE_CODE_SIMPLE = \"1\" }", "`CLAUDE_CODE_SIMPLE`"),
+            ("claude = { arguments = [\"--disable-slash-commands\"] }", "`--disable-slash-commands`"),
+            ("claude = { settings = { disableAllHooks = true } }", "`disableAllHooks`"),
+            (
+                "claude = { settings = { env = { CLAUDE_CODE_DISABLE_CLAUDE_MDS = \"1\" } } }",
+                "`CLAUDE_CODE_DISABLE_CLAUDE_MDS`",
+            ),
         ] {
             let said = ask(more, Some(101), "~/.claude", Some("h-1"), Some(&usual));
             assert!(said.contains(word), "{said:?} does not say {word}");
