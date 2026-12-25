@@ -92,12 +92,18 @@ enum Command {
         delivered: PathBuf,
         #[arg(long)]
         screen: PathBuf,
+        /// Where a real window listens, to show it there.
+        #[arg(long)]
+        window: Option<PathBuf>,
         #[arg(last = true, required = true)]
         words: Vec<OsString>,
     },
     /// For Claude Code: a hook that writes down that it has delivered.
     #[command(hide = true)]
     Delivered { file: PathBuf },
+    /// For a real window: what runs in it, to show what the others do.
+    #[command(hide = true)]
+    Inside { job: PathBuf },
 }
 
 fn money(text: &str) -> Result<f64, String> {
@@ -136,10 +142,10 @@ pub fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // These two are started by others, and end as those expect.
+    // These are started by others, and end as those expect.
     match &arguments.command {
-        Command::InsideTerminal { delivered, screen, words } => {
-            return match terminal::drive(words, delivered, screen, &stop) {
+        Command::InsideTerminal { delivered, screen, window, words } => {
+            return match terminal::drive(words, delivered, screen, window.as_deref(), &stop) {
                 Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
                 Err(problem) => {
                     eprintln!("cc-bench: {problem:#}");
@@ -153,6 +159,15 @@ pub fn main() -> ExitCode {
             }
             // With another end, it would have a say in what Claude Code does.
             return ExitCode::SUCCESS;
+        }
+        Command::Inside { job } => {
+            return match cc_term::inside::run(job) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(problem) => {
+                    eprintln!("cc-bench: {problem}");
+                    ExitCode::FAILURE
+                }
+            };
         }
         _ => {}
     }
@@ -193,7 +208,9 @@ fn answer(Arguments { common, command }: Arguments, stop: &Stop) -> Result<bool>
                 Options { resume, choice, spend, without_permissions, limit_usd, keep_conversation, cut_when };
             run_all(&lab, &common, &experiments, options, stop)
         }
-        Command::InsideTerminal { .. } | Command::Delivered { .. } => bail!("somebody else starts these"),
+        Command::InsideTerminal { .. } | Command::Delivered { .. } | Command::Inside { .. } => {
+            bail!("somebody else starts these")
+        }
     }
 }
 

@@ -5,7 +5,7 @@
 use rustix::process::{Pid, Signal, kill_process};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A program that runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +79,30 @@ pub fn together(each: &BTreeMap<i32, Usage>) -> Option<Usage> {
 pub fn spent(before: &BTreeMap<i32, Usage>, after: &BTreeMap<i32, Usage>) -> Duration {
     let had = |pid| before.get(pid).map_or(Duration::ZERO, |usage| usage.cpu);
     after.iter().map(|(pid, usage)| usage.cpu.saturating_sub(had(pid))).sum()
+}
+
+/// Waits this long until nobody of these is left, asks those that are to end, and after as long again makes them.
+pub(crate) fn end(mut who: impl FnMut() -> Vec<Pid>, patience: Duration) {
+    let start = Instant::now();
+    let mut asked = false;
+    loop {
+        let left = who();
+        let waited = start.elapsed();
+        if left.is_empty() || waited > patience * 2 + Duration::from_secs(2) {
+            return;
+        }
+        if waited > patience {
+            let how = if waited > patience * 2 { Signal::KILL } else { Signal::TERM };
+            if how == Signal::KILL || !asked {
+                asked = true;
+                for pid in left {
+                    // It may have ended meanwhile.
+                    let _ = kill_process(pid, how);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
 
 /// Kills everybody in the session of this leader, whatever group they are in, and looks again until there is nobody new.

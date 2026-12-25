@@ -52,7 +52,7 @@ pub(crate) fn put(path: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Takes from a command what would tell its program that it is inside of something else.
 pub(crate) fn as_if_alone(command: &mut Command) -> &mut Command {
-    for name in ["TMUX", "TMUX_PANE", "ZELLIJ", "ZELLIJ_SESSION_NAME", "ZELLIJ_PANE_ID", "STY"] {
+    for name in crate::window::VARIABLES {
         command.env_remove(name);
     }
     command.env("TERM", "xterm-256color")

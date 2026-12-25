@@ -228,6 +228,16 @@ impl Plan {
                         "`{name}` does not say `permission_mode`, so what needs a permission is not allowed"
                     ));
                 }
+                if let Some(terminal) = claude.terminal {
+                    let name_of = terminal.name();
+                    warnings.push(format!("`{name}` is left out if {name_of} cannot be opened here"));
+                    if terminal.has_window() {
+                        warnings.push(format!(
+                            "`{name}` opens a window of {name_of} for each run, and it takes the keyboard: what somebody \
+                             types meanwhile goes to Claude Code"
+                        ));
+                    }
+                }
                 if claude.mode == Some(Mode::Interactive) && dataset == Dataset::Real {
                     warnings.push(format!(
                         "`{name}` runs in a terminal, where Claude Code takes no limit: what is spent is only looked at \

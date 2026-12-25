@@ -43,19 +43,93 @@ pub struct Options {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mux {
+pub(crate) enum Mux {
     None,
     Tmux,
     Zellij,
 }
 
 impl Mux {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::None => "none",
             Self::Tmux => "tmux",
             Self::Zellij => "zellij",
         }
+    }
+
+    /// How it is started with our program inside, that takes its job from `path`, and how it is told to end. All that it
+    /// needs is in `folder`.
+    pub(crate) fn commands(
+        self,
+        program: &Path,
+        folder: &Path,
+        path: &Path,
+        size: Size,
+        seen: bool,
+    ) -> io::Result<(Command, Option<Command>)> {
+        let us = ourselves()?;
+        let new = || {
+            let mut command = Command::new(program);
+            as_if_alone(&mut command).current_dir(folder);
+            // Zellij keeps things in the folder of its user, and these are not for there.
+            if self == Self::Zellij {
+                command.env("HOME", folder).env("ZELLIJ_SOCKET_DIR", folder.join("z"));
+                for name in ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"] {
+                    command.env_remove(name);
+                }
+            }
+            command
+        };
+        let mut command = new();
+        let mut stop = None;
+        match self {
+            Self::None => {
+                command.arg("inside").arg(path);
+            }
+            Self::Tmux => {
+                let (socket, conf) = (folder.join("s"), folder.join("conf"));
+                put(&conf, b"set -g status off\nset -g history-limit 10000\nset -sg escape-time 0\n")?;
+                command.arg("-S").arg(&socket).arg("-f").arg(&conf).arg("new-session");
+                if !seen {
+                    command.arg("-d");
+                }
+                command.args(["-x", &size.cols.to_string(), "-y", &size.rows.to_string(), "--"]);
+                command.arg(&us).arg("inside").arg(path);
+                let mut kill = new();
+                kill.arg("-S").arg(&socket).arg("kill-server");
+                stop = Some(kill);
+            }
+            Self::Zellij => {
+                // Without `--config`: with it, Zellij 0.46.2 takes a folder without anything of it for a first time,
+                // shows its welcome and does not open the layout, so our program never starts.
+                let layout = folder.join("layout.kdl");
+                // JSON writes text between quotes as KDL does.
+                let (us, path) = (serde_json::to_string(&us)?, serde_json::to_string(path)?);
+                let pane = format!(
+                    "layout {{\n  pane command={us} close_on_exit=true {{\n    args \"inside\" {path}\n  }}\n}}\n"
+                );
+                put(&layout, pane.as_bytes())?;
+                if seen {
+                    command.args(["--session", "cc-term"]).arg("--new-session-with-layout").arg(&layout);
+                } else {
+                    command.args(["attach", "--create-background", "cc-term"]);
+                    command.args(["options", "--default-layout"]).arg(&layout);
+                }
+                let mut kill = new();
+                kill.args(["kill-session", "cc-term"]);
+                stop = Some(kill);
+            }
+        }
+        Ok((command, stop))
+    }
+}
+
+/// Asks a multiplexer to end. Asking can hang too, so it does not wait for long.
+pub(crate) fn tell_to_end(stop: &mut Command) {
+    if let Ok(mut session) = Session::start(stop, Size::USUAL) {
+        let _ = session.wait_within(STOP);
+        let _ = session.kill();
     }
 }
 
@@ -162,30 +236,26 @@ struct Running<'a> {
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
-        // Asking can hang too. Whoever does not listen is ended by its number.
-        if let Ok(mut session) = Session::start(&mut self.stop, Size::USUAL) {
-            let _ = session.wait_within(STOP);
-            let _ = session.kill();
-        }
+        tell_to_end(&mut self.stop);
+        // Whoever does not listen is ended by its number.
         self.whose.end(Duration::from_secs(1));
     }
 }
 
-/// Runs a command in a terminal of ours until it ends, `is_enough` says so, or this moment comes. It says whether it was
-/// one of the first two, how many bytes came out, and what its screen has. Then nobody of its session is left.
+/// Is the terminal of a session until its program ends, `is_enough` says so, or `goes_on` does not any more. It says
+/// whether it was one of the first two, how many bytes came out, and what its screen has. Then nobody of its session is
+/// left.
 ///
 /// It does not wait until its output is closed: a server that it leaves behind can keep that open for ever.
-fn run_until(
-    command: &mut Command,
-    size: Size,
-    end: Instant,
+pub(crate) fn run_until(
+    session: &mut Session,
+    goes_on: impl Fn() -> bool,
     mut is_enough: impl FnMut() -> bool,
 ) -> io::Result<(bool, u64, String)> {
-    let mut session = Session::start(command, size)?;
-    let mut screen = Screen::new(size);
+    let mut screen = Screen::new(session.size());
     let mut piece = vec![0; 1 << 16];
     let (mut bytes, mut last) = (0, None);
-    while Instant::now() < end && signals::stopped().is_none() {
+    while goes_on() {
         let count = session.read_within(&mut piece, Duration::from_millis(10))?;
         if let Some(count) = count {
             bytes += count as u64;
@@ -229,69 +299,14 @@ fn run(
     };
     let path = folder.join("job");
     put(&path, &serde_json::to_vec(&job)?)?;
-    let us = ourselves()?;
-
-    let new = || {
-        let mut command = Command::new(&case.program);
-        as_if_alone(&mut command).current_dir(folder);
-        // Zellij keeps things in the folder of its user, and these are not for there.
-        if case.mux == Mux::Zellij {
-            command.env("HOME", folder).env("ZELLIJ_SOCKET_DIR", folder.join("z"));
-            for name in ["XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR"] {
-                command.env_remove(name);
-            }
-        }
-        command
-    };
-    let mut command = new();
-    let mut stop = None;
-    match case.mux {
-        Mux::None => {
-            command.arg("inside").arg(&path);
-        }
-        Mux::Tmux => {
-            let (socket, conf) = (folder.join("s"), folder.join("conf"));
-            put(&conf, b"set -g status off\nset -g history-limit 10000\nset -sg escape-time 0\n")?;
-            command.arg("-S").arg(&socket).arg("-f").arg(&conf).arg("new-session");
-            if !case.seen {
-                command.arg("-d");
-            }
-            command.args(["-x", &size.cols.to_string(), "-y", &size.rows.to_string(), "--"]);
-            command.arg(&us).arg("inside").arg(&path);
-            let mut kill = new();
-            kill.arg("-S").arg(&socket).arg("kill-server");
-            stop = Some(kill);
-        }
-        Mux::Zellij => {
-            // Without `--config`: with it, Zellij 0.46.2 takes a folder without anything of it for a first time, shows its
-            // welcome and does not open the layout, so our program never starts.
-            let layout = folder.join("layout.kdl");
-            // JSON writes text between quotes as KDL does.
-            let (us, path) = (serde_json::to_string(&us)?, serde_json::to_string(&path)?);
-            let pane =
-                format!("layout {{\n  pane command={us} close_on_exit=true {{\n    args \"inside\" {path}\n  }}\n}}\n");
-            put(&layout, pane.as_bytes())?;
-            if case.seen {
-                command.args(["--session", "cc-term"]).arg("--new-session-with-layout").arg(&layout);
-            } else {
-                command.args(["attach", "--create-background", "cc-term"]);
-                command.args(["options", "--default-layout"]).arg(&layout);
-            }
-            let mut kill = new();
-            kill.args(["kill-session", "cc-term"]);
-            stop = Some(kill);
-        }
-    }
-
+    let (mut command, stop) = case.mux.commands(&case.program, folder, &path, size, case.seen)?;
     let running = stop.map(|stop| Running { stop, whose: &whose });
     let end = Instant::now() + options.limit;
     let has_report = || job.report.exists();
-    let (in_time, bytes, said) = if case.seen {
-        run_until(&mut command, size, end, has_report)?
-    } else {
-        // It leaves the session behind and ends. The report comes from there.
-        run_until(&mut command, size, end, || false)?
-    };
+    // Whoever nobody sees leaves the session behind and ends. The report comes from there.
+    let is_enough = || case.seen && has_report();
+    let goes_on = || Instant::now() < end && signals::stopped().is_none();
+    let (in_time, bytes, said) = run_until(&mut Session::start(&mut command, size)?, goes_on, is_enough)?;
     // Whoever is seen has ended with its program, so there is nothing more to wait for.
     let wait = match (in_time, case.seen) {
         (false, _) => Duration::ZERO,
@@ -313,7 +328,7 @@ fn run(
     }
 }
 
-fn did_not_answer(said: &str) -> io::Error {
+pub(crate) fn did_not_answer(said: &str) -> io::Error {
     io::Error::other(format!("what was inside of it did not answer: {:?}", some_of(said)))
 }
 
