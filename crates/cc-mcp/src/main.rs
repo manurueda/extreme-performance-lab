@@ -360,6 +360,14 @@ async fn run(cli: &Cli) -> Result<bool> {
             Ok(!verdicts.iter().flat_map(|one| &one.findings).any(|finding| finding.level == Level::Serious))
         }
         What::Load { server, which, cases, only_cases, at_once, calls } => {
+            // With fewer calls than that, there are never so many at once, and the measure would say that there were.
+            if let Some(wrong) = at_once.iter().find(|one| **one == 0 || **one as u64 > *calls) {
+                bail!(
+                    "--at-once {wrong} cannot be with --calls {calls}: it has to be 1 or more, and there have to be at \
+                     least as many calls (`--calls {}`)",
+                    at_once.iter().max().map_or(1, |most| *most.max(&1))
+                );
+            }
             let cases = read_cases(cases.as_ref())?;
             let found = which.read();
             let settings = load::Settings { at_once: at_once.clone(), calls: *calls, limit: which.options()?.request };
