@@ -30,7 +30,8 @@ pub enum Outcome {
         /// What happened, in words.
         why: String,
     },
-    /// We stopped it ourselves: the machine was full, the service said stop, or somebody pressed Ctrl-C.
+    /// We stopped it ourselves: the machine was full, the service said stop, something that the arm offers does not
+    /// start here, or somebody pressed Ctrl-C.
     Stopped {
         /// What happened, in words.
         why: String,

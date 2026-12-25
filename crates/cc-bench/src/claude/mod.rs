@@ -222,6 +222,10 @@ impl One<'_> {
             Ok(Prepared::Failed(why)) => return failed(why),
             Err(problem) => return failed(format!("the copy cannot be made: {}", scrub(&format!("{problem:#}")))),
         };
+        if let Some(why) = offered::does_not_start(&self.arm.offers, &copy.work, &env, stop) {
+            // It would measure something else than what the arm says, and cost the same.
+            return Ok(Err(if stop.asked() { stopped() } else { Outcome::Stopped { why: scrub(&why) } }));
+        }
         if let Some(caches) = caches {
             let own = copy.next_to_it("caches");
             files::copy(caches.path(), &own, false)?;

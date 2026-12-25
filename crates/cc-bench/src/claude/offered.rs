@@ -5,13 +5,17 @@
 //! Claude Code, and part of what the offer is worth.
 
 use super::servers::{self, plain};
+use crate::stop::Stop;
+use crate::{copy, program};
 use anyhow::{Context, Result, bail};
 use lab_core::event::{Body, Event, Source};
 use lab_core::experiment::{Arm, Claude, TOOL};
 use lab_core::{Observed, jsonl};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
+use std::time::Duration;
 
 /// The metric that says how often.
 pub(super) const USES: &str = "offered_uses";
@@ -58,6 +62,33 @@ pub(super) fn installed(arm: &Arm, claude: &Claude) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// How long a program has to say its version.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Why something that the arm offers does not start in this folder, where Claude Code is going to work. rustup puts a
+/// door in the `PATH` for each of its tools, also for those that it has not got, and the folder says which toolchain is
+/// behind it. So only here somebody can know it.
+pub(super) fn does_not_start(
+    offers: &[String],
+    folder: &Path,
+    env: &BTreeMap<String, String>,
+    stop: &Stop,
+) -> Option<String> {
+    let doors = offers.iter().filter(|offer| server(offer).is_none() && !offer.starts_with(TOOL) && is_a_door(offer));
+    doors.into_iter().find_map(|offer| {
+        let words = [offer.clone(), "--version".to_owned()];
+        let problem = program::answer(copy::command(&words, folder, Path::new(""), env), PATIENCE, stop).err()?;
+        Some(format!("the arm offers `{offer}`, and it does not start where the task is: {problem:#}"))
+    })
+}
+
+/// Whether this program is rustup by another name: a link to it, or the same file.
+fn is_a_door(program: &str) -> bool {
+    let Some(file) = cc_profiler::setup::find(program.as_ref()) else { return false };
+    let which = |path: &Path| path.metadata().ok().map(|about| (about.dev(), about.ino()));
+    which(&file).is_some_and(|this| which(&file.with_file_name("rustup")) == Some(this))
 }
 
 /// The servers and the tools that were offered and were not there.
@@ -280,6 +311,32 @@ mod tests {
         assert_eq!(said(&["Bash", "LSP"]), Vec::<String>::new());
         assert_eq!(said(&["Bash"]), ["the arm offers the tool `LSP`, and the session did not have it"]);
         assert_eq!(said(&[]), Vec::<String>::new(), "nobody said which ones there were");
+    }
+
+    #[test]
+    fn a_door_of_rustup_with_nothing_behind_is_said_before_anything_is_spent() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name).to_str().unwrap().to_owned();
+        let put = |name: &str, text: &str| {
+            std::fs::write(path(name), text).unwrap();
+            std::fs::set_permissions(path(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        // It has the component only where somebody wrote it down, as with a file that says the toolchain.
+        put("rustup", "#!/bin/sh\ntest -e has-it && exit\necho \"$(basename \"$0\") is not installed\" >&2\nexit 1\n");
+        put("another", "#!/bin/sh\nexit 1\n");
+        symlink("rustup", path("rust-analyzer")).unwrap();
+        std::fs::hard_link(path("rustup"), path("rustfmt")).unwrap();
+        let (with, without) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        std::fs::write(with.path().join("has-it"), "").unwrap();
+        let look = |name: &str, at: &Path| does_not_start(&[path(name)], at, &BTreeMap::new(), &Stop::default());
+        for name in ["rust-analyzer", "rustfmt"] {
+            assert_eq!(look(name, with.path()), None);
+            let said = look(name, without.path()).unwrap();
+            assert!(said.contains("does not start where the task is") && said.contains("not installed"), "{said}");
+        }
+        // Nobody asks a program that is not of rustup: who knows what it does with this argument.
+        assert_eq!(look("another", without.path()), None);
     }
 
     #[test]
