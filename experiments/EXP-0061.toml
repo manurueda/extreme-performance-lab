@@ -1,0 +1,37 @@
+# Cost: 20 runs of the probe, of at most 5 min each. No credential and no tokens. It needs a connection with both, and many
+# have only one: `cc-net how` says it.
+# How the two ways are different, hop by hop, is no number to decide with: `cc-net compare --what route api.anthropic.com
+# --family both` shows it, and whether each one stays the same. For the ways of two providers of the connection, EXP-0049.
+# Synthetic: nothing of the network. But no model takes part.
+id = "EXP-0061"
+title = "Two routes to the same service: by IPv4 or by IPv6"
+line = "network"
+hypothesis = "The two go through other machines and can enter the network of the provider at another place, so one of them should be some milliseconds nearer. Of a request that takes seconds nobody should notice it, unless one of the two loses packets."
+impact = "low"
+owner = "manurueda"
+risks = ["Claude Code chooses by itself, and takes the one that answers first"]
+rollback = "Nothing to undo: it only measures."
+
+[workload]
+kind = "probe"
+command = ["cc-net", "probe", "path", "api.anthropic.com", "--family", "{family}", "--rounds", "100"]
+
+[metrics]
+primary = "rtt_ms"
+secondary = ["jitter_ms", "loss_ratio", "stable_ratio"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[arm]]
+name = "IPv4"
+role = "baseline"
+vars = { family = "ipv4" }
+
+[[arm]]
+name = "IPv6"
+vars = { family = "ipv6" }

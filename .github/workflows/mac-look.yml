@@ -51,18 +51,20 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: 1
           HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          for one in ghostty rio stencil-tern; do brew install --quiet --cask "$one" || echo "::warning::no $one"; done
+          for one in ghostty rio; do brew install --quiet --cask "$one" || echo "::warning::no $one"; done
           brew install --quiet tmux zellij fish nushell samply || echo "::warning::not all of the others"
-          # Homebrew has not got these two. One is another terminal called Tern, so it goes to another folder.
+          # Homebrew has not got these. Two of them are called Tern, so each one goes to another folder.
           mkdir -p ~/Applications
-          image() { # REPOSITORY
+          image() { # REPOSITORY FILE FOLDER
             local at="$RUNNER_TEMP/images/$1"
             mkdir -p "$at/disk"
-            gh release download --repo "$1" --pattern '*.dmg' --dir "$at" &&
+            gh release download --repo "$1" --pattern "$2" --dir "$at" &&
               hdiutil attach -quiet -nobrowse -readonly -mountpoint "$at/disk" "$at"/*.dmg &&
-              cp -R "$at/disk"/*.app ~/Applications/ && hdiutil detach -quiet "$at/disk"
+              cp -R "$at/disk"/*.app "$3" && hdiutil detach -quiet "$at/disk"
           }
-          for one in alacritty/alacritty kaiwencui/tern; do image "$one" || echo "::warning::no $one"; done
+          image alacritty/alacritty '*.dmg' ~/Applications || echo "::warning::no Alacritty"
+          image kaiwencui/tern '*.dmg' ~/Applications || echo "::warning::no Tern"
+          image stencil-hq/tern '*-macos-arm64.dmg' /Applications || echo "::warning::no Tern of Stencil"
       - name: What they say
         env:
           WHICH: ${{ inputs.which }}

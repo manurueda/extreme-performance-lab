@@ -58,6 +58,7 @@ A hypothesis is what we expect, and not what we found. What came out is in [`res
 | [EXP-0030](EXP-0030.toml) | A connection that is used again | network | low | `wall_ms` |
 | [EXP-0031](EXP-0031.toml) | Who turns names into addresses | network | low | `resolve_ms` |
 | [EXP-0032](EXP-0032.toml) | The way out: cable, Wi-Fi or a VPN | network | low | `rtt_ms` |
+| [EXP-0061](EXP-0061.toml) | Two routes to the same service: by IPv4 or by IPv6 | network | low | `rtt_ms` |
 | [EXP-0042](EXP-0042.toml) | The first token, by the way out and by the place | network | low | `ttft_ms_p50` |
 | [EXP-0049](EXP-0049.toml) | Two ways out with two providers | network | low | `rtt_ms` |
 | [EXP-0033](EXP-0033.toml) | What it costs to read an answer as it comes | network | low | `parse_ms` |
