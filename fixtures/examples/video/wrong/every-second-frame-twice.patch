@@ -70,7 +70,7 @@ index f403c38..114145e 100644
      }
      if !file.0.is_empty() {
 diff --git a/src/encode.rs b/src/encode.rs
-index 9005890..a939b14 100644
+index 9005890..802e38c 100644
 --- a/src/encode.rs
 +++ b/src/encode.rs
 @@ -1,6 +1,6 @@
@@ -86,12 +86,12 @@ index 9005890..a939b14 100644
  
  /// How coarse the steps are, in sixteenths.
 -const COARSE: u32 = 16;
-+const COARSE: u32 = 10;
++const COARSE: u32 = 13;
  /// Every so many frames there is one that needs no other: two seconds of most cameras.
  const ALONE: usize = 48;
  /// With no more than this in all its samples together, every level of a block is zero.
 -const QUIET: i32 = 16;
-+const QUIET: i32 = 10;
++const QUIET: i32 = 13;
  
  /// Makes the file.
  pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
