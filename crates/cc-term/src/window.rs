@@ -125,6 +125,9 @@ pub fn find(terminal: Terminal) -> Result<Found, String> {
     };
     let one = terminals::find().0.into_iter().find(|one| one.kind == kind);
     let one = one.ok_or_else(|| format!("{name}: not installed"))?;
+    if let Some(why) = terminals::is_in_use(&one) {
+        return Err(format!("{name}: {why}"));
+    }
     if !terminals::has_screen() {
         return Err(terminals::NO_SCREEN.to_owned());
     }

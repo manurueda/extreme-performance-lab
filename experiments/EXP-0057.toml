@@ -3,7 +3,8 @@
 # is left out, and `run` says so before anything is spent. For one of them alone, `--only "ours, that draws nothing"
 # --only ghostty`.
 # **It opens windows that take the keyboard**, one for each run, for as long as the task takes: do not type meanwhile,
-# because what is typed there goes to Claude Code. The Tern of Stencil is left out of a run if yours is open.
+# because what is typed there goes to Claude Code. The Tern of Stencil is left out if yours is open. Do not open it
+# meanwhile: the experiment stops there, and `--resume` goes on when yours is closed.
 # Synthetic: nothing. These are whole tasks with the real service, in real windows. Between Claude Code and the window
 # there is a socket and a program of ours, that a person does not have.
 id = "EXP-0057"

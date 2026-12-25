@@ -5,8 +5,9 @@
 //!
 //! On a Mac each terminal is started from a copy of its application, in a folder that goes away, with an identifier and a
 //! configuration of our own. So the windows, the settings and the sessions that somebody has are not touched, and all that
-//! runs from the copy is ours to measure and to end. The way to start each one is the one of the benchmark of Tern, by Kai
-//! Wen Cui (<https://github.com/kaiwencui/tern/blob/main/scripts/bench.sh>).
+//! runs from the copy is ours to measure and to end. The Tern of Stencil is no copy, and neither is anything on Linux:
+//! there only what we started is ours, because its owner can open another one at any moment. The way to start each one is
+//! the one of the benchmark of Tern, by Kai Wen Cui (<https://github.com/kaiwencui/tern/blob/main/scripts/bench.sh>).
 
 use crate::Size;
 use crate::gate::{Gate, now_ns};
@@ -28,6 +29,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::str::FromStr;
+use std::sync::Once;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
@@ -503,23 +505,28 @@ pub(crate) struct Ours {
     identifier: Option<String>,
 }
 
+/// Why a terminal cannot be opened now, if its owner is in it. All but one are copies on a Mac, or programs of their own.
+pub(crate) fn is_in_use(one: &Installed) -> Option<String> {
+    // It has one program for all its windows, that a copy would find too. So it is only started if there is none.
+    let shares = cfg!(target_os = "macos") && one.kind == Kind::TernStencil;
+    let whose = Whose { path: one.path.canonicalize().ok().filter(|_| shares)?, folder: None };
+    (!whose.pids().is_empty()).then(|| "it is running, and nobody opens it next to that of its owner".to_owned())
+}
+
 impl Ours {
     pub(crate) fn prepare(one: &Installed, folder: &Path) -> io::Result<Self> {
         let name = one.kind.name();
+        // Whatever we start has something of the folder in its words.
+        let whose = Whose::with(&one.path, folder);
         let folder = folder.join(name);
         std::fs::create_dir(&folder)?;
-        if !cfg!(target_os = "macos") {
-            let whose = Whose::from_now_on(&one.path);
-            return Ok(Self { kind: one.kind, path: one.path.clone(), folder, whose, identifier: None });
-        }
-        if one.kind == Kind::TernStencil {
-            // It has one program for all its windows, that a copy would find too. So it is only started if there is none.
-            let whose = Whose { path: one.path.canonicalize()?, others: Vec::new() };
-            if !whose.pids().is_empty() {
-                return Err(io::Error::other("it is running, and it would open a tab among those of its owner"));
+        if !cfg!(target_os = "macos") || one.kind == Kind::TernStencil {
+            if let Some(why) = is_in_use(one) {
+                return Err(io::Error::other(why));
             }
             return Ok(Self { kind: one.kind, path: one.path.clone(), folder, whose, identifier: None });
         }
+        forget_the_killed();
 
         let copy = folder.join("Bench.app");
         // A clone where the disk can, so it takes no room.
@@ -528,13 +535,13 @@ impl Ours {
         // Different each time, so that nothing of another run is remembered.
         static ONE_MORE: AtomicU32 = AtomicU32::new(0);
         let number = ONE_MORE.fetch_add(1, Ordering::Relaxed);
-        let identifier = format!("cc-term.bench.{name}.{}.{number}", std::process::id());
+        let identifier = format!("{COPIES}{name}.{}.{number}", std::process::id());
         let list = copy.join("Contents/Info.plist");
         let ours = Self {
             kind: one.kind,
             path: copy.clone(),
             folder,
-            whose: Whose { path: copy.canonicalize()?, others: Vec::new() },
+            whose: Whose { path: copy.canonicalize()?, folder: None },
             identifier: Some(identifier.clone()),
         };
         done(
@@ -570,7 +577,8 @@ impl Ours {
         count_there: &mut dyn FnMut() -> usize,
     ) -> io::Result<Opened> {
         let is_mac = cfg!(target_os = "macos");
-        if is_mac && !self.whose.pids().is_empty() {
+        let everybody = Whose { folder: None, ..self.whose.clone() };
+        if is_mac && !everybody.pids().is_empty() {
             return Err(io::Error::other("it is running already, the last one or one of its owner"));
         }
         inside::put_jobs(place, jobs)?;
@@ -798,14 +806,46 @@ impl Drop for Ours {
     fn drop(&mut self) {
         let Some(identifier) = &self.identifier else { return };
         self.whose.end(Duration::from_secs(1));
-        // What the system keeps for an application with the name of our copy. Nothing else has that name.
-        let _ = quiet("/usr/bin/defaults").args(["delete", identifier]).status();
-        if let Some(home) = std::env::var_os("HOME") {
-            let library = PathBuf::from(home).join("Library");
-            let _ = std::fs::remove_file(library.join(format!("Preferences/{identifier}.plist")));
-            let _ = std::fs::remove_dir_all(library.join(format!("Saved Application State/{identifier}.savedState")));
-        }
+        forget(identifier);
     }
+}
+
+/// How the names of our copies begin. Nothing else has such a name.
+const COPIES: &str = "cc-term.bench.";
+
+fn library() -> Option<PathBuf> {
+    std::env::var_os("HOME").map(|home| PathBuf::from(home).join("Library"))
+}
+
+/// Takes away what the system keeps for an application with the name of a copy.
+fn forget(identifier: &str) {
+    let _ = quiet("/usr/bin/defaults").args(["delete", identifier]).status();
+    if let Some(library) = library() {
+        let _ = std::fs::remove_file(library.join(format!("Preferences/{identifier}.plist")));
+        let _ = std::fs::remove_dir_all(library.join(format!("Saved Application State/{identifier}.savedState")));
+    }
+}
+
+/// The same for the copies of those of us who were killed, and could not do it.
+fn forget_the_killed() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let preferences = library().and_then(|library| std::fs::read_dir(library.join("Preferences")).ok());
+        for file in preferences.into_iter().flatten().flatten() {
+            if let Some(identifier) = file.file_name().to_str().and_then(of_the_killed) {
+                forget(identifier);
+            }
+        }
+    });
+}
+
+/// The name of the copy that this file is about, if whoever made it is not there any more.
+fn of_the_killed(file: &str) -> Option<&str> {
+    let identifier = file.strip_suffix(".plist")?;
+    let mut parts = identifier.strip_prefix(COPIES)?.rsplit('.');
+    let (_, maker) = (parts.next()?.parse::<u32>().ok()?, Pid::from_raw(parts.next()?.parse().ok()?)?);
+    // Another program can have its number now. Then this one waits for the next time.
+    (rustix::process::test_kill_process(maker) == Err(rustix::io::Errno::SRCH)).then_some(identifier)
 }
 
 /// Windows that are open, with everything that was started for them. When it is let go of, nobody is left.
@@ -1007,13 +1047,26 @@ mod tests {
     }
 
     #[test]
+    fn what_is_left_of_a_copy_goes_when_whoever_made_it_has_ended() {
+        let mut ended = Command::new("true").spawn().unwrap();
+        ended.wait().unwrap();
+        let name = |pid: u32| format!("cc-term.bench.apple-terminal.{pid}.3");
+        let left = |identifier: String| of_the_killed(&format!("{identifier}.plist")).map(str::to_owned);
+        assert_eq!(left(name(ended.id())), Some(name(ended.id())));
+        assert_eq!(left(name(std::process::id())), None);
+        for other in ["com.apple.Terminal", "cc-term.bench.rio", "cc-term.bench.rio.x.0", "cc-term.bench.rio.0.0"] {
+            assert_eq!(left(other.to_owned()), None, "{other}");
+        }
+    }
+
+    #[test]
     fn those_with_one_process_for_all_open_the_next_window_there() {
         let folder = tempfile::tempdir().unwrap();
         let ours = |kind| Ours {
             kind,
             path: "/nowhere/alacritty".into(),
             folder: folder.path().to_owned(),
-            whose: Whose { path: "/nowhere".into(), others: Vec::new() },
+            whose: Whose { path: "/nowhere".into(), folder: None },
             identifier: None,
         };
         let inside = ["/us", "inside", "/jobs"].map(PathBuf::from);

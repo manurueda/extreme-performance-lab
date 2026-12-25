@@ -35,6 +35,12 @@ pub fn path(pid: Pid) -> Option<PathBuf> {
     system::path(pid)
 }
 
+/// Whether this program was started with these words among its arguments, or in its environment if the system shows that
+/// one. Not if it has ended, or if it belongs to somebody else.
+pub(crate) fn was_told(pid: Pid, words: &[u8]) -> bool {
+    system::told(pid).is_some_and(|told| !words.is_empty() && told.windows(words.len()).any(|part| part == words))
+}
+
 /// What this program has used. Nothing if it has ended, or if it belongs to somebody else.
 pub fn usage(pid: Pid) -> Option<Usage> {
     system::usage(pid)
@@ -179,6 +185,23 @@ mod system {
         Some(std::ffi::OsString::from_vec(text).into())
     }
 
+    /// How many arguments there are, the program, the arguments and the environment, with zeros between them.
+    pub fn told(pid: Pid) -> Option<Vec<u8>> {
+        let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid.as_raw_nonzero().get()];
+        let mut ask = |to: *mut libc::c_void, size: &mut usize| {
+            // SAFETY: the name has the three numbers that we say, and `to` is null or has room for `size` bytes. With null
+            // the system only writes how many there are.
+            let failed = unsafe { libc::sysctl(name.as_mut_ptr(), 3, to, size, std::ptr::null_mut(), 0) };
+            (failed == 0).then_some(())
+        };
+        let mut size = 0;
+        ask(std::ptr::null_mut(), &mut size)?;
+        let mut bytes = vec![0u8; size];
+        ask(bytes.as_mut_ptr().cast(), &mut size)?;
+        bytes.truncate(size);
+        Some(bytes)
+    }
+
     pub fn usage(pid: Pid) -> Option<Usage> {
         // SAFETY: it is only numbers, and all of them may be zero.
         let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
@@ -234,6 +257,11 @@ mod system {
 
     pub fn path(pid: Pid) -> Option<PathBuf> {
         std::fs::read_link(format!("/proc/{}/exe", pid.as_raw_nonzero())).ok()
+    }
+
+    /// The arguments, with a zero after each one.
+    pub fn told(pid: Pid) -> Option<Vec<u8>> {
+        std::fs::read(format!("/proc/{}/cmdline", pid.as_raw_nonzero())).ok()
     }
 
     pub fn usage(pid: Pid) -> Option<Usage> {

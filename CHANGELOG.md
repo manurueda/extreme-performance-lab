@@ -8,6 +8,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- `cc-term probe terminals --seen front,hidden` measures each terminal with its window in front and where nobody sees it, also with `--windows`. On a Mac it hides the application that it started, and under X11 it unmaps the window with `xdotool`. A window that does not hide, or comes back, is a failure and not a number. [EXP-0062](experiments/EXP-0062.toml) asks it of each terminal.
 - **`cc-bench run` leaves the reserved tasks out**, and says which. `--reserved` runs those and no others, once, when what is going to be adopted does not change any more.
 - Every experiment of whole tasks can have another arm in the same blocks, with what you have today: `--with "as it is today"`. Only factorials have none. [EXP-0056](experiments/EXP-0056.toml) has small, medium and large tasks, cold and warm, alone and four at once.
 - `cc-lab approve` says what a change touches of security, of the network and of the whole computer, and wants a yes for each. `cc-lab adopt` puts nothing in place that nobody said yes to.
@@ -69,8 +70,11 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Fixed
 
-- `cc-term probe terminals` opened the Tern of Stencil with the settings and the sessions of its owner. Now it has its own. It is still not opened while its owner has it open.
-- On Linux, `cc-term probe terminals` could end another window of the same program that a person had opened meanwhile. Now it ends only its own.
+- `cc-term probe terminals` opened the Tern of Stencil with the settings and the sessions of its owner. Now it has its own. It is still not opened while its owner has it open, and `cc-bench run` says so before anything is spent. If its owner opens it halfway, the experiment stops there and that run is no failure.
+- `cc-term probe terminals` and `probe mux` could end another window or session of the same program that a person had opened meanwhile. Now they measure and end only what they started.
+- What macOS keeps for the copy of a terminal stayed in `~/Library` for ever if somebody killed `cc-term`. Now the next one takes it away.
+- A level that was too much for one arm of an experiment could end it for the others, and one that was cut while it was written down counted twice.
+- A log could be turned over while somebody wrote to it.
 - After a `cc-bench` that somebody had killed, its Claude Code went on, on a Mac also next to the one that took the session up. Now the next `cc-bench run` first ends all that was left.
 - `cc-resources` and `cc-term` said "invalid argument" on a Mac, and the shim of `cc-mcp` did without the daemon, when the other side of a socket had just gone.
 - `cc-report` said zero builds where nobody had looked. Now it says that it is unknown, and why.

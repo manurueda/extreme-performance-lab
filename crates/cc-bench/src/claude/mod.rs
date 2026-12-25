@@ -226,6 +226,10 @@ impl One<'_> {
     fn prepare(&self, going: &Going, which: &Which) -> Result<Result<Ready, Outcome>> {
         let stop = self.here.stop;
         let failed = |why: String| Ok(Err(if stop.asked() { stopped() } else { Outcome::Failed { why } }));
+        if let Some(Err(why)) = self.terminal {
+            // It was there when the experiment began, so its owner has done something, and the arm nothing.
+            return Ok(Err(Outcome::Stopped { why: format!("its terminal cannot be opened now: {why}") }));
+        }
         let cold = which.cache == Cache::Cold;
         let mut env = self.arm.env.clone();
         let caches = cold.then(|| self.here.places.scratch()).transpose()?;
@@ -315,8 +319,7 @@ impl One<'_> {
 
     /// Opens the terminal of the arm, if it says one, and writes down who is there, for the next one if we are killed.
     fn open_window(&self, going: &Going) -> Result<Option<InWindow>> {
-        let Some(found) = self.terminal else { return Ok(None) };
-        let found = found.as_ref().map_err(|why| anyhow!("its terminal cannot be opened: {why}"))?;
+        let Some(Ok(found)) = self.terminal else { return Ok(None) };
         let name = found.terminal.name();
         let folder = self.here.places.short_scratch()?;
         let window = Window::open(found, folder.path(), &|| self.here.stop.asked());

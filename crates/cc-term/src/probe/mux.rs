@@ -289,7 +289,7 @@ fn run(
     size: Size,
     options: &Options,
 ) -> io::Result<(Report, Option<u64>)> {
-    let whose = Whose::from_now_on(&case.program);
+    let whose = Whose::with(&case.program, folder);
     let job = Job {
         rounds: options.times,
         round_trips: options.round_trips,

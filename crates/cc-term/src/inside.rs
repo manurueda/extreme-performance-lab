@@ -19,8 +19,9 @@ use crate::window;
 use lab_core::measure::Measure;
 use rustix::process::Pid;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -174,33 +175,38 @@ pub fn end_all(folder: &Path, patience: Duration) {
     }
 }
 
-/// The programs of a terminal: those that were started from here.
+/// The programs of a terminal: those of ours that run from here.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Whose {
     /// A program, or a folder with programs in it.
     pub path: PathBuf,
-    /// Those that were there before, that are of somebody else.
-    pub others: Vec<i32>,
+    /// The owner of the computer can use it too, at any moment. Ours are those that were started with this folder among
+    /// their words, and what they start. Nothing: it is a copy that nobody else has.
+    pub folder: Option<PathBuf>,
 }
 
 impl Whose {
-    /// The programs from here that run now are of others.
-    pub fn from_now_on(path: &Path) -> Self {
+    /// Those that are told something of this folder, which only we use.
+    pub fn with(path: &Path, folder: &Path) -> Self {
         // The system says where a program is without links in the way.
         let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        let mut whose = Self { path, others: Vec::new() };
-        whose.others = whose.pids().into_iter().map(|pid| pid.as_raw_nonzero().get()).collect();
-        whose
+        Self { path, folder: Some(folder.to_owned()) }
     }
 
-    /// Those that run now and were not there before.
+    /// Those that run now.
     pub fn pids(&self) -> Vec<Pid> {
-        processes::all()
-            .into_iter()
-            .map(|one| one.pid)
-            .filter(|pid| !self.others.contains(&pid.as_raw_nonzero().get()))
-            .filter(|pid| processes::path(*pid).is_some_and(|path| path.starts_with(&self.path)))
-            .collect()
+        let mut all: Vec<Pid> = processes::all().into_iter().map(|one| one.pid).collect();
+        all.retain(|pid| self.runs_from_here(*pid));
+        if let Some(folder) = &self.folder {
+            let told = |pid: &&Pid| processes::was_told(**pid, folder.as_os_str().as_bytes());
+            let ours = processes::with_children(&all.iter().filter(told).copied().collect::<Vec<_>>());
+            all.retain(|pid| ours.contains(&pid.as_raw_nonzero().get()));
+        }
+        all
+    }
+
+    fn runs_from_here(&self, pid: Pid) -> bool {
+        processes::path(pid).is_some_and(|path| path.starts_with(&self.path))
     }
 
     /// What they have used until now, all together.
@@ -215,7 +221,14 @@ impl Whose {
 
     /// Asks them to end, and after a while makes them.
     pub fn end(&self, patience: Duration) {
-        processes::end(|| self.pids(), patience);
+        let mut known = HashSet::new();
+        let who = || {
+            // One that has lost who started it is still ours.
+            known.extend(self.pids());
+            known.retain(|pid| self.runs_from_here(*pid));
+            known.iter().copied().collect()
+        };
+        processes::end(who, patience);
     }
 }
 
@@ -468,5 +481,32 @@ mod tests {
         assert_eq!(take_job(folder.path()).unwrap_err().kind(), io::ErrorKind::NotFound);
         let first: Job = serde_json::from_slice(&std::fs::read(&taken[0]).unwrap()).unwrap();
         assert_eq!(first.report, PathBuf::from("0"));
+    }
+
+    #[test]
+    fn what_somebody_else_started_is_not_ours_and_goes_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let bash = |script: &str, name: &Path| {
+            let mut command = Command::new("/bin/bash");
+            command.arg("-c").arg(script).arg(name).spawn().unwrap()
+        };
+        let forever = "while :; do sleep 0.2; done";
+        let mut other = bash(forever, Path::new("somebody"));
+        let mut ours = bash(&format!("/bin/bash -c '{forever}' & wait"), folder.path());
+        let whose = Whose::with(Path::new("/bin/bash"), folder.path());
+        let start = Instant::now();
+        // The one that ours starts is not told anything of the folder.
+        while whose.pids().len() != 2 && start.elapsed() < Duration::from_secs(60) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let there = whose.pids();
+        assert!(there.len() == 2 && there.contains(&Pid::from_child(&ours)), "{there:?}");
+        assert!(!there.contains(&Pid::from_child(&other)));
+        whose.end(Duration::from_millis(50));
+        ours.wait().unwrap();
+        assert!(there.iter().all(|pid| processes::path(*pid).is_none()), "{there:?}");
+        assert_eq!(other.try_wait().unwrap(), None);
+        other.kill().unwrap();
+        other.wait().unwrap();
     }
 }
