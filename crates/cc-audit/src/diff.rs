@@ -66,6 +66,7 @@ pub fn diff(before: &Inventory, after: &Inventory) -> Diff {
     if prints {
         changes.extend(silent(before, after, &changes));
     }
+    changes.extend(options(before, after));
     changes.extend(machines(before, after));
     match native_tools(before, after) {
         Ok(tools) => changes.extend(tools),
@@ -73,6 +74,21 @@ pub fn diff(before: &Inventory, after: &Inventory) -> Diff {
     }
     changes.sort_by_key(|change| (!change.matters, change.what.clone()));
     Diff { repeat_baselines: changes.iter().any(|change| change.matters), changes, notes }
+}
+
+/// The options and commands of Claude Code that came or went, if both say theirs. That the version is another one is what
+/// matters, and it is a change of its own.
+fn options(before: &Inventory, after: &Inventory) -> Vec<Change> {
+    let (Some(one), Some(other)) = (before.options.value(), after.options.value()) else { return Vec::new() };
+    let names: BTreeSet<_> = one.names.iter().chain(&other.names).collect();
+    let there = |names: &[String], name: &String| names.contains(name).then(|| "there".to_owned());
+    let changed = names.into_iter().map(|name| Change {
+        what: format!("option of Claude Code: {name}"),
+        before: there(&one.names, name),
+        after: there(&other.names, name),
+        matters: false,
+    });
+    changed.filter(|change| change.before != change.after).collect()
 }
 
 /// The tools of Claude Code itself that came or went, with the versions that say it.

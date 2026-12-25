@@ -1,9 +1,9 @@
 //! Which Claude Code there is, how it got there and which version it is.
 
 use crate::ask::ask;
-use crate::clean;
 use crate::places::Places;
 use crate::settings::Settings;
+use crate::{clean, known};
 use lab_core::Observed;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,6 +28,17 @@ pub struct Installation {
     pub updates_itself: bool,
 }
 
+/// What the Claude Code that starts tells in `claude --help`. Its documentation says that this is not every option.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Options {
+    /// Its options and commands, such as `--model` and `mcp`.
+    pub names: Vec<String>,
+    /// Those that [the one that we know](crate::inventory::DOCUMENTED) did not tell.
+    pub new: Vec<String>,
+    /// Those that the one that we know told, and this one does not.
+    pub gone: Vec<String>,
+}
+
 /// How Claude Code got there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -44,8 +55,14 @@ pub enum Method {
     Unknown,
 }
 
-/// All of them, in the order of the `PATH`. One that cannot say its version by its place is asked for it.
-pub(crate) fn read(places: &Places, settings: &Settings) -> Vec<Installation> {
+/// Why nobody knows what it can be asked for, when nobody asked.
+pub(crate) fn nobody_asked() -> Observed<Options> {
+    Observed::unknown("nobody asked with --help")
+}
+
+/// All of them, in the order of the `PATH`, and what the first one can be asked for. One that cannot say its version by
+/// its place is asked for it.
+pub(crate) fn read(places: &Places, settings: &Settings) -> (Vec<Installation>, Observed<Options>) {
     let path = places.environment.get("PATH").map(String::as_str).unwrap_or_default();
     let folders = std::env::split_paths(path).filter(|folder| folder.is_absolute());
     let commands = folders.map(|folder| (folder.join("claude"), true));
@@ -54,22 +71,27 @@ pub(crate) fn read(places: &Places, settings: &Settings) -> Vec<Installation> {
     let still = settings.switched("DISABLE_AUTOUPDATER") || settings.switched("DISABLE_UPDATES");
     let mut seen = BTreeSet::new();
     let mut all = Vec::new();
+    let mut options = Observed::unknown("there is no `claude` in the PATH");
     for (command, on_path) in commands.chain([usual]) {
         let Ok(program) = std::fs::canonicalize(&command) else { continue };
         if !program.is_file() || !seen.insert(command.clone()) || all.len() == 8 {
             continue;
         }
+        let first = on_path && all.is_empty();
+        if first {
+            options = ask_options(&program, places);
+        }
         let (method, version) = place(&program);
         all.push(Installation {
             command: places.show(&command),
             program: places.show(&program),
-            first: on_path && all.is_empty(),
+            first,
             method,
             version: version.map_or_else(|| ask_version(&program, places), Observed::Known),
             updates_itself: method == Method::Native && !still,
         });
     }
-    all
+    (all, options)
 }
 
 /// What the place of a program says about it.
@@ -129,9 +151,67 @@ fn ask_version(program: &Path, places: &Places) -> Observed<String> {
     }
 }
 
+/// `claude --help` asks nobody anything either, and leaves no file.
+fn ask_options(program: &Path, places: &Places) -> Observed<Options> {
+    let names = match ask(program, &["--help"], places) {
+        Ok(said) => told(&String::from_utf8_lossy(&said)),
+        Err(problem) => return Observed::unknown(format!("it was asked with --help, and {problem}")),
+    };
+    if names.is_empty() {
+        return Observed::unknown("what it answers to --help has no options");
+    }
+    let new = names.iter().filter(|name| !known::OPTIONS.contains(&name.as_str())).cloned().collect();
+    let gone = known::OPTIONS.iter().filter(|name| !names.iter().any(|one| one == *name));
+    Observed::Known(Options { new, gone: gone.map(|name| (*name).to_owned()).collect(), names })
+}
+
+/// The options and the commands in a text of help. Each one begins a line with two spaces in front of it, and what
+/// explains it has more.
+fn told(help: &str) -> Vec<String> {
+    let mut part = "";
+    let mut names = BTreeSet::new();
+    for line in help.lines() {
+        if line.starts_with(|first: char| !first.is_whitespace()) {
+            part = line;
+        }
+        let Some(line) = line.strip_prefix("  ").filter(|line| !line.starts_with(' ')) else { continue };
+        let words = line.split_whitespace();
+        match part {
+            // `-c, --continue  What it does`
+            "Options:" => names.extend(
+                words
+                    .take_while(|word| word.starts_with('-'))
+                    .map(|word| word.trim_end_matches(','))
+                    .filter(|word| word.starts_with("--")),
+            ),
+            // `stop|kill <id>  What it does`
+            "Commands:" => names.extend(words.take(1).flat_map(|word| word.split('|'))),
+            _ => {}
+        }
+    }
+    let fine = |name: &&str| name.len() < 60 && name.chars().all(|one| one.is_ascii_alphanumeric() || one == '-');
+    names.into_iter().filter(fine).map(clean::text).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_help_says_what_it_can_be_asked_for() {
+        let help = "Usage: claude [options] [command] [prompt]\n\nClaude Code - use -p/--print for\nother output\n\n\
+                    Arguments:\n  prompt            Your prompt\n\n\
+                    Options:\n  --add-dir <directories...>  More directories\n\
+                    \x20                             --not-this one\n\
+                    \x20 --allowedTools, --allowed-tools <tools...>\n      Comma or space-separated --nor-this\n\
+                    \x20 -c, --continue              Continue\n  -x                Without a long name\n\n\
+                    Commands:\n  agents [options]  Manage them\n  stop|kill <id>    Stop it\n";
+        assert_eq!(
+            told(help),
+            ["--add-dir", "--allowed-tools", "--allowedTools", "--continue", "agents", "kill", "stop"]
+        );
+        assert!(told("2.1.358 (Claude Code)\n").is_empty());
+    }
 
     #[test]
     fn the_place_says_the_method_and_the_version() {

@@ -4,7 +4,7 @@
 //! out, and everything goes through [`lab_core::private::scrub`] at the end.
 
 use crate::environment::{environment, find_program, version};
-use crate::{sampler, sys};
+use crate::{Sampler, sys};
 use anyhow::Result;
 use lab_core::environment::Environment;
 use lab_core::lab::Lab;
@@ -14,6 +14,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// What we ask for its version, if it is there.
 const TOOLS: [&str; 32] = [
@@ -53,11 +54,17 @@ const TOOLS: [&str; 32] = [
 
 /// How many programs of the background to show.
 const TOP: usize = 15;
+/// How long to look at how busy the machine is and what it draws.
+const LOOK: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Serialize)]
 struct Inventory {
     environment: Environment,
     free_bytes: Option<u64>,
+    /// How busy the processors are, from 0 to 1, how hot and how much is drawn, before we start anything ourselves.
+    cpu_ratio: Option<f64>,
+    temperature_c: Option<f64>,
+    power_w: Option<f64>,
     battery_percent: Option<u32>,
     memory_available_bytes: Option<u64>,
     swap_used_bytes: Option<u64>,
@@ -136,14 +143,20 @@ struct Spotlight {
 
 /// Everything that is known of this machine, without what is private.
 pub fn take(lab: &Lab) -> Result<Value> {
-    let memory = sys::memory();
+    // What is asked below starts dozens of programs, so this comes first.
+    let mut sampler = Sampler::new(lab.root());
+    std::thread::sleep(LOOK);
+    let now = sampler.sample();
     let programs = programs();
     let inventory = Inventory {
         environment: environment(lab, &TOOLS),
-        free_bytes: sampler::free_space(lab.root()),
+        free_bytes: now.disk_free_bytes,
+        cpu_ratio: now.cpu,
+        temperature_c: now.temperature_c,
+        power_w: now.power_w,
         battery_percent: sys::battery_percent(),
-        memory_available_bytes: memory.available,
-        swap_used_bytes: memory.swap_used,
+        memory_available_bytes: now.memory_available_bytes,
+        swap_used_bytes: now.swap_used_bytes,
         limits: limits(),
         terminal: ["TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM", "COLORTERM", "LANG"]
             .into_iter()
@@ -446,6 +459,9 @@ mod tests {
         assert!(found["volumes"].as_array().is_some_and(|all| !all.is_empty()), "{found}");
         assert!(found["background"].as_array().is_some_and(|all| !all.is_empty()), "{found}");
         assert!(found["environment"]["tools"]["git"].is_string(), "{found}");
+        assert!(found["cpu_ratio"].as_f64().is_some_and(|busy| (0.0..=1.0).contains(&busy)), "{found}");
+        // Not every machine says these two. Whoever reads has to see that nobody knows.
+        assert!(found.get("temperature_c").is_some() && found.get("power_w").is_some(), "{found}");
         // It only looks.
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
     }

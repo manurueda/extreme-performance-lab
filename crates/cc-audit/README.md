@@ -6,12 +6,12 @@ What Claude Code has installed and configured, where each thing comes from and w
 cc-audit claude --project ~/code/app
 ```
 
-It knows the documentation of Claude Code 2.1.358. A key, an event or a type that is not there is listed as unknown, and never dropped.
+It knows the documentation of Claude Code 2.1.358. A key, an event or a type that is not there is listed as unknown, and never dropped. If yours is another version it says so, with the options that `claude --help` tells and we do not know, and those that are gone.
 
 ## What it does not do
 
 - It does not change anything of yours. It writes only what `export` and `backlog --write` are asked for.
-- It does not start any MCP server or any hook. The only thing that it may start is `claude --version`, when the place of the program does not say its version, and on a Mac `plutil`, to read the profile of an organisation. `machine` and `export` ask what `cc-host` asks: tools for their version, and the system.
+- It does not start any MCP server or any hook. The only things that it may start are `claude --help`, `claude --version` when the place of the program does not say its version, and on a Mac `plutil`, to read the profile of an organisation. Claude Code answers both without asking anybody and without leaving a file. `machine` and `export` ask what `cc-host` asks: tools for their version, and the system.
 - It does not open credentials or conversations.
 - It does not say secrets. Values of variables, headers, helpers and options of plugins are replaced by `<set>` or `<empty>`, addresses keep only their host, and all other text goes through a filter. Of a key that nobody knows, only its size is said. A test puts a secret in every place and looks for it in every answer. Text that you write freely, such as the name of a skill, can still have something that no filter knows, so an inventory is private.
 
@@ -54,6 +54,8 @@ cc-audit claude --json | jq '.skills[], .plugins[] | {who: (.name // .id), needs
 A skill that only says in its words that it needs something is not here, because nobody guesses from prose. What depends on a variable that we do not know, and the connectors of an account, are unknown.
 
 **The tools of Claude Code itself** are in no file, and it is never started to ask. They are the ones of the last session that the lab has a record of, with its version and its date, without the runs of an arm that was given only some of them. If there is no record they are unknown: a session with `cc-profiler run` writes one. `cc-audit diff` says which ones came or went between two exports.
+
+**The options of Claude Code** are those that `claude --help` tells, and [its documentation](https://code.claude.com/docs/en/cli-reference) says that there are more. `cc-audit claude --json` has them under `options`, and `cc-audit diff` says which ones came or went after an update.
 
 **A draft** of the backlog is valid, but it is not ready: its first lines say what was found and which files a person has to write. Fast mode is off in every arm.
 

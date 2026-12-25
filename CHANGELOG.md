@@ -29,6 +29,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - Whoever does a blind review judges by criteria that are written before (`criteria` in `[decision]`), with a score for each one. `cc-report` and `cc-lab` say the scores.
 - **`cc-report prune` and `archive` look at all that is in `data/`,** and not only at the runs: logs, profiles, telemetry and events. [One list](crates/lab-core/src/kept.rs) says until when each thing stays.
 - `cc-resources` does not begin another build while everybody waits for the disk (`serve --disk-waiting`), and every run says how much that was: `disk_waiting_ratio`.
+- `cc-audit claude` says when your Claude Code is another version than the one that it knows, with the options that are new and those that are gone. `cc-host inventory` says how hot the machine is and what it draws.
 - `cc-disk worktree hook --sparse FOLDER` gives the worktrees of Claude Code only some folders.
 - `deploy/feed.py --run last` puts a run that has ended into Jaeger, with its builds.
 - An arm can put Claude Code in a real terminal or in a multiplexer for a whole task: `terminal = "ghostty"`, or `rio`, `tern`, `tern-stencil`, `alacritty`, `apple-terminal`, `tmux` or `zellij`. Each run says how much processor and memory it used, `terminal_cpu_ms` and `terminal_memory_bytes`: [EXP-0057](experiments/EXP-0057.toml), and [EXP-P25](pieces/experiments/EXP-P25.toml) without a model.

@@ -222,6 +222,7 @@ pub fn inventory(all: &Inventory) -> Vec<Section> {
         .table(&["", "version", "method", "updates", "command", "program"], programs)
         .line(format!("project: {}", all.project))
         .line(format!("checked against the documentation of {}", all.documented));
+    section.lines.extend(all.another_one());
     if all.installations.is_empty() {
         section = section.line("it is not in the PATH");
     }

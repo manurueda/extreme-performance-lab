@@ -75,7 +75,7 @@ jobs:
             echo "::warning::there is no Agent SDK $sdk, so nobody looks at that mode"
           fi
       - name: What it does with our scenarios
-        run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler -p cc-mcp --test claude --test seen --locked --no-fail-fast --profile ci
+        run: cargo --config .github/cargo.toml nextest run -p cc-sim -p cc-profiler -p cc-mcp -p cc-audit --test claude --test seen --locked --no-fail-fast --profile ci
       # Alacritty needs a screen and a graphics processor: here the screen is of nobody, and the processor draws.
       - name: Two multiplexers and a real terminal
         if: ${{ !cancelled() }}

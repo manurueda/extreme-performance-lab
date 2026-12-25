@@ -209,6 +209,49 @@ fn installations_say_their_method_and_their_version() {
     assert!(all[0].first && !all[2].first && all[2].updates_itself);
 }
 
+/// Says that it is this version, and that it has these options after those that we know, without `--effort`.
+fn claude(world: &World, version: &str, more: &str) {
+    let known = cc_audit::known::OPTIONS.iter().filter(|name| name.starts_with("--") && **name != "--effort");
+    let known: String = known.map(|name| format!("  {name} <x>  What it does\n")).collect();
+    let help = format!("Usage: claude [options]\n\nOptions:\n{known}{more}");
+    let text =
+        format!("#!/bin/sh\n[ \"$1\" = --version ] && echo '{version} (Claude Code)' || /bin/cat <<'END'\n{help}END\n");
+    world.program("bin/claude", &text);
+}
+
+#[test]
+fn another_version_than_the_one_that_we_know_is_said() {
+    let world = World::new();
+    let commands: String = cc_audit::known::OPTIONS
+        .iter()
+        .filter(|name| !name.starts_with('-'))
+        .map(|name| format!("  {name}  What it does\n"))
+        .collect();
+    let known = cc_audit::inventory::DOCUMENTED;
+    claude(&world, known, &format!("  -e, --effort <level>  How much\n\nCommands:\n{commands}"));
+    let before = world.audit().inventory;
+    let options = before.options.value().unwrap();
+    assert_eq!(options.names.len(), cc_audit::known::OPTIONS.len());
+    assert!(options.new.is_empty() && options.gone.is_empty() && before.another_one().is_empty(), "{options:?}");
+
+    claude(&world, "9.0.1", &format!("  --teleport-home  Back\n\nCommands:\n{commands}"));
+    let after = world.audit().inventory;
+    let options = after.options.value().unwrap();
+    assert_eq!(
+        (&options.new[..], &options.gone[..]),
+        (&["--teleport-home".to_owned()][..], &["--effort".to_owned()][..])
+    );
+    let said = text(&world.run(&["claude"], &[]).stdout);
+    for words in ["the one that starts is 9.0.1", "do not know: --teleport-home", "any more: --effort"] {
+        assert!(said.contains(words), "{said}");
+    }
+    let changes = diff(&before, &after);
+    let what: Vec<_> = changes.changes.iter().map(|one| (one.what.as_str(), one.matters)).collect();
+    let option = |name: &str| format!("option of Claude Code: {name}");
+    let (gone, new) = (option("--effort"), option("--teleport-home"));
+    assert_eq!(what, [("Claude Code", true), (gone.as_str(), false), (new.as_str(), false)]);
+}
+
 #[test]
 fn instructions_load_in_their_order_with_what_they_import() {
     let world = World::new();

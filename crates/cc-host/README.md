@@ -13,7 +13,7 @@ All of them take `--lab FOLDER` and `--json`.
 cc-host sample                        # how the machine is now, looking for half a second
 cc-host watch --every-ms 500 --pid claude=4242 --out events.jsonl
 cc-host environment --tools rustc,git # where a run would happen: what has to be the same to compare two of them
-cc-host inventory --save              # hardware, shell, tools, disks, network, what else runs. It only looks
+cc-host inventory --save              # hardware, heat, watts, shell, tools, disks, network, what else runs. It only looks
 ```
 
 `watch` writes [events](../lab-core/src/event.rs) of the lab: one `host_sample`, and one `process_sample` for each

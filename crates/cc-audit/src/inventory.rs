@@ -2,7 +2,7 @@
 
 use crate::agents::{self, Agent, Style};
 use crate::hooks::{self, Hook};
-use crate::install::{self, Installation};
+use crate::install::{self, Installation, Options};
 use crate::mcp::{self, Server};
 use crate::memory::{self, Instructions, Text};
 use crate::model::Mind;
@@ -37,6 +37,9 @@ pub struct Inventory {
     pub project: String,
     /// Which Claude Code there is. The first one is the one that starts.
     pub installations: Vec<Installation>,
+    /// What the one that starts can be asked for.
+    #[serde(default = "install::nobody_asked")]
+    pub options: Observed<Options>,
     /// The files with settings, from the one that wins to the one that loses.
     pub sources: Vec<Source>,
     /// Every key of the settings, with what counts.
@@ -107,12 +110,14 @@ pub fn audit(places: &Places, sealer: Option<&Sealer>) -> anyhow::Result<Audit> 
     let mut shown = settings.shown();
     shown.extend(global.iter().flat_map(global_keys));
     let mind = Mind::of(&settings);
+    let (installations, options) = install::read(places, &settings);
     let inventory = Inventory {
         v: VERSION,
         made: Timestamp::now(),
         documented: DOCUMENTED.to_owned(),
         project: whole(places),
-        installations: install::read(places, &settings),
+        installations,
+        options,
         sources: settings.sources.clone(),
         settings: shown,
         permissions: permissions::read(&settings),
@@ -133,6 +138,27 @@ pub fn audit(places: &Places, sealer: Option<&Sealer>) -> anyhow::Result<Audit> 
     };
     let denied = settings.texts(&["permissions", "deny"]);
     Ok(Audit { inventory: clean::gate(&inventory)?, texts, denied })
+}
+
+impl Inventory {
+    /// What to know if the Claude Code that starts is not the one that this program knows. If it is, nothing.
+    pub fn another_one(&self) -> Vec<String> {
+        let mut all = Vec::new();
+        let version = self.installations.iter().find(|one| one.first).and_then(|one| one.version.value());
+        if let Some(version) = version.filter(|version| **version != self.documented) {
+            all.push(format!(
+                "the one that starts is {version}: what is new in it is listed as unknown, and what works in another way \
+                 nobody here knows. What changed is in https://code.claude.com/docs/en/changelog"
+            ));
+        }
+        if let Some(options) = self.options.value() {
+            let both =
+                [("it tells options that we do not know", &options.new), ("it does not tell any more", &options.gone)];
+            let some = both.into_iter().filter(|(_, names)| !names.is_empty());
+            all.extend(some.map(|(what, names)| format!("{what}: {}", names.join(", "))));
+        }
+        all
+    }
 }
 
 fn whole(places: &Places) -> String {
