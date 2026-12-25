@@ -1,5 +1,6 @@
-# Cost: 40 runs of Claude Code, each as long as its task allows. The money is these runs times `cost_usd` of the same tasks
-# in EXP-0001. **First say which plugins are yours**, with their folders in `lab.toml`:
+# Cost: 60 runs of Claude Code, each as long as its task allows. 20 of them are of reserved tasks, and only run with
+# `--reserved`. The money is these runs times `cost_usd` of the same tasks in EXP-0001.
+# **First say which plugins are yours**, with their folders in `lab.toml`:
 #     plugins = ["../my-plugins/one", "../my-plugins/another"]
 # Until then `plan` says that the second arm has none to load, and `run` begins nothing.
 # Synthetic: nothing. The plugins are those of whoever measures, so what comes out is of them and of nobody else.
@@ -18,7 +19,7 @@ rollback = "Disable the plugin with /plugin."
 
 [workload]
 kind = "claude"
-tasks = ["EP-01", "EP-05"]
+tasks = ["EP-01", "EP-05", "EP-02"]
 
 # Without the settings of the user, because those can bring plugins that no arm has said.
 [workload.claude]

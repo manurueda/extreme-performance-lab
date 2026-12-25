@@ -186,6 +186,22 @@ fn whole_tasks_can_be_put_against_what_somebody_has_today() {
     }
 }
 
+/// Nothing is approved without the reserved tasks. An experiment that proposes nothing says so in how to go back.
+#[test]
+fn whole_tasks_with_something_to_adopt_have_a_reserved_one() {
+    let halves = tasks();
+    for (path, _, experiment) in everything() {
+        let Workload::Claude { tasks, .. } = &experiment.workload else { continue };
+        if experiment.rollback.starts_with("Nothing to undo: it only ") {
+            continue;
+        }
+        let proposes = arms(&experiment).any(|arm| arm.role == Role::Candidate);
+        assert!(proposes, "{} proposes nothing, and its rollback does not say that it only measures", path.display());
+        let reserved = tasks.iter().any(|task| halves[task.as_str()] == "reserved");
+        assert!(reserved, "{} could never be adopted: it has no reserved task", path.display());
+    }
+}
+
 #[test]
 fn the_files_that_an_arm_needs_are_there() {
     let mut used = BTreeSet::new();

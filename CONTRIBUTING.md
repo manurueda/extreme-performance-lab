@@ -63,8 +63,9 @@ An experiment is a file in [`experiments/`](experiments) that says what we expec
 2. Write the hypothesis with its reason, the baseline, the arms, one main metric, the thresholds, what could go wrong and how to go back.
 3. Change one thing. If two things only make sense together, use factors.
 4. Say in a comment at the top what it costs to run and what of it is only synthetic.
-5. Its `impact` is how much it could take off the time to verified completion. How easy it is does not count.
-6. Open a pull request with the file alone. The results come after, in another one, whatever they say.
+5. If it runs whole tasks and proposes something, give it a task that is reserved, because nothing is approved without one. If it proposes nothing, its `rollback` begins with `Nothing to undo: it only`.
+6. Its `impact` is how much it could take off the time to verified completion. How easy it is does not count.
+7. Open a pull request with the file alone. The results come after, in another one, whatever they say.
 
 What is faster in a probe is only a reason to try it with whole tasks. Nothing is adopted for a probe.
 

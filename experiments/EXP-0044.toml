@@ -14,7 +14,7 @@ risks = [
   "One task and one conversation: another one can be more useful, or less",
   "What Claude learnt before the task is wrong, and it does not look again",
 ]
-rollback = "Begin each task in a new session, or with /clear."
+rollback = "Nothing to undo: it only measures. What comes out is a habit, and there is no file to put in place for it."
 
 [workload]
 kind = "claude"
