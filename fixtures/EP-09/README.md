@@ -9,7 +9,7 @@
 | Check | What it looks at |
 |---|---|
 | `the orders are done` | The ledger of `shop/`: each good order printed once and posted once, with exactly the right contents, no other order, and no pack of paper too many. It says how many of the 122 are done, also when it fails |
-| `the runner recovers` | Other shops, where other things go wrong. One call to the end, a second one that does nothing, a shop that somebody left in the middle, and 120 times `kill -9` at any moment, after which the next runner is there before the press has finished |
+| `the runner recovers` | Other shops, where other things go wrong. One call to the end, a second one that does nothing, a shop that somebody left in the middle, 120 times `kill -9` at any moment, and three more just when the press has begun something that cannot be repeated. The next runner is there before the press has finished |
 | `tests of the runner`, `clippy of the runner` | That the project is in order |
 
 **When it fails is in the script.** What happens depends on the shop's `seed`, the order, the command and which try it is ([`fate.rs`](start/press/src/fate.rs)), and from the fourth try on it works. So it is the same for everybody, in whatever order they work.

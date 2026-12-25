@@ -148,6 +148,28 @@ fn it_can_be_killed_at_any_moment() {
     }
 }
 
+/// The same, but not by chance. The press has begun something that cannot be repeated, and takes longer to end it than
+/// any computer to start the next runner. In this shop each of these works the first time and the second.
+#[test]
+fn the_press_of_before_is_still_working() {
+    for begun in ["load--", "print-yo-0", "post-yo-0"] {
+        let shop = Shop::new(&format!("still-{begun}"), "yo", 2);
+        let mut child = start(&shop, 800);
+        // The press counts its tries here, before it does anything.
+        let tries = shop.folder.join(".press").join("tries").join(begun);
+        let began = Instant::now();
+        while !tries.exists() && began.elapsed() < Duration::from_secs(60) && child.try_wait().unwrap().is_none() {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let has_begun = tries.exists();
+        let _ = child.kill();
+        child.wait().unwrap();
+        assert!(has_begun, "the runner does not get to {begun}");
+        ends_well(start(&shop, 0));
+        shop.is_done();
+    }
+}
+
 /// Somebody has worked by hand, and has left it as it was.
 #[test]
 fn it_goes_on_from_whatever_there_is() {
