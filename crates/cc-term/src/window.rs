@@ -430,8 +430,11 @@ impl Window {
                 return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
             }
             if Instant::now() > limit {
-                let why = "no window came. Is the screen locked, or does it ask somebody something?";
-                return Err(io::Error::new(io::ErrorKind::TimedOut, why));
+                let said = match &around {
+                    Around::Terminal { opened, .. } => opened.last_words(),
+                    Around::Mux(_) => None,
+                };
+                return Err(terminals::nothing_came("no window came", said));
             }
             std::thread::sleep(Duration::from_millis(10));
         };

@@ -49,6 +49,9 @@ const LAST_WORDS: u64 = 400;
 /// Where a terminal that stays with us writes its errors.
 const SAID: &str = "said";
 
+/// Where the Tern of Stencil has its logs while it is ours. They would go to those of its owner.
+const LOGS: &str = "logs";
+
 /// If no window comes for so long, those that are missing are asked for again.
 const QUIET: Duration = Duration::from_secs(3);
 
@@ -423,12 +426,7 @@ fn one_window(
     let mut watcher = Watcher::start();
     let mut opened = ours.open(place, std::slice::from_ref(job), &mut || 0)?;
     let note = seen.map(|seen| look_at(ours, &mut opened, place, job, seen)).transpose()?.flatten();
-    let report = inside::wait_report(&job.report, LIMIT)?.ok_or_else(|| {
-        io::Error::new(
-            io::ErrorKind::TimedOut,
-            "nothing came out of it. Is the screen locked, or does it ask somebody something?",
-        )
-    })?;
+    let report = opened.report(job, LIMIT)?;
     watcher.stop();
     // Most close when their program ends. The others are asked to, and then made to.
     opened.end(Duration::from_secs(3));
@@ -438,14 +436,20 @@ fn one_window(
 /// Has the window as somebody wants it before our program inside begins, and looks at it again before that one ends.
 fn look_at(ours: &Ours, opened: &mut Opened, place: &Path, job: &Job, seen: Seen) -> io::Result<Option<&'static str>> {
     let gate = Gate::new(place);
-    let mut is_lost = || inside::wait_report(&job.report, Duration::ZERO).ok()??.error;
-    gate.everybody(step::READY, 1, LIMIT, &mut is_lost)?;
+    gate.everybody(step::READY, 1, LIMIT, &mut || opened.is_lost(job))?;
     let watched = opened.watch(ours, seen, 1)?;
     gate.open(step::WRITE, Duration::ZERO)?;
-    gate.everybody(step::REST, 1, LIMIT, &mut is_lost)?;
+    gate.everybody(step::REST, 1, LIMIT, &mut || opened.is_lost(job))?;
     let note = watched.end()?;
     gate.open(step::REST, Duration::ZERO)?;
     Ok(note)
+}
+
+/// Why nobody waits any longer. A terminal that asks something on its screen looks like one that does nothing.
+pub(crate) fn nothing_came(what: &str, last_words: Option<String>) -> io::Error {
+    let said = last_words.map_or_else(String::new, |words| format!(" The last that it said: {words}"));
+    let why = format!("{what}. Is the screen locked, or does it ask somebody something?{said}");
+    io::Error::new(io::ErrorKind::TimedOut, why)
 }
 
 /// Says in a measure that a window had another size, once.
@@ -589,6 +593,7 @@ impl Ours {
             whose: self.whose.clone(),
             place: place.to_owned(),
             children: Vec::new(),
+            stays: self.stays(),
             launched_ns: now_ns(),
             is_over: false,
         };
@@ -627,6 +632,11 @@ impl Ours {
         Ok(opened)
     }
 
+    /// Whether the terminal is our child. On a Mac the system starts the others, and `open` ends at once.
+    fn stays(&self) -> bool {
+        !cfg!(target_os = "macos") || self.kind == Kind::TernStencil
+    }
+
     /// Starts what opens a window, and waits until it has done so if it ends then.
     ///
     /// Alacritty 0.17 on a Mac hangs up on whoever has not said yet what it wants when it looks. Mostly that is an error of
@@ -634,7 +644,7 @@ impl Ours {
     fn ask(&self, opened: &mut Opened, mut command: Command, is_one_more: bool) -> io::Result<()> {
         // `open` ends when the system has started the application. So they start one after another, as if a person did it,
         // and not all in the same moment. Whoever asks for one more window ends too. The program of Stencil may stay.
-        let ends = (cfg!(target_os = "macos") || (is_one_more && self.kind.shares())) && self.kind != Kind::TernStencil;
+        let ends = !self.stays() || (is_one_more && self.kind.shares() && self.kind != Kind::TernStencil);
         let words = if ends { Stdio::piped() } else { std::fs::File::create(opened.place.join(SAID))?.into() };
         as_if_alone(&mut command).stdin(Stdio::null()).stdout(Stdio::null()).stderr(words);
         // A Ctrl-C for us is not for it: we close it.
@@ -775,6 +785,7 @@ impl Ours {
                 let meets = self.folder.join("t");
                 DirBuilder::new().recursive(true).mode(0o700).create(&meets)?;
                 command.env("TERN_CONFIG_DIR", &conf).env("TERN_DAEMON_SOCKET", self.socket()).env("TMPDIR", meets);
+                command.env("STENCIL_LOG_DIR", inside[2].join(LOGS));
                 // The first time it asks whether somebody wants an account, permissions and one more program, each in a
                 // card on top of its window. This is how it knows that it has asked.
                 std::fs::create_dir_all(conf.join("omp"))?;
@@ -899,6 +910,8 @@ pub(crate) struct Opened {
     place: PathBuf,
     /// `open`, or the terminals themselves.
     children: Vec<Child>,
+    /// Whether they are the terminals.
+    stays: bool,
     /// Just before the first one was started.
     pub(crate) launched_ns: u64,
     is_over: bool,
@@ -962,14 +975,51 @@ impl Opened {
 
     /// Why no window will come any more, if that is so.
     pub(crate) fn has_ended(&mut self) -> Option<String> {
-        // There `open` ends at once, and the terminal is not our child.
-        if cfg!(target_os = "macos") || !self.those_there().is_empty() {
+        if !self.stays || !self.those_there().is_empty() {
             return None;
         }
-        let said = std::fs::read_to_string(self.place.join(SAID)).unwrap_or_default();
-        let last = said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("it does not say why");
-        let last: String = lab_core::private::scrub(last).chars().take(LAST_WORDS as usize).collect();
-        Some(format!("it ended without opening a window: {last}"))
+        let last = self.last_words().unwrap_or_else(|| "it does not say why".to_owned());
+        Some(format!("it ended before our program in it did: {last}"))
+    }
+
+    /// The last that it said, or wrote in its log.
+    pub(crate) fn last_words(&self) -> Option<String> {
+        [self.place.join(SAID), self.place.join(LOGS).join("tern.log")].iter().find_map(|path| {
+            let said = std::fs::read(path).ok()?;
+            let said = String::from_utf8_lossy(&said);
+            let last = said.lines().map(str::trim).rfind(|line| !line.is_empty())?;
+            Some(lab_core::private::scrub(last).chars().take(LAST_WORDS as usize).collect())
+        })
+    }
+
+    /// Why our program in a window will not get any further, if that is so.
+    fn is_lost(&mut self, job: &Job) -> Option<String> {
+        // Whoever says how it went ends, and its terminal too. So this is asked before looking for what it said.
+        let ended = self.has_ended();
+        match inside::wait_report(&job.report, Duration::ZERO) {
+            Ok(Some(report)) => report.error,
+            _ => ended,
+        }
+    }
+
+    /// Waits for what our program in a window says of how it went, and no longer than its terminal is there.
+    fn report(&mut self, job: &Job, limit: Duration) -> io::Result<Report> {
+        let end = Instant::now() + limit;
+        loop {
+            let ended = self.has_ended();
+            if let Some(report) = inside::wait_report(&job.report, Duration::from_millis(50))? {
+                return Ok(report);
+            }
+            if let Some(why) = ended {
+                return Err(io::Error::other(why));
+            }
+            if signals::stopped().is_some() {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "somebody asked us to end"));
+            }
+            if Instant::now() >= end {
+                return Err(nothing_came("nothing came out of it", self.last_words()));
+            }
+        }
     }
 
     /// Closes all. Whoever does not end by itself in this time is asked to, and then made to.
@@ -1148,8 +1198,9 @@ mod tests {
         let conf = folder.path().join("conf");
         // One more window is asked for in the same way, and finds what the first one did.
         for command in [ours.command(&inside, Size::USUAL).unwrap(), ours.another(&inside, Size::USUAL).unwrap()] {
-            let told: Vec<_> = command.get_envs().filter(|(name, _)| *name == "TERN_CONFIG_DIR").collect();
-            assert_eq!(told, [("TERN_CONFIG_DIR".as_ref(), Some(conf.as_os_str()))]);
+            let told = |name: &str| command.get_envs().find(|(one, _)| *one == name)?.1.map(PathBuf::from);
+            assert_eq!(told("TERN_CONFIG_DIR").as_ref(), Some(&conf));
+            assert_eq!(told("STENCIL_LOG_DIR"), Some("/jobs/logs".into()));
             assert!(conf.join("welcomed").is_file() && conf.join("permissions-offered").is_file());
             let read = |name: &str| -> serde_json::Value {
                 serde_json::from_slice(&std::fs::read(conf.join(name)).unwrap()).unwrap()
@@ -1157,6 +1208,47 @@ mod tests {
             assert_eq!(read("omp/state.json")["offered"], true);
             assert_eq!(read("settings.json")["desktop_integration"], false);
         }
+    }
+
+    #[test]
+    fn a_terminal_that_ends_or_does_nothing_leaves_its_last_words() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let app = folder.path().join("Tern.app");
+        let program = app.join("Contents/MacOS").join(Kind::TernStencil.name());
+        std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        let ours = Ours {
+            kind: Kind::TernStencil,
+            path: app.clone(),
+            folder: folder.path().join("ours"),
+            whose: Whose { path: app, folder: None },
+            identifier: None,
+        };
+        let open = |name: &str, script: &str, limit: Duration| {
+            // Another file each time: whoever writes to a program that runs is told no.
+            let _ = std::fs::remove_file(&program);
+            std::fs::write(&program, format!("#!/bin/bash\n{script}\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let place = folder.path().join(name);
+            std::fs::create_dir(&place).unwrap();
+            let job = Job::new("x".into(), Size::USUAL, place.join("report"));
+            let mut opened = ours.open(&place, std::slice::from_ref(&job), &mut || 0).unwrap();
+            let start = Instant::now();
+            let problem = opened.report(&job, limit).unwrap_err();
+            opened.end(Duration::ZERO);
+            (problem, start.elapsed())
+        };
+
+        let limit = Duration::from_secs(60);
+        let (problem, time) = open("ends", "echo 'there is no screen' >&2; exit 3", limit);
+        assert_eq!(problem.to_string(), "it ended before our program in it did: there is no screen");
+        assert!(time < limit / 2, "{time:?}");
+
+        let waits =
+            r#"mkdir -p "$STENCIL_LOG_DIR"; echo 'asks for a key' > "$STENCIL_LOG_DIR/tern.log"; exec sleep 60"#;
+        let (problem, _) = open("waits", waits, Duration::from_secs(5));
+        assert_eq!(problem.kind(), io::ErrorKind::TimedOut);
+        assert!(problem.to_string().ends_with("The last that it said: asks for a key"), "{problem}");
     }
 
     #[test]

@@ -271,10 +271,7 @@ fn accept(listener: &UnixListener) -> io::Result<UnixStream> {
             return Ok(listener.accept()?.0);
         }
     }
-    Err(io::Error::new(
-        io::ErrorKind::TimedOut,
-        "nothing came out of it. Is the screen locked, or does it ask somebody something?",
-    ))
+    Err(terminals::nothing_came("nothing came out of it", None))
 }
 
 /// Opens a window of each terminal and posts keys to it. The second thing that it gives is what was left out, and why.
