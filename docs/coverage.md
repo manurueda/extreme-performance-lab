@@ -258,7 +258,7 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 
 | What | What it needs | Command |
 |---|---|---|
-| The same pieces on a Mac | A Mac, about two hours, and nobody using it. `pieces/prepare.sh` before. EXP-P10 and EXP-P01 have arms to leave out if there is no `sudo` or no Zellij | `for one in $(seq -w 1 16); do cc-bench --lab pieces run EXP-P$one; done` |
+| The same pieces on a Mac | A Mac, some hours, and nobody using it. `pieces/prepare.sh` before. EXP-P10 and EXP-P01 have arms to leave out if there is no `sudo` or no Zellij | `for one in $(seq -w 1 21); do cc-bench --lab pieces run EXP-P$one; done` |
 | Shells, search, builds, sccache and load on a Mac | A Mac, and the programs that each file names | `cc-bench run EXP-0028 EXP-0029 EXP-0033 EXP-B08 EXP-0026 EXP-0018` |
 | Clones of APFS, priorities, Spotlight | A Mac, plugged in | `cc-bench run EXP-0023 EXP-0024 EXP-0025` |
 | Terminals | A Mac, and somebody who does not type meanwhile | `cc-bench run EXP-0027` |
@@ -266,6 +266,8 @@ Where `--spend` is, somebody pays: `cc-bench plan` says first how much at most, 
 | The start of Claude Code and what measuring costs, with the real provider | Money: 150 short runs | `cc-bench run B01 B02 EXP-0020 --spend --limit-usd 40` |
 | The baseline, before anything else that costs | Money, and a machine that can be thrown away | `cc-bench run EXP-0001 --spend --limit-usd 40 --without-permissions` |
 | Everything else that is **to measure** in a task, by its id: hooks, tools, agents, MCP on demand, sccache, teams, the SDK | The same, once there is a baseline | `cc-bench run EXP-0015 --spend --limit-usd 40 --without-permissions` |
+| A change against what you have today, in the same blocks | The same, and an experiment with that arm. `cc-bench plan EXP` names it | `cc-bench run EXP-0015 --with "as it is today" --spend --limit-usd 40 --without-permissions` |
+| The reserved tasks, once, when what is going to be adopted does not change any more | The same | `cc-bench run EXP-0015 --reserved --spend --limit-usd 40 --without-permissions` |
 | Hours in one session | Money, and a machine for 80 hours | `cc-bench run B11 --spend --limit-usd 200 --without-permissions --work FOLDER` |
 | Two cities, and somebody else who gets the same | Another person, or another place | The same command there, and `cc-lab reproduced EXP` |
 
