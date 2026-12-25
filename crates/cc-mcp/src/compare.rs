@@ -136,7 +136,7 @@ pub async fn compare(a: &Server, b: &Server, cases: &Cases, options: &Options) -
 }
 
 /// An answer as something to compare. That it fails is an answer too, if both fail in the same way.
-fn answer(outcome: Result<crate::client::Outcome, Problem>) -> Result<Value> {
+pub(crate) fn answer(outcome: Result<crate::client::Outcome, Problem>) -> Result<Value> {
     Ok(match outcome {
         Ok(outcome) => {
             let mut answer = json!({"content": outcome.content, "isError": outcome.is_error});
@@ -207,7 +207,7 @@ pub fn contract(ours: &[Tool], theirs: &[Tool]) -> Vec<Difference> {
 }
 
 /// Where two values begin to be different. It says where and what kind of thing, and not the values.
-fn different(a: &Value, b: &Value, at: String) -> Option<String> {
+pub(crate) fn different(a: &Value, b: &Value, at: String) -> Option<String> {
     let here = |what: String| Some(format!("{}: {what}", if at.is_empty() { "/" } else { &at }));
     match (a, b) {
         (Value::Object(one), Value::Object(other)) => {

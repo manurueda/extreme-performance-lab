@@ -4,6 +4,7 @@
 
 use crate::catalog::{Entry, SEEN_LATER, ToolEntry};
 use crate::needs::Needs;
+use crate::protocol::Hints;
 use crate::usage::{ToolUse, Usage};
 use lab_core::Observed;
 use lab_core::run::Dataset;
@@ -163,6 +164,30 @@ fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
             find(Level::Note, "protocol", None, oddity.clone());
         }
     }
+    if let Some(what) = not_again(tools) {
+        // Nearly every server has such tools, and to say that something cannot be repeated is honest. It costs nothing
+        // until an answer is lost, and then it is for whoever asks again. So it is a note, and no reason for a change.
+        find(Level::Note, "retries", None, what);
+    }
+    let says = |which: fn(&Hints) -> bool| {
+        let some = tools.iter().filter(|tool| tool.tool.annotations.as_ref().is_some_and(which));
+        some.map(|tool| tool.name.as_str()).collect::<Vec<_>>()
+    };
+    let both = says(|hints| hints.read_only_hint == Some(true) && hints.destructive_hint == Some(true));
+    if !both.is_empty() {
+        // Whoever believes the first half uses them without asking.
+        let what = format!("these say that they only read and that they can destroy: {}", some_of(&both));
+        find(Level::Warning, "effects", None, what);
+    }
+    let both = says(|hints| hints.read_only_hint == Some(true) && hints.idempotent_hint == Some(false));
+    if !both.is_empty() {
+        // Many servers write down all four hints, and the protocol gives this one no meaning in a tool that only reads.
+        let what = format!(
+            "these say that they only read and that they cannot be repeated, and clients go by the first: {}",
+            some_of(&both)
+        );
+        find(Level::Note, "retries", None, what);
+    }
     for tool in tools {
         let description = tool.tool.description.as_deref().unwrap_or_default();
         if !tool.says_effects {
@@ -212,6 +237,34 @@ fn one(entry: &Entry, all: &[&Entry], usage: Option<&Usage>) -> Verdict {
         proposal,
         reasons,
     }
+}
+
+/// Which tools nobody may try again by themselves when an answer is lost: those that write and do not say that they can be
+/// repeated.
+fn not_again(tools: &[ToolEntry]) -> Option<String> {
+    let that = |says_no: bool| -> Vec<&str> {
+        let hint = |tool: &ToolEntry| tool.tool.annotations.as_ref().and_then(|hints| hints.idempotent_hint);
+        let some = tools.iter().filter(|tool| !tool.tool.repeatable() && (hint(tool) == Some(false)) == says_no);
+        some.map(|tool| tool.name.as_str()).collect()
+    };
+    let (silent, no) = (that(false), that(true));
+    let mut parts = Vec::new();
+    if !silent.is_empty() {
+        parts.push(format!("{} (nothing says whether they can be repeated)", some_of(&silent)));
+    }
+    if !no.is_empty() {
+        parts.push(format!("{} (it says that they cannot be repeated)", some_of(&no)));
+    }
+    let all = parts.join(", and ");
+    (!parts.is_empty())
+        .then(|| format!("if an answer is lost, nobody may try these again without looking first: {all}"))
+}
+
+/// The first names, and how many more there are.
+fn some_of(names: &[&str]) -> String {
+    const SHOWN: usize = 5;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    if names.len() > SHOWN { format!("{shown} and {} more", names.len() - SHOWN) } else { shown }
 }
 
 fn propose(
@@ -653,6 +706,35 @@ mod tests {
         assert_eq!((of("good").proposal, of("good").uses), (Proposal::Optimise, Some(20)));
         let times = |name: &str| of(name).tools.value().unwrap().iter().map(|tool| tool.times).collect::<Vec<_>>();
         assert_eq!((times("good"), times("copy"), times("loose")), (vec![20], vec![0], vec![]));
+    }
+
+    #[test]
+    fn what_nobody_may_try_again_is_said_once() {
+        let tool = |name: &str, hints: Value| json!({"name": name, "description": "A.", "inputSchema": {}, "annotations": hints});
+        let found = |tools: Value| {
+            let verdict = audit(&[entry("one", "/opt/one", Some(tools))], None).remove(0);
+            let about = |finding: &Finding| finding.tool.is_none() && matches!(finding.check, "retries" | "effects");
+            let findings: Vec<_> =
+                verdict.findings.into_iter().filter(about).map(|one| (one.level, one.what)).collect();
+            (verdict.proposal, findings)
+        };
+        let mut tools: Vec<Value> = (1..=7).map(|n| tool(&format!("add{n}"), json!({}))).collect();
+        tools.push(tool("pay", json!({"readOnlyHint": false, "idempotentHint": false})));
+        tools.push(tool("set", json!({"idempotentHint": true})));
+        tools.push(tool("get", json!({"readOnlyHint": true})));
+        let what = "if an answer is lost, nobody may try these again without looking first: add1, add2, add3, add4, add5 \
+                    and 2 more (nothing says whether they can be repeated), and pay (it says that they cannot be repeated)";
+        assert_eq!(found(tools.into()), (Proposal::Keep, vec![(Level::Note, what.to_owned())]));
+
+        let good = json!([
+            tool("get", json!({"readOnlyHint": true, "destructiveHint": false})),
+            tool("set", json!({"idempotentHint": true}))
+        ]);
+        assert_eq!(found(good), (Proposal::Keep, vec![]));
+        let (proposal, both) = found(json!([tool("get", json!({"readOnlyHint": true, "destructiveHint": true}))]));
+        assert_eq!((proposal, both.len(), both[0].0), (Proposal::Optimise, 1, Level::Warning));
+        let (proposal, both) = found(json!([tool("get", json!({"readOnlyHint": true, "idempotentHint": false}))]));
+        assert_eq!((proposal, both.len(), both[0].0), (Proposal::Keep, 1, Level::Note));
     }
 
     #[test]
