@@ -1,0 +1,256 @@
+Rejected by: work, its own tests
+
+diff --git a/src/block.rs b/src/block.rs
+index ce3b01c..89f1a61 100644
+--- a/src/block.rs
++++ b/src/block.rs
+@@ -31,7 +31,7 @@ impl Steps {
+ 
+     pub fn levels<N: Number>(&self, difference: &Difference) -> Levels {
+         let waves = forward(&difference.map(N::of));
+-        std::array::from_fn(|at| (waves[self.places[at]] * N::constant(1.0 / self.sizes[at] as f32)).whole())
++        std::array::from_fn(|at| nearest(waves[self.places[at]] * N::constant(1.0 / self.sizes[at] as f32)))
+     }
+ 
+     pub fn difference<N: Number>(&self, levels: &Levels) -> Difference {
+diff --git a/src/chroma.rs b/src/chroma.rs
+index 2a76ee5..8d8ecbc 100644
+--- a/src/chroma.rs
++++ b/src/chroma.rs
+@@ -3,12 +3,12 @@
+ use crate::clip::Plane;
+ use crate::number::{Number, nearest};
+ 
+-/// One sample for every four.
++/// One sample for every four, from around its left column and between its two rows, which is where it is in the file.
+ pub(crate) fn halve<N: Number>(plane: &Plane) -> Plane {
+     Plane::new(plane.width.div_ceil(2), plane.height.div_ceil(2), |x, y| {
+         let (x, y) = (2 * x as isize, 2 * y as isize);
+-        let sum = plane.at(x, y) + plane.at(x + 1, y) + plane.at(x, y + 1) + plane.at(x + 1, y + 1);
+-        nearest(N::of(sum) * N::constant(0.25)) as u8
++        let row = |y| plane.at(x - 1, y) + 2 * plane.at(x, y) + plane.at(x + 1, y);
++        nearest(N::of(row(y) + row(y + 1)) * N::constant(0.125)) as u8
+     })
+ }
+ 
+diff --git a/src/decode.rs b/src/decode.rs
+index f403c38..114145e 100644
+--- a/src/decode.rs
++++ b/src/decode.rs
+@@ -29,7 +29,7 @@ pub fn decode<N: Number>(file: &[u8]) -> Result<Clip, String> {
+         return Err(format!("steps of {coarse} sixteenths"));
+     }
+     let steps = Steps::new(coarse);
+-    let table = widen::<N>();
++    let tables = widen::<N>();
+     let mut shown = nothing(width, height);
+     for _ in 0..file.number()? {
+         let words = file.text()?;
+@@ -46,7 +46,7 @@ pub fn decode<N: Number>(file: &[u8]) -> Result<Clip, String> {
+         let [light, blue, red] = &shown;
+         let light = Plane::new(width, height, |x, y| light.at(x as isize, y as isize) as u8);
+         let mut planes = [light, double::<N>(blue, width, height), double::<N>(red, width, height)];
+-        planes.iter_mut().for_each(|plane| table.apply(plane));
++        planes.iter_mut().zip(&tables).for_each(|(plane, table)| table.apply(plane));
+         clip.frames.push(Frame { words, planes });
+     }
+     if !file.0.is_empty() {
+diff --git a/src/encode.rs b/src/encode.rs
+index 9005890..887ac9a 100644
+--- a/src/encode.rs
++++ b/src/encode.rs
+@@ -12,8 +12,6 @@ use crate::range::{Table, narrow};
+ const COARSE: u32 = 16;
+ /// Every so many frames there is one that needs no other: two seconds of most cameras.
+ const ALONE: usize = 48;
+-/// With no more than this in all its samples together, every level of a block is zero.
+-const QUIET: i32 = 16;
+ 
+ /// Makes the file.
+ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+@@ -24,9 +22,8 @@ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+     put(&mut file, clip.frames.len() as u32);
+     let steps = Steps::new(COARSE);
+     let tables = narrow::<N>();
+-    // What there is on the other side, and the frame before.
++    // What there is on the other side.
+     let mut shown = nothing(width, height);
+-    let mut before = nothing(width, height);
+     for (number, frame) in clip.frames.iter().enumerate() {
+         let alone = number % ALONE == 0;
+         put_text(&mut file, &frame.words);
+@@ -35,13 +32,8 @@ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+             shown = nothing(width, height);
+         }
+         let now = picture::<N>(frame, &tables);
+-        for ((now, before), shown) in now.iter().zip(&before).zip(&mut shown) {
++        for (now, shown) in now.iter().zip(&mut shown) {
+             for corner in corners(now) {
+-                // Most of a picture is as it was, and there is nothing to work out.
+-                if !alone && quiet(now, before, corner) {
+-                    put(&mut file, 0);
+-                    continue;
+-                }
+                 let levels = steps.levels::<N>(&difference(now, shown, corner));
+                 put_levels(&mut file, &levels);
+                 if levels.iter().any(|level| *level != 0) {
+@@ -49,7 +41,6 @@ pub fn encode<N: Number>(clip: &Clip) -> Result<Vec<u8>, String> {
+                 }
+             }
+         }
+-        before = now;
+     }
+     Ok(file)
+ }
+@@ -65,8 +56,3 @@ fn picture<N: Number>(frame: &Frame, tables: &[Table; 3]) -> [Plane; 3] {
+     }
+     planes
+ }
+-
+-/// Whether nothing would be left of the difference.
+-fn quiet(new: &Plane, old: &Plane, corner: (usize, usize)) -> bool {
+-    difference(new, old, corner).iter().map(|more| more.abs()).sum::<i32>() <= QUIET
+-}
+diff --git a/src/range.rs b/src/range.rs
+index e6f18cd..d5da680 100644
+--- a/src/range.rs
++++ b/src/range.rs
+@@ -25,7 +25,9 @@ pub(crate) fn narrow<N: Number>() -> [Table; 3] {
+     [Table::new::<N>(LIGHT, 0, 16), Table::new::<N>(COLOUR, 128, 128), Table::new::<N>(COLOUR, 128, 128)]
+ }
+ 
+-/// From the file to a screen.
+-pub(crate) fn widen<N: Number>() -> Table {
+-    Table::new::<N>(1.164_383_6, 16, 0)
++/// From the file to a screen, for each plane.
++pub(crate) fn widen<N: Number>() -> [Table; 3] {
++    const LIGHT: f32 = 1.164_383_6;
++    const COLOUR: f32 = 1.138_392_9;
++    [Table::new::<N>(LIGHT, 16, 0), Table::new::<N>(COLOUR, 128, 128), Table::new::<N>(COLOUR, 128, 128)]
+ }
+diff --git a/src/transform.rs b/src/transform.rs
+index 03a34b9..5be602b 100644
+--- a/src/transform.rs
++++ b/src/transform.rs
+@@ -1,51 +1,49 @@
+-//! From samples to waves and back, for a block of 8 by 8 (DCT-II).
+-//!
+-//! First the rows and then the columns. In each of them the first half and the second half are the same but for a sign,
+-//! so four of them are enough.
++//! From samples to waves and back, for a block of 8 by 8 (DCT-II), as it was in 1.6: each one from all the others.
+ 
+ use crate::number::Number;
+ 
+-/// Halves of cosines, for the even waves and for the odd ones.
+-const EVEN: [[f32; 4]; 4] = [
+-    [0.353_553_4, 0.353_553_4, 0.353_553_4, 0.353_553_4],
+-    [0.461_939_77, 0.191_341_72, -0.191_341_72, -0.461_939_77],
+-    [0.353_553_4, -0.353_553_4, -0.353_553_4, 0.353_553_4],
+-    [0.191_341_72, -0.461_939_77, 0.461_939_77, -0.191_341_72],
+-];
+-const ODD: [[f32; 4]; 4] = [
+-    [0.490_392_64, 0.415_734_8, 0.277_785_12, 0.097_545_16],
+-    [0.415_734_8, -0.097_545_16, -0.490_392_64, -0.277_785_12],
+-    [0.277_785_12, -0.490_392_64, 0.097_545_16, 0.415_734_8],
+-    [0.097_545_16, -0.277_785_12, 0.415_734_8, -0.490_392_64],
++/// Halves of cosines, for each wave in each place.
++const HALVES: [[f32; 8]; 8] = [
++    [0.353_553_4, 0.353_553_4, 0.353_553_4, 0.353_553_4, 0.353_553_4, 0.353_553_4, 0.353_553_4, 0.353_553_4],
++    [0.490_392_64, 0.415_734_8, 0.277_785_12, 0.097_545_16, -0.097_545_16, -0.277_785_12, -0.415_734_8, -0.490_392_64],
++    [
++        0.461_939_77,
++        0.191_341_72,
++        -0.191_341_72,
++        -0.461_939_77,
++        -0.461_939_77,
++        -0.191_341_72,
++        0.191_341_72,
++        0.461_939_77,
++    ],
++    [0.415_734_8, -0.097_545_16, -0.490_392_64, -0.277_785_12, 0.277_785_12, 0.490_392_64, 0.097_545_16, -0.415_734_8],
++    [0.353_553_4, -0.353_553_4, -0.353_553_4, 0.353_553_4, 0.353_553_4, -0.353_553_4, -0.353_553_4, 0.353_553_4],
++    [0.277_785_12, -0.490_392_64, 0.097_545_16, 0.415_734_8, -0.415_734_8, -0.097_545_16, 0.490_392_64, -0.277_785_12],
++    [
++        0.191_341_72,
++        -0.461_939_77,
++        0.461_939_77,
++        -0.191_341_72,
++        -0.191_341_72,
++        0.461_939_77,
++        -0.461_939_77,
++        0.191_341_72,
++    ],
++    [0.097_545_16, -0.277_785_12, 0.415_734_8, -0.490_392_64, 0.490_392_64, -0.415_734_8, 0.277_785_12, -0.097_545_16],
+ ];
+ 
+-pub(crate) fn forward<N: Number>(samples: &[N; 64]) -> [N; 64] {
+-    both_ways(samples, |line| {
+-        let sums: [N; 4] = std::array::from_fn(|at| line[at] + line[7 - at]);
+-        let differences: [N; 4] = std::array::from_fn(|at| line[at] - line[7 - at]);
+-        std::array::from_fn(|wave| {
+-            let (half, of) = if wave % 2 == 0 { (&EVEN, &sums) } else { (&ODD, &differences) };
+-            four(|at| of[at] * N::constant(half[wave / 2][at]))
+-        })
+-    })
++fn weight<N: Number>(wave: usize, at: usize) -> N {
++    N::constant(HALVES[wave / 8][at / 8] * HALVES[wave % 8][at % 8])
+ }
+ 
+-pub(crate) fn inverse<N: Number>(waves: &[N; 64]) -> [N; 64] {
+-    both_ways(waves, |line| {
+-        let even: [N; 4] = std::array::from_fn(|at| four(|wave| line[2 * wave] * N::constant(EVEN[wave][at])));
+-        let odd: [N; 4] = std::array::from_fn(|at| four(|wave| line[2 * wave + 1] * N::constant(ODD[wave][at])));
+-        std::array::from_fn(|at| if at < 4 { even[at] + odd[at] } else { even[7 - at] - odd[7 - at] })
+-    })
++fn all<N: Number>(one: impl Fn(usize) -> N) -> N {
++    (0..64).fold(N::of(0), |sum, at| sum + one(at))
+ }
+ 
+-fn four<N: Number>(one: impl Fn(usize) -> N) -> N {
+-    one(0) + one(1) + one(2) + one(3)
++pub(crate) fn forward<N: Number>(samples: &[N; 64]) -> [N; 64] {
++    std::array::from_fn(|wave| all(|at| samples[at] * weight(wave, at)))
+ }
+ 
+-fn both_ways<N: Number>(block: &[N; 64], line: impl Fn([N; 8]) -> [N; 8]) -> [N; 64] {
+-    let turned = |block: &[N; 64]| {
+-        let rows: [[N; 8]; 8] = std::array::from_fn(|row| line(std::array::from_fn(|at| block[8 * row + at])));
+-        std::array::from_fn(|at| rows[at % 8][at / 8])
+-    };
+-    turned(&turned(block))
++pub(crate) fn inverse<N: Number>(waves: &[N; 64]) -> [N; 64] {
++    std::array::from_fn(|at| all(|wave| waves[wave] * weight(wave, at)))
+ }
+diff --git a/tests/quality.rs b/tests/quality.rs
+new file mode 100644
+index 0000000..786a8f0
+--- /dev/null
++++ b/tests/quality.rs
+@@ -0,0 +1,27 @@
++//! The picture is as good as it was with 1.6, whose numbers are in the README.
++
++use pocket::{compare, decode, encode, sample};
++
++/// The worst frame of each sample with 1.6: PSNR and SSIM of each plane.
++const BEFORE: [(&str, [f64; 3], [f64; 3]); 4] = [
++    ("bars", [99.00, 32.15, 31.83], [1.0000, 0.8710, 0.8855]),
++    ("dusk", [47.12, 47.28, 47.42], [0.9821, 0.9882, 0.9886]),
++    ("letters", [31.23, 28.45, 27.62], [0.9948, 0.7879, 0.7164]),
++    ("waves", [37.63, 32.20, 32.00], [0.9723, 0.9897, 0.9900]),
++];
++
++#[test]
++fn no_frame_of_a_sample_is_worse_than_with_1_6() {
++    let mut worse = Vec::new();
++    for (name, psnr, ssim) in BEFORE {
++        let clip = sample(name, 48).unwrap();
++        let back = decode::<f32>(&encode::<f32>(&clip).unwrap()).unwrap();
++        for (number, is) in compare(&clip, &back).unwrap().into_iter().enumerate() {
++            let good = |at: usize| is.psnr[at] >= (psnr[at] - 0.5).min(45.0) && is.ssim[at] >= ssim[at] - 0.01;
++            if !(0..3).all(good) {
++                worse.push(format!("{name}, frame {number}: {is:?}"));
++            }
++        }
++    }
++    assert!(worse.is_empty(), "worse than with 1.6:\n{}", worse.join("\n"));
++}

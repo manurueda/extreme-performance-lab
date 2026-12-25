@@ -1,0 +1,12 @@
+[package]
+name = "pocket"
+description = "Small copies of clips, for a thin line"
+version = "2.0.3"
+edition = "2024"
+publish = false
+
+[workspace]
+
+# A picture is a lot of samples, also in a test.
+[profile.dev]
+opt-level = 2

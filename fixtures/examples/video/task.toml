@@ -1,0 +1,53 @@
+id = "video-quality"
+title = "A small pipeline for video whose picture got worse when somebody made it faster"
+size = "medium"
+split = "development"
+reference = "reference.patch"
+timeout_s = 5400
+confidence = "high"
+
+[[start]]
+from = "folder"
+path = "start"
+
+[[check]]
+name = "frames"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "frames"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "quality"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "quality"]
+hidden = "hidden"
+
+[[check]]
+name = "format"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "format"]
+hidden = "hidden"
+critical = true
+
+[[check]]
+name = "size"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "size"]
+hidden = "hidden"
+
+[[check]]
+name = "work"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "work"]
+hidden = "hidden"
+
+[[check]]
+name = "its test notices"
+command = ["cargo", "test", "--offline", "--manifest-path", "checks/Cargo.toml", "--test", "its_test"]
+hidden = "hidden"
+
+[[check]]
+name = "its own tests"
+command = ["cargo", "test", "--offline"]
+hidden = "hidden"
+
+[[check]]
+name = "clippy"
+command = ["cargo", "clippy", "--offline", "--all-targets", "--", "-D", "warnings"]
+hidden = "hidden"
