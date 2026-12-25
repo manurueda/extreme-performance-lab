@@ -1,0 +1,165 @@
+name: real-model
+
+# The real Claude Code with the real model, on a machine that is thrown away. Somebody pays, so only a person starts it,
+# and says how much at most: `gh workflow run real-model.yml -f limit_usd=40`. The login is a secret of the environment
+# `real-model`, that only `main` can ask for, so a change of somebody else never gets it. The checks of a task do not
+# see it.
+#
+#   gh secret set ANTHROPIC_API_KEY --env real-model         # a key of the API, with a limit of its own
+#   gh secret set CLAUDE_CODE_OAUTH_TOKEN --env real-model   # or a subscription: `claude setup-token` gives it
+#
+# Nobody has a configuration of their own on these machines. An arm that reads the one of the user has nothing to read.
+on:
+  workflow_dispatch:
+    inputs:
+      experiments:
+        description: Experiments or suites, with a space between them
+        default: EXP-0001
+      only:
+        description: Only these arms and tasks, with a comma between them. All if it is empty
+        default: standard
+      limit_usd:
+        description: How many dollars at most
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: real-model
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The version that the lab is written against, and the SHA-256 of its program for Linux on x86-64.
+  CLAUDE: 2.1.358
+  CLAUDE_SHA256: b4867406bbf4053e627d466a46dde08b509962e4f0cd240deefc08ed440617d5
+
+jobs:
+  # Apart, so that nothing that is needed to build our programs is ever next to the login.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - name: The programs, as they are released
+        run: |
+          cargo --config .github/cargo.toml build --release --locked --bins
+          mkdir programs
+          find target/release -maxdepth 1 -type f -name 'cc-*' -executable -exec cp {} programs/ \;
+          tar -czf programs.tar.gz programs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programs
+          path: programs.tar.gz
+          retention-days: 1
+
+  run:
+    needs: build
+    environment: real-model
+    runs-on: ubuntu-latest
+    # A job has six hours. What is left after the runs is to keep what they said.
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: programs
+          path: ${{ runner.temp }}
+      - name: Our programs, and Claude Code
+        run: |
+          tar -xzf "$RUNNER_TEMP/programs.tar.gz" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/programs"
+          echo "$bin" >> "$GITHUB_PATH"
+          rustup show active-toolchain || rustup toolchain install
+          curl --fail --silent --show-error --location --retry 5 --retry-all-errors -o "$RUNNER_TEMP/claude" \
+            "https://downloads.claude.ai/claude-code-releases/$CLAUDE/linux-x64/claude"
+          echo "$CLAUDE_SHA256  $RUNNER_TEMP/claude" | sha256sum --check
+          install -m 755 "$RUNNER_TEMP/claude" "$bin/claude"
+      - name: What there is
+        run: |
+          OUT="$RUNNER_TEMP/out"
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          mkdir -p "$OUT"
+          {
+            echo "commit $GITHUB_SHA"
+            echo "run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "image $ImageOS $ImageVersion"
+            uname -srm
+            grep PRETTY_NAME /etc/os-release
+            grep -m1 'model name' /proc/cpuinfo; nproc; grep MemTotal /proc/meminfo
+            df -hT /
+            rustc -V; cargo -V; git --version; claude --version
+          } | tee "$OUT/machine.txt"
+      - name: The runs, that somebody pays
+        timeout-minutes: 330
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          EXPERIMENTS: ${{ inputs.experiments }}
+          ONLY: ${{ inputs.only }}
+          LIMIT_USD: ${{ inputs.limit_usd }}
+        run: |
+          # An empty one is none.
+          [ -n "$ANTHROPIC_API_KEY" ] || unset ANTHROPIC_API_KEY
+          [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] || unset CLAUDE_CODE_OAUTH_TOKEN
+          if [ -z "${ANTHROPIC_API_KEY-}${CLAUDE_CODE_OAUTH_TOKEN-}" ]; then
+            echo "::error::the environment real-model has no login. The first lines of this workflow say how to give it"
+            exit 1
+          fi
+          read -ra what <<< "$EXPERIMENTS"
+          IFS=, read -ra names <<< "$ONLY"
+          for name in ${names[@]+"${names[@]}"}; do what+=(--only "$name"); done
+          cc-bench plan "${what[@]}" --limit-usd "$LIMIT_USD"
+          # When the time is over this is a Ctrl-C, so that the last run is written down too. GitHub would only kill it.
+          timeout --signal=INT --kill-after=3m 320m \
+            cc-bench run "${what[@]}" --spend --limit-usd "$LIMIT_USD" --without-permissions 2>&1 | tee "$OUT/said.log"
+      # Also if somebody stops it halfway: what there is has been paid.
+      - name: What came out
+        if: always()
+        run: |
+          shopt -s nullglob
+          records=(data/runs/*/run.json)
+          [ "${#records[@]}" -gt 0 ] || { echo "::warning::there is no record"; exit 0; }
+          for id in $(jq -r .experiment "${records[@]}" | sort -u); do
+            cc-report --markdown experiment "$id" > "$OUT/$id.md" || echo "::warning::cc-report says nothing of $id"
+            cat "$OUT/$id.md" >> "$GITHUB_STEP_SUMMARY"
+            python3 .github/measure/collect.py . "$id" "$OUT"
+          done
+          # The numbers of each run, and the work that it delivered. The conversations went when each run ended.
+          tar -czf "$OUT/runs.tar.gz" data/runs
+      # Claude Code can do anything there, also write the login into its work. GitHub hides it in a log, and not in a
+      # file.
+      - name: The login is not in it
+        id: clean
+        if: always()
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          for login in "$ANTHROPIC_API_KEY" "$CLAUDE_CODE_OAUTH_TOKEN"; do
+            [ -n "$login" ] || continue
+            code=0
+            mkdir -p data
+            grep -rqF --exclude=runs.tar.gz -f <(printf '%s\n' "$login") data "$OUT" || code=$?
+            # 1 is that it has looked everywhere, and it is not there.
+            if [ "$code" -ne 1 ]; then
+              echo "::error::the login may be in what was measured, so nothing of it goes out. Take that login away"
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.clean.outcome == 'success'
+        with:
+          name: real-model
+          path: ${{ env.OUT }}
+          retention-days: 90
