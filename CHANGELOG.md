@@ -8,6 +8,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- Every run says how much processor and memory Claude Code itself, compilers, servers of MCP and the rest used: `itself_*`, `compilers_*`, `mcp_*`, `others_*`. `cc-report run` has a table by program. Also new for a run: `memory_compressed_bytes`, `cpu_performance_ratio`, `cpu_efficiency_ratio` and `page_faults`. Runs of before do not have them.
 - `cc-mcp audit` says which tools give large answers and have nothing to ask for less, which answers the model saw only in part, how many tools do not say how their answers are, and what several tools of a server repeat.
 - `cc-mcp audit --load FILE` takes what `cc-mcp load` printed, and says from how many calls at once each server gets no faster or begins to fail. Without it, it says how to measure that.
 - `cc-term probe terminals --seen front,hidden` measures each terminal with its window in front and where nobody sees it, also with `--windows`. On a Mac it hides the application that it started, and under X11 it unmaps the window with `xdotool`. A window that does not hide, or comes back, is a failure and not a number. [EXP-0062](experiments/EXP-0062.toml) asks it of each terminal.
