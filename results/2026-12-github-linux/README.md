@@ -1,8 +1,8 @@
 # December 2026, Linux machines of GitHub
 
-Everything in the lab that costs no money and asks no real provider, measured on 24 and 25 December 2026. **These are virtual machines with four processors that others share, and they have Linux.** They say in which order things are there. They say nothing about a Mac, and nothing about how long a task takes with a real model: no model took part in any of this.
+Everything in the lab that costs no money, asks no real provider and can run on one Linux machine, measured on 24 and 25 December 2026. **These are virtual machines with four processors that others share, and they have Linux.** They say in which order things are there. They say nothing about a Mac, and nothing about how long a task takes with a real model: no model took part in any of this.
 
-The words of the verdicts are those of `cc-report`. *Reject* means that something it needs is shown to be missing, which here is always that it is 5 % better than the first arm. In the experiments that only ask how something grows, that is what anybody expects. *Not enough to tell* means that something is still open. **Nothing here is an "adopt".**
+The words of the verdicts are those of `cc-report`. *Reject* means that something it needs is shown to be missing, which here is always that it is 5 % better than the first arm, and in EXP-P13 also that it costs no more than 1.10x as much. In the experiments that only ask how something grows, that is what anybody expects. *Not enough to tell* means that something is still open. **Nothing here is an "adopt".**
 
 ## What it says
 
@@ -12,12 +12,12 @@ The words of the verdicts are those of `cc-report`. *Reject* means that somethin
 - **sccache** took longer with nothing in it, 0.87x [0.83x to 0.89x], and less when it had everything, 1.45x [1.40x to 1.49x]. The first build pays for the others.
 - **After a small change, compiling whole takes four times as long as in parts**: 14.5 s and 3.48 s, 0.24x [0.23x to 0.24x]. In parts is what Cargo does with a workspace anyway. Many turn it off so that sccache keeps more, and pay that after each change.
 - **sccache changes nothing after a small change**, 1.00x [0.97x to 1.04x], because it leaves alone what is compiled in parts. Since 0.20 it can keep that too, with `SCCACHE_ALLOW_INCREMENTAL=cache`. Then whoever goes back to code that was compiled before waits 1.69 s in place of 3.51 s, 2.08x [1.93x to 2.14x], and each new change takes a second more, 0.77x [0.75x to 0.78x]. So it is worth it if nearly four of your ten builds are of something that was compiled before, as when several worktrees share it or somebody changes branches a lot.
-- **Do not read the processor or the memory of sccache in those reports.** Its server compiles for whoever asks, and nobody counts that with the command. The experiments no longer show them.
+- **Do not read the processor or the memory of sccache in those reports.** Its server compiles for whoever asks, and nobody counts that with the command. The experiments no longer ask for them, but some of it is still in every report.
 - **tmux takes the same output eight times slower** than no multiplexer, 0.13x. Zellij takes 0.97x [0.94x to 0.98x], with 110 MiB in place of 16.5 MiB. When hidden, its terminal was of 50x50 and not of 120x40, so that arm does not do quite the same.
 - **Our own light renderer loses here**: 0.65x [0.65x to 0.65x]. It writes 1.29 MiB in place of 4.77 MiB and the terminal has less to do (16.5 ms in place of 52.9 ms), but it takes 65 ms itself. That terminal is ours and draws nothing, so a real window or a slow connection may say something else. Nobody has measured that.
 - **2,000 terminals at once work.** The answer takes 0.728 ms and not 0.106 ms, and the machine has 2.86 GiB in use and not 1. With 10 or 100 the answer comes sooner than with one, probably because the processor does not go to sleep in between. Starting the 2,000 takes 2.85 s, 1.4 ms for each. In [an earlier run](https://github.com/manurueda/extreme-performance-lab/actions/runs/51655087031) it took 20.2 s, and that was us: the probe made a screen of its own for each terminal before it started the next one, and to start a program the system copies the tables of all the memory that we have.
 - **Being sure that something is written cost nothing in the median**, 0.99x [0.98x to 1.01x], and 0.145 ms in place of 0.082 ms in the slowest 5 %. This disk is virtual, and we do not know what it promises. Do not take that to another machine.
-- **A worktree of Git** was ready 3.49x [3.44x to 3.55x] as fast as a copy on ext4. On Btrfs, 1.05x [1.03x to 1.08x], and with only one folder of it 1.65x [1.59x to 1.67x]. A clone of files there took 8.1 MiB of new space, and a copy 30.7 MiB.
+- **Making a worktree of Git and deleting it** was 3.49x [3.44x to 3.55x] as fast as the same with a copy on ext4. On Btrfs, and without the deleting, 1.05x [1.03x to 1.08x], and with only one folder of it 1.65x [1.59x to 1.67x]. A clone of files there took 8.1 MiB of new space, and a copy 30.7 MiB.
 - **Eight worktrees at once** are all ready after 3.17 s, and one alone after 431 ms: about the same for each. Making them at once gains little.
 - **A server of MCP that is there already** answers after 3.77 ms, and one that has to start after 175 ms.
 - **Sharing a server gave most of what writing it again gave.** A round with the original in Python took 28.1 ms with a process for each session, and 6 ms through our proxy. Written again in Rust, 4.2 ms.
@@ -33,7 +33,7 @@ And with Claude Code itself, when our provider answers at once:
 - **Four sessions at once did the most in an hour**, on four processors: 8,078 tasks. With one it was 2,890, with eight 7,890, and with 32 only 4,412. A real model leaves the processors free while it answers, so there the best number is higher, and only `cc-bench` with the real one says which.
 - **A server of MCP for each session costs more the more there are**: 0.85x of having none with two at once, and 0.69x with 32. A shared one costs 0.98x and 0.88x.
 - **Two agents take as long as one**, 1.01x [0.94x to 1.03x], and eight take 0.58x [0.55x to 0.60x], each doing the same as the one: more work and more tokens, on four processors.
-- **A hook of one second that Claude waits for** costs the ten seconds that it says. In the background, 0.73x [0.63x to 0.85x], and it was 0.86x in an earlier run. A hook that does nothing was not told apart from none.
+- **A hook of one second that Claude waits for** costs the ten seconds that it says. In the background, 0.73x [0.63x to 0.85x], and it was 0.86x in [the first round](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574). A hook that does nothing was not told apart from none.
 - **In a terminal, 0.68x [0.67x to 0.70x].** The first delivery comes after 1.91 s, and with `claude -p` after 1.33 s. The rest is the end: we close the session as a person would, and that takes 0.24 s.
 - **tmux, Zellij and no multiplexer took the same for a whole task**: 2.13 s, 2.14 s and 2.11 s, which is 0.99x [0.97x to 1.02x] and 0.98x [0.92x to 1.02x]. Claude Code writes little, so what tmux loses with a lot of output is not noticed. For that task Zellij used 289 ms of processor and 102 MiB, and tmux 6 ms and 11 MiB.
 - **What it prints made no difference.** Only the text into a log is 1.00x [0.97x to 1.03x] as fast as a stream that somebody reads, and only JSON 1.01x [1.00x to 1.03x]. Through the Agent SDK it is 0.94x [0.92x to 0.96x], because Node starts first.
@@ -206,22 +206,23 @@ These are never to be put in the table above. The provider answers at once with 
 
 Those commits are of a branch of work, and it may not be there any more. What they measured came to `main` with this folder.
 
-All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, fd 10.5.2, ast-grep 0.51.4. The rest is in `machine-*.txt`. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
+All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0, ext4, and a volume of Btrfs in a file. Claude Code 2.1.358, Rust 1.100.1, Git 2.56.1, Node 24.24.0, tmux 3.6, Zellij 0.46.2, sccache 0.23.0, ripgrep 16.0.0, ast-grep 0.51.4, and fd 10.5.2 since `cfb7728`. The rest is in `machine-*.txt`. Compare arms inside of an experiment, and not one experiment with another: each group had a machine of its own.
 
 ## What did not run, and why
 
 | What | Why |
 |---|---|
-| EXP-0024, EXP-0025, EXP-0027, and the clone of EXP-0023 | They are about macOS: priorities, Spotlight, terminals with a window and APFS |
+| EXP-0024, 0025, 0027, 0039, 0046, 0047, 0062, and the clone of EXP-0023 | They are about macOS: priorities, Spotlight, energy modes, terminals with a window and APFS |
 | The six windows of EXP-P25 | They take the keyboard, so they only open if somebody asks |
-| EXP-0030, EXP-0031, EXP-0032 | They ask the real provider over the network, though without a credential |
+| EXP-0030, 0031, 0032, 0049, 0061 | They ask the real provider over the network, though without a credential |
+| EXP-0037, 0040 | They need another machine, or another disk |
 | Everything with tasks and a real model, and the hours of B11 | Money |
 
 [What remains, with the command for each](../../docs/coverage.md#what-remains-to-measure).
 
 ## What went wrong, and what we changed
 
-There was a first round of everything at `681685a`, and only EXP-0018 is published from it. The other groups ran again because of what it found, or because it was cheap to have both. Where the arms are clearly apart, their order was the same in both, though the processors were not. It was not for EXP-P04, nor for 500 terminals against one. EXP-P03 ran once more by itself, when we knew why so many terminals took so long to start.
+There was [a first round](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) of everything at `681685a`, and only EXP-0018 is published from it. The other groups ran again because of what it found, or because it was cheap to have both. Where the arms are clearly apart, their order was the same in both, though the processors were not. It was not for EXP-P04, nor for 500 terminals against one. EXP-P03 ran once more by itself, when we knew why so many terminals took so long to start.
 
 - **A lab that is said with a relative path** did not find patches, servers of MCP or its own folder from inside of a task. EXP-P14 did not run, and in EXP-P16 no run in a terminal was accepted. `lab-core` now makes the path whole.
 - **`git worktree add` failed in 1 of 10 runs with eight at once**, because Git reads what another one has half made. `cc-disk` now tries again, and leaves no branch behind when it fails.
@@ -230,7 +231,7 @@ There was a first round of everything at `681685a`, and only EXP-0018 is publish
 - **EXP-P02 had no number that decides**, because its probe gives several and the experiment did not say which. It says it now, and for `cc-bench` a run of a probe without that number is now a failure that says so.
 - **EXP-0028 had `env` as "the program itself"**, and that starts two programs. It took longer than a shell. Now it is `true`.
 - **EXP-P09 did not start**, for a name that two programs wanted for themselves.
-- **EXP-0018 and EXP-P14 had their numbers of copies in a random order** in each block. Now `cc-bench` begins with one and goes up, and stops when more of them get no more done, so whoever repeats them may not get to the largest ones.
+- **EXP-P14 had its numbers of copies in a random order** in each block. Now `cc-bench` always begins with one and goes up, and stops when more of them get no more done, so whoever repeats it may not get to the largest ones.
 
 ## What is in here
 
