@@ -56,12 +56,12 @@ pub(crate) struct Programs {
 /// What Claude Code starts without a shell in between and is no server: shells, what it uses by itself, what a sandbox
 /// needs, servers of languages, and our own hooks.
 #[rustfmt::skip]
-const NO_SERVERS: [&str; 52] = [
+const NO_SERVERS: [&str; 58] = [
     "sh", "bash", "zsh", "dash", "ash", "fish", "ksh", "tcsh", "csh", "nu", "pwsh", "busybox", "git", "gh", "rg", "ugrep",
     "bfs", "fd", "tmux", "ps", "pgrep", "which", "uname", "ldd", "getconf", "id", "cat", "tail", "sleep", "kill",
     "caffeinate", "security", "open", "xdg-open", "osascript", "afplay", "pbcopy", "xclip", "wl-copy", "sw_vers",
     "defaults", "ioreg", "sandbox-exec", "bwrap", "socat", "rust-analyzer", "gopls", "clangd", "cc-profiler", "cc-bench",
-    "cc-disk", "cc-cache",
+    "cc-disk", "cc-cache", "dpkg", "dpkg-query", "rpm", "pacman", "apk", "xdg-mime",
 ];
 
 #[rustfmt::skip]
@@ -103,7 +103,7 @@ fn starts_anything(name: &str) -> bool {
 pub(crate) fn of(all: &Gathered) -> Option<Programs> {
     let claude = || all.processes.iter().filter(|((label, _), _)| label == "claude").map(|(_, samples)| samples);
     claude().flatten().find(|(_, sample)| !sample.programs.is_empty())?;
-    let servers = all.has_servers != Some(false);
+    let servers = all.servers() != Some(false);
     let mut found = Programs::default();
     let mut programs: BTreeMap<_, Program> = BTreeMap::new();
     for samples in claude() {
