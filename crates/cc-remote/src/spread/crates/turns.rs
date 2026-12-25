@@ -263,12 +263,14 @@ mod tests {
             assert_eq!(turns.more(), u32::from(id > 2) + u32::from(id > 3));
             turns.coded(id, ms(if id == 1 { 50 } else { 200 }));
         }
-        assert_eq!(turns.more(), 2);
-        turns.take(ms(200));
+        assert_eq!((turns.more(), turns.take(ms(200))), (2, Some(4)));
         turns.failed(2);
         turns.end(3);
         assert_eq!(turns.more(), 1);
+        // Somebody still makes this one, though nobody takes another.
         turns.alone();
+        assert_eq!(turns.more(), 1);
+        turns.failed(4);
         assert_eq!(turns.more(), 0);
     }
 
