@@ -1,0 +1,61 @@
+# Cost: 100 runs of the probe, of at most 5 min each. Only on a Mac. **It opens windows that take the keyboard**, for some
+# minutes: do not type meanwhile, and leave them where they are. A window that comes back, or that is not on the screen, is
+# a failure and not a number. No tokens. A terminal that is not installed is left out, and the experiment says so. For one
+# of them alone, `--only ghostty`. This Tern is the one of Kai Wen Cui: for the other one, `--with tern-stencil`.
+# Synthetic: the output, which is invented and always the same.
+id = "EXP-0062"
+title = "The same output in a window that nobody sees"
+line = "terminal"
+hypothesis = "A terminal that nobody sees has nothing to draw, so it should read as fast or faster and take less processor. But macOS gives less to an application that is hidden, so one that is slower there would hold back an agent that writes a lot. A model writes a few kilobytes in a second, so nobody should notice either in a task."
+impact = "low"
+owner = "manurueda"
+risks = [
+  "Hidden is the whole application, and most windows that nobody sees are only covered or in another space",
+  "Each window is hidden for some seconds, and macOS may only slow down one that is hidden for longer",
+]
+rollback = "Nothing to undo: it only measures, and all its windows are closed."
+
+[workload]
+kind = "probe"
+command = [
+  "cc-term",
+  "--json",
+  "probe",
+  "terminals",
+  "--open-windows",
+  "--only",
+  "{terminal}",
+  "--seen",
+  "{seen}",
+  "--rounds",
+  "1",
+  "--seed",
+  "1",
+]
+needs = ["cc-term", "probe", "terminals", "--installed", "--only", "{terminal}"]
+
+[metrics]
+primary = "drain_ms"
+secondary = ["cpu_ms", "memory_after_bytes", "throughput_bytes_per_s", "gpu_ratio"]
+
+[decision]
+min_improvement = 0.05
+
+[schedule]
+blocks = 10
+timeout_s = 300.0
+
+[[factor]]
+name = "terminal"
+levels = [
+  { name = "ghostty", vars = { terminal = "ghostty" } },
+  { name = "rio", vars = { terminal = "rio" } },
+  { name = "tern", vars = { terminal = "tern" } },
+  { name = "alacritty", vars = { terminal = "alacritty" } },
+  { name = "apple-terminal", vars = { terminal = "apple-terminal" } },
+  { name = "tern-stencil", vars = { terminal = "tern-stencil" }, if_asked = true },
+]
+
+[[factor]]
+name = "seen"
+levels = [{ name = "front", vars = { seen = "front" } }, { name = "hidden", vars = { seen = "hidden" } }]
