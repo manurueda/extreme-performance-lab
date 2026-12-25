@@ -1,0 +1,96 @@
+while ours is there, theirs are: 17588
+17575 17459 /Applications/Tern.app/Contents/MacOS/tern -e /Users/runner/work/extreme-performance-lab/extreme-performance-lab/target/release/cc-term inside /tmp/cc-term-FCemn42p/0-0
+17588     1 /Applications/Tern.app/Contents/MacOS/tern
+17590 17575 /Applications/Tern.app/Contents/MacOS/tern daemon --socket /tmp/cc-term-FCemn42p/tern-stencil/s
+17627 17590 /Users/runner/work/extreme-performance-lab/extreme-performance-lab/target/release/cc-term inside /tmp/cc-term-FCemn42p/0-0
+term.terminals  terminal=tern-stencil  version=1.0.4  way=pass
+    cpu_ms                         577 ms
+    drain_ms                       111 ms   from 84.5 ms to 165 ms, 3 times
+    memory_after_bytes            265 MiB
+    memory_before_bytes           243 MiB
+    start_ms                       5.26 s
+    throughput_bytes_per_s     42.9 MiB/s   from 29 MiB/s to 56.4 MiB/s, 3 times
+    Its window had 128x41 and not 120x40, so it is not the same work as in the others.
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 906863. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.201 ms   from 0.053 ms to 4.75 ms, 50 times
+term.terminals.latency  load=busy  question=dsr  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.455 ms   from 0.132 ms to 0.709 ms, 50 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.203 ms   from 0.067 ms to 1.43 ms, 50 times
+term.terminals.latency  load=busy  question=cursor  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.473 ms   from 0.146 ms to 1.34 ms, 50 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.203 ms   from 0.046 ms to 0.789 ms, 50 times
+term.terminals.latency  load=busy  question=da1  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.521 ms   from 0.132 ms to 0.743 ms, 50 times
+    Each question is behind 32 KiB of output.
+when ours has ended with 0:
+17588 /Applications/Tern.app/Contents/MacOS/tern
+17651 /Applications/Tern.app/Contents/MacOS/tern daemon --socket /Users/runner/Library/Application Support/Tern/daemon.sock
+17653 /Applications/Tern.app/Contents/Helpers/Tern Tray.app/Contents/MacOS/tern tray
+a link to it in the home: /Users/runner/.local/bin/tern
+==> /Users/runner/Library/Logs/Tern/tern-daemon.log <==
+2026-12-25T07:02:57.772+00:00 12011  INFO            main tern: daemon client attached id=1 kind=Window every=false
+2026-12-25T07:03:01.298+00:00 12011  INFO            main tern: settings loaded path=/tmp/cc-term-b34jRX9n/tern-stencil/conf/settings.json
+2026-12-25T07:03:12.702+00:00 12011  INFO            main tern: daemon stopped kind="stopped"
+2026-12-25T07:03:12.710+00:00 12011  INFO  tern-files-hub tern: file hub stopped
+2026-12-25T07:03:12.713+00:00 12011  INFO tern-canvas-hub tern: canvas hub stopped
+2026-12-25T07:05:58.922+00:00 17590  INFO main stencil_trace: started app="Tern" role="tern-daemon" pid=17590 os="macos" arch="aarch64"
+2026-12-25T07:05:58.987+00:00 17590  INFO main tern: daemon started path=/tmp/cc-term-FCemn42p/tern-stencil/s handed=false
+2026-12-25T07:05:59.011+00:00 17590  INFO tern-files-hub tern: file hub started
+2026-12-25T07:05:59.012+00:00 17590  INFO tern-canvas-hub tern: canvas hub started path=/tmp/cc-term-FCemn42p/tern-stencil/s.canvases
+2026-12-25T07:05:59.012+00:00 17590  INFO            main tern: settings loaded path=/tmp/cc-term-FCemn42p/tern-stencil/conf/settings.json
+2026-12-25T07:05:59.032+00:00 17590  INFO            main tern: daemon client attached id=1 kind=Window every=false
+2026-12-25T07:06:01.120+00:00 17590  INFO            main tern: settings loaded path=/tmp/cc-term-FCemn42p/tern-stencil/conf/settings.json
+2026-12-25T07:06:03.715+00:00 17651  INFO main stencil_trace: started app="Tern" role="tern-daemon" pid=17651 os="macos" arch="aarch64"
+2026-12-25T07:06:03.735+00:00 17651  INFO main tern: daemon started path=/Users/runner/Library/Application Support/Tern/daemon.sock handed=false
+2026-12-25T07:06:03.735+00:00 17651  INFO tern-local-network stencil_platform: asking for a privacy permission permission="local-network"
+2026-12-25T07:06:03.736+00:00 17651  INFO     tern-files-hub tern: file hub started
+2026-12-25T07:06:03.736+00:00 17651  INFO    tern-canvas-hub tern: canvas hub started path=/Users/runner/Library/Application Support/Tern/canvases
+2026-12-25T07:06:03.736+00:00 17651  INFO               main tern: settings loaded path=/Users/runner/Library/Application Support/Tern/settings.json
+2026-12-25T07:06:03.738+00:00 17651  INFO               main tern: daemon client attached id=1 kind=Window every=false
+2026-12-25T07:06:03.751+00:00 17651  INFO               main tern: tray helper started pid=17653
+2026-12-25T07:06:03.751+00:00 17651  INFO               main tern: settings loaded path=/Users/runner/Library/Application Support/Tern/settings.json
+2026-12-25T07:06:03.839+00:00 17651  INFO               main tern: daemon client attached id=2 kind=Tray every=false
+2026-12-25T07:06:11.324+00:00 17590  INFO            main tern: daemon stopped kind="stopped"
+2026-12-25T07:06:11.326+00:00 17590  INFO  tern-files-hub tern: file hub stopped
+2026-12-25T07:06:11.326+00:00 17590  INFO tern-canvas-hub tern: canvas hub stopped
+
+==> /Users/runner/Library/Logs/Tern/tern.log <==
+2026-12-25T07:05:59.130+00:00 17588  INFO             main stencil_gfx: surface created format=Bgra8 pacing=Fifo formats=[Bgra8] pacings=[Fifo] translucent=true
+2026-12-25T07:05:59.202+00:00 17588  INFO         tern-omp tern: offering tool tool="omp" kind=Install
+2026-12-25T07:05:59.233+00:00 17588  INFO             main stencil_gfx: retiring IOSurface pool for display change size=[0, 0] scale=0.0 slots=0
+2026-12-25T07:06:00.169+00:00 17588  INFO             main stencil_window: startup ms={"main_epoch_ms":1798182356222.496,"main":0.0,"instance":2.44,"settings":35.94,"gpu":174.92,"ui":177.37,"boot":177.55,"appkit":232.89,"menus":239.69,"platform":240.87,"launching":241.69,"window":271.34,"launched":3
+2026-12-25T07:05:58.947+00:00 17575  INFO             main tern: settings loaded path=/tmp/cc-term-FCemn42p/tern-stencil/conf/settings.json
+2026-12-25T07:05:59.924+00:00 17575  INFO             main stencil_platform: app launched
+2026-12-25T07:05:59.961+00:00 17575  INFO             main stencil_platform: window backing properties changed previous=1.0 scale=1.0
+2026-12-25T07:05:59.961+00:00 17575  INFO             main stencil_platform: window backing properties changed previous=1.0 scale=1.0
+2026-12-25T07:05:59.964+00:00 17575  INFO             main stencil_platform: window created width=1280.0 height=800.0 scale=1.0
+2026-12-25T07:05:59.965+00:00 17575  INFO             main stencil_window: window opening app="tern"
+2026-12-25T07:05:59.965+00:00 17575  INFO             main stencil_window: rendering gpu=Apple Paravirtual device (Metal)
+2026-12-25T07:06:00.263+00:00 17575  INFO             main stencil_gfx: surface created format=Bgra8 pacing=Fifo formats=[Bgra8] pacings=[Fifo] translucent=true
+2026-12-25T07:06:00.283+00:00 17575  INFO             main stencil_gfx: retiring IOSurface pool for display change size=[0, 0] scale=0.0 slots=0
+2026-12-25T07:06:01.105+00:00 17575  INFO             main stencil_window: startup ms={"main_epoch_ms":1798182355976.347,"main":0.0,"instance":1.99,"gpu":35.81,"gpu_warm":78.05,"settings":156.71,"ui":3845.37,"boot":3851.76,"appkit":3948.14,"menus":3952.56,"platform":3959.27,"launching":3960.56,"wind
+2026-12-25T07:06:00.853+00:00 17588  INFO tern-daemon-attach stencil_platform: launch agent registered label="so.stencil.tern.daemon"
+2026-12-25T07:06:01.274+00:00 17588  INFO               main stencil_platform: window changed screen previous_hz=60.0 hz=60.0 builtin=false scale=1.0
+2026-12-25T07:06:01.276+00:00 17588  INFO               main stencil_platform: window backing properties changed previous=1.0 scale=1.0
+2026-12-25T07:06:01.276+00:00 17588  INFO               main stencil_gfx: retiring IOSurface pool for display change size=[1024, 677] scale=1.0 slots=3
+2026-12-25T07:06:01.119+00:00 17575  INFO             main tern: daemon attached host=0
+2026-12-25T07:06:01.288+00:00 17575  INFO             main stencil_platform: window changed screen previous_hz=60.0 hz=60.0 builtin=false scale=1.0
+2026-12-25T07:06:01.289+00:00 17575  INFO             main stencil_platform: window backing properties changed previous=1.0 scale=1.0
+2026-12-25T07:06:01.289+00:00 17575  INFO             main stencil_gfx: retiring IOSurface pool for display change size=[1024, 677] scale=1.0 slots=0
+2026-12-25T07:06:03.680+00:00 17588  WARN tern-daemon-attach stencil_platform: launch agent did not start; renewing it label="so.stencil.tern.daemon" error=launchd could not start so.stencil.tern.daemon: 78: EX_CONFIG
+2026-12-25T07:06:03.680+00:00 17588  WARN tern-daemon-attach tern: daemon launch agent did not start; spawning the daemon error=launchd could not start so.stencil.tern.daemon: 78: EX_CONFIG
+2026-12-25T07:06:03.739+00:00 17588  INFO               main tern: daemon attached host=0
+
+==> /Users/runner/Library/Logs/Tern/tern-tray.log <==
+2026-12-25T07:06:03.793+00:00 17653  INFO main stencil_trace: started app="Tern" role="tern-tray" pid=17653 os="macos" arch="aarch64"
+2026-12-25T07:06:03.850+00:00 17653  INFO main tern: tray attached to the session daemon socket=/Users/runner/Library/Application Support/Tern/daemon.sock
+2026-12-25T07:06:03.992+00:00 17653  INFO main stencil_platform: app launched
+2026-12-25T07:06:04.039+00:00 17653  INFO main stencil_platform: window backing properties changed previous=1.0 scale=1.0
+2026-12-25T07:06:04.039+00:00 17653  INFO main stencil_platform: window backing properties changed previous=1.0 scale=1.0
+2026-12-25T07:06:04.041+00:00 17653  INFO main stencil_platform: window created width=1440.0 height=900.0 scale=1.0

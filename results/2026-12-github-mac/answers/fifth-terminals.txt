@@ -1,0 +1,147 @@
+term.terminals  terminal=ghostty  version=1.4.0  way=pass
+    cpu_ms                         307 ms   from 285 ms to 526 ms, 3 times
+    drain_ms                      63.4 ms   from 54.9 ms to 217 ms, 9 times
+    memory_after_bytes           66.7 MiB   from 66.5 MiB to 67.3 MiB, 3 times
+    memory_before_bytes          41.1 MiB   from 40.5 MiB to 41.9 MiB, 3 times
+    start_ms                       519 ms   from 383 ms to 874 ms, 3 times
+    throughput_bytes_per_s     75.2 MiB/s   from 22 MiB/s to 86.9 MiB/s, 9 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 223744. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.122 ms   from 0.043 ms to 0.943 ms, 150 times
+term.terminals.latency  load=busy  question=dsr  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.226 ms   from 0.04 ms to 0.843 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                 0.12 ms   from 0.052 ms to 1.08 ms, 150 times
+term.terminals.latency  load=busy  question=cursor  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.217 ms   from 0.037 ms to 0.743 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                0.122 ms   from 0.042 ms to 0.713 ms, 150 times
+term.terminals.latency  load=busy  question=da1  terminal=ghostty  version=1.4.0  way=pass
+    round_trip_ms                 0.23 ms   from 0.033 ms to 1.05 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=rio  version=0.5.32  way=pass
+    cpu_ms                         202 ms   from 199 ms to 278 ms, 3 times
+    drain_ms                      74.5 ms   from 50.4 ms to 128 ms, 9 times
+    memory_after_bytes             42 MiB   from 41.4 MiB to 47.7 MiB, 3 times
+    memory_before_bytes          28.7 MiB   from 28 MiB to 30.3 MiB, 3 times
+    start_ms                       450 ms   from 444 ms to 1.12 s, 3 times
+    throughput_bytes_per_s     64.1 MiB/s   from 37.2 MiB/s to 94.6 MiB/s, 9 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 223744. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=rio  version=0.5.32  way=pass
+    round_trip_ms                0.135 ms   from 0.046 ms to 10.3 ms, 150 times
+term.terminals.latency  load=busy  question=dsr  terminal=rio  version=0.5.32  way=pass
+    round_trip_ms                0.106 ms   from 0.047 ms to 10.2 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=rio  version=0.5.32  way=pass
+    round_trip_ms                0.143 ms   from 0.073 ms to 10.3 ms, 150 times
+term.terminals.latency  load=busy  question=cursor  terminal=rio  version=0.5.32  way=pass
+    round_trip_ms                0.111 ms   from 0.051 ms to 1.64 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=rio  version=0.5.32  way=pass
+    round_trip_ms                0.133 ms   from 0.056 ms to 10.2 ms, 150 times
+term.terminals.latency  load=busy  question=da1  terminal=rio  version=0.5.32  way=pass
+    round_trip_ms                0.104 ms   from 0.053 ms to 10.1 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=tern  version=0.0.1  way=pass
+    cpu_ms                         184 ms   from 175 ms to 220 ms, 3 times
+    drain_ms                      54.1 ms   from 38.7 ms to 84.2 ms, 9 times
+    memory_after_bytes           44.1 MiB   from 44.1 MiB to 44.8 MiB, 3 times
+    memory_before_bytes          25.3 MiB   from 23 MiB to 25.7 MiB, 3 times
+    start_ms                       148 ms   from 132 ms to 155 ms, 3 times
+    throughput_bytes_per_s     88.2 MiB/s   from 56.7 MiB/s to 123 MiB/s, 9 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 223744. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=tern  version=0.0.1  way=pass
+    round_trip_ms                0.083 ms   from 0.054 ms to 2.44 ms, 150 times
+term.terminals.latency  load=busy  question=dsr  terminal=tern  version=0.0.1  way=pass
+    round_trip_ms                0.067 ms   from 0.038 ms to 0.684 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=tern  version=0.0.1  way=pass
+    round_trip_ms                0.091 ms   from 0.046 ms to 1.41 ms, 150 times
+term.terminals.latency  load=busy  question=cursor  terminal=tern  version=0.0.1  way=pass
+    round_trip_ms                0.062 ms   from 0.035 ms to 0.27 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=tern  version=0.0.1  way=pass
+    round_trip_ms                0.085 ms   from 0.03 ms to 0.433 ms, 150 times
+term.terminals.latency  load=busy  question=da1  terminal=tern  version=0.0.1  way=pass
+    round_trip_ms                0.068 ms   from 0.029 ms to 0.368 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=tern-stencil  version=1.0.4  way=pass
+    cpu_ms                         545 ms   from 433 ms to 656 ms, 2 times
+    drain_ms                      79.3 ms   from 52.9 ms to 124 ms, 6 times
+    memory_after_bytes            276 MiB   from 276 MiB to 277 MiB, 2 times
+    memory_before_bytes           239 MiB   from 238 MiB to 240 MiB, 2 times
+    start_ms                       7.64 s   from 5.82 s to 9.47 s, 2 times
+    throughput_bytes_per_s     60.3 MiB/s   from 38.5 MiB/s to 90.3 MiB/s, 6 times
+    failed 1 times: nothing came out of it. Is the screen locked, or does it ask somebody something?
+    Its window had 128x41 and not 120x40, so it is not the same work as in the others.
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 223744. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                 0.14 ms   from 0.063 ms to 1.28 ms, 100 times
+term.terminals.latency  load=busy  question=dsr  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.193 ms   from 0.072 ms to 0.474 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.137 ms   from 0.065 ms to 1.13 ms, 100 times
+term.terminals.latency  load=busy  question=cursor  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.189 ms   from 0.075 ms to 0.683 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.156 ms   from 0.064 ms to 13.9 ms, 100 times
+term.terminals.latency  load=busy  question=da1  terminal=tern-stencil  version=1.0.4  way=pass
+    round_trip_ms                0.192 ms   from 0.072 ms to 0.953 ms, 100 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=alacritty  version=0.17.0  way=pass
+    cpu_ms                         517 ms   from 499 ms to 550 ms, 3 times
+    drain_ms                       112 ms   from 75.3 ms to 190 ms, 9 times
+    memory_after_bytes           71.6 MiB   from 71.1 MiB to 72.8 MiB, 3 times
+    memory_before_bytes          34.9 MiB   from 34.4 MiB to 35.7 MiB, 3 times
+    start_ms                       618 ms   from 559 ms to 665 ms, 3 times
+    throughput_bytes_per_s     42.7 MiB/s   from 25.1 MiB/s to 63.3 MiB/s, 9 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 223744. That it has read it is not that it drew it.
+term.terminals.latency  load=idle  question=dsr  terminal=alacritty  version=0.17.0  way=pass
+    round_trip_ms                0.746 ms   from 0.065 ms to 12.1 ms, 150 times
+term.terminals.latency  load=busy  question=dsr  terminal=alacritty  version=0.17.0  way=pass
+    round_trip_ms                0.182 ms   from 0.056 ms to 19.6 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=alacritty  version=0.17.0  way=pass
+    round_trip_ms                 1.04 ms   from 0.085 ms to 11.7 ms, 150 times
+term.terminals.latency  load=busy  question=cursor  terminal=alacritty  version=0.17.0  way=pass
+    round_trip_ms                 1.73 ms   from 0.048 ms to 23.7 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=alacritty  version=0.17.0  way=pass
+    round_trip_ms                 0.23 ms   from 0.065 ms to 16.2 ms, 150 times
+term.terminals.latency  load=busy  question=da1  terminal=alacritty  version=0.17.0  way=pass
+    round_trip_ms                 1.37 ms   from 0.059 ms to 16.3 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals  terminal=apple-terminal  version=2.15  way=pass
+    cpu_ms                         956 ms   from 864 ms to 1.02 s, 3 times
+    drain_ms                       275 ms   from 176 ms to 302 ms, 9 times
+    memory_after_bytes           82.4 MiB   from 41.4 MiB to 85.1 MiB, 3 times
+    memory_before_bytes          72.3 MiB   from 32.8 MiB to 76.8 MiB, 3 times
+    start_ms                       4.97 s   from 2.89 s to 5.5 s, 3 times
+    throughput_bytes_per_s     17.4 MiB/s   from 15.8 MiB/s to 27 MiB/s, 9 times
+    How busy the graphics processor was is unknown: this system does not say it, or it was over too soon.
+    Order drawn with the seed 223744. That it has read it is not that it drew it.
+    With the font that it has when nobody says one.
+term.terminals.latency  load=idle  question=dsr  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.257 ms   from 0.104 ms to 6.79 ms, 150 times
+term.terminals.latency  load=busy  question=dsr  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.305 ms   from 0.124 ms to 4.58 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=cursor  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.278 ms   from 0.111 ms to 6.13 ms, 150 times
+term.terminals.latency  load=busy  question=cursor  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.311 ms   from 0.132 ms to 8.04 ms, 150 times
+    Each question is behind 32 KiB of output.
+term.terminals.latency  load=idle  question=da1  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.277 ms   from 0.113 ms to 17.6 ms, 150 times
+term.terminals.latency  load=busy  question=da1  terminal=apple-terminal  version=2.15  way=pass
+    round_trip_ms                0.301 ms   from 0.114 ms to 9.58 ms, 150 times
+    Each question is behind 32 KiB of output.

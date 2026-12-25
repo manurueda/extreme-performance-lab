@@ -1,6 +1,6 @@
 # December 2026, virtual Macs of GitHub
 
-On 24 December 2026 we asked each program of the lab what only a Mac can answer, three times, on three machines, and read what it said. A fourth one was asked only about many windows. **These are virtual machines, with three processors of an M1 that they share with others.** They show that a program works on a Mac, and say little about how fast a real one is. From one machine to the next the same thing took up to twice as long, so compare only what is of the same one, in the same column.
+On 24 December 2026 we asked each program of the lab what only a Mac can answer, three times, on three machines, and read what it said. A fourth one was asked only about many windows, and a fifth one, on 25 December, about the terminals again. **These are virtual machines, with three processors of an M1 that they share with others.** They show that a program works on a Mac, and say little about how fast a real one is. From one machine to the next the same thing took up to twice as long, so compare only what is of the same one, in the same column.
 
 No model took part in any of this, and **nothing here is an "adopt"**.
 
@@ -15,20 +15,23 @@ No model took part in any of this, and **nothing here is an "adopt"**.
 - **Spotlight takes long to see new files.** After 20 seconds it had from 1,284 to 2,530 of 3,000, and was still working.
 - **GitHub does not take back its own TLS tickets**: none of 20 on each machine. `cc-net` says that, and does not call it a fast connection.
 - **Where all the windows are of one process, that one answers later.** With five windows that write, a question to Alacritty took 64.6 ms, and with ten the Terminal of Apple took 60.3 ms. Rio, Ghostty and Tern have a process for each window here and answered in about 0.1 ms, with more memory: 476 MiB for ten windows of Rio, and 141 MiB for ten of the Terminal of Apple. Somebody who opens several windows of Ghostty or Rio has one process too, so that is not what they would see.
+- **A window that nobody sees takes the same output in about as long.** Ghostty is the one that saves most when its application is hidden: from 27 % to 45 % of its processor, on three machines. The others save less, or nothing.
+- **A whole task of the real Claude Code works in the six terminals, in tmux and in Zellij**, with our own provider.
 - **A key comes to the program in 1 to 3 ms** in the three terminals that we asked, and in 6 to 21 ms while the terminal has a lot to read.
 
 ## The terminals
 
-Each one in a window of its own, three times, in an order that is drawn. That it has read something does not say that it has drawn it. Each number is the median of one machine, from the first to the last. A dash is one that was not there yet.
+Each one in a window of its own, three times, in an order that is drawn. That it has read something does not say that it has drawn it. Each number is the median of one machine, from the first to the last, which is the fifth. A dash is one that was not there yet, or that we could not measure.
 
 <!-- terminals -->
 | Terminal | 5 MB of output read | Until its window reads | Memory after that | A question answered |
 |---|---:|---:|---:|---:|
-| Rio 0.5.32 | 77.6 ms · 105 ms · 125 ms | 590 ms · 483 ms · 631 ms | 43 MiB · 43.3 MiB · 44.8 MiB | 0.2 ms · 0.19 ms · 0.226 ms |
-| Ghostty 1.4.0 | 103 ms · 101 ms · 106 ms | 476 ms · 423 ms · 775 ms | 65.4 MiB · 71.3 MiB · 66.9 MiB | 0.19 ms · 0.18 ms · 0.198 ms |
-| Alacritty 0.17.0 | – · 122 ms · 132 ms | – · 546 ms · 890 ms | – · 72.4 MiB · 72 MiB | – · 0.28 ms · 1.58 ms |
-| Tern 0.0.1 | – · 68.7 ms · 68.8 ms | – · 162 ms · 208 ms | – · 43.4 MiB · 43.8 MiB | – · 0.13 ms · 0.129 ms |
-| Terminal of Apple 2.15 | 193 ms · 287 ms · 395 ms | 3.42 s · 4.5 s · 5.66 s | 80.9 MiB · 82.4 MiB · 83.6 MiB | 0.26 ms · 0.39 ms · 0.443 ms |
+| Rio 0.5.32 | 77.6 ms · 105 ms · 125 ms · 74.5 ms | 590 ms · 483 ms · 631 ms · 450 ms | 43 MiB · 43.3 MiB · 44.8 MiB · 42 MiB | 0.2 ms · 0.19 ms · 0.226 ms · 0.135 ms |
+| Ghostty 1.4.0 | 103 ms · 101 ms · 106 ms · 63.4 ms | 476 ms · 423 ms · 775 ms · 519 ms | 65.4 MiB · 71.3 MiB · 66.9 MiB · 66.7 MiB | 0.19 ms · 0.18 ms · 0.198 ms · 0.122 ms |
+| Alacritty 0.17.0 | – · 122 ms · 132 ms · 112 ms | – · 546 ms · 890 ms · 618 ms | – · 72.4 MiB · 72 MiB · 71.6 MiB | – · 0.28 ms · 1.58 ms · 0.746 ms |
+| Tern 0.0.1 | – · 68.7 ms · 68.8 ms · 54.1 ms | – · 162 ms · 208 ms · 148 ms | – · 43.4 MiB · 43.8 MiB · 44.1 MiB | – · 0.13 ms · 0.129 ms · 0.083 ms |
+| Stencil's Tern 1.0.4 | – · – · – · 79.3 ms | – · – · – · 7.64 s | – · – · – · 276 MiB | – · – · – · 0.14 ms |
+| Terminal of Apple 2.15 | 193 ms · 287 ms · 395 ms · 275 ms | 3.42 s · 4.5 s · 5.66 s · 4.97 s | 80.9 MiB · 82.4 MiB · 83.6 MiB · 82.4 MiB | 0.26 ms · 0.39 ms · 0.443 ms · 0.257 ms |
 <!-- /terminals -->
 
 Our light renderer draws 60 times a second at most, so the terminal has less to do:
@@ -72,6 +75,35 @@ A key, from when the system has it until our program has it. That is not yet a l
 | Alacritty | 1.32 ms | 6.34 ms |
 | Terminal of Apple | 1.52 ms | 20.8 ms |
 <!-- /keys -->
+
+The same output in a window in front, and in one whose application is hidden, once each on the fifth machine:
+
+<!-- seen -->
+| Terminal | 5 MB read, in front | Hidden | Processor, in front | Hidden | A question answered, in front | Hidden |
+|---|---:|---:|---:|---:|---:|---:|
+| Rio | 42.5 ms | 51.8 ms | 178 ms | 162 ms | 0.235 ms | 0.205 ms |
+| Ghostty | 52.5 ms | 56.3 ms | 344 ms | 250 ms | 0.167 ms | 0.082 ms |
+| Alacritty | 65.1 ms | 89.6 ms | 345 ms | 296 ms | 0.163 ms | 0.226 ms |
+| Tern | 34 ms | 30.8 ms | 137 ms | 155 ms | 0.154 ms | 0.123 ms |
+| Stencil's Tern | 59.8 ms | 62.3 ms | 506 ms | 459 ms | 0.228 ms | 0.206 ms |
+| Terminal of Apple | 148 ms | 126 ms | 557 ms | 487 ms | 0.309 ms | 0.343 ms |
+<!-- /seen -->
+
+A whole task of the real Claude Code in each of them, and in tmux and Zellij, with [our own provider](../../crates/cc-sim) that answers at once ([EXP-P25](../../pieces/experiments/EXP-P25.toml)). Each one only did it once, so this says that it works there, and not which one is faster:
+
+<!-- whole-task -->
+| Where | The whole task | Processor of the terminal | Its memory |
+|---|---:|---:|---:|
+| A terminal of ours | 1.73 s | nothing draws it | nothing draws it |
+| Alacritty 0.17.0 | 3.03 s | 219 ms | 39.8 MiB |
+| Ghostty 1.4.0 | 2.21 s | 272 ms | 44.1 MiB |
+| Rio 0.5.32 | 2.65 s | 139 ms | 41.4 MiB |
+| Stencil's Tern 1.0.4 | 2.18 s | 166 ms | 244 MiB |
+| Terminal of Apple 2.15 | 3.21 s | 446 ms | 78 MiB |
+| Tern 0.0.1 | 1.88 s | 164 ms | 30.6 MiB |
+| tmux 3.8a | 2.1 s | 8.38 ms | 5.14 MiB |
+| Zellij 0.46.1 | 1.63 s | 96.9 ms | 42.4 MiB |
+<!-- /whole-task -->
 
 ## The rest
 
@@ -129,11 +161,13 @@ Faults of ours that no test on Linux could see. All of them are corrected:
 - `cc-host probe deep --with xctrace` found no program that was only in the PATH.
 - `cc-term probe terminals --windows` failed with Alacritty, which sometimes hangs up on a Mac when somebody asks it for one more window. Now it asks again.
 - It started a copy of the Terminal of Apple for each window, and of five copies two ended with an error. Now there is one, with all the windows.
+- `cc-term` took the answer of a terminal that leaves a number out for none. So nothing of the Tern of Stencil was measured at first.
+- It opened that one each time with what it remembered of the last ones, that had not lasted. So every third window only offered to bring back the others. Now it begins from nothing each time. It also has no card of a first start on top of its window any more, and leaves no link to itself in the home of its owner.
 - `cc-term probe shells --interactive` took a shell for a failure if somebody's configuration ended with a condition that was not true.
 
 ## What is in here
 
-[`answers/`](answers) has what each program said on the third machine, and on the fourth about many windows, as it came. The tables come from [`mac-table.py`](../../.github/mac-table.py), which copies and works nothing out.
+[`answers/`](answers) has what each program said on the third machine, on the fourth about many windows, and on the fifth about the terminals (`fifth-*`), as it came. `seen-1.txt` and `seen-2.txt` are of two machines more, where we could not measure the Tern of Stencil. The tables come from [`mac-table.py`](../../.github/mac-table.py), which copies and works nothing out.
 
 To do it again, start [`mac-look.yml`](../../.github/workflows/mac-look.yml) by hand, or push to a branch `try/NAME+look`. It takes about half an hour. It is what a person reads, and no test: [`mac.yml`](../../.github/workflows/mac.yml) runs those.
 
