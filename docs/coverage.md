@@ -58,7 +58,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 |---|---|---|
 | Processors by kind, memory, pressure, swap, heat, energy, disks | [`cc-host`](../crates/cc-host) | **works**: `how_the_machine_is`. **Seen on a Mac**, without what a virtual one has not got: efficiency cores, energy, a battery, and the sensors that say the temperature |
 | Processes with all that they start | `cc-host watch`, `TreeSampler` | **works**: `nothing_is_lost_and_nothing_is_counted_twice` |
-| How much processor Claude Code uses in any run | `claude_cpu_ms` | **works**: `the_processor_of_every_process_of_claude_code_is_added_up` |
+| How much processor Claude Code uses in any run, with all that it starts, builds too | `claude_cpu_ms` | **works**: `the_processor_of_every_process_of_claude_code_is_added_up` |
 | Sustained speed, and the power modes | `cc-host probe sustained`, [EXP-0039](../experiments/EXP-0039.toml) | **works**: `work_for_a_while_and_with_each_priority`. **Seen on a Mac**. The power modes are **unseen**: the experiment changes them if a person lets it, and puts back the one that there was |
 | Priorities | `cc-host probe qos`, [EXP-0024](../experiments/EXP-0024.toml) | **seen on a Mac**: the lowest ones wait even at rest. **Unseen** with efficiency cores |
 | Memory until it hurts, and not more | `cc-host probe memory` | **works**: `memory_until_the_limit` |

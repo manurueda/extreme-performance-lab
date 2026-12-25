@@ -63,11 +63,13 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - **Two arms are compared only in the levels that both of them tried in the same block.** Before, one that could take more runs at once lost for it.
 - **The key of `cc-cache` has the C compiler, the linkers, the SDK of a Mac and the program of a subcommand of Cargo**, so what it kept before is not found any more. `cc-cache gc` makes room.
 - Every experiment that proposes something has a reserved task, because nothing is approved without one.
+- In the mode `interactive`, Claude Code does not hear any more in which terminal whoever measures is.
 - `cc-lab propose` begins with three arms: how it is now, what is proposed, and a third way.
 
 ### Fixed
 
-- `cc-term probe terminals` did not open the Tern of Stencil if somebody had theirs open. Now it has settings and sessions of its own.
+- `cc-term probe terminals` opened the Tern of Stencil with the settings and the sessions of its owner. Now it has its own. It is still not opened while its owner has it open.
+- On Linux, `cc-term probe terminals` could end another window of the same program that a person had opened meanwhile. Now it ends only its own.
 - After a `cc-bench` that somebody had killed, its Claude Code went on, on a Mac also next to the one that took the session up. Now the next `cc-bench run` first ends all that was left.
 - `cc-resources` and `cc-term` said "invalid argument" on a Mac, and the shim of `cc-mcp` did without the daemon, when the other side of a socket had just gone.
 - `cc-report` said zero builds where nobody had looked. Now it says that it is unknown, and why.
