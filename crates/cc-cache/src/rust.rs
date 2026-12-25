@@ -1,5 +1,5 @@
-//! What takes part when Cargo or rustc do, and nobody names: the C compiler that links, the program of a subcommand, and
-//! the SDK of a Mac.
+//! What takes part when Cargo or rustc do, and nobody names: the C compiler that links, what somebody put in the place of
+//! rustc, the program of a subcommand, and the SDK of a Mac. Nothing here starts any of them.
 
 use crate::tools;
 use lab_core::private::sha256;
@@ -7,38 +7,64 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-/// The programs, by the name that somebody gave them. Nothing where there is none now: one that comes later is a change.
+/// The programs that take the place of those of Rust, as `[build]` has them. In a variable it is `RUSTC_WRAPPER`, or
+/// `CARGO_BUILD_RUSTC_WRAPPER`.
+const IN_PLACE: [&str; 4] = ["rustc", "rustdoc", "rustc-wrapper", "rustc-workspace-wrapper"];
+
+/// The files that nobody named, by where they are said and not by what is said there: two places can say `./link.sh` and
+/// mean two files, and a variable can have a secret. Nothing where there is none now: one that comes later is a change.
+/// The configurations are the nearest first, each with its name.
 pub fn programs(
     command: &[String],
     folder: &Path,
     env: &BTreeMap<String, OsString>,
-    configurations: &[&Path],
+    configurations: &[(&str, &Path)],
 ) -> BTreeMap<String, Option<PathBuf>> {
     let path = env.get("PATH");
     let mut all = BTreeMap::new();
-    // rustc links with `cc`, whatever `CC` says. That one is for what a build script compiles.
-    let mut add = |name: &str, from: &Path| _ = all.insert(name.to_owned(), tools::find(name, from, path).ok());
-    add("cc", folder);
+    let mut add = |place: &str, said: &str, from: &Path| {
+        // An empty wrapper is none.
+        if !said.is_empty() {
+            all.insert(format!("program {place}"), tools::find(said, from, path).ok());
+        }
+    };
+    // rustc links with `cc`, whatever `CC` says, and `cc` starts `ld`. `CC` is for what a build script compiles.
+    add("cc", "cc", folder);
+    add("ld", "ld", folder);
+    let mut compilers = Vec::new();
     for (name, value) in env {
+        let value = value.to_string_lossy();
+        let of_build = name.strip_prefix("CARGO_BUILD_").unwrap_or(name).to_lowercase().replace('_', "-");
         if name == "CC" || name == "CXX" {
             // It can be `sccache clang -m64`.
-            let value = value.to_string_lossy();
-            value.split_whitespace().take_while(|word| !word.starts_with('-')).for_each(|word| add(word, folder));
+            for (at, word) in value.split_whitespace().take_while(|word| !word.starts_with('-')).enumerate() {
+                add(&format!("{} of {name}", at + 1), word, folder);
+            }
+        } else if IN_PLACE.contains(&of_build.as_str()) {
+            add(&format!("of {name}"), &value, folder);
+            compilers.push((name.clone(), tools::find(&value, folder, path)));
         } else if name.starts_with("CARGO_TARGET_") && name.ends_with("_LINKER") {
-            add(&value.to_string_lossy(), folder);
+            add(&format!("of {name}"), &value, folder);
         }
     }
     let mut aliases = BTreeMap::new();
-    for file in configurations {
+    for (configuration, file) in configurations {
         // What cannot be read is for Cargo to say.
         let Some(said) = std::fs::read_to_string(file).ok().and_then(|text| text.parse::<toml::Table>().ok()) else {
             continue;
         };
         // A path is from the folder where `.cargo` is.
         let from = file.ancestors().nth(2).unwrap_or(folder);
-        for target in said.get("target").and_then(toml::Value::as_table).into_iter().flat_map(toml::Table::values) {
-            if let Some(linker) = target.get("linker").and_then(toml::Value::as_str) {
-                add(linker, from);
+        for (target, about) in said.get("target").and_then(toml::Value::as_table).into_iter().flatten() {
+            if let Some(linker) = about.get("linker").and_then(toml::Value::as_str) {
+                add(&format!("of target.{target}.linker in {configuration}"), linker, from);
+            }
+        }
+        for name in IN_PLACE {
+            if let Some(program) = said.get("build").and_then(|build| build.get(name)).and_then(toml::Value::as_str) {
+                let place = format!("build.{name} in {configuration}");
+                add(&format!("of {place}"), program, from);
+                compilers.push((place, tools::find(program, from, path)));
             }
         }
         for (name, value) in said.get("alias").and_then(toml::Value::as_table).into_iter().flatten() {
@@ -48,6 +74,11 @@ pub fn programs(
             };
             // The nearest one counts, and it is the first.
             aliases.entry(name.clone()).or_insert(words);
+        }
+    }
+    for (place, file) in compilers {
+        for (name, library) in file.map(|file| libraries(&file)).unwrap_or_default() {
+            all.insert(format!("library {name} of {place}"), Some(library));
         }
     }
     if let Some((name, file)) = subcommand(command, &aliases).and_then(|name| {
@@ -61,9 +92,37 @@ pub fn programs(
         let file = own.or_else(|| tools::find(&name, folder, path).ok())?;
         Some((name, file))
     }) {
-        all.insert(name, Some(file));
+        all.insert(format!("program {name}"), Some(file));
     }
     all
+}
+
+/// What a rustc is apart from its program, which is small and stays the same when the compiler is built again: the
+/// compiler itself and the standard library, if they are next to it.
+fn libraries(rustc: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(rustc) = std::fs::canonicalize(rustc) else { return Vec::new() };
+    let Some(root) = rustc.ancestors().nth(2) else { return Vec::new() };
+    let inside = |at: &Path| {
+        std::fs::read_dir(at).into_iter().flatten().flatten().map(|one| one.path()).collect::<Vec<PathBuf>>()
+    };
+    let targets = inside(&root.join("lib/rustlib"));
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    // In `/usr/lib` there is much more than Rust.
+    let ours = |file: &PathBuf| {
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        name.starts_with("librustc_driver") || name.starts_with("libLLVM")
+    };
+    let mut all: Vec<_> = inside(&root.join("lib")).into_iter().filter(ours).collect();
+    all.extend(
+        targets
+            .iter()
+            .flat_map(|at| ["lib", "bin", "codegen-backends"].map(|name| at.join(name)))
+            .flat_map(|at| inside(&at)),
+    );
+    let name = |file: PathBuf| Some((file.strip_prefix(root).ok()?.display().to_string(), file));
+    all.into_iter().filter(|file| file.is_file()).filter_map(name).collect()
 }
 
 /// The first word for Cargo that is not an option, and what it stands for if it is an alias.

@@ -24,9 +24,19 @@ pub fn find(name: &str, folder: &Path, path: Option<&OsString>) -> Result<PathBu
     found.with_context(|| format!("there is no program `{name}` in the PATH"))
 }
 
+/// Whether it is a C compiler of the system. On a Mac `/usr/bin/cc` is a small program that starts the one of Xcode, and
+/// its file is the same whatever Xcode is there, so somebody has to ask it. Only there: a `cc` of somebody else can be a
+/// script that does anything.
+pub fn of_the_system(file: &Path) -> bool {
+    let known =
+        ["cc", "c++", "gcc", "g++", "clang", "clang++"].iter().any(|name| file == Path::new("/usr/bin").join(name));
+    // A link can lead to a program of anybody.
+    known && std::fs::canonicalize(file).is_ok_and(|real| real.starts_with("/usr") && !real.starts_with("/usr/local"))
+}
+
 /// What a program says of itself, as a fingerprint. Which one answers can depend on the folder: rustup does that.
 pub fn says(name: &str, file: &Path, folder: &Path, env: &BTreeMap<String, OsString>) -> Result<String> {
-    let short = Path::new(name).file_name().and_then(|name| name.to_str()).unwrap_or(name);
+    let short = file.file_name().and_then(|name| name.to_str()).unwrap_or(name);
     let argument = match short {
         "rustc" | "cargo" => "-vV",
         "go" => "version",
@@ -45,4 +55,18 @@ pub fn says(name: &str, file: &Path, folder: &Path, env: &BTreeMap<String, OsStr
         all.extend(&side.bytes);
     }
     Ok(sha256(&all))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_compiler_of_the_system_is_one() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("cc"), "").unwrap();
+        assert!(!of_the_system(&folder.path().join("cc")));
+        assert!(!of_the_system(Path::new("/usr/bin/env")));
+        assert_eq!(of_the_system(Path::new("/usr/bin/cc")), Path::new("/usr/bin/cc").exists());
+    }
 }
