@@ -99,7 +99,9 @@ Each machine keeps a folder for the workspace, in `targets/`, so the next time i
 1. Cargo calls this program in the place of rustc. It asks for the libraries in its usual order, those of the registry too.
 2. This machine compiles each library until its metadata is done, because that is what the ones that need it wait for. Then it goes on with the next one.
 3. What is left of it is its code. Another machine compiles the whole library again, with the same compiler and the same files, and sends back the code. If a processor is free here, this machine makes it too, and the first one counts.
-4. The code of another machine gets its place only if it has inside the same metadata as ours, byte for byte. That has a hash of all that the library is, so both have compiled the same thing. If it is not the same, or the machine dies, or something does not compile there, this machine makes it. So errors and warnings are always those of the compiler of here.
+4. The code of another machine gets its place only if it has inside the same metadata as ours, byte for byte. That has a hash of all that the library is, so both have compiled the same thing. If it is not the same, or the machine dies or takes more than a quarter of `--timeout` for one, or something does not compile there, this machine makes it. So errors and warnings are always those of the compiler of here.
+
+`--jobs` says how many things this machine does at once, and without it there is one for each processor. Cargo gets one turn more for each library whose code others can make, and none for build scripts and the compilers of C that they start.
 
 A machine takes part only if:
 
@@ -120,7 +122,7 @@ What only this machine makes, and at the end it says how much there was of each:
 
 If you have a `RUSTC_WRAPPER`, such as [`sccache`](https://github.com/mozilla/sccache), it does nothing in this build. For one that is only on another machine, `spread build` uses it.
 
-`--check` makes everything here, from nothing, and has the others make all the libraries again: it compares the code byte for byte, and ends with 1 if one is not the same. Do it once with a new machine. A normal build only looks at the metadata, so it finds what is wrong by accident, and not a machine that wants to deceive you.
+`--check` makes everything here, from nothing, and has the others make all the libraries again: it compares the code byte for byte, and ends with 1 if one is not the same, or with 2 if nobody was left to compare all of them. What does not compile there is only told, because this machine would make it. Do it once with a new machine. A normal build only looks at the metadata, so it finds what is wrong by accident, and not a machine that wants to deceive you.
 
 ### What leaves this machine
 
@@ -128,7 +130,9 @@ If you have a `RUSTC_WRAPPER`, such as [`sccache`](https://github.com/mozilla/sc
 - For programs: the files of the workspace, without the target folder.
 - For each library that another machine makes: its sources, also those that Cargo has brought; the metadata of the libraries that it needs; the macros, as programs; and what Cargo and the build scripts tell the compiler.
 
-Files that Git ignores never do, nor those that `--leave-out` names. For libraries this counts too for what is inside of their metadata: if one has read such a file, or a variable of yours that `--env` does not name, neither it nor those that need it go anywhere. What a build script has made does go, and nobody knows what that one has read.
+Files that Git ignores never do, nor those that `--leave-out` names. For libraries this counts too for what is inside of their metadata: if one has read such a file, or a variable of yours that `--env` does not name, neither it nor those that need it go anywhere. A link counts as the file that it leads to: with one to something that stays, the library stays too, and `tests` and `build` say which one it is and do nothing.
+
+Build scripts and macros are programs, and nobody knows what they read by themselves. What they make does go: a macro that puts a key of yours into a library puts it into its metadata. If you have one like that, name the folder of the library with `--leave-out`, and neither it nor those that need it go.
 
 ### Whether it was worth it
 

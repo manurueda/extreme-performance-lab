@@ -39,7 +39,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 - `cc-prompt` can change facts that it planted and count the old values that come back, and move a part of the instructions to a rule for some files.
 - Experiments for sessions that go on, for stale ones, and for many windows and keys: [EXP-0044](experiments/EXP-0044.toml) to 0047. EXP-0008, 0009, 0010 and 0027 have more arms.
 - `cc-report table` gives runs, metrics, samples, events and experiments to other programs, as CSV or as JSON lines.
-- `cc-remote spread` runs the tests of a workspace in parts, and makes its programs, on several machines at once.
+- `cc-remote spread` runs the tests of a workspace in parts, and makes its programs, on several machines at once. `cc-remote spread crates` is for one build that you wait for: Cargo builds here as always, and the others make the code of its libraries.
 - The first version: sixteen programs that measure, compare and decide, ten tasks with hidden checks, twelve benchmarks and an initial list of experiments. [docs/architecture.md](docs/architecture.md) has the parts, and [docs/coverage.md](docs/coverage.md) what is missing.
 - [`pieces/`](pieces): experiments that cost nothing, also the real Claude Code with our provider, and [what came out of them on Linux](results/2026-12-github-linux/README.md). For them, `simulate` and `select` in a command or a probe.
 
