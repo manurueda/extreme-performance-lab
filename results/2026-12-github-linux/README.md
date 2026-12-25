@@ -1,6 +1,6 @@
 # December 2026, Linux machines of GitHub
 
-Everything in the lab that costs no money and asks no real provider, measured on 24 December 2026 and in the first minutes of the 25th. **These are virtual machines with four processors that others share, and they have Linux.** They say in which order things are there. They say nothing about a Mac, and nothing about how long a task takes with a real model: no model took part in any of this.
+Everything in the lab that costs no money and asks no real provider, measured on 24 and 25 December 2026. **These are virtual machines with four processors that others share, and they have Linux.** They say in which order things are there. They say nothing about a Mac, and nothing about how long a task takes with a real model: no model took part in any of this.
 
 The words of the verdicts are those of `cc-report`. *Reject* means that something it needs is shown to be missing, which here is always that it is 5 % better than the first arm. In the experiments that only ask how something grows, that is what anybody expects. *Not enough to tell* means that something is still open. **Nothing here is an "adopt".**
 
@@ -31,8 +31,9 @@ And with Claude Code itself, when our provider answers at once:
 - **A server of MCP for each session costs more the more there are**: 0.85x of having none with two at once, and 0.69x with 32. A shared one costs 0.98x and 0.88x.
 - **Two agents take as long as one**, 1.01x [0.94x to 1.03x], and eight take 0.58x [0.55x to 0.60x], each doing the same as the one: more work and more tokens, on four processors.
 - **A hook of one second that Claude waits for** costs the ten seconds that it says. In the background, 0.73x [0.63x to 0.85x], and it was 0.86x in an earlier run. A hook that does nothing was not told apart from none.
-- **In a terminal, 0.61x [0.60x to 0.62x], and part of that is ours.** We wait up to 650 ms at the end for its last words. The first delivery comes after 2.36 s, and with `claude -p` after 1.68 s: that difference has nothing of this wait.
-- **What it prints made no difference.** Only the text into a log is 1.00x [0.98x to 1.02x] as fast as a stream that somebody reads, and only JSON 0.99x [0.97x to 1.02x]. Through the Agent SDK it is 0.92x [0.91x to 0.94x], because Node starts first.
+- **In a terminal, 0.68x [0.67x to 0.70x].** The first delivery comes after 1.91 s, and with `claude -p` after 1.33 s. The rest is the end: we close the session as a person would, and that takes 0.24 s.
+- **tmux, Zellij and no multiplexer took the same for a whole task**: 2.13 s, 2.14 s and 2.11 s, which is 0.99x [0.97x to 1.02x] and 0.98x [0.92x to 1.02x]. Claude Code writes little, so what tmux loses with a lot of output is not noticed. For that task Zellij used 289 ms of processor and 102 MiB, and tmux 6 ms and 11 MiB.
+- **What it prints made no difference.** Only the text into a log is 1.00x [0.97x to 1.03x] as fast as a stream that somebody reads, and only JSON 1.01x [1.00x to 1.03x]. Through the Agent SDK it is 0.94x [0.92x to 0.96x], because Node starts first.
 - **A process that stays asks the provider 8.54 ms after a message, and a new process for each message after 136 ms.** Ten small messages took 1.55 s of processor in place of 5.84 s, with the same tokens and as much memory. A real model writes for seconds after each message, so in whole work this is little.
 - **Two builds and four agents at once take from each other, and with turns the agents lose less.** What an agent does took 149 % longer than without the builds, and 82 % longer with turns and one jobserver: 7.12 s and 5.11 s. The builds lost the same with turns and without, 49 % and 48 %. There were never more than 4 compilers in place of 8, and all of it used 1m 43s of processor in place of 1m 55s. The whole thing was 1.07x [1.01x to 1.08x] as fast, so whether it is worth 5 % is open. These agents want the processor more than those that wait for a real model.
 - **An empty plugin was not told apart from none**, 1.01x [0.98x to 1.02x]. Five small ones, with commands, skills, agents and a hook, took 714 ms in place of 698 ms, and put about 200 tokens more in front of the model each time. Those are ours and small, so this says nothing about yours.
@@ -152,11 +153,11 @@ These are never to be put in the table above. The provider answers at once with 
 |  | a hook that does nothing | 10 of 10 | 971 ms [881 ms to 1.05 s] | 0.88x [0.79x to 1.01x], at 98.3% | reject |
 |  | a second, and it waits | 10 of 10 | 10.9 s [10.9 s to 11 s] | 0.08x [0.08x to 0.08x], at 98.3% | reject |
 |  | a second, and it does not | 10 of 10 | 1.17 s [1.03 s to 1.33 s] | 0.73x [0.63x to 0.85x], at 98.3% | reject |
-| [EXP-P16](EXP-P16.md) What Claude Code prints: a stream, text, JSON, a terminal, or the Agent SDK, `tvc_ms` | claude -p | 15 of 15 | 1.82 s [1.8 s to 1.84 s] |  | the baseline |
-|  | claude -p, text into a log | 15 of 15 | 1.81 s [1.79 s to 1.83 s] | 1.00x [0.98x to 1.02x], at 98.8% | reject |
-|  | claude -p, JSON into a log | 15 of 15 | 1.83 s [1.81 s to 1.85 s] | 0.99x [0.97x to 1.02x], at 98.8% | reject |
-|  | in a terminal | 15 of 15 | 2.98 s [2.97 s to 3 s] | 0.61x [0.60x to 0.62x], at 98.8% | reject |
-|  | Agent SDK | 15 of 15 | 1.97 s [1.95 s to 1.98 s] | 0.92x [0.91x to 0.94x], at 98.8% | reject |
+| [EXP-P16](EXP-P16.md) What Claude Code prints: a stream, text, JSON, a terminal, or the Agent SDK, `tvc_ms` | claude -p | 15 of 15 | 1.47 s [1.46 s to 1.48 s] |  | the baseline |
+|  | claude -p, text into a log | 15 of 15 | 1.47 s [1.44 s to 1.51 s] | 1.00x [0.97x to 1.03x], at 98.8% | reject |
+|  | claude -p, JSON into a log | 15 of 15 | 1.46 s [1.45 s to 1.47 s] | 1.01x [1.00x to 1.03x], at 98.8% | reject |
+|  | in a terminal | 15 of 15 | 2.15 s [2.11 s to 2.18 s] | 0.68x [0.67x to 0.70x], at 98.8% | reject |
+|  | Agent SDK | 15 of 15 | 1.57 s [1.55 s to 1.58 s] | 0.94x [0.92x to 0.96x], at 98.8% | reject |
 | [EXP-P19](EXP-P19.md) Builds and agents at once, and what they take from each other, `wall_ms` | each build on its own | 6 of 6 | 30.6 s [28.9 s to 32.3 s] |  | the baseline |
 |  | with turns and one jobserver | 6 of 6 | 28.5 s [28.1 s to 30.7 s] | 1.07x [1.01x to 1.08x], at 95.0% | not enough to tell |
 | [EXP-P20](EXP-P20.md) Without plugins, with one that is empty, and with five that bring something, `tvc_ms` | no plugins | 15 of 15 | 698 ms [687 ms to 712 ms] |  | the baseline |
@@ -164,6 +165,15 @@ These are never to be put in the table above. The provider answers at once with 
 |  | five that bring something | 15 of 15 | 714 ms [698 ms to 735 ms] | 0.98x [0.94x to 1.00x], at 97.5% | reject |
 | [EXP-P21](EXP-P21.md) Ten messages to a process that stays, or a new process for each one, `piece_first_request_ms_p50` | a new process for each | 10 of 10 | 136 ms [135 ms to 137 ms] |  | the baseline |
 |  | one that stays | 10 of 10 | 8.54 ms [8.4 ms to 8.63 ms] | 15.94x [15.74x to 16.25x], at 95.0% | not enough to tell |
+| [EXP-P25](EXP-P25.md) A task in our terminal, in tmux, in Zellij, or in a real window, `tvc_ms` | ours, that draws nothing | 15 of 15 | 2.11 s [2.08 s to 2.17 s] |  | the baseline |
+|  | tmux | 15 of 15 | 2.13 s [2.11 s to 2.15 s] | 0.99x [0.97x to 1.02x], at 99.4% | reject |
+|  | zellij | 15 of 15 | 2.14 s [2.12 s to 2.25 s] | 0.98x [0.92x to 1.02x], at 99.4% | reject |
+|  | ghostty | 0 of 0 | unknown |  | it did not run |
+|  | rio | 0 of 0 | unknown |  | it did not run |
+|  | tern | 0 of 0 | unknown |  | it did not run |
+|  | tern-stencil | 0 of 0 | unknown |  | it did not run |
+|  | alacritty | 0 of 0 | unknown |  | it did not run |
+|  | apple-terminal | 0 of 0 | unknown |  | it did not run |
 
 ## The machines
 
@@ -174,7 +184,8 @@ These are never to be put in the table above. The provider answers at once with 
 | builds | EXP-B08, 0026, P09 | AMD EPYC 9V74 | `745d470` | the same |
 | pieces, later | EXP-0038, P17, P18 | AMD EPYC 7763 | `cfb7728` | [51679705480](https://github.com/manurueda/extreme-performance-lab/actions/runs/51679705480) |
 | claude, later | EXP-P14 | Intel Xeon 6973P-C | `cfb7728` | the same |
-| claude, last | EXP-P16, P20, P21 | AMD EPYC 7763 | `c5daf4e` | [51686132269](https://github.com/manurueda/extreme-performance-lab/actions/runs/51686132269) |
+| terminals | EXP-P16, P25 | Intel Xeon Platinum 8573C | `b0972b7` | [51734615537](https://github.com/manurueda/extreme-performance-lab/actions/runs/51734615537) |
+| claude, last | EXP-P20, P21 | AMD EPYC 7763 | `c5daf4e` | [51686132269](https://github.com/manurueda/extreme-performance-lab/actions/runs/51686132269) |
 | builds, last | EXP-P19 | AMD EPYC 9V45 | `c5daf4e` | the same |
 | scale | EXP-P03 | AMD EPYC 7763 | `840ad9b` | [51666073788](https://github.com/manurueda/extreme-performance-lab/actions/runs/51666073788) |
 | load | EXP-0018 | Intel Xeon 6973P-C | `681685a` | [51646580574](https://github.com/manurueda/extreme-performance-lab/actions/runs/51646580574) |
@@ -188,6 +199,7 @@ All have 4 processors, 16 GB, Ubuntu 26.04.1 with Linux 7.0.0-1024-azure, ext4, 
 | What | Why |
 |---|---|
 | EXP-0024, EXP-0025, EXP-0027, and the clone of EXP-0023 | They are about macOS: priorities, Spotlight, terminals with a window and APFS |
+| The six windows of EXP-P25 | They take the keyboard, so they only open if somebody asks |
 | EXP-0030, EXP-0031, EXP-0032 | They ask the real provider over the network, though without a credential |
 | Everything with tasks and a real model, and the hours of B11 | Money |
 
@@ -199,6 +211,7 @@ There was a first round of everything at `681685a`, and only EXP-0018 is publish
 
 - **A lab that is said with a relative path** did not find patches, servers of MCP or its own folder from inside of a task. EXP-P14 did not run, and in EXP-P16 no run in a terminal was accepted. `lab-core` now makes the path whole.
 - **`git worktree add` failed in 1 of 10 runs with eight at once**, because Git reads what another one has half made. `cc-disk` now tries again, and leaves no branch behind when it fails.
+- **In our own terminal, each task took about a quarter of a second too much.** The first EXP-P25 said that tmux was 1.09x as fast as no multiplexer, and nothing explained it. Claude Code asks its terminal which one it is, and ours never answered. Then it waits 250 ms more when it leaves. Now ours answers, and EXP-P16 and P25 are from after that.
 - **EXP-P02 had no number that decides**, because its probe gives several and the experiment did not say which. It says it now, and for `cc-bench` a run of a probe without that number is now a failure that says so.
 - **EXP-0028 had `env` as "the program itself"**, and that starts two programs. It took longer than a shell. Now it is `true`.
 - **EXP-P09 did not start**, for a name that two programs wanted for themselves.
@@ -206,6 +219,6 @@ There was a first round of everything at `681685a`, and only EXP-0018 is publish
 
 ## What is in here
 
-For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line (those of EXP-P14 and P16 are compressed), and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
+For each experiment, `EXP-*.md` is what `cc-report` answers, `EXP-*.jsonl` has each run in a line (those of EXP-P14, P16 and P25 are compressed), and `EXP-*.samples.jsonl.gz` every sample of those that have more than one. The names of the machines are fingerprints. The two tables come from [`table.py`](../../.github/measure/table.py), which copies and works nothing out.
 
 To do it again, start [`measure.yml`](../../.github/workflows/measure.yml) by hand, or push to a branch `try/NAME+measure`. It takes about two hours.
