@@ -112,6 +112,12 @@ def lines(session, path):
                 yield line
 
 
+def tool_name(name):
+    """El nombre de una herramienta. Si lleva algo que un nombre no lleva, puede ser lo que se dijo, y no sale."""
+    name = words(name) or "unknown"
+    return name if re.fullmatch(r"[A-Za-z0-9_.:-]{1,200}", name) else "another tool"
+
+
 def message_for(agent, line, blocks, first):
     """Si esta línea `user` es un mensaje para el agente: `person`, `other` o nada."""
     origin = line.get("origin")
@@ -121,7 +127,8 @@ def message_for(agent, line, blocks, first):
     if kind in ("task-notification", "peer"):
         return "other"
     if agent.id != "main":
-        return "other" if first or line.get("isMeta") else None
+        text = isinstance(line["message"].get("content"), str) or any(block.get("type") == "text" for block in blocks)
+        return "other" if first or line.get("isMeta") and text else None
     if line.get("isMeta") or any(str(block.get("text")).startswith("[Request interrupted") for block in blocks):
         return None
     if str(line["message"].get("content")).startswith("<command-message>"):  # una skill escrita con barra
@@ -155,10 +162,11 @@ def read(session, agent, path):
         message, at = line.get("message"), moment(line.get("timestamp"))
         if line.get("type") not in ("assistant", "user") or not isinstance(message, dict) or at is None:
             continue
-        uuid = hash(str(line.get("uuid")))
-        if uuid in session.lines:
-            continue
-        own.add(uuid)
+        if isinstance(line.get("uuid"), str):
+            uuid = hash(line["uuid"])
+            if uuid in session.lines:
+                continue
+            own.add(uuid)
         if line.get("cwd") != cwd:
             cwd = line.get("cwd")
             project = last_folder(words(cwd)) if words(cwd) else None
@@ -176,7 +184,7 @@ def read(session, agent, path):
                     request.tokens, request.last = tokens_of(message.get("usage")), at
             for block in blocks:
                 if block.get("type") == "tool_use" and words(block.get("id")) and block["id"] not in session.calls:
-                    agent.calls[block["id"]] = Call(words(block.get("name")) or "unknown", at)
+                    agent.calls[block["id"]] = Call(tool_name(block.get("name")), at)
             agent.effort = agent.effort or words(line.get("effort"))
             until = at
         elif results and not (agent.id != "main" and since is None and len(results) < len(blocks)):  # un encargo los puede llevar
@@ -197,10 +205,12 @@ def read(session, agent, path):
     session.calls |= agent.calls.keys()
 
 
-def inside(folder, begins="", ends=""):
-    """Lo que hay en una carpeta y se llama así. Si no se puede leer, se dice y se sigue."""
+def inside(folder, begins="", ends="", deep=False):
+    """Lo que hay en una carpeta y se llama así; con `deep`, también más adentro. Si no se puede leer, se dice y se sigue."""
     try:
-        return sorted(path for path in folder.iterdir() if path.name.startswith(begins) and path.name.endswith(ends))
+        there = [*folder.iterdir()]
+        found = sorted(path for path in there if path.name.startswith(begins) and path.name.endswith(ends))
+        return found + [path for place in sorted(there) if deep and place.is_dir() for path in inside(place, begins, ends, deep)]
     except (FileNotFoundError, NotADirectoryError):
         return []
     except OSError as error:
@@ -211,7 +221,7 @@ def inside(folder, begins="", ends=""):
 def files_of(path):
     """Los agentes de una sesión, con su fichero: el principal, y cada uno después de quien lo lanzó."""
     found, waiting = [(Agent("main", {}), path)], []
-    for file in inside(path.with_suffix("") / "subagents", "agent-", ".jsonl"):
+    for file in inside(path.with_suffix("") / "subagents", "agent-", ".jsonl", deep=True):
         try:
             meta = json.loads(file.with_suffix(".meta.json").read_bytes())
         except (OSError, ValueError):
@@ -225,10 +235,13 @@ def files_of(path):
 
 
 def load(folder, only=""):
-    """Las sesiones de la carpeta, de la más vieja a la más nueva."""
+    """Las sesiones de la carpeta, de la más vieja a la más nueva: la más nueva es la última en que se trabajó."""
     if not folder.is_dir():
         raise Cannot("the folder of --from is not there")
     found = []
+    for path in [path for project in inside(folder) for path in inside(project) if path.is_dir()]:
+        if path.name.startswith(only) and not path.with_suffix(".jsonl").exists() and inside(path / "subagents", "agent-"):
+            print(f"cc-past: session {path.name}: only its agents are left, and they do not count", file=sys.stderr)
     for path in [path for project in inside(folder) for path in inside(project, ends=".jsonl")]:
         if not path.stem.startswith(only) or path.name.startswith("agent-"):
             continue
@@ -243,7 +256,11 @@ def load(folder, only=""):
         session.close()
         if session.started is not None:
             found.append(session)
-    return sorted(found, key=lambda session: session.started)
+        elif session.broken:
+            print(f"cc-past: session {session.id}: none of its lines can be understood", file=sys.stderr)
+    if not found and not only:
+        print("cc-past: there are no sessions there", file=sys.stderr)
+    return sorted(found, key=lambda session: (session.ended, session.started))
 
 
 # ───────────────────────────── Contar ─────────────────────────────
@@ -406,7 +423,7 @@ def costs(sessions, kind, prices, wanted):
     for request, session in best.values():
         if not wanted(request):
             continue
-        key = {"day": lambda: day_of(request.at), "project": lambda: request.project,
+        key = {"day": lambda: day_of(request.at), "project": lambda: request.project or session.project,
                "model": lambda: request.model, "agent": lambda: request.agent.kind}[kind]()
         group = groups.setdefault(key, ([], set()))
         group[0].append(request)
@@ -562,6 +579,12 @@ def a_day(text):
         raise argparse.ArgumentTypeError("a day is like 2026-12-01") from None
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        """Lo que no se entiende se repite, menos si lleva una ruta."""
+        super().error("an option is not written like that" if "/" in message else message)
+
+
 def options():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--from", dest="folder", help="where the sessions are")
@@ -575,7 +598,7 @@ def options():
     filters.add_argument("--since", type=a_day)
     filters.add_argument("--until", type=a_day)
     filters.add_argument("--limit", type=int)
-    parser = argparse.ArgumentParser(prog="cc-past", description="Where the time and the money of past sessions went.")
+    parser = Parser(prog="cc-past", description="Where the time and the money of past sessions went.")
     orders = parser.add_subparsers(dest="order", required=True)
     orders.add_parser("list", parents=[common, answers, filters])
     orders.add_parser("show", parents=[common, answers]).add_argument("session")
@@ -596,7 +619,7 @@ def without_names(sessions):
     for session in sessions:
         session.project = "project " + str(projects.setdefault(session.project, len(projects) + 1))
         for request in session.requests.values():
-            request.project = "project " + str(projects.setdefault(request.project, len(projects) + 1))
+            request.project = request.project and "project " + str(projects.setdefault(request.project, len(projects) + 1))
         for agent in session.agents:
             if agent.kind and agent.kind not in TYPES:
                 agent.kind = "type " + str(others.setdefault(agent.kind, len(others) + 1))
@@ -639,7 +662,7 @@ def main():
     if broken:
         print(f"cc-past: {broken} broken lines were left out", file=sys.stderr)
     wanted = {id(request) for session in sessions for request in session.requests.values()
-              if args.order == "cost" and of_project(request.project) and in_days(request.at, request.at)}
+              if args.order == "cost" and of_project(request.project or session.project) and in_days(request.at, request.at)}
     if args.no_names:
         without_names(sessions)
 

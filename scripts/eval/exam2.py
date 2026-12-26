@@ -6,7 +6,7 @@
 Es como `exam.py`, del que usa casi todo: cada caso escribe sus propias sesiones, inventadas, ejecuta el
 programa con ellas y compara lo que contesta con lo que está calculado a mano en su comentario. Aquí están las
 mezclas de cosas que por separado van bien. Cada caso dice, además, su gravedad (`grave`, `media` o `leve`), de
-qué lista sale (`a`, `b`…, las de quien revisó una versión, o `propio`) y la frase que lo manda.
+qué lista sale (`a`, `b`…, las de quienes revisaron una versión, o `propio`) y la frase que lo manda.
 
 Los del grupo `extra` no salen de lo que está escrito: se cuentan aparte y no cambian cómo acaba. Acaba con 0 si
 todos los demás están bien, con 1 si falla alguno y con 2 si no se pudo examinar.
@@ -24,9 +24,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-from exam import (ALFA, BETA, HAIKU, M, ONE, OPUS, PRICES, SUMS, THREE, TWO, Between, Big, Check, Either, Fail, Folder, Words,
-                  asks, assumed, by, clock, command_of, crashed, examine, lab, page_of, path_of, photo, pick, refused, rows_of,
-                  says, short, shown, talk, unreadable)
+from exam import (ALFA, BETA, HAIKU, M, ONE, OPUS, PRICES, SUMS, THREE, TWO, Big, Check, Either, Fail, Folder, Words, asks,
+                  assumed, by, clock, command_of, crashed, examine, lab, page_of, path_of, photo, pick, refused, rows_of, says,
+                  search, short, shown, talk, uid, unreadable)
 
 GROUPS = ("path", "time", "cost", "copies", "files", "private", "text", "page", "speed", "extra")
 GRAVITIES = ("grave", "media", "leve")
@@ -53,6 +53,11 @@ def case(group, name, gravity, source, *quotes):
         return function
 
     return keep
+
+
+KNOWS = lab("**It says what it does not know.**")
+NEVER = asks("**Nada de lo que se dijo sale nunca**: ni preguntas, ni respuestas, ni órdenes, ni resultados, ni rutas, "
+             "ni en la pantalla, ni en el JSON, ni en la página, ni en un error.")
 
 
 def behind(file, t, id, **more):
@@ -101,7 +106,7 @@ AHEAD = says("Un agente lanzado en primer plano: el `tool_use` se llama `Agent`,
 # en que lo dicen.
 
 
-@case("path", "quien espera a uno de delante no espera a los de detrás", "grave", "a", WAITS, AHEAD)
+@case("path", "quien espera a uno de delante no espera a los de detrás", "grave", "ae", WAITS, AHEAD)
 def _(w):
     # Detrás van b1, de 5 a 100, y b2, de 6 a 150. Delante, f3, de 10 a 70, y el principal lo espera. Después el
     # principal sigue con lo suyo hasta 205, cuando los de detrás ya han acabado. De 10 a 70 son 60 s de f3.
@@ -115,19 +120,43 @@ def _(w):
     w.same({"f3": 60}, whose(w.row(f, "show", ONE), 10, 70), "de 10 a 70")
 
 
-@case("path", "el último en acabar, sin contar lo que dejó en marcha", "media", "a", WAITS)
+@case("path", "la persona escribe con un agente en marcha", "grave", "d", asks("a quién estuvo esperando el final"), WAITS)
 def _(w):
-    # El principal espera a a1, que acaba en 40, y a b2, que acaba en 70. a1 dejó detrás a c3, que sigue hasta 100,
-    # cuando el principal ya está con otra cosa, hasta 125. De 10 a 70 son 60 s de b2.
+    # El principal deja detrás a c3, de 5 a 680, y trabaja de 0 a 600. La persona lo lee y escribe en 660, y el principal
+    # trabaja hasta 700. A c3 no lo esperaba nadie: solo es suyo el minuto en que no trabaja nadie más.
     f = w.folder()
     m = f.session().person(0)
-    a, b = m.launch(10, "a1"), m.launch(10, "b2")
-    behind(a, 15, "c3").reply(100)
-    a.reply(40)
-    m.result(40, "toolu_a1")
-    b.reply(70)
-    m.result(70, "toolu_b2").call(75, "Bash", "t1").result(120, "t1").reply(125)
-    w.same({"b2": 60}, whose(w.row(f, "show", ONE), 10, 70), "de 10 a 70")
+    behind(m, 5, "c3").reply(680)
+    m.call(10, "Bash", "t1").result(590, "t1").reply(600).person(660).reply(700)
+    row = w.row(f, "show", ONE)
+    w.same({"main": 600}, whose(row, 0, 600), "de 0 a 600")
+    w.same({"c3": 60}, whose(row, 600, 660), "de 600 a 660")
+    w.same({"main": 40}, whose(row, 660, 700), "de 660 a 700")
+
+
+@case("path", "la persona escribe mientras se espera a un agente", "media", "propio", WAITS, AHEAD)
+def _(w):
+    # El principal espera a a1 de 10 a 60, y la persona escribe en 25. Lo único que el principal tiene entre manos sigue
+    # siendo la llamada a a1: esos 50 s son de a1.
+    f = w.folder()
+    m = f.session().person(0)
+    m.launch(10, "a1").reply(60)
+    m.person(25, source="queued").result(60, "toolu_a1").reply(70)
+    w.same({"a1": 50}, whose(w.row(f, "show", ONE), 10, 60), "de 10 a 60")
+
+
+@case("path", "los dos resultados, en la misma línea", "media", "propio", WAITS, says("Una línea puede traer varios"))
+def _(w):
+    # El principal espera a dos desde 10, y lo que devuelven le llega junto, en 70. En una sesión acaba antes a1, en 40, y en
+    # la otra, b2. Los 60 s son del que acaba el último.
+    f = w.folder()
+    for id, a_ends, b_ends in ((ONE, 40, 70), (TWO, 70, 40)):
+        m = f.session(id).person(0)
+        m.launch(10, "a1").reply(a_ends)
+        m.launch(10, "b2").reply(b_ends)
+        m.result(70, "toolu_a1", "toolu_b2").reply(80)
+    w.same({"b2": 60}, whose(w.row(f, "show", ONE), 10, 70), "acaba antes a1")
+    w.same({"a1": 60}, whose(w.row(f, "show", TWO), 10, 70), "acaba antes b2")
 
 
 @case("path", "dentro de un agente, el rato también es de quien él espera", "media", "a", WAITS, AHEAD)
@@ -144,7 +173,7 @@ def _(w):
     w.same({"z3": 60}, whose(w.row(f, "show", ONE), 30, 90), "de 30 a 90")
 
 
-@case("path", "el agente que escribe algo justo después de contestar", "media", "a", AHEAD, WAITS)
+@case("path", "el agente que escribe algo justo después de contestar", "media", "ae", AHEAD, WAITS)
 def _(w):
     # a1 trabaja de 10 a 70, y su última línea queda escrita 3 ms después del `tool_result` de su llamada.
     f = w.folder()
@@ -184,46 +213,26 @@ def _(w):
     w.same({"b2": 38}, whose(row, 62, 100), "de 62 a 100")
 
 
-@case("path", "lo que hace el principal mientras otro trabaja detrás es suyo", "media", "propio",
-      asks("a quién estuvo esperando el final"), WAITS)
-def _(w):
-    # El principal deja detrás a a1, de 10 a 40, y sigue él con una orden larga, de 12 a 80. A a1 no lo espera nadie:
-    # de 12 a 80 son 68 s del principal.
-    f = w.folder()
-    m = f.session().person(0)
-    behind(m, 10, "a1").reply(40)
-    m.call(12, "Bash", "t1").result(80, "t1").reply(90).notice(90).reply(95)
-    w.same({"main": 68}, whose(w.row(f, "show", ONE), 12, 80), "de 12 a 80")
-
-
-@case("path", "cuando falta una pieza no queda un hueco", "media", "propio",
+@case("path", "cuando falta una pieza no queda un hueco", "media", "b",
       asks("el tiempo que trabajó la sesión, repartido sin huecos ni solapes entre los agentes"),
       says("Puede faltar el fichero, o cualquier campo."))
 def _(w):
-    # En la primera, a a1 lo lanzó un agente del que no está el fichero; de 20 a 50 trabaja él solo. La segunda es una
-    # retomada: lo copiado llama a un agente que se quedó en la otra, y aquí no hay más agente que el principal.
+    # En la primera, a a1 lo lanzó un agente del que no está el fichero; de 20 a 50 trabaja él solo. En la segunda, el
+    # principal espera a zz, del que no hay más que la llamada. En la tercera espera a a1 y a zz de 10 a 20, y de 20 a 50 solo a
+    # zz: los diez primeros segundos se pueden dar a a1 o al principal; los demás, solo a él.
     f = w.folder()
     m = f.session(ONE).person(0).reply(12)
     m.agent(20, "a1", parentAgentId="zz").reply(50)
     m.notice(50).reply(60)
     f.session(TWO).person(0).call(10, "Agent", "toolu_zz").result(60, "toolu_zz").reply(70)
+    m = f.session(THREE).person(0)
+    m.launch(10, "a1").reply(20)
+    m.call(10, "Agent", "toolu_zz").result(20, "toolu_a1").result(50, "toolu_zz").reply(60)
     w.same([("main", 0, 12), ("a1", 20, 30), ("main", 50, 10)], path_of(w.row(f, "show", ONE)), "sin quien lo lanzó")
     w.same([("main", 0, 70)], path_of(w.row(f, "show", TWO)), "sin el agente llamado")
-
-
-@case("path", "uno retomado detrás, mientras se espera a otro", "media", "propio", WAITS,
-      says("Un subagente que ha acabado puede recibir otro mensaje y seguir en el mismo fichero, minutos u horas después."))
-def _(w):
-    # El principal esperó a a1 de 10 a 30. En 90 le manda otra cosa sin esperarlo, y a1 sigue hasta 300. Mientras,
-    # espera a b2, de 100 a 200, y luego sigue con lo suyo hasta 405. De 100 a 200 son 100 s de b2.
-    f = w.folder()
-    m = f.session().person(0)
-    a = m.launch(10, "a1").reply(30)
-    m.result(30, "toolu_a1").reply(35).person(80).call(90, "SendMessage", "t1").result(90, "t1")
-    a.again(90).reply(300)
-    m.launch(100, "b2").reply(200)
-    m.result(200, "toolu_b2").call(205, "Bash", "t2").result(400, "t2").reply(405).notice(405).reply(410)
-    w.same({"b2": 100}, whose(w.row(f, "show", ONE), 100, 200), "de 100 a 200")
+    row = w.row(f, "show", THREE)
+    w.same([{"main": 10}, Either({"a1": 10}, {"main": 10}), {"main": 40}],
+           [whose(row, *span) for span in ((0, 10), (10, 20), (20, 60))], "con uno que está y otro que no")
 
 
 def messy(folder, seed):
@@ -277,7 +286,7 @@ def messy(folder, seed):
 def _(w):
     # Aquí no se mira a quién se da cada rato, solo que sea a uno que trabaja en él y que no falte ni sobre nada. Lo
     # que se espera sale de los tramos con que se escribió la sesión.
-    for seed in (1, 2, 3):
+    for seed in (6, 21, 35):  # en estas hay también ratos en que no trabaja nadie
         f = w.folder()
         spans = messy(f, seed)
         cuts = sorted({moment for each in spans.values() for span in each for moment in span})
@@ -308,7 +317,7 @@ STRETCH = asks("acaban con la última línea suya de tipo `assistant`, o `user` 
 BACK = says("El reloj del ordenador puede dar saltos hacia atrás.")
 
 
-@case("time", "el reloj se atrasa una hora entre dos vueltas", "media", "propio", BACK,
+@case("time", "el reloj se atrasa una hora entre dos vueltas", "media", "d", BACK,
       asks("empieza con cada mensaje de la persona y llega hasta el siguiente"),
       asks("**`waiting_ms`** es lo que queda: `elapsed_ms - working_ms`"))
 def _(w):
@@ -327,17 +336,30 @@ def _(w):
            f"elapsed_ms={elapsed} waiting_ms={waiting}")
 
 
-@case("time", "un agente no trabaja a la vez que él mismo", "leve", "propio", BACK,
-      asks("con cuánto tiempo trabajaron exactamente 0, 1, 2… agentes"))
+@case("time", "el reloj se atrasa, y dos tramos de un agente se solapan", "leve", "c", BACK,
+      asks("de un agente es la suma de sus tramos"), asks("con cuánto tiempo trabajaron exactamente 0, 1, 2… agentes"))
 def _(w):
-    # En la primera el principal trabaja de 0 a 100, el reloj se atrasa 50 s y la otra vuelta sale de 50 a 60. En la
-    # segunda, el mensaje siguiente llega en el mismo milisegundo en que acaba. Solo hay un agente: nunca hay dos.
+    # El principal trabaja de 0 a 100, el reloj se atrasa 50 s y la otra vuelta sale de 50 a 60: sus tramos suman 110 s. Y está
+    # él solo: nunca trabajan dos a la vez.
     f = w.folder()
-    f.session(ONE).person(0).reply(100).person(50).reply(60)
-    f.session(TWO).person(0).reply(10).person(10, source="queued").reply(20)
-    for name, id in (("el reloj hacia atrás", ONE), ("sin nada en medio", TWO)):
-        w.same({"at_once.most": 1, "at_once.ms.2": Either("no está", 0)},
-               pick(w.row(f, "show", id), "at_once.most", "at_once.ms.2"), name)
+    f.session().person(0).reply(100).person(50).reply(60)
+    row = w.row(f, "show", ONE)
+    w.same({"stretches": 2, "working_ms": 110_000}, pick(agents_of(row).get("main", {}), "stretches", "working_ms"), "el principal")
+    w.same({"at_once.most": 1, "at_once.ms.2": Either("no está", 0)}, pick(row, "at_once.most", "at_once.ms.2"))
+
+
+@case("time", "la imagen que lee un agente no es un mensaje para él", "leve", "c", STRETCH,
+      says("Otra línea `user` de su fichero con un texto, con `isMeta` verdadero"))
+def _(w):
+    # a1 lee una imagen, que entra en una línea `user` con `isMeta` y sin ningún texto, y acaba en 30. Después sí le llega un
+    # mensaje, en 60, y sigue hasta 70: 2 tramos, de 20 y de 10 s.
+    f = w.folder()
+    m = f.session().person(0)
+    a = behind(m, 10, "a1").call(12, "Read", "t1").result(15, "t1")
+    a.user(15.001, [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="}}], isMeta=True)
+    a.reply(30).again(60).reply(70)
+    m.reply(11).notice(70).reply(75)
+    w.same({"stretches": 2, "working_ms": 30_000}, pick(agents_of(w.row(f, "show", ONE)).get("a1", {}), "stretches", "working_ms"))
 
 
 @case("time", "dos mensajes seguidos: el primero no provoca nada", "media", "propio", STRETCH)
@@ -366,21 +388,23 @@ def _(w):
 @case("time", "isMeta, isCompactSummary e is_error, dichos que no", "media", "propio",
       says("`isMeta` verdadero"), says("`isCompactSummary` verdadero"), says("y `is_error` si falló"))
 def _(w):
-    # Los tres campos están, y son `false`. Una vuelta de 0 a 30, y una herramienta que no falló.
+    # Los campos están, y no son verdaderos: en una sesión son `false`, y en la otra, `null`. Una vuelta de 0 a 30, y una
+    # herramienta que no falló.
     f = w.folder()
-    m = f.session().person(0, isMeta=False, isCompactSummary=False).call(10, "Bash", "t1")
-    m.user(20, [{"type": "tool_result", "tool_use_id": "t1", "content": "hecho", "is_error": False}], isMeta=False).reply(30)
-    row = w.row(f, "show", ONE)
-    w.same({"rounds": 1, "working_ms": 30_000}, pick(row, "rounds", "working_ms"))
-    w.same({"calls": 1, "failed": 0}, pick(tools_of(row).get("Bash", {}), "calls", "failed"), "Bash")
+    for id, no in ((ONE, False), (TWO, None)):
+        m = f.session(id).person(0, isMeta=no, isCompactSummary=no, origin=None).call(10, "Bash", "t1")
+        m.user(20, [{"type": "tool_result", "tool_use_id": "t1", "content": "hecho", "is_error": no}], isMeta=no).reply(30)
+        row = w.row(f, "show", id)
+        w.same({"rounds": 1, "working_ms": 30_000}, pick(row, "rounds", "working_ms"), json.dumps(no))
+        w.same({"calls": 1, "failed": 0}, pick(tools_of(row).get("Bash", {}), "calls", "failed"), f"{json.dumps(no)}, Bash")
 
 
 @case("time", "los campos en otro orden, y otros que se llaman igual dentro", "grave", "propio",
       says("Cada línea es un objeto JSON con `type`."), says("puede traer campos y tipos que no están aquí, y se ignoran"))
 def _(w):
-    # Aquí `type` va el último, y dentro de lo que se le da a la herramienta y de lo que devuelve hay campos que se llaman
-    # como los de la línea. Una vuelta, de 0 a 30, en shop; 2 peticiones, una de 1 000 000 de entrada = 4 $; y Bash, de 10
-    # a 20, que no falló.
+    # Aquí `type` va el último, unas líneas llevan espacios y otras no, y dentro de lo que se le da a la herramienta y de lo que
+    # devuelve hay campos que se llaman como los de la línea. Una vuelta, de 0 a 30, en shop; 2 peticiones, una de 1 000 000 de
+    # entrada = 4 $; y Bash, de 10 a 20, que no falló.
     fake = {"type": "assistant", "timestamp": clock(-9000), "cwd": "/home/ana/otra", "promptSource": "typed", "isMeta": True,
             "isCompactSummary": True, "is_error": True, "uuid": "u00001", "id": "toolu_otra", "name": "Otra", "model": HAIKU,
             "message": {"id": "msg_otra", "model": HAIKU, "usage": {"input_tokens": M, "output_tokens": M}}}
@@ -393,7 +417,8 @@ def _(w):
             return {key: backwards(item) for key, item in reversed(value.items())}
         return [backwards(item) for item in value] if isinstance(value, list) else value
 
-    lines = [json.dumps(backwards(json.loads(line)), separators=(",", ":")) for line in m.path.read_text().splitlines()]
+    lines = [json.dumps(backwards(json.loads(line)), separators=((",", ":"), (", ", " : "))[n % 2])
+             for n, line in enumerate(m.path.read_text().splitlines())]
     m.path.write_text("\n".join(lines) + "\n")
     row = w.row(f, "show", ONE)
     want = {"project": "shop", "rounds": 1, "requests": 2, "cost_usd": 4.0, "working_ms": 30_000, "elapsed_ms": 30_000}
@@ -499,7 +524,7 @@ def _(w):
     w.same({"2026-12-01": 4.0}, days_of(w, f, "--until", "2026-12-02"), "hasta el 2")
 
 
-@case("cost", "lo que se gastó antes de cualquier mensaje también cuenta", "media", "a",
+@case("cost", "lo que se gastó antes de cualquier mensaje también cuenta", "media", "ae",
       asks("**`requests`** son las peticiones al modelo: cada `message.id` una sola vez"), DAY)
 def _(w):
     # De esta sesión falta el principio: hay dos peticiones, de 4 y de 8 $, y ningún mensaje para nadie. Son 12 $ el día
@@ -510,26 +535,45 @@ def _(w):
     w.same({"2026-12-01": 12.0}, days_of(w, f, "--since", "2026-11-30", "--until", "2026-12-02"), "alrededor de ese día")
 
 
-@case("cost", "--limit cuenta después de los otros filtros", "media", "propio", FILTERS)
+@case("cost", "--limit cuenta después de los otros filtros", "media", "propio", FILTERS, SAME)
 def _(w):
-    # La más nueva es de garden. De shop hay dos, y la más nueva de esas es la del 2.
+    # La más nueva, de 16 $, es de garden. De shop hay dos, y la más nueva de esas es la del 2, de 8 $.
     f = w.folder()
-    for id, project, day in ((ONE, "shop", 1), (TWO, "shop", 2), (THREE, "garden", 3)):
-        f.session(id, cwd=f"/home/ana/{project}", start=f"2026-12-0{day}T10:00:00").person(0).reply(10)
-    found = w.ask(f, "list", "--project", "shop", "--limit", "1", "--json").rows()
-    w.same([TWO], [row.get("session") for row in found])
+    for n, (id, project) in enumerate(((ONE, "shop"), (TWO, "shop"), (THREE, "garden"))):
+        f.session(id, cwd=f"/home/ana/{project}", start=f"2026-12-0{n + 1}T10:00:00").person(0).reply(10, (M * 2**n, 0))
+    args = ("--project", "shop", "--limit", "1", "--json")
+    w.same([TWO], [row.get("session") for row in w.ask(f, "list", *args).rows()], "list")
+    w.same([8.0], [row.get("cost_usd") for row in w.ask(f, "cost", "--by", "project", *args).rows()], "cost")
 
 
-@case("cost", "cost, con los cuatro filtros a la vez", "leve", "propio", SAME)
+@case("cost", "ids poco corrientes", "media", "c",
+      asks("**`requests`** son las peticiones al modelo: cada `message.id` una sola vez"),
+      asks("**El tiempo de una herramienta** va de la línea con el `tool_use` a la línea con su `tool_result`."))
 def _(w):
-    # De shop hay una del 1 (4 $), otra del 5 (8 $) y otra del 9 (16 $); de garden, una del 5 (32 $). De shop, desde el 3,
-    # hasta el 7 y con sitio para 3, solo queda la del 5: 8 $.
+    # Cinco respuestas de 4 $, y Bash, de 10 a 20, con ids que no son como los de siempre. Son 7 peticiones y 20 $.
     f = w.folder()
-    for n, (project, day) in enumerate((("shop", 1), ("shop", 5), ("shop", 9), ("garden", 5))):
-        s = f.session(f"{n + 1}{ONE[1:]}", cwd=f"/home/ana/{project}", start=f"2026-12-0{day}T10:00:00")
-        s.person(0).reply(10, (M * 2**n, 0))
-    args = "--project shop --since 2026-12-03 --until 2026-12-07 --limit 3"
-    w.same({"cost_usd": 8.0}, pick(w.row(f, "cost", "--by", "project", *args.split()), "cost_usd"))
+    m = f.session().person(0)
+    for n, id in enumerate(("gen-17/abc", "resp_YWJj=", "msg 3", "ñandú", "m" * 200)):
+        m.reply(n + 1, (M, 0), id=id)
+    m.call(10, "Bash", "call/1+a=", tokens=(0, 0), id="gen/1+b=").result(20, "call/1+a=").reply(30, (0, 0), id="{8}")
+    row = w.row(f, "show", ONE)
+    w.same({"requests": 7, "cost_usd": 20.0}, pick(row, "requests", "cost_usd"))
+    want = {"calls": 1, "unfinished": 0, "total_ms": 10_000}
+    w.same(want, pick(tools_of(row).get("Bash", {}), *want), "Bash")
+
+
+@case("cost", "sin precio, tampoco se sabe el de su vuelta ni el de su agente", "media", "propio", UNKNOWN,
+      asks("`cost_usd` (número, o `null` si falta el precio de algún modelo)"))
+def _(w):
+    # La primera vuelta cuesta 4 $. En la segunda, a1 usa un modelo sin precio: no se sabe lo que costó la vuelta, ni a1. Lo del
+    # principal, sí: 4 $.
+    f = w.folder()
+    m = f.session().person(0).reply(10, (M, 0)).person(100)
+    m.launch(110, "a1", tokens=(0, 0)).reply(120, (M, 0), model=NOVA)
+    m.result(120, "toolu_a1").reply(130, (0, 0))
+    row = w.row(f, "show", ONE)
+    w.same([4.0, None], [r.get("cost_usd", "no está") for r in rows_of(row, "by_round")], "by_round")
+    w.same({"main": 4.0, "a1": None}, {id: agent.get("cost_usd", "no está") for id, agent in agents_of(row).items()}, "by_agent")
 
 
 @case("cost", "un agente del que no se sabe el tipo no es el principal", "media", "propio",
@@ -592,7 +636,7 @@ def _(w):
 
 
 @case("cost", "si a un modelo le falta un precio de los cinco", "media", "propio", UNKNOWN,
-      lab("**It says what it does not know.**"))
+      KNOWS)
 def _(w):
     # La tabla no dice lo que cuesta la caché de una hora, y la sesión escribe 1 000 000 en ella, además de otro de entrada, a 4 $.
     # Decir 4 $ sería dar por bueno que lo otro no cuesta nada. Vale que no se sepa, y vale no aceptar la tabla.
@@ -622,18 +666,6 @@ def _(w):
     row = w.row(f, "show", ONE)
     w.same({"requests": 4, "cost_usd": 9.0, "tokens.cache_write_5m": M}, pick(row, "requests", "cost_usd", "tokens.cache_write_5m"))
     w.same({"type": "Explore", "name": None}, pick(agents_of(row).get("a1", {}), "type", "name"), "a1")
-
-
-@case("cost", "compare: la diferencia lleva cada número", "leve", "propio", asks("`difference`, con `b - a` de cada número"))
-def _(w):
-    # a: 100 000 × (1, 2, 3, 4, 5) = 0,4 + 4 + 0,06 + 2 + 4 = 10,46 $, y ninguna línea rota.
-    # b: 100 000 × (9, 7, 5, 3, 1) = 3,6 + 14 + 0,1 + 1,5 + 0,8 = 20 $, y dos rotas.
-    f = w.folder()
-    f.session(ONE).person(0).reply(10, tuple(100_000 * n for n in (1, 2, 3, 4, 5)))
-    f.session(TWO).person(0).raw("rota\n").raw("rota\n").reply(10, tuple(100_000 * n for n in (9, 7, 5, 3, 1)))
-    want = {**{f"tokens.{kind}": 100_000 * n for kind, n in zip(KINDS, (8, 5, 2, -1, -4))},
-            "cost_usd": 9.54, "cost_known_usd": 9.54, "broken_lines": 2, "rounds": 0, "agents": 0, "elapsed_ms": 0}
-    w.same(want, pick(w.row(f, "compare", ONE, TWO).get("difference"), *want))
 
 
 # ───────────────────────────── copies: lo que está en dos sitios ─────────────────────────────
@@ -666,15 +698,36 @@ def moved(w):
     return f
 
 
-@case("copies", "lo copiado es del proyecto donde se hizo", "media", "propio", ONCE, COPIED,
+@case("copies", "lo copiado es del proyecto donde se hizo", "media", "d", ONCE, COPIED,
       says("el proyecto sale del campo `cwd` de las líneas"))
 def _(w):
-    # Los 4 $ son de shop, que es lo que dice su línea en los dos ficheros, y los 8 $, de garden.
-    rows = w.rows(moved(w), "cost", "--by", "project")
-    w.same({"shop": 4.0, "garden": 8.0}, {str(row.get("key")): row.get("cost_usd") for row in rows})
+    # Los 4 $ son de shop, que es lo que dice su línea en los dos ficheros, y los 8 $, de garden. Después, lo mismo con un
+    # agente que la de shop dejó detrás, que gasta 12 $ más y acaba cuando la de garden ya ha acabado: 16 y 8.
+    def found(f):
+        return {str(row.get("key")): row.get("cost_usd") for row in w.rows(f, "cost", "--by", "project")}
+
+    w.same({"shop": 4.0, "garden": 8.0}, found(moved(w)), "una detrás de otra")
+    f = w.folder()
+    old = f.session(TWO, cwd="/home/ana/shop").person(0)
+    behind(old, 5, "a1", tokens=(0, 0)).reply(5000, (3 * M, 0))
+    old.reply(10, (M, 0))
+    f.session(ONE, cwd="/home/ana/garden").raw(old.path.read_text().replace(TWO, ONE)).person(600).reply(610, (2 * M, 0))
+    w.same({"shop": 16.0, "garden": 8.0}, found(f), "con un agente que sigue")
 
 
-@case("copies", "retomada en otro proyecto, es del nuevo", "media", "a",
+@case("copies", "lo copiado cuenta aunque la otra se quede fuera", "media", "de", ONCE, SAME)
+def _(w):
+    # La vieja son 4 $, y la que la retoma, al día siguiente, los copia y gasta 8 más. Con `--limit 1` solo entra una, la que sea
+    # la más nueva, y lo que tiene está ahí en un solo sitio: cost no puede decir de ella otra cosa que list.
+    f = w.folder()
+    old = f.session(TWO).person(0).reply(10, (M, 0))
+    f.session(ONE).raw(old.path.read_text().replace(TWO, ONE)).person(86_400).reply(86_410, (2 * M, 0))
+    money = w.row(f, "list", "--limit", "1").get("cost_usd")
+    w.need(isinstance(money, (int, float)), "un coste en list", money)
+    w.same([float(money)], [row.get("cost_usd") for row in w.rows(f, "cost", "--by", "project", "--limit", "1")], "lo que dice list")
+
+
+@case("copies", "retomada en otro proyecto, es del nuevo", "media", "ad",
       asks("`project` (la última carpeta de donde se trabajó)"), COPIED)
 def _(w):
     # Las primeras líneas de la nueva, copiadas, dicen shop; las suyas, garden.
@@ -691,7 +744,7 @@ def copying(parent, t, id, **more):
     return child
 
 
-@case("copies", "las herramientas copiadas en el fichero de un agente", "media", "a",
+@case("copies", "las herramientas copiadas en el fichero de un agente", "media", "ae",
       asks("lo que está en dos sitios se cuenta una vez al sumar"))
 def _(w):
     # El principal usa Bash de 10 a 30 y lanza a a1, cuyo fichero empieza con una copia de eso; a1 la usa de 45 a 50. Son
@@ -704,32 +757,32 @@ def _(w):
     w.same(want, pick(tools_of(w.row(f, "show", ONE)).get("Bash", {}), *want))
 
 
-@case("copies", "las de un agente, copiadas en el de otro que él lanza", "leve", "a",
-      asks("lo que está en dos sitios se cuenta una vez al sumar"))
+@case("copies", "una herramienta copiada antes de que conteste", "leve", "b",
+      asks("lo que está en dos sitios se cuenta una vez al sumar"), asks("La que no tiene resultado no acabó"))
 def _(w):
-    # Lo mismo, un piso más abajo: x1 usa Bash de 20 a 40 y lanza a a0, que empieza con una copia de eso y no usa nada.
+    # x1 pide un Bash en 20 y, sin esperar, lanza a a0, cuyo fichero empieza con una copia de lo dicho hasta ahí. Bash contesta en
+    # 40, y eso solo está en el de x1: es 1 uso, acabó y tardó 20 s, se lea antes el fichero que se lea.
     f = w.folder()
     m = f.session().person(0)
-    x = m.launch(10, "x1").call(20, "Bash", "t1").result(40, "t1")
-    copying(x, 45, "a0").reply(60)
-    x.result(60, "toolu_a0").reply(65)
+    x = m.launch(10, "x1").call(20, "Bash", "t1")
+    copying(x, 21, "a0").reply(60)
+    x.result(40, "t1").result(60, "toolu_a0").reply(65)
     m.result(65, "toolu_x1").reply(70)
-    want = {"calls": 1, "total_ms": 20_000}
+    want = {"calls": 1, "unfinished": 0, "total_ms": 20_000}
     w.same(want, pick(tools_of(w.row(f, "show", ONE)).get("Bash", {}), *want))
 
 
-@case("copies", "la misma sesión en dos carpetas", "leve", "a", asks("La sesión se dice con su id o con el principio de su id."))
+@case("copies", "lo copiado en el fichero de un agente lo gastó quien lo lanzó", "media", "propio",
+      asks("cada `message.id` una sola vez, aunque ocupe varias líneas o esté en varios ficheros"), asks("sus tokens y su coste"))
 def _(w):
-    # Qué hacer con una sesión que está en dos carpetas no lo dice. Que con el principio de su id salga lo mismo que con el
-    # id entero, sí: no hay más que un id que empiece así.
+    # El principal gasta 4 $ y lanza a a1, cuyo fichero empieza con una copia de eso; a1 gasta 8 $.
     f = w.folder()
-    old = f.session(ONE, cwd="/home/ana/shop").person(0).reply(10)
-    f.session(ONE, cwd="/home/ana/garden").raw(old.path.read_text()).person(600).reply(610)
-    f.session(TWO).person(0).reply(10)
-    whole, start = (w.ask(f, "show", text, "--json") for text in (ONE, ONE[:8]))
-    w.need(said(whole).strip() and not crashed(whole.code, whole.err), "que conteste al id entero", whole)
-    w.same({"código": whole.code, "contesta": bool(whole.out)}, {"código": start.code, "contesta": bool(start.out)})
-    w.need(whole.out == start.out, "lo mismo con el principio", start)
+    m = f.session().person(0).reply(10, (M, 0))
+    copying(m, 20, "a1", kind="Explore", tokens=(0, 0)).reply(30, (2 * M, 0))
+    m.result(30, "toolu_a1").reply(40, (0, 0))
+    found = {id: pick(agent, "requests", "cost_usd") for id, agent in agents_of(w.row(f, "show", ONE)).items()}
+    w.same({"main": {"requests": 3, "cost_usd": 4.0}, "a1": {"requests": 1, "cost_usd": 8.0}}, found, "by_agent")
+    w.same({"main": 4.0, "Explore": 8.0}, {row.get("key"): row.get("cost_usd") for row in w.rows(f, "cost", "--by", "agent")}, "cost")
 
 
 # ───────────────────────────── files: ficheros raros ─────────────────────────────
@@ -738,10 +791,10 @@ BROKEN = asks("Una línea rota se cuenta y se sigue.")
 CANNOT = asks("Un fichero que no se puede leer se dice y se sigue con los demás.")
 
 
-@case("files", "medio emoji no rompe una línea", "media", "a", says("Cada línea es un objeto JSON con `type`."), BROKEN)
+@case("files", "medio emoji no rompe una línea", "media", "ae", says("Cada línea es un objeto JSON con `type`."), BROKEN)
 def _(w):
     # Un texto cortado por la mitad de un emoji deja `\ud83d` suelto, que es JSON válido. Está en lo que escribe la
-    # persona, en una respuesta y en la descripción de un agente: una vuelta de 0 a 30, 3 peticiones y ninguna línea rota.
+    # persona, en una respuesta y en la descripción de un agente: una vuelta de 0 a 30, 4 peticiones y ninguna línea rota.
     f = w.folder()
     m = f.session().person(0, "Mira @@").reply(10, block={"type": "text", "text": "Mirado @@"})
     a = m.launch(10, "a1", name="Alfa @@").reply(20)
@@ -765,17 +818,36 @@ def _(w):
     w.same({"broken_lines": 1, "requests": 4}, pick(w.row(f, "list"), "broken_lines", "requests"))
 
 
-@case("files", "la última línea, entera y sin su salto", "leve", "propio",
-      asks("La última, si está a medias porque se está escribiendo, no es una línea rota."),
-      asks("cada `message.id` una sola vez"))
+@case("files", "un JSON con muchos pisos no es una línea rota", "leve", "propio", BROKEN,
+      says("Cada línea es un objeto JSON con `type`."))
 def _(w):
-    # A la última línea le falta el salto de línea, pero está entera: es una petición más, de 8 $, y el tramo llega hasta
-    # ella. Son 4 + 8 = 12 $ y 20 s.
+    # Lo que se le da a una herramienta tiene 150 listas, una dentro de otra, y es JSON como otro cualquiera: 2 peticiones y 4 $.
+    deep = []
+    for _floor in range(150):
+        deep = [deep]
     f = w.folder()
-    m = f.session().person(0).reply(10, (M, 0)).reply(20, (2 * M, 0))
-    m.path.write_text(m.path.read_text().rstrip("\n"))
-    want = {"requests": 2, "cost_usd": 12.0, "working_ms": 20_000}
+    f.session().person(0).call(10, "Bash", "t1", {"command": "ls", "x": deep}, tokens=(M, 0)).result(20, "t1").reply(30, (0, 0))
+    want = {"requests": 2, "cost_usd": 4.0, "broken_lines": 0}
     w.same(want, pick(w.row(f, "list"), *want))
+
+
+@case("files", "la última línea, cortada por cualquier sitio", "leve", "e",
+      asks("La última, si está a medias porque se está escribiendo, no es una línea rota."), asks("cada `message.id` una sola vez"))
+def _(w):
+    # La misma sesión tantas veces como letras tiene su última línea, cada vez con una más. A medias no es una línea rota, se
+    # corte en un número, en medio de una letra o en un escape; y entera, aunque le falte el salto, es una petición más.
+    last = ('{"type":"assistant","uuid":"u9","timestamp":"2026-12-01T10:00:20.000Z","cwd":"/home/ana/shop","x":[-1.5e-3,true,null,'
+            '"ñ \\u00e9 \\"😀"],"message":{"id":"msg_9","model":"claude-opus-5-6","content":[{"type":"text","text":"Hecho."}],'
+            '"usage":{"input_tokens":10,"output_tokens":20}}}').encode()
+    f = w.folder()
+    ids = [uid(f"{n:04x}") for n in range(1, len(last) + 1)]
+    for n, id in enumerate(ids, 1):
+        f.session(id).person(0).reply(10).raw(last[:n])
+    rows = by(w.rows(f, "list"), "session")
+    w.same(len(ids), len(rows), "sesiones")
+    w.same([], [last[:n][-9:].decode("utf-8", "replace") for n, id in enumerate(ids, 1) if rows[id].get("broken_lines")],
+           "rotas, las que acaban en")
+    w.same([1, 2], [rows[id].get("requests") for id in ids[-2:]], "peticiones, a medias y entera")
 
 
 def telling(w, folder, *order, **more):
@@ -809,8 +881,7 @@ def _(w):
     w.need(noted(after, before), "que diga lo de los agentes", "lo mismo que si no estuvieran")
 
 
-@case("files", "un agente que no se puede leer se dice en todas las órdenes", "media", "propio", CANNOT,
-      lab("**It says what it does not know.**"))
+@case("files", "un agente que no se puede leer se dice en todas las órdenes", "media", "propio", CANNOT, KNOWS)
 def _(w):
     # A la suma le falta lo de ese agente, y quien la lee tiene que saberlo, la pida como la pida. Se compara con lo que
     # sale cuando ese agente no está.
@@ -829,18 +900,48 @@ def _(w):
     w.same([], [name for name in before if after[name] == before[name]], "se lo callan")
 
 
-@case("files", "cost dice que había líneas rotas", "leve", "a", BROKEN, lab("**It says what it does not know.**"))
+def silent(w, folder, change, *orders):
+    """Las órdenes que, para leer y con --json, contestan lo mismo antes y después de un cambio en la carpeta."""
+    before = [telling(w, folder, *order) for order in orders]
+    w.need(all(run.out.strip() and not crashed(run.code, run.err) for runs in before for run in runs), "que contesten", before)
+    change()
+    return [order[0] for order, runs in zip(orders, before) if not noted(telling(w, folder, *order), runs)]
+
+
+@case("files", "con unos días, lo que no se puede leer también se dice", "media", "d", CANNOT, KNOWS)
 def _(w):
-    # En una línea rota puede haber dinero que falta en la suma. La misma sesión, antes y después de que se rompa una.
+    # La de shop es del día 1 y tiene un agente que no se puede leer: nadie sabe de qué días es lo suyo. Desde el 2 sale la de
+    # garden, del 3, y hay que decir que puede faltar algo. Se compara con lo que sale cuando ese agente no está.
     f = w.folder()
-    m = f.session().person(0).reply(10)
-    before = telling(w, f, "cost", "--by", "model")
-    m.raw("rota\n").reply(20, (0, 0), id="msg_00002")
+    m = f.session(ONE).person(0).reply(10)
+    f.session(TWO, cwd="/home/ana/garden", start="2026-12-03T10:00:00").person(0).reply(10)
+    since = ("--since", "2026-12-02")
+    w.same([], silent(w, f, lambda: unreadable(m.agent(5, "a1").reply(10).path), ("list", *since), ("cost", "--by", "day", *since)),
+           "se lo callan")
+
+
+@case("files", "un fichero con todas las líneas rotas se dice", "media", "d", BROKEN, KNOWS)
+def _(w):
+    # De una sesión no se entiende ninguna línea, y no se sabe ni de cuándo es. Puede salir o no, pero no callarse.
     f = w.folder()
-    f.session().person(0).reply(10).raw("rota\n").person(20)
-    after = telling(w, f, "cost", "--by", "model")
-    w.need(before[0].out.strip(), "que conteste", before[0])
-    w.need(noted(after, before), "que lo diga", "lo mismo que sin ninguna rota")
+    f.session(TWO).person(0).reply(10)
+    w.same([], silent(w, f, lambda: f.session(ONE).raw("rota\n" * 5), ("list",), ("cost", "--by", "day")), "se lo callan")
+
+
+@case("files", "de una sesión solo quedan los agentes", "media", "cde", KNOWS,
+      asks("un fichero por sesión y, al lado, uno por cada subagente"))
+def _(w):
+    # El fichero de una sesión ya no está, y queda el de su agente, que gastó 8 $. Vale contarlos y vale decir que no se
+    # cuentan. Callárselo, no.
+    f = w.folder()
+    f.session(TWO).person(0).reply(10)
+
+    def leave():
+        m = f.session(ONE).person(0).reply(10)
+        m.agent(5, "a1").reply(10, (2 * M, 0))
+        m.path.unlink()
+
+    w.same([], silent(w, f, leave, ("list",), ("cost", "--by", "day")), "se lo callan")
 
 
 @case("files", "page no escribe dentro de la carpeta de Claude Code", "media", "propio",
@@ -861,46 +962,43 @@ def _(w):
         w.same([], sorted(path for path in {*before, *after} if before.get(path) != after.get(path)), f"{name}, cambia")
 
 
-@case("files", "sin la carpeta de Claude Code", "leve", "a", asks("de dónde se leen; si no se dice, la de Claude Code de este ordenador"),
-      lab("What cannot be seen from outside") if False else lab("**It says what it does not know.**"),
-      lab("With `--json` the answer is JSON, one object for each line."))
-def _(w):
-    # Un ordenador en el que nadie ha usado Claude Code. Que acabe con 0, porque no hay ninguna, o con 2, porque no está la
-    # carpeta, valen los dos. Que no diga nada, no; ni que con --json ponga en la respuesta algo que no lo es.
-    home = w.place("home")
-    text, data = w.run("list", home=home), w.run("list", "--json", home=home)
-    for name, run in (("para leer", text), ("con --json", data)):
-        w.need(run.code in (0, 2) and not crashed(run.code, run.err), f"{name}, 0 o 2", run)
-    w.need(said(text).strip(), "que lo diga", "nada")
-    w.same([], [line for line in data.out.splitlines() if not line.startswith("{")], "en la respuesta, sin ser JSON")
+OTHER = '{"display":"Hola","timestamp":1796119200000,"project":"/home/ana/shop"}\n'  # un `.jsonl` que no es de una sesión
 
 
-@case("files", "una sesión sin tiempos no rompe nada", "leve", "propio", BROKEN,
-      asks("Los tiempos son enteros en milisegundos"), lab("**It says what it does not know.**"))
+@case("files", "sin la carpeta de Claude Code", "leve", "ace", asks("un fichero por sesión"),
+      asks("de dónde se leen; si no se dice, la de Claude Code de este ordenador"), KNOWS)
 def _(w):
-    # En la primera hay dos peticiones y ningún mensaje; la segunda dura 0 ms. Al dividir entre lo que dura salen números que
-    # no lo son.
+    # En uno de estos ordenadores no se ha usado nunca Claude Code; en el otro está `.claude`, con otras cosas y sin ninguna
+    # sesión. Que acabe con 0, porque no hay ninguna, o con 2, porque no está la carpeta, valen los dos. Que no diga nada, no; ni
+    # que salga una sesión que no lo es.
+    for name in ("sin nada", "con otras cosas"):
+        home = w.place("home")
+        if name == "con otras cosas":
+            (home / ".claude").mkdir()
+            (home / ".claude" / "history.jsonl").write_text(OTHER)
+        text, data = w.run("list", home=home), w.run("list", "--json", home=home)
+        for run in (text, data):
+            w.need(run.code in (0, 2) and not crashed(run.code, run.err), f"{name}, 0 o 2", run)
+        w.need(said(text).strip(), f"{name}, que lo diga", "nada")
+        w.same("vacía", short(data.out, 60) or "vacía", f"{name}, la respuesta con --json")
+
+
+@case("files", "--from, con la carpeta de encima", "leve", "bc", asks("Todos entienden `--from CARPETA` (de dónde se leen"), KNOWS)
+def _(w):
+    # En vez de `projects` se da la de encima, `.claude`, donde hay otras cosas. Puede encontrar la sesión o decir que ahí no hay
+    # ninguna, pero ni quedarse callado ni tomar por una sesión lo que no lo es.
     f = w.folder()
-    f.session(ONE).reply(10).reply(20)
-    f.session(TWO).person(0).reply(0)
-    for order in (("list",), ("show", ONE), ("show", TWO), ("cost", "--by", "agent"), ("compare", ONE, TWO)):
-        for run in telling(w, f, *order):
-            w.need(said(run).strip() and not crashed(run.code, run.err), f"{order[0]}, que conteste", run)
-            w.same([], re.findall(r"\bNaN\b|\bInfinity\b|\binf\b|%!", said(run)), f"{order[0]}, no son números")
-    out = w.place("out") / "p.html"
-    run = w.ask(f, "page", TWO, "--out", out)
-    w.need(out.is_file(), "la página", run)
-    w.same([], re.findall(r"\bNaN\b|\bInfinity\b|\binf\b|\bundefined\b", re.sub(r"(?s)<script.*?</script>", "", out.read_text())),
-           "page, no son números")
+    f.session().person(0).reply(10)
+    (f.home / ".claude" / "history.jsonl").write_text(OTHER)
+    text, data = (w.run("list", "--from", f.home / ".claude", *options) for options in ((), ("--json",)))
+    w.need(said(text).strip() and not crashed(text.code, text.err), "que conteste", text)
+    w.same([], [row.get("session") for row in data.rows() if row.get("session") != ONE], "no son sesiones")
 
 
 # ───────────────────────────── private: lo que no puede salir ─────────────────────────────
 
 
-@case("private", "una sesión en el sitio de los precios", "media", "propio",
-      asks("**Nada de lo que se dijo sale nunca**: ni preguntas, ni respuestas, ni órdenes, ni resultados, ni rutas, "
-           "ni en la pantalla, ni en el JSON, ni en la página, ni en un error."),
-      lab("2 if it could not (wrong arguments, a file that is not there)"))
+@case("private", "una sesión en el sitio de los precios", "grave", "propio", NEVER)
 def _(w):
     # Quien se equivoca y da una sesión en `--prices` recibe un error. Los que dicen qué línea no se entiende la enseñan
     # entera, y ahí está lo que se dijo.
@@ -911,9 +1009,60 @@ def _(w):
     leaks = []
     for order in (("list",), ("show", ONE), ("cost", "--by", "model"), ("page", ONE, "--out", w.place("out") / "p.html")):
         run = w.run(*order, "--from", f.root, "--prices", wrong)
-        w.same({"código": 2, "salida": "vacía", "errores": "algo"}, refused(run), order[0])
+        w.need(said(run).strip() and not crashed(run.code, run.err), f"{order[0]}, que lo diga", run)
         leaks += [f"{order[0]}: {place}" for place in words.leaked(said(run))]
     w.same([], leaks, "sale")
+
+
+@case("private", "lo que se dijo, dentro del nombre de una herramienta", "grave", "ce", NEVER, says("Es un formato sin documentar"))
+def _(w):
+    # El modelo escribe mal una llamada, y el nombre de la herramienta se lleva el encargo y una ruta. No sale en ningún sitio, y
+    # el uso cuenta igual, se le llame como se le llame: con el de Bash, son 2.
+    f, words = w.folder(), Words()
+    name = f'Task" prompt="{words("el encargo")} en /home/ana/{words("una ruta")}/a.rs" subagent_type="Explore'
+    f.session().person(0).call(1, name, "t1").result(9, "t1").call(10, "Bash", "t2").result(15, "t2").reply(20)
+    for options in (("--json",), ()):
+        search(w, f, words, *options, page=not options, sessions=(ONE,))
+    w.same(2, sum(row.get("calls", 0) for row in rows_of(w.row(f, "show", ONE), "by_tool")), "usos")
+
+
+@case("private", "una ruta en una opción mal escrita", "leve", "bd",
+      asks("ni rutas, ni en la pantalla, ni en el JSON, ni en la página, ni en un error"),
+      lab("2 if it could not (wrong arguments, a file that is not there)"))
+def _(w):
+    # A quien escribe se le olvida el espacio, o se inventa una opción, y dentro va una ruta. Acaba con 2 y lo dice, sin repetirla.
+    f, words = w.folder(), Words()
+    f.session().person(0).reply(10)
+    path, leaks = f"/home/ana/{words('la carpeta')}/{words('el fichero')}.html", []
+    for order in (("page", ONE, "--out" + path), ("show", "--zzz" + path, ONE), ("list", f"--{path}=1")):
+        run = w.ask(f, *order)
+        w.same({"código": 2, "errores": "algo"}, refused(run), order[0])
+        leaks += [f"{order[0]}: {place}" for place in words.leaked(said(run))]
+    w.same([], leaks, "sale")
+
+
+@case("private", "--no-names, también en lo que se dice al fallar", "media", "propio",
+      asks("ni en un error. Sí salen el nombre del proyecto y la descripción de cada agente; con `--no-names`, tampoco"))
+def _(w):
+    # Dos sesiones que empiezan igual, de dos proyectos y con un agente cada una. Se pide una con el principio de las dos y una
+    # que no está, y todo otra vez con dos ficheros sin permiso. En nada de lo que contesta hay un nombre.
+    f, words, first, second = w.folder(), Words(), uid("5f3c1"), uid("5f3c2")
+    files, leaks, told = [], [], ""
+    for id in (first, second):
+        m = f.session(id, cwd=f"/home/ana/{words('un proyecto')}").person(0).reply(10)
+        files += [m.path, m.launch(20, "a1", name=words("la descripción de un agente")).reply(30).path]
+    w.same(2, len(w.rows(f, "list", "--no-names")), "sesiones")
+    out = w.place("out") / "p.html"
+    for closed in ((), (files[1], files[2])):
+        if closed:
+            unreadable(*closed)
+        for order in (("show", "5f3c"), ("compare", "5f3c", first), ("page", "5f3c", "--out", out), ("show", "ffff"),
+                      ("show", first), ("list",), ("cost", "--by", "project")):
+            run = w.ask(f, *order, "--no-names")
+            told += said(run)
+            leaks += [f"{order[0]}{', sin permiso' if closed else ''}: {place}" for place in words.leaked(said(run))]
+    w.need(told.strip(), "que conteste", "nada")
+    w.same([], list(dict.fromkeys(leaks)), "sale")
 
 
 @case("private", "--no-names con --project, y un número para cada proyecto", "media", "propio",
@@ -936,7 +1085,7 @@ def _(w):
 
 
 @case("text", "lo que no se sabe no se dice como un cero", "grave", "propio", UNKNOWN,
-      lab("**It says what it does not know.**"))
+      KNOWS)
 def _(w):
     # Las mismas sesiones con tres tablas: una en la que ese modelo es gratis, otra en la que no está y ninguna. Con la
     # primera cuestan 0 $; con las otras no se sabe, y si se lee lo mismo es que se ha dicho un cero.
@@ -998,12 +1147,68 @@ def _(w):
     w.need(has(37, out), "37 s de diferencia", "no está")
 
 
+@case("text", "con más de veinte sesiones, no falta ninguna sin decirlo", "media", "cd",
+      asks("mis sesiones, de la más nueva a la más vieja"), asks("**`list`**, uno por sesión"), KNOWS)
+def _(w):
+    # Son 25, y nadie ha puesto un límite. Con --json salen todas. Para leer, o están todas o se dice cuántas hay o cuántas faltan.
+    f = w.folder()
+    ids = [uid(f"ab{n:02d}") for n in range(25)]
+    for n, id in enumerate(ids):
+        f.session(id, start=f"2026-12-01T10:{2 * n:02d}:00").person(0).reply(8)
+    w.same(25, len(w.rows(f, "list")), "con --json")
+    run = w.ask(f, "list")
+    seen = sum(bool(re.search(rf"\b{id[:4]}", run.out)) for id in ids)
+    count = re.search(rf"(?<![\d.,:-])(?:25|{25 - seen})(?![\d.,:-]*\d)", said(run))
+    w.need(seen == 25 or count, "todas, o cuántas faltan", f"{seen}, y nada más")
+
+
+ZERO = re.compile(r"(?<![\d.,:])0(?:\.0+)? ?(?:ms|s|sec|m|min)\b|(?<![\d:])0?0:00(?::00)?(?![\d:])")  # `0 ms`, `0.0 s`, `0:00`
+
+
+@case("text", "una sesión de la que no se sabe cuánto duró", "media", "ae", KNOWS, lab("It is never a zero."))
+def _(w):
+    # De la primera falta el principio: hay dos peticiones, con diez minutos entre ellas, y ningún mensaje, así que no hay ningún
+    # tramo. Si dice que duró 0 s y no avisa de nada, se lo cree cualquiera. Otra igual, con su mensaje, sirve para ver si ese
+    # aviso sale siempre. La tercera dura de verdad 0 ms: al dividir entre eso, ninguna de las dos da números que no lo son.
+    lost, whole, instant = w.folder(), w.folder(), w.folder()
+    lost.session().reply(10).reply(610)
+    whole.session().person(10).reply(10).reply(610)
+    instant.session().person(0).reply(0)
+    run = w.ask(lost, "list")
+    w.need(run.out.strip() and not crashed(run.code, run.err), "que conteste", run)
+    w.need(not ZERO.search(run.out) or run.err != w.ask(whole, "list").err, "que no diga que duró cero, o que avise", short(run.out, 160))
+    for name, f in (("sin principio", lost), ("de 0 ms", instant)):
+        page, run, _out = page_of(w, f)
+        texts = [re.sub(r"(?s)<script.*?</script>", "", page.source), said(run)]
+        for order in (("show", ONE), ("compare", ONE, ONE), ("cost", "--by", "agent")):
+            for run in telling(w, f, *order):
+                w.need(said(run).strip() and not crashed(run.code, run.err), f"{name}, {order[0]}, que conteste", run)
+                texts.append(said(run))
+        w.same([], re.findall(r"\bNaN\b|\bInfinity\b|\binf\b|\bundefined\b", "\n".join(texts)), f"{name}, no son números")
+
+
+@case("text", "una descripción corriente sale como es", "leve", "cd", asks("`name` (su descripción, o `null`)"),
+      asks("Sí salen el nombre del proyecto y la descripción de cada agente"))
+def _(w):
+    # Son encargos como otros cualesquiera, con palabras que también suelen ir delante de una clave.
+    names = ["Write basic documentation", "Count tokens: per-model totals", "Look for the slow test"]
+    f = w.folder()
+    m = f.session().person(0)
+    for n, name in enumerate(names):
+        m.launch(10 + n, f"a{n}", name=name).reply(20 + n)
+        m.result(20 + n, f"toolu_a{n}")
+    m.reply(30)
+    found = agents_of(w.row(f, "show", ONE))
+    w.same(names, [found.get(f"a{n}", {}).get("name") for n in range(len(names))])
+
+
 @case("text", "nombres raros, en el JSON", "leve", "propio", asks("Un objeto por línea."),
       asks("Sí salen el nombre del proyecto y la descripción de cada agente"))
 def _(w):
-    # Comillas, barras, saltos de línea y otras cosas en cada sitio donde puede salir un nombre; y una sesión en la raíz, donde
-    # no hay carpeta que decir, que está igual. Los espacios y los caracteres de control se pueden cambiar; lo demás, no.
-    odd = 'el "bueno" \\ de 😀'
+    # Comillas, saltos de línea y otras cosas en cada sitio donde puede salir un nombre; y una sesión en la raíz, donde no hay
+    # carpeta que decir, que está igual. Los espacios y los caracteres de control se pueden cambiar; lo demás, no. De los demás
+    # nombres raros, el de una herramienta, un tipo o un modelo, solo se mira que no rompan ni quiten nada: son 6 peticiones.
+    odd = 'el "bueno" de 😀'
     f = w.folder()
     m = f.session(ONE, cwd=f"/home/ana/{odd}").person(0)
     m.call(1, f"Tool {odd}", "t1").result(2, "t1")
@@ -1029,10 +1234,9 @@ def _(w):
     found = by(rows(3, "list"), "session")
     w.same({ONE: odd, THREE: "shop"}, {id: plain(found.get(id, {}).get("project")) for id in (ONE, THREE)}, "project")
     row = rows(1, "show", ONE)[0]
-    a = agents_of(row).get("a1", {})
-    w.same({"name": f"Alfa {odd} fin", "type": f"tipo {odd}"}, {"name": plain(a.get("name")), "type": plain(a.get("type"))}, "a1")
-    w.need(f"Tool {odd}" in tools_of(row), "la herramienta, por su nombre", list(tools_of(row)))
-    w.same(5, sum(row.get("requests", 0) for row in rows(3, "cost", "--by", "project")) - 1, "peticiones, menos la de la raíz")
+    w.same(f"Alfa {odd} fin", plain(agents_of(row).get("a1", {}).get("name")), "a1")
+    w.same(2, sum(tool.get("calls", 0) for tool in rows_of(row, "by_tool")), "usos de herramientas")
+    w.same(6, sum(row.get("requests", 0) for row in rows(3, "cost", "--by", "project")), "peticiones")
 
 
 # ───────────────────────────── page ─────────────────────────────
@@ -1041,8 +1245,8 @@ def _(w):
 @case("page", "HTML en los demás nombres", "media", "propio", asks("no pide nada a la red"),
       asks("lo que dice el dibujo está también en la tabla"))
 def _(w):
-    # En `exam.py` lo lleva la descripción de un agente. Aquí, el proyecto, el tipo, el esfuerzo, el modelo y la herramienta, y con comillas, para
-    # salirse también de un atributo.
+    # En `exam.py` lo lleva la descripción de un agente. Aquí, el proyecto, el tipo, el esfuerzo, el modelo y la herramienta, y
+    # con comillas, para salirse también de un atributo.
     odd = "x\"><zqtag onzq=1 src='http://red.example/x.png'>"
     f = w.folder()
     m = f.session(cwd=f"/home/ana/{odd.replace('/', '|')}").person(0).call(1, odd, "t1").result(5, "t1")
@@ -1051,6 +1255,22 @@ def _(w):
     page, _run, _out = page_of(w, f)
     w.need(re.search(ALFA, page.source), "el agente", "no está")
     w.same([], [tag for tag, attrs in page.tags if tag == "zqtag" or "onzq" in attrs], "etiquetas que no son suyas")
+
+
+@case("page", "con más de cien agentes, una fila para cada uno", "media", "propio",
+      asks("una línea de tiempo con una fila por agente y, debajo, la misma información en una tabla"),
+      asks("Es para usarlo a diario con sesiones grandes, de cientos de megas y más de cien agentes"))
+def _(w):
+    # Son 130. Dejar los demás en «y otros cien» no es una fila por agente.
+    f = w.folder()
+    m = f.session().person(0)
+    for n in range(130):
+        behind(m, n + 1, f"a{n:03d}", name=f"Tarea {n:03d}").reply(n + 3 + n % 7)
+    m.reply(200)
+    page, _run, _out = page_of(w, f)
+    rows = [" ".join(row) for row in page.rows]
+    missing = [n for n in range(130) if not any(re.search(rf"Tarea {n:03d}|\ba{n:03d}\b", row) for row in rows)]
+    w.same(0, len(missing), "agentes que no están en la tabla")
 
 
 @case("page", "la tabla dice cada rato que dibuja", "media", "propio", asks("lo que dice el dibujo está también en la tabla"),
@@ -1119,8 +1339,9 @@ def _(w):
     w.same({"rounds": 2, "working_ms": 30_000, "waiting_ms": 3_590_000}, pick(w.row(f, "list"), "rounds", "working_ms", "waiting_ms"))
 
 
-@case("extra", "una skill escrita con barra", "grave", "a",
-      assumed("Cuando la persona escribe `/ship`, queda una línea sin `promptSource` que empieza por `<command-message>`. A eso sí se contesta."))
+@case("extra", "una skill escrita con barra", "grave", "ae",
+      assumed("Cuando la persona escribe `/ship`, queda una línea sin `promptSource` que empieza por `<command-message>`. "
+              "A eso sí se contesta."))
 def _(w):
     f = w.folder()
     m = f.session().person(0).reply(10)
@@ -1129,7 +1350,32 @@ def _(w):
     w.same({"rounds": 2, "working_ms": 30_000, "waiting_ms": 3_590_000}, pick(w.row(f, "list"), "rounds", "working_ms", "waiting_ms"))
 
 
-@case("extra", "un fork que lanza Claude", "media", "a",
+@case("extra", "los agentes de un workflow", "grave", "c",
+      assumed("Un *workflow* deja los ficheros de sus agentes más adentro, en `subagents/workflows/<id>/`."))
+def _(w):
+    # El principal gasta 4 $, y el agente de su workflow, 8.
+    f = w.folder()
+    m = f.session().person(0).reply(10, (M, 0)).reply(40, (0, 0))
+    a = m.agent(15, "a1").reply(30, (2 * M, 0))
+    inside = a.path.parent / "workflows" / "wf_1"
+    inside.mkdir(parents=True)
+    for path in (a.path, a.path.with_suffix(".meta.json")):
+        path.rename(inside / path.name)
+    w.same({"agents": 1, "cost_usd": 12.0}, pick(w.row(f, "list"), "agents", "cost_usd"))
+
+
+@case("extra", "la que se ha retomado hoy es la más nueva", "media", "acde",
+      assumed("La más nueva es la última en que se trabajó: quien busca lo de hoy lo busca arriba, aunque siga a una vieja."))
+def _(w):
+    # Una es del día 1 y otra del 2. El 3 se retoma la primera, en un fichero que empieza con su copia.
+    f = w.folder()
+    old = f.session(TWO).person(0).reply(10)
+    f.session(THREE, start="2026-12-02T10:00:00").person(0).reply(10)
+    f.session(ONE).raw(old.path.read_text().replace(TWO, ONE)).person(172_800).reply(172_810)
+    w.same([ONE, THREE, TWO], [row.get("session") for row in w.rows(f, "list")])
+
+
+@case("extra", "un fork que lanza Claude", "media", "ace",
       assumed("Su fichero empieza con la respuesta que lo lanzó y sigue con una línea que lleva a la vez los resultados de esa "
               "respuesta y su encargo."))
 def _(w):
@@ -1150,7 +1396,7 @@ def _(w):
     w.same({"a1": 50}, whose(row, 10, 60), "de 10 a 60")
 
 
-@case("extra", "el fichero de un agente, al lado de las sesiones", "leve", "a",
+@case("extra", "el fichero de un agente, al lado de las sesiones", "leve", "ae",
       assumed("Las versiones viejas dejaban ahí los `agent-….jsonl`. No son una sesión."))
 def _(w):
     f = w.folder()
@@ -1159,7 +1405,7 @@ def _(w):
     w.same([ONE], [row.get("session") for row in w.rows(f, "list")])
 
 
-@case("extra", "un agente que se manda detrás a mitad", "media", "a",
+@case("extra", "un agente que se manda detrás a mitad", "media", "ade",
       assumed("Se puede mandar detrás a uno al que se está esperando: su llamada se contesta ahí, y él sigue."))
 def _(w):
     # El principal espera a a1 desde 10 y en 130 lo manda detrás; a1 acaba en 300. De 10 a 130 se le esperó: 120 s.
@@ -1214,13 +1460,17 @@ def _(w):
 def listed():
     """`lista2.md`: cada caso, su gravedad, de qué lista sale y la frase que lo manda."""
     count = {gravity: sum(c.gravity == gravity and c.group != "extra" for c in CASES) for gravity in GRAVITIES}
+    sources = [c.source for c in CASES if c.group != "extra"]
     lines = ["# Los casos difíciles, y de dónde sale cada uno", "",
              "La hace `python3 exam2.py --lista > lista2.md`. De cada caso: su gravedad, la lista de la que sale (`a`, `b`…, o "
              "`propio`) y la frase que lo manda, con el sitio donde está escrita: la petición (`peticion.md`), el formato "
              "(`formato.md`) o la arquitectura del laboratorio (`docs/architecture.md`). Las cuentas de cada uno están en su "
              "comentario, en `exam2.py`. Los de `extra` no están escritos en ningún sitio, y se cuentan aparte.", "",
              f"Son {sum(count.values())}: {', '.join(f'{n} {gravity}' for gravity, n in count.items())}; y "
-             f"{sum(c.group == 'extra' for c in CASES)} de `extra`.", ""]
+             f"{sum(c.group == 'extra' for c in CASES)} de `extra`. Son propios {sources.count('propio')}, y de las listas, "
+             + ", ".join(f"{sum(letter in source for source in sources if source != 'propio')} de la {letter.upper()}"
+                         for letter in "abcde")
+             + ": uno que está en dos cuenta en las dos.", ""]
     for group in GROUPS:
         found = [c for c in CASES if c.group == group]
         lines += [f"## {group} ({len(found)})", ""] if found else []
@@ -1277,6 +1527,11 @@ def main():
     print()
     for gravity in GRAVITIES:
         told(gravity, [r for r in written if r["severity"] == gravity])
+    print()
+    for letter in "abcde":  # un caso que está en dos listas cuenta en las dos
+        told(f"lista {letter}", [r for r in written if r["list"] != "propio" and letter in r["list"]])
+    told("propio", [r for r in written if r["list"] == "propio"])
+    print()
     told("total", written)
     told("extra", [r for r in results if r["group"] == "extra"])
     right = sum(r["ok"] for r in written)
