@@ -34,6 +34,8 @@ pub(crate) struct Agent {
     pub effort: Option<String>,
     /// The use of the tool that launched it.
     pub call: Option<String>,
+    /// Whether its file is not there or cannot be read, so that nobody knows what it did.
+    pub unread: bool,
     pub track: Track,
 }
 
@@ -101,9 +103,15 @@ impl Session {
         self.agents.iter().any(|agent| agent.track.stretches > 0)
     }
 
-    /// Whether anybody knows how long it took. If the model answered and no line says what began that, nobody does.
+    /// Whether anybody knows how long it took. Without the file of the main agent nobody does, and neither if the model
+    /// answered and no line says what began that.
     pub(crate) fn timed(&self) -> bool {
-        self.worked() || self.adrift() == 0
+        !self.main().unread && (self.worked() || self.adrift() == 0)
+    }
+
+    /// Of how many of its agents nobody knows what they did.
+    pub(crate) fn unread(&self) -> usize {
+        self.agents.iter().filter(|agent| agent.unread).count()
     }
 
     /// From the beginning of the first stretch to the end of the last one, in milliseconds.
@@ -159,6 +167,11 @@ impl Agent {
         spent
     }
 
+    /// Whether anybody knows how long it worked.
+    pub(crate) fn timed(&self) -> bool {
+        !self.unread && (self.track.stretches > 0 || self.track.adrift == 0)
+    }
+
     /// When it worked, from the first moment to the last one.
     pub(crate) fn bounds(&self) -> Option<Span> {
         self.track.bounds.filter(|_| self.track.stretches > 0)
@@ -198,12 +211,12 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
         let whose = if agent == 0 { Whose::Main } else { Whose::Subagent };
         crew.agents[agent].1.as_ref().map(|path| Track::read(path, whose, &crew.launchers))
     });
-    let mut unread = HashSet::new();
     for ((session, agent, _), track) in files.into_iter().zip(read) {
+        let whose = &mut crews[session].agents[agent].0;
+        whose.unread = !matches!(track, Some(Ok(_)));
         match track {
-            Some(Ok(track)) => crews[session].agents[agent].0.track = track,
+            Some(Ok(track)) => whose.track = track,
             Some(Err(problem)) => {
-                unread.insert(&all[session].session);
                 let what = if agent == 0 { "" } else { "one of the agents of " };
                 problems.push(format!("{what}session {} cannot be read: {}", all[session].session, problem.kind()));
             }
@@ -212,7 +225,7 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
     }
     let mut sessions: Vec<_> = all.iter().zip(crews).map(|(found, crew)| Session::new(found, crew.known())).collect();
     // Of a session that nobody could read there is nothing to say, and that is not that nothing happened in it.
-    sessions.retain(|session| session.happened() || !unread.contains(&session.id));
+    sessions.retain(|session| session.happened() || session.unread() == 0);
     (sessions, problems)
 }
 
@@ -265,6 +278,7 @@ fn about(path: &Path) -> io::Result<Agent> {
         near: about.spawn_depth.number().is_none_or(|depth| depth <= 1),
         effort: about.effort.owned(),
         call: about.tool_use_id.owned(),
+        unread: false,
         track: Track::default(),
     })
 }

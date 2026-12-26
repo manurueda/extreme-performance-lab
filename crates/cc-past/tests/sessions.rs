@@ -153,7 +153,7 @@ fn who_works_behind_the_main_one_is_waited_for_only_when_it_has_nothing_to_do() 
 }
 
 #[test]
-fn whoever_was_called_is_waited_for_and_not_who_works_behind() {
+fn of_all_those_who_work_for_the_main_one_the_last_to_end_has_the_wait() {
     let world = World::new();
     let main = [
         person(0.0, "look at both"),
@@ -171,9 +171,10 @@ fn whoever_was_called_is_waited_for_and_not_who_works_behind() {
     let one = world.one(&["show", FIRST]);
     let path: Vec<_> = one["path"].as_array().unwrap().iter().map(|piece| pick(piece, &["agent", "ms"])).collect();
     let piece = |agent: &str, ms: u64| vec![json!(agent), json!(ms)];
+    // It has called the second one, that ends before the first one. The end waits for that.
     assert_eq!(
         path,
-        [piece("main", 10_000), piece("b2", 40_000), piece("main", 5000), piece("a1", 35_000), piece("main", 5000)]
+        [piece("main", 10_000), piece("a1", 40_000), piece("main", 5000), piece("a1", 35_000), piece("main", 5000)]
     );
 }
 
@@ -409,10 +410,30 @@ fn a_file_that_cannot_be_read_is_said_and_the_others_are_read() {
     let (out, err) = both(&output);
     assert!(err.contains(FIRST) && err.contains("denied"), "{err}");
     let one: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(pick(&one, &["requests", "working_ms"]), [7, 100_000]);
+    assert_eq!(
+        pick(&one, &["requests", "working_ms", "unread_files", "cost_usd"]),
+        [json!(7), json!(100_000), json!(1), json!(null)]
+    );
     for text in [err, out] {
         assert!(!text.contains("home") && !text.contains(".claude"), "{text}");
     }
+}
+
+#[test]
+fn what_a_file_that_is_not_there_would_say_is_unknown() {
+    let world = World::new();
+    shop(&world);
+    std::fs::remove_file(world.projects().join(SHOP).join(format!("{FIRST}.jsonl"))).unwrap();
+    let one = world.one(&["show", FIRST]);
+    let unknown = pick(&one, &["elapsed_ms", "working_ms", "waiting_ms", "rounds", "cost_usd"]);
+    assert_eq!((unknown, &one["unread_files"]), (vec![Value::Null; 5], &json!(1)));
+    // Of the others all is known, and of the main one nothing.
+    assert_eq!(pick(&one, &["agents", "requests"]), [3, 5]);
+    close(&one["cost_known_usd"], 0.000_204);
+    assert_eq!(pick(&one["by_agent"][0], &["working_ms", "cost_usd"]), vec![Value::Null; 2]);
+    assert_eq!(one["by_agent"][1]["working_ms"], 30_000);
+    let text = world.say(&["list"]);
+    assert!(text.contains("unknown") && text.contains("at least $0.0002") && text.contains("1 file"), "{text}");
 }
 
 /// A session and another one that goes on with it a day later, with a copy of its lines.

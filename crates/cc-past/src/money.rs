@@ -226,6 +226,14 @@ pub struct Cost {
     pub no_price: Vec<String>,
 }
 
+impl Cost {
+    /// The same, if this is `all` that there was. If something could not be read, nobody knows what the whole cost.
+    pub(crate) fn of_all(mut self, all: bool) -> Self {
+        self.cost_usd = self.cost_usd.filter(|_| all);
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

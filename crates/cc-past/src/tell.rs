@@ -108,6 +108,7 @@ pub fn list(all: &[Summary], short: impl Fn(&str) -> String, zone: &TimeZone) ->
     doc.table("", table);
     doc.list(no_price(all.iter().map(|one| &one.cost)).into_iter().collect());
     let sum = |of: fn(&Summary) -> u64| all.iter().map(of).sum();
+    doc.list(unread(sum(|one| one.unread_files)).into_iter().collect());
     doc.list(untimed(sum(|one| one.untimed_requests)).into_iter().collect());
     doc.list(broken(sum(|one| one.broken_lines)).into_iter().collect());
     doc
@@ -148,7 +149,14 @@ pub(crate) fn span(one: &Summary, zone: &TimeZone) -> String {
 
 /// What to know before believing the numbers of this session.
 pub(crate) fn notes(one: &Summary) -> Vec<String> {
-    no_price([&one.cost]).into_iter().chain(untimed(one.untimed_requests)).chain(broken(one.broken_lines)).collect()
+    let lines = untimed(one.untimed_requests).into_iter().chain(broken(one.broken_lines));
+    no_price([&one.cost]).into_iter().chain(unread(one.unread_files)).chain(lines).collect()
+}
+
+/// Files that are not here, if there are any.
+fn unread(files: u64) -> Option<String> {
+    let files = (files > 0).then(|| many(files as usize, "file"))?;
+    Some(format!("Without {files} that could not be read. What is in there, and what it cost, nobody knows."))
 }
 
 /// Requests of which nobody knows how long they took, if there are any.
@@ -381,8 +389,9 @@ pub fn compare(both: &Comparison, short: impl Fn(&str) -> String, zone: &TimeZon
         row(what, number(of(a)), number(of(b)), signed(more, count));
     }
     let mut doc = Doc::new();
-    let untimed = untimed(a.untimed_requests + b.untimed_requests);
-    doc.table("", table).list(no_price([&a.cost, &b.cost]).into_iter().chain(untimed).collect());
+    let missing = unread(a.unread_files + b.unread_files).into_iter();
+    let missing = missing.chain(untimed(a.untimed_requests + b.untimed_requests));
+    doc.table("", table).list(no_price([&a.cost, &b.cost]).into_iter().chain(missing).collect());
     doc
 }
 

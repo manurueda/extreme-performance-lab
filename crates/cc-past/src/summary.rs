@@ -16,7 +16,7 @@ pub struct Summary {
     pub started: Option<Moment>,
     /// When its last stretch ended.
     pub ended: Option<Moment>,
-    /// From one to the other. Like the next three, nothing if no line says what the model answered to.
+    /// From one to the other. Like the next three, nothing if nobody knows it.
     pub elapsed_ms: Option<u64>,
     /// For how long at least one agent worked.
     pub working_ms: Option<u64>,
@@ -37,6 +37,9 @@ pub struct Summary {
     pub cost: Cost,
     /// Lines that were not what they should.
     pub broken_lines: u64,
+    /// Files of its agents that are not there or could not be read. What they cost is not known, and without that of the main
+    /// one there is no time.
+    pub unread_files: u64,
 }
 
 impl Summary {
@@ -58,8 +61,9 @@ impl Summary {
             requests: spent.requests(),
             untimed_requests: session.adrift() as u64,
             tokens: spent.tokens(),
-            cost: prices.cost(&spent),
+            cost: prices.cost(&spent).of_all(session.unread() == 0),
             broken_lines: session.broken(),
+            unread_files: session.unread() as u64,
         }
     }
 }
