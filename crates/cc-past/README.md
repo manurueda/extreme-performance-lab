@@ -162,7 +162,7 @@ It ends with 0 if it could answer. For `list` and `cost`, to find no session lik
 | round | `rounds`, `by_round` | From one message of yours to the next one, or to the end. A message that nothing came of begins a round too |
 | agents | `agents` | How many have a file of their own in the session. The main one is not counted. Those of a *workflow* are: that is a script of Claude that launches many. A *fork* is an agent that begins with all that whoever launched it knew, as the one of `/subtask` does. Its file can begin with a copy of that, which is not its own work. In a session that goes on from another one, the agents that the old one launched are not there |
 | at once | `at_once` | How many agents worked at the same time, and for how long. The main one counts too, also while it waits for another, unless that one is in the background |
-| requests | `requests` | How often the model was asked. Claude Code writes one answer in several lines, and sometimes in several files. It counts once. An error that it writes in the place of an answer does not count |
+| requests | `requests` | How many answers of the model Claude Code wrote down. It writes one in several lines, and sometimes in several files: it counts once. An error that it writes in the place of an answer does not count |
 | tokens in | In `tokens`: `input`, `cache_read`, `cache_write_5m`, `cache_write_1h` | What the model had in front: new, read from the cache, or written to it for 5 minutes or for an hour. They do not overlap |
 | tokens out | In `tokens`: `output` | What the model wrote |
 | cost | `cost_usd`, `cost_known_usd`, `no_price` | The tokens by your table of prices. If one model has no price, `cost_usd` is `null` and never zero, `cost_known_usd` has the part that is known, and `no_price` says which models. A screen shows `>$0.0843`: more than that |
@@ -265,7 +265,7 @@ Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.0
 
 ## What it cannot know
 
-- **Whether the bill says the same.** The tokens are those that Claude Code wrote down, and nobody has compared them with a bill. The lab does not trust the tokens out of these files where it has something better, and here there is nothing else. What Claude Code asks for and does not write there is missing.
+- **Whether the bill says the same.** The tokens are those that Claude Code wrote down, and nobody has compared them with a bill. The lab does not trust the tokens out of these files where it has something better, and here there is nothing else. What Claude Code asks for and does not write there is missing. At a terminal, 2.1.358 also asks for something by itself with each message of yours, so what it says that a session cost is more than this.
 - **What was special about a request.** Fast mode, long requests and older prices are not in [the table](#prices).
 - **Whether the clock was right.** Every time is the one that the computer wrote in the file. If its clock was changed in the middle of a session, some times are wrong, and none is less than zero.
 - **Whether an agent was waiting for you in the middle of a stretch.** Until you allow a tool or answer a question, it counts as work. The files do not tell it apart.
