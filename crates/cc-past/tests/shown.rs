@@ -20,9 +20,7 @@ fn said(shown: &Shown, voice: &Voice) -> String {
     let text = doc(shown, voice).write(Style::Terminal);
     let mut rows = 0;
     for line in text.lines() {
-        // What to do without prices is said in a line that is as long as it has to be.
-        let long = if line.starts_with("- there are no prices") { 120 } else { 100 };
-        assert!(line.chars().count() <= long, "{} letters: {line}", line.chars().count());
+        assert!(line.chars().count() <= 100, "{} letters: {line}", line.chars().count());
         // A table ends where there is nothing.
         rows = if line.is_empty() || line.starts_with("---") { 0 } else { rows + 1 };
         assert!(rows <= 21, "{text}");
