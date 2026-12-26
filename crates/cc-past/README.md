@@ -271,6 +271,6 @@ Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.0
 - **Whether an agent was waiting for you in the middle of a stretch.** Until you allow a tool or answer a question, it counts as work. The files do not tell it apart.
 - **What a new version of Claude Code writes.** The format of the files is not documented, and this was written for the one of 2.1.358. A kind of message that we do not know begins nothing, so what follows counts as if the agent had not stopped.
 - **Every way to wait for an agent.** If the main one waits for it with a tool that is neither `Agent` nor `Workflow`, that time is of the main one in `path`.
-- **Whether forks and workflows are always like this.** How their files are comes from what people have written about them, and nobody has tried this with real ones. If a fork had another shape, what it copied would count as its own work, but never twice in what the session cost.
+- **Whether forks and workflows are always like this.** With [an invented model](../cc-sim), Claude Code 2.1.358 writes them as this says. With a real one, nobody has looked. If a fork had another shape, what it copied would count as its own work, but never twice in what the session cost.
 - **Agents without their session.** If the file of a session is gone and those of its agents are still there, nobody reads them.
 - **Sessions that are gone.** Claude Code deletes them after the days that `cleanupPeriodDays` says in its settings, 30 if it says nothing.
