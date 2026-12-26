@@ -1,0 +1,88 @@
+# What a million tokens cost, in dollars, for `cc-past --prices`. A copy of it in the folder of your lab, next to lab.toml,
+# is used without saying so.
+#
+# From https://platform.claude.com/docs/en/about-claude/pricing on 26 December 2026. Prices change: look there before you
+# believe a cost. They are those of the API. Whoever has a subscription does not pay by the token, and for them a cost is
+# only a way to compare.
+#
+# Each model has the exact name that Claude Code writes down. A name that is not here has no cost, and cc-past says so.
+#
+# Claude Haiku 5.5 is not here because it has two prices: a request with more than 100,000 tokens in front of the model
+# costs five times as much, and a table has only one. With the lower one, a cost is the least that it can be:
+#
+# [claude-haiku-5-5]
+# input = 0.1
+# output = 0.5
+# cache_read = 0.01
+# cache_write_5m = 0.125
+# cache_write_1h = 0.2
+
+[claude-fable-5-2]
+input = 8.0
+output = 40.0
+cache_read = 0.2
+cache_write_5m = 10.0
+cache_write_1h = 16.0
+
+[claude-fable-5-1]
+input = 10.0
+output = 50.0
+cache_read = 0.25
+cache_write_5m = 12.5
+cache_write_1h = 20.0
+
+[claude-fable-5]
+input = 10.0
+output = 50.0
+cache_read = 1.0
+cache_write_5m = 12.5
+cache_write_1h = 20.0
+
+[claude-opus-5-6]
+input = 4.0
+output = 20.0
+cache_read = 0.2
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+
+[claude-opus-5-5]
+input = 4.0
+output = 20.0
+cache_read = 0.2
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+
+[claude-opus-5]
+input = 5.0
+output = 25.0
+cache_read = 0.5
+cache_write_5m = 6.25
+cache_write_1h = 10.0
+
+[claude-sonnet-5-6]
+input = 2.0
+output = 10.0
+cache_read = 0.1
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+
+[claude-sonnet-5-5]
+input = 2.0
+output = 10.0
+cache_read = 0.1
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+
+[claude-sonnet-5]
+input = 2.0
+output = 10.0
+cache_read = 0.2
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+
+[claude-haiku-4-5-20251001]
+input = 1.0
+output = 5.0
+cache_read = 0.1
+cache_write_5m = 1.25
+cache_write_1h = 2.0
