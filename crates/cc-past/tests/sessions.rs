@@ -250,6 +250,20 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
             json!({ "promptSource": "system", "origin": { "kind": "task-notification" }, "message": words("done") }),
         ),
     ];
+    // By hand, and what it printed after that.
+    let by_hand = |more: &[Value]| {
+        let world = World::new();
+        let before = [person(0.0, "go"), says(10.0, "msg_1"), uses(11.0, "msg_1", "Bash", "toolu_1")];
+        let command = [line("user", 100.0, json!({ "message": words("<bash-input>ls</bash-input>") }))];
+        let printed = [line("user", 101.0, json!({ "message": words("<bash-stdout>a file</bash-stdout>") }))];
+        world.session(SHOP, FIRST, &[&before[..], &command, &printed, more].concat());
+        let one = world.one(&["show", FIRST]);
+        [one["rounds"].clone(), one["working_ms"].clone(), one["by_agent"][0]["stretches"].clone()]
+    };
+    assert_eq!(by_hand(&[says(110.0, "msg_2")]), [2, 21_000, 2]);
+    assert_eq!(by_hand(&[]), [1, 11_000, 1], "nobody answered");
+    assert_eq!(by_hand(&[person(105.0, "more"), says(110.0, "msg_2")]), [2, 16_000, 2]);
+    assert_eq!(by_hand(&[result(105.0, "toolu_1"), says(110.0, "msg_2")]), [1, 110_000, 1], "in the middle");
     for (what, rounds, more) in something {
         let world = World::new();
         let lines = [person(0.0, "go"), says(10.0, "msg_1"), line("user", 100.0, more), says(110.0, "msg_2")];
@@ -314,6 +328,69 @@ fn an_answer_in_many_lines_and_files_is_one_request() {
     assert_eq!(pick(&one["tokens"], &["input", "output"]), [20, 21]);
     assert_eq!(pick(&one["by_agent"][1], &["requests"]), [1]);
     assert_eq!(one["no_price"], json!([]));
+}
+
+#[test]
+fn a_subagent_that_begins_with_a_copy_of_the_main_one_has_not_done_that() {
+    let world = World::new();
+    let before = [
+        person(0.0, "go"),
+        uses(1.0, "msg_1", "Bash", "toolu_1"),
+        result(4.0, "toolu_1"),
+        uses(10.0, "msg_2", "Agent", "toolu_a"),
+    ];
+    let after = [result(40.0, "toolu_a"), says(41.0, "msg_3")];
+    world.session(SHOP, FIRST, &[&before[..], &after].concat());
+    let copy = before.map(|line| with(line, json!({ "isSidechain": true, "agentId": "a1" })));
+    let own =
+        [task(10.0, "look"), uses(12.0, "msg_a", "Read", "toolu_y"), result(13.0, "toolu_y"), says(39.0, "msg_b")];
+    world.agent(FIRST, "a1", Some(about("fork", "look", "toolu_a")), &[&copy[..], &own].concat());
+    let one = world.one(&["show", FIRST]);
+    let agent = &one["by_agent"][1];
+    assert_eq!(
+        pick(agent, &["started", "stretches", "working_ms", "requests", "tools"]),
+        [json!(at(10.0)), json!(1), json!(29_000), json!(2), json!(1)]
+    );
+    let tools: Vec<_> = one["by_tool"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| pick(tool, &["tool", "calls", "unfinished", "total_ms"]))
+        .collect();
+    let tool = |name: &str, ms: u64| vec![json!(name), json!(1), json!(0), json!(ms)];
+    assert_eq!(tools, [tool("Agent", 30_000), tool("Bash", 3000), tool("Read", 1000)]);
+}
+
+#[test]
+fn the_same_line_twice_in_a_file_is_one() {
+    let world = World::new();
+    let lines = [person(0.0, "go"), uses(1.0, "msg_1", "Bash", "toolu_1"), result(4.0, "toolu_1"), says(5.0, "msg_2")];
+    world.session(SHOP, FIRST, &[&lines[..], &lines].concat());
+    let one = world.one(&["show", FIRST]);
+    assert_eq!(pick(&one, &["rounds", "working_ms", "requests"]), [1, 5000, 2]);
+    assert_eq!(pick(&one["by_tool"][0], &["calls", "total_ms"]), [1, 3000]);
+}
+
+#[test]
+fn an_agent_whose_last_line_is_late_was_waited_for() {
+    // The clock goes a bit back between the end of the agent and the answer to whoever called it.
+    for end in [610.0, 610.001, 615.0] {
+        let world = World::new();
+        let main = [
+            person(0.0, "go"),
+            uses(10.0, "msg_1", "Agent", "toolu_a"),
+            result(610.0, "toolu_a"),
+            says(612.0, "msg_2"),
+        ];
+        world.session(SHOP, FIRST, &main);
+        world.agent(FIRST, "a1", Some(about("Explore", "look", "toolu_a")), &[task(10.0, "x"), says(end, "msg_a")]);
+        let one = world.one(&["show", FIRST]);
+        assert_eq!(
+            one["by_agent"][1]["path_ms"].as_u64().unwrap() / 1000,
+            if end > 612.0 { 603 } else { 600 },
+            "{end}"
+        );
+    }
 }
 
 #[test]
@@ -540,6 +617,7 @@ fn sessions_are_chosen_by_project_by_day_and_by_how_many() {
     assert_eq!(list(&["--since", "2026-12-03", "--until", "2026-12-03"]), [""; 0]);
     assert_eq!(list(&["--since", "2026-12-04", "--until", "2026-12-04"]), ["long"]);
     assert_eq!(list(&["--since", "2026-12-01T10:05:00Z", "--until", "2026-12-01T12:00:00Z"]), ["old"]);
+    assert_eq!(list(&["--since", "2026-12-05", "--until", "9999-12-31"]), ["new"]);
     // Money only counts on the days that were asked for.
     let cost = |arguments: &[&str]| -> Vec<(String, u64)> {
         let all = world.json(&[&["cost", "--by", "day"], arguments].concat());
@@ -548,6 +626,29 @@ fn sessions_are_chosen_by_project_by_day_and_by_how_many() {
     assert_eq!(cost(&["--since", "2026-12-04"]), [("2026-12-04".to_owned(), 1), ("2026-12-05".to_owned(), 2)]);
     assert_eq!(cost(&["--project", "tea", "--until", "2026-12-02"]), [("2026-12-02".to_owned(), 1)]);
     assert_eq!(cost(&["--limit", "1"]), [("2026-12-05".to_owned(), 2)]);
+}
+
+#[test]
+fn a_day_when_something_was_asked_is_one_of_the_session() {
+    let world = World::new();
+    let day = 86_400.0;
+    // Of the first day nobody knows how long it took, and of the second one somebody does.
+    world.session(SHOP, FIRST, &[says(5.0, "msg_1"), says(9.0, "msg_2"), person(day, "go"), says(day + 5.0, "msg_3")]);
+    let first = ["--since", "2026-12-01", "--until", "2026-12-01"];
+    assert_eq!(ids(&world.json(&[&["list"][..], &first].concat())), [FIRST]);
+    let cost = world.one(&[&["cost", "--by", "day"][..], &first].concat());
+    assert_eq!(pick(&cost, &["key", "requests"]), [json!("2026-12-01"), json!(2)]);
+    assert!(world.json(&["list", "--since", "2026-12-03"]).is_empty());
+}
+
+#[test]
+fn if_nobody_knows_the_zone_the_days_are_those_of_utc_and_that_is_said() {
+    let world = World::new();
+    shop(&world);
+    let output = world.command(&["list"]).env("TZ", "Mars/Phobos").output().unwrap();
+    let (out, err) = both(&output);
+    assert!(output.status.success() && out.contains("2026-12-01 10:00") && err.contains("UTC"), "{out}{err}");
+    assert!(!both(&world.run(&["list"])).1.contains("UTC"));
 }
 
 #[test]
@@ -608,6 +709,13 @@ fn prices_come_from_the_lab_if_nobody_says_others() {
         assert!(!err.contains("was said") && !err.contains("wrong.toml"), "{err}");
     }
     assert_eq!(ask(&["--prices", "/nowhere/prices.toml"]).0, Some(2));
+    let large = world.write("large.toml", format!("{PRICES}#{}", "x".repeat(1 << 20)));
+    let pipe = world.path("pipe");
+    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    for wrong in [large, pipe, world.path("lab")] {
+        let (code, _, err) = ask(&["--prices", wrong.to_str().unwrap()]);
+        assert!(code == Some(2) && err.contains("cannot be read"), "{err}");
+    }
 }
 
 #[test]
@@ -655,6 +763,12 @@ fn a_session_is_found_by_how_its_name_begins() {
     assert_eq!(show("5f3d").1, "5f3d");
     let (code, _, err) = show("5f");
     assert!(code == Some(2) && err.contains("5f3d00") && err.contains(FIRST), "{err}");
+    // One that is in two folders is one, and the file that changed last is the one that counts.
+    world.session("-home-ana-tea", "5f3d00", &[person(0.0, "go"), says(3.0, "msg_z")]);
+    let (code, id, err) = show("5f3d0");
+    assert_eq!((code, id), (Some(0), json!("5f3d00")));
+    assert!(err.contains("several folders"), "{err}");
+    assert!(show("5f").2.contains("3 sessions"));
     for none in ["zz", ""] {
         let (code, _, err) = show(none);
         assert!(code == Some(2) && err.contains("cc-past list"), "{err}");
@@ -772,6 +886,62 @@ fn half_an_emoji_does_not_take_a_line_away() {
     let one = world.one(&["show", FIRST]);
     assert_eq!(pick(&one, &["broken_lines", "rounds", "working_ms"]), [0, 1, 5000]);
     assert_eq!(one["by_agent"][1]["name"], "Look \u{fffd}");
+}
+
+#[test]
+fn what_claude_code_asks_to_sum_up_is_said_because_it_is_written_nowhere() {
+    let world = World::new();
+    let summary = json!({ "isCompactSummary": true, "message": { "role": "user", "content": "before" } });
+    world.session(
+        SHOP,
+        FIRST,
+        &[person(0.0, "go"), says(5.0, "msg_1"), line("user", 6.0, summary), says(9.0, "msg_2")],
+    );
+    world.session(SHOP, SECOND, &[person(0.0, "go"), says(5.0, "msg_3")]);
+    assert_eq!(pick(&world.one(&["show", FIRST]), &["summaries", "requests"]), [1, 2]);
+    for arguments in [&["list"][..], &["show", FIRST], &["compare", SECOND, FIRST]] {
+        assert!(world.say(arguments).contains("summed up 1 time."), "{arguments:?}");
+    }
+    assert!(!world.say(&["show", SECOND]).contains("summed up"));
+}
+
+#[test]
+fn what_is_on_another_day_is_said_with_its_day() {
+    let world = World::new();
+    let later = 2.0 * 86_400.0;
+    world.session(SHOP, FIRST, &[person(0.0, "go"), says(5.0, "msg_1"), person(later, "nobody answers")]);
+    let text = world.say(&["show", FIRST]);
+    assert!(text.contains("12-01 10:00:00") && text.contains("12-03 10:00:00"), "{text}");
+}
+
+#[test]
+fn subagents_of_an_older_version_are_not_counted_and_that_is_said() {
+    let world = World::new();
+    world.session(SHOP, FIRST, &[person(0.0, "go"), says(5.0, "msg_1")]);
+    world.session(SHOP, "agent-1a2b", &[task(0.0, "go"), says(5.0, "msg_2")]);
+    let output = world.run(&["list", "--json"]);
+    let (out, err) = both(&output);
+    assert_eq!((output.status.code(), out.lines().count()), (Some(0), 1));
+    assert!(err.contains("1 subagent of an older version") && !err.contains("1a2b"), "{err}");
+}
+
+#[test]
+fn a_long_name_is_cut_in_a_terminal_and_nowhere_else() {
+    let world = World::new();
+    shop(&world);
+    let long = "ñ".repeat(1000);
+    world.agent(FIRST, "a1", Some(about("Explore", &long, "toolu_a")), &[task(10.0, "x"), says(40.0, "msg_a")]);
+    let text = world.say(&["show", FIRST]);
+    assert!(text.contains("ñ…") && text.lines().all(|line| line.chars().count() < 200), "{text}");
+    assert_eq!(world.one(&["show", FIRST])["by_agent"][1]["name"], long);
+}
+
+#[test]
+fn if_nobody_reads_what_is_wrong_it_ends_all_the_same() {
+    let world = World::new();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    assert_eq!(world.command(&["show", "zz"]).stderr(writer).status().unwrap().code(), Some(2));
 }
 
 #[test]

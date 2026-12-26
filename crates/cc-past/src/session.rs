@@ -3,7 +3,7 @@
 use crate::folder::Found;
 use crate::line::{self, About};
 use crate::money::Spent;
-use crate::track::{Track, Whose};
+use crate::track::{Lines, Track, Whose};
 use lab_trace::{Span, covered, union};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -129,6 +129,11 @@ impl Session {
         self.agents.iter().map(|agent| agent.track.broken).sum()
     }
 
+    /// How often one of its agents had what was before summed up.
+    pub(crate) fn summaries(&self) -> u64 {
+        self.agents.iter().map(|agent| agent.track.summaries).sum()
+    }
+
     /// How many requests have no time, because they come before any message.
     pub(crate) fn adrift(&self) -> usize {
         self.agents.iter().map(|agent| agent.track.adrift).sum()
@@ -206,21 +211,33 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
     }
     // The largest first, so that nobody begins with one when all the others have ended.
     files.sort_by_key(|&(_, _, size)| Reverse(size));
-    let read = each(&files, |&(session, agent, _)| {
-        let crew = &crews[session];
-        let whose = if agent == 0 { Whose::Main } else { Whose::Subagent };
-        crew.agents[agent].1.as_ref().map(|path| Track::read(path, whose, &crew.launchers))
-    });
-    for ((session, agent, _), track) in files.into_iter().zip(read) {
-        let whose = &mut crews[session].agents[agent].0;
-        whose.unread = !matches!(track, Some(Ok(_)));
-        match track {
-            Some(Ok(track)) => whose.track = track,
-            Some(Err(problem)) => {
-                let what = if agent == 0 { "" } else { "one of the agents of " };
-                problems.push(format!("{what}session {} cannot be read: {}", all[session].session, problem.kind()));
+    // A subagent can begin with a copy of what the main one had done, so that one is first.
+    let (mains, subagents): (Vec<_>, Vec<_>) = files.into_iter().partition(|&(_, agent, _)| agent == 0);
+    let mut lines = vec![Lines::new(); all.len()];
+    for files in [mains, subagents] {
+        let read = each(&files, |&(session, agent, _)| {
+            let crew = &crews[session];
+            let whose = if agent == 0 { Whose::Main } else { Whose::Subagent };
+            let track = Track::read(crew.agents[agent].1.as_ref()?, whose, &crew.launchers, &lines[session]);
+            let others = agent == 0 && crew.agents.len() > 1;
+            Some(track.map(|(track, lines)| (track, others.then_some(lines))))
+        });
+        for ((session, agent, _), track) in files.into_iter().zip(read) {
+            let whose = &mut crews[session].agents[agent].0;
+            whose.unread = !matches!(track, Some(Ok(_)));
+            match track {
+                Some(Ok((track, main))) => {
+                    whose.track = track;
+                    if let Some(main) = main {
+                        lines[session] = main;
+                    }
+                }
+                Some(Err(problem)) => {
+                    let what = if agent == 0 { "" } else { "one of the agents of " };
+                    problems.push(format!("{what}session {} cannot be read: {}", all[session].session, problem.kind()));
+                }
+                None => problems.push(format!("of session {} only the agents are left", all[session].session)),
             }
-            None => problems.push(format!("of session {} only the agents are left", all[session].session)),
         }
     }
     let mut sessions: Vec<_> = all.iter().zip(crews).map(|(found, crew)| Session::new(found, crew.known())).collect();

@@ -273,11 +273,13 @@ fn lanes(session: &Session) -> Vec<Lane> {
         session.agents.iter().enumerate().map(|(place, agent)| (agent.id.as_str(), place)).collect();
     let calls: HashMap<&str, &Agent> =
         session.agents.iter().filter_map(|agent| Some((agent.call.as_deref()?, agent))).collect();
-    // A tool that answers when its agent has ended is waited for. If the agent goes on, it works behind.
+    // A tool that answers when its agent has ended is waited for. If the agent goes on, it works behind. The last line of
+    // the agent can come a bit after the answer, so it has to go on for longer than somebody waited.
     let behind = |launch: &&Launch| {
         let agent = calls.get(launch.call.as_str());
         let ends = agent.and_then(|agent| agent.track.spans.first()).map(|span| span.1);
-        ends.zip(launch.end).is_some_and(|(ends, answered)| ends > answered)
+        let waited = |answered: u64| answered.saturating_sub(launch.begin);
+        ends.zip(launch.end).is_some_and(|(ends, answered)| ends.saturating_sub(answered) > waited(answered))
     };
     let lane = |agent: &Agent| {
         let waited = agent.track.launches.iter().filter(|launch| !behind(launch));

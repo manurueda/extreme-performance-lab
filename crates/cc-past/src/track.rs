@@ -12,13 +12,17 @@ use lab_core::say::UNKNOWN;
 use lab_trace::{Span, union};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 /// The longest line that we read. The longest ones that somebody has seen are of 5 MB. A longer one counts as broken.
 const LONGEST: u64 = 32 << 20;
-/// A line that is longer than this gives its memory back when it has been read.
+/// A line that is longer than this gives its memory back when it has been read, and only one is read at once.
 const LONG: usize = 4 << 20;
+/// Whoever reads a line that is [`LONG`] has this until then.
+static ALONE: Mutex<()> = Mutex::new(());
 /// In how many folders a session can have worked, for us to choose its project from them.
 const MOST_FOLDERS: usize = 64;
 /// The model of the messages that Claude Code writes itself, such as its errors.
@@ -34,6 +38,9 @@ pub(crate) enum Whose {
     /// Of one that another one launched.
     Subagent,
 }
+
+/// Which lines there are in a file, each one as a fingerprint of its name and of what we look at in it.
+pub(crate) type Lines = HashSet<u64>;
 
 /// A request to the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,30 +95,45 @@ pub(crate) struct Track {
     pub tools: BTreeMap<String, Tool>,
     pub effort: Option<String>,
     pub broken: u64,
+    /// How often what was before was summed up, because it did not fit any more or somebody asked for it. The request for
+    /// that is in no line.
+    pub summaries: u64,
     /// Requests that came before any message, so nobody knows how long they took.
     pub adrift: usize,
 }
 
 impl Track {
-    /// Reads a file. `launchers` are the calls that are known to have launched an agent.
-    pub fn read(path: &Path, whose: Whose, launchers: &HashSet<String>) -> io::Result<Self> {
+    /// Reads a file, and says which lines it has. `launchers` are the calls that are known to have launched an agent, and
+    /// `copied` the lines of the main agent: whoever begins with a copy of them has not done that.
+    pub fn read(path: &Path, whose: Whose, launchers: &HashSet<String>, copied: &Lines) -> io::Result<(Self, Lines)> {
         // Opening a pipe would wait for ever.
         if !path.metadata()?.is_file() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "it is not a file"));
         }
-        Self::of(BufReader::with_capacity(1 << 18, File::open(path)?), whose, launchers)
+        Self::of(BufReader::with_capacity(1 << 18, File::open(path)?), whose, launchers, copied)
     }
 
-    fn of(mut from: impl BufRead, whose: Whose, launchers: &HashSet<String>) -> io::Result<Self> {
-        let mut reader = Reader::new(whose, launchers);
+    fn of(
+        mut from: impl BufRead,
+        whose: Whose,
+        launchers: &HashSet<String>,
+        copied: &Lines,
+    ) -> io::Result<(Self, Lines)> {
+        let mut reader = Reader::new(whose, launchers, copied);
         let mut text = Vec::new();
+        let mut alone: Option<MutexGuard<'_, ()>> = None;
         loop {
             text.clear();
             if text.capacity() > LONG {
                 text.shrink_to(LONG);
             }
-            if from.by_ref().take(LONGEST).read_until(b'\n', &mut text)? == 0 {
+            drop(alone.take());
+            if from.by_ref().take(LONG as u64).read_until(b'\n', &mut text)? == 0 {
                 break;
+            }
+            if text.len() == LONG && !text.ends_with(b"\n") {
+                alone = Some(ALONE.lock().unwrap_or_else(PoisonError::into_inner));
+                from.by_ref().take(LONGEST - LONG as u64).read_until(b'\n', &mut text)?;
             }
             let ended = text.ends_with(b"\n");
             if !ended && text.len() as u64 == LONGEST {
@@ -160,7 +182,12 @@ struct Reader<'a> {
     whose: Whose,
     launchers: &'a HashSet<String>,
     track: Track,
+    copied: &'a Lines,
+    /// The lines that have been read. The same one twice in a file is one.
+    lines: Lines,
     now: Now,
+    /// When the person ran something by hand, if nothing has come after that. If the model answers, it was a message.
+    by_hand: Option<u64>,
     /// The first and the last moment of all, with stretches or without.
     seen: Option<Span>,
     /// The place of each request, by its name.
@@ -171,12 +198,15 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(whose: Whose, launchers: &'a HashSet<String>) -> Self {
+    fn new(whose: Whose, launchers: &'a HashSet<String>, copied: &'a Lines) -> Self {
         Self {
             whose,
             launchers,
             track: Track::default(),
+            copied,
+            lines: Lines::new(),
             now: Now::Nothing,
+            by_hand: None,
             seen: None,
             requests: HashMap::new(),
             open: HashMap::new(),
@@ -185,6 +215,11 @@ impl<'a> Reader<'a> {
     }
 
     fn line(&mut self, line: &Line<'_>) {
+        if let Some(name) = fingerprint(line)
+            && (self.copied.contains(&name) || !self.lines.insert(name))
+        {
+            return;
+        }
         if let Some(folder) = line.cwd.text()
             && self.track.folders.len() < MOST_FOLDERS
             && self.track.folders.last().is_none_or(|last| last != folder)
@@ -206,14 +241,21 @@ impl<'a> Reader<'a> {
         let content = &line.message.0.content;
         let origin = &line.origin.0.kind;
         let peer = origin.is("peer");
-        let stopped = content.list && content.opening == Opening::Interrupted;
-        if stopped || line.is_compact_summary.yes() {
+        if line.is_compact_summary.yes() {
+            self.track.summaries += 1;
+            return;
+        }
+        if content.list && content.opening == Opening::Interrupted {
             return;
         }
         let source = line.prompt_source.text();
         let typed = matches!(source, Some("typed" | "queued" | "sdk"));
         let notice = source == Some("system") && origin.is("task-notification");
         let person = self.whose == Whose::Main && typed && !peer && !line.is_meta.yes();
+        if self.whose == Whose::Main && source.is_none() && content.opening == Opening::ByHand {
+            self.by_hand = at;
+            return;
+        }
         let for_it = match self.whose {
             Whose::Main => person || peer || (notice && !line.is_meta.yes()),
             Whose::Subagent => {
@@ -223,7 +265,14 @@ impl<'a> Reader<'a> {
                 peer || notice || typed || (words && (born || (line.is_meta.yes() && !command)))
             }
         };
-        let Some(at) = at.filter(|_| for_it) else { return };
+        if let Some(at) = at.filter(|_| for_it) {
+            self.begin(at, person);
+        }
+    }
+
+    /// A message for it, of the person or of somebody else.
+    fn begin(&mut self, at: u64, person: bool) {
+        self.by_hand = None;
         if person {
             self.track.rounds.push(at);
         }
@@ -277,6 +326,9 @@ impl<'a> Reader<'a> {
     /// A piece of an answer of the model.
     fn answer(&mut self, line: &Line<'_>, at: Option<u64>) {
         if let Some(at) = at {
+            if let Some(asked) = self.by_hand {
+                self.begin(asked, true);
+            }
             self.work(at);
         }
         if let Some(effort) = line.effort.text()
@@ -338,6 +390,8 @@ impl<'a> Reader<'a> {
 
     /// Tools have answered.
     fn results(&mut self, message: &Message<'_>, at: Option<u64>) {
+        // It was in the middle of something, so it goes on with that.
+        self.by_hand = None;
         let since = at.and_then(|at| self.work(at));
         if let (Some(since), Some(at)) = (since, at)
             && self.launched > 0
@@ -359,7 +413,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn finish(mut self) -> Track {
+    fn finish(mut self) -> (Track, Lines) {
         self.stop();
         for (id, place) in self.requests {
             self.track.requests[place].id = id;
@@ -367,12 +421,24 @@ impl<'a> Reader<'a> {
         self.track.spans = union(self.track.spans);
         self.track.held = union(self.track.held);
         self.track.bounds = self.track.bounds.or(self.seen);
-        self.track
+        (self.track, self.lines)
     }
 }
 
 fn moment(text: &str) -> Option<u64> {
     text.parse().ok().map(when::ms)
+}
+
+/// What tells a message or a piece of an answer from any other, and is the same in a copy. A name alone is not enough: if two
+/// lines have it and say different things, both are there.
+fn fingerprint(line: &Line<'_>) -> Option<u64> {
+    let kind = line.kind.text().filter(|kind| matches!(*kind, "assistant" | "user"))?;
+    let message = &line.message.0;
+    let mut name = DefaultHasher::new();
+    (kind, line.uuid.text()?, line.timestamp.text(), line.prompt_source.text(), message.id.text()).hash(&mut name);
+    message.content.uses.iter().for_each(|one| one.id.text().hash(&mut name));
+    message.content.results.iter().for_each(|one| one.id.text().hash(&mut name));
+    Some(name.finish())
 }
 
 /// What a tool is called, if that can be the name of one. When a model writes a call wrong, what it asked for can be
@@ -387,7 +453,7 @@ mod tests {
     use super::*;
 
     fn read(text: &[u8]) -> Track {
-        Track::of(text, Whose::Main, &HashSet::new()).unwrap()
+        Track::of(text, Whose::Main, &HashSet::new(), &Lines::new()).unwrap().0
     }
 
     #[test]
@@ -397,6 +463,18 @@ mod tests {
         text.extend(b"\"}}\n{\"type\":\"assistant\",\"message\":{\"id\":\"m\",\"model\":\"a\"}}\n");
         let track = read(&text);
         assert_eq!((track.broken, track.requests.len()), (1, 1));
+    }
+
+    #[test]
+    fn a_long_line_is_read_whole_and_so_is_the_next_one() {
+        let long = "x".repeat(LONG + 100);
+        let lines = [("m1", &*long), ("m2", ""), ("m3", &*"x".repeat(LONG))].map(|(id, text)| {
+            format!(
+                "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}],\"id\":\"{id}\"}}}}\n"
+            )
+        });
+        let track = read(lines.concat().as_bytes());
+        assert_eq!((track.broken, track.requests.len()), (0, 3));
     }
 
     #[test]

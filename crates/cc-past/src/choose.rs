@@ -61,10 +61,15 @@ impl Choice {
     }
 }
 
-/// Whether anybody worked in it in this time. If nobody ever did, whether somebody wrote something.
+/// Whether anybody worked in it in this time, or asked the model something without anybody knowing how long that took. If
+/// nobody ever worked, whether somebody wrote something.
 fn worked(session: &Session, (since, until): Span) -> bool {
     let inside = |span: &Span| span.0 < until && span.1 > since;
     // A stretch can begin and end in the same moment, and then it takes no time and yet it is there.
     let moment = |bounds: Span| bounds.0 < until && bounds.1 >= since && session.busy.is_empty();
-    session.busy.iter().any(inside) || session.bounds.is_some_and(moment)
+    let asked = |at: u64| at >= since && at < until;
+    let mut requests = session.agents.iter().flat_map(|agent| &agent.track.requests);
+    session.busy.iter().any(inside)
+        || session.bounds.is_some_and(moment)
+        || requests.any(|request| request.at.is_some_and(asked))
 }

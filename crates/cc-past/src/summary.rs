@@ -40,6 +40,9 @@ pub struct Summary {
     /// Files of its agents that are not there or could not be read. What they cost is not known, and without that of the main
     /// one there is no time.
     pub unread_files: u64,
+    /// How often what had been said was summed up to go on. Claude Code writes down no tokens of those requests, so they are
+    /// not in the other numbers.
+    pub summaries: u64,
 }
 
 impl Summary {
@@ -64,6 +67,7 @@ impl Summary {
             cost: prices.cost(&spent).of_all(session.unread() == 0),
             broken_lines: session.broken(),
             unread_files: session.unread() as u64,
+            summaries: session.summaries(),
         }
     }
 }

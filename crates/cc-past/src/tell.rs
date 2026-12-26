@@ -10,6 +10,8 @@ use jiff::tz::TimeZone;
 use lab_core::doc::{Doc, Table};
 use lab_core::say::{UNKNOWN, count, many, percent, time, usd};
 
+/// How much of what an agent was launched for is said in a terminal, in letters.
+const LONGEST_NAME: usize = 60;
 /// How long the name of a session is at least, when nobody says it whole.
 const SHORT: usize = 8;
 
@@ -21,10 +23,12 @@ pub(crate) struct Clock<'a> {
 }
 
 impl<'a> Clock<'a> {
-    /// For what goes on from the beginning of a session to its end.
-    pub fn of(session: &Summary, zone: &'a TimeZone) -> Self {
-        let day = |moment: Option<Moment>| moment.map(|moment| moment.day(zone));
-        Self { zone, one_day: day(session.started) == day(session.ended) }
+    /// For what there is in a session. Somebody can write in it on another day, and nobody answer.
+    pub fn of(session: &Detail, zone: &'a TimeZone) -> Self {
+        let whole = [session.summary.started, session.summary.ended].into_iter().flatten();
+        let mut days = whole.chain(session.by_round.iter().map(|round| round.started)).map(|moment| moment.day(zone));
+        let first = days.next();
+        Self { zone, one_day: days.all(|day| Some(day) == first) }
     }
 
     pub fn say(&self, moment: Moment) -> String {
@@ -41,11 +45,28 @@ impl<'a> Clock<'a> {
     }
 }
 
-/// How each of these begins, as long as it has to be for it to be of one only.
-pub fn short(all: &[String], one: &str) -> String {
-    let shared = |other: &String| one.chars().zip(other.chars()).take_while(|(a, b)| a == b).count();
-    let longest = all.iter().filter(|other| *other != one).map(shared).max().unwrap_or(0);
-    one.chars().take(SHORT.max(longest + 1)).collect()
+/// The ids of all the sessions that there are, to say each one as short as it can be.
+pub struct Ids(Vec<String>);
+
+impl Ids {
+    /// Of all of them.
+    pub fn new(all: impl Iterator<Item = String>) -> Self {
+        let mut all: Vec<String> = all.collect();
+        all.sort_unstable();
+        all.dedup();
+        Self(all)
+    }
+
+    /// How this one begins, as long as it has to be for it to be of one only.
+    pub fn short(&self, one: &str) -> String {
+        // In order, the one that has most in common with it is next to it.
+        let place = self.0.partition_point(|other| other.as_str() < one);
+        let before = self.0[..place].last();
+        let after = self.0[place..].iter().find(|other| *other != one);
+        let shared = |other: &String| one.chars().zip(other.chars()).take_while(|(a, b)| a == b).count();
+        let longest = before.into_iter().chain(after).map(shared).max().unwrap_or(0);
+        one.chars().take(SHORT.max(longest + 1)).collect()
+    }
 }
 
 fn ms(ms: u64) -> String {
@@ -88,13 +109,13 @@ fn name(name: Option<&String>) -> String {
     name.map_or_else(|| UNKNOWN.to_owned(), Clone::clone)
 }
 
-/// The sessions, one on each line. `short` says how each one begins.
-pub fn list(all: &[Summary], short: impl Fn(&str) -> String, zone: &TimeZone) -> Doc {
+/// The sessions, one on each line.
+pub fn list(all: &[Summary], ids: &Ids, zone: &TimeZone) -> Doc {
     let columns = ["session", "project", "began", ">took", ">Claude worked", ">waited for you", ">agents", ">cost"];
     let mut table = Table::new(&columns);
     for one in all {
         table.row(vec![
-            short(&one.session),
+            ids.short(&one.session),
             name(one.project.as_ref()),
             one.started.map_or_else(|| UNKNOWN.to_owned(), |moment| moment.minute(zone)),
             maybe(one.elapsed_ms, ms),
@@ -106,11 +127,7 @@ pub fn list(all: &[Summary], short: impl Fn(&str) -> String, zone: &TimeZone) ->
     }
     let mut doc = Doc::new();
     doc.table("", table);
-    doc.list(no_price(all.iter().map(|one| &one.cost)).into_iter().collect());
-    let sum = |of: fn(&Summary) -> u64| all.iter().map(of).sum();
-    doc.list(unread(sum(|one| one.unread_files)).into_iter().collect());
-    doc.list(untimed(sum(|one| one.untimed_requests)).into_iter().collect());
-    doc.list(broken(sum(|one| one.broken_lines)).into_iter().collect());
+    doc.list(known(&all.iter().collect::<Vec<_>>()));
     doc
 }
 
@@ -149,8 +166,26 @@ pub(crate) fn span(one: &Summary, zone: &TimeZone) -> String {
 
 /// What to know before believing the numbers of this session.
 pub(crate) fn notes(one: &Summary) -> Vec<String> {
-    let lines = untimed(one.untimed_requests).into_iter().chain(broken(one.broken_lines));
-    no_price([&one.cost]).into_iter().chain(unread(one.unread_files)).chain(lines).collect()
+    known(&[one])
+}
+
+/// The same, of several.
+fn known(all: &[&Summary]) -> Vec<String> {
+    let sum = |of: fn(&Summary) -> u64| all.iter().map(|one| of(one)).sum();
+    let notes = [
+        no_price(all.iter().map(|one| &one.cost)),
+        unread(sum(|one| one.unread_files)),
+        summed_up(sum(|one| one.summaries)),
+        untimed(sum(|one| one.untimed_requests)),
+        broken(sum(|one| one.broken_lines)),
+    ];
+    notes.into_iter().flatten().collect()
+}
+
+/// Requests of which Claude Code writes down nothing, if there are any.
+fn summed_up(summaries: u64) -> Option<String> {
+    let times = (summaries > 0).then(|| many(summaries as usize, "time"))?;
+    Some(format!("What had been said was summed up {times}. What that cost is written nowhere, so it is not here."))
 }
 
 /// Files that are not here, if there are any.
@@ -167,16 +202,26 @@ pub(crate) fn untimed(requests: u64) -> Option<String> {
 
 /// A session from inside.
 pub fn show(one: &Detail, zone: &TimeZone) -> Doc {
-    let clock = Clock::of(&one.summary, zone);
+    let clock = Clock::of(one, zone);
     let mut doc = Doc::new();
     doc.title(title(&one.summary)).text(span(&one.summary, zone));
     let mut whole = Table::new(&["the whole session", ">"]);
     numbers(&one.summary).into_iter().for_each(|(name, value)| whole.row(vec![name.to_owned(), value]));
     doc.table("", whole).list(notes(&one.summary));
-    for (_, title, table) in inside(one, &clock) {
+    // A line of a terminal has little room, and what somebody wrote can be of any length.
+    let mut brief = one.clone();
+    brief.by_agent.iter_mut().filter_map(|agent| agent.name.as_mut()).for_each(cut);
+    for (_, title, table) in inside(&brief, &clock) {
         doc.table(title, table);
     }
     doc
+}
+
+fn cut(name: &mut String) {
+    if let Some((end, _)) = name.char_indices().nth(LONGEST_NAME) {
+        name.truncate(end);
+        name.push('…');
+    }
 }
 
 /// What there is inside of a session, for a terminal and for the page: a short name of each table, its title and itself.
@@ -365,10 +410,10 @@ pub fn bill(bill: &Bill, by: By) -> Doc {
     doc
 }
 
-/// Two sessions, one next to the other. `short` says how each one begins.
-pub fn compare(both: &Comparison, short: impl Fn(&str) -> String, zone: &TimeZone) -> Doc {
+/// Two sessions, one next to the other.
+pub fn compare(both: &Comparison, ids: &Ids, zone: &TimeZone) -> Doc {
     let Comparison { a, b, difference: more } = both;
-    let (first, second) = (format!(">{}", short(&a.session)), format!(">{}", short(&b.session)));
+    let (first, second) = (format!(">{}", ids.short(&a.session)), format!(">{}", ids.short(&b.session)));
     let mut table = Table::new(&["", &first, &second, ">difference"]);
     let mut row = |what: &str, a: String, b: String, more: String| table.row(vec![what.to_owned(), a, b, more]);
     let began = |one: &Summary| one.started.map_or_else(|| UNKNOWN.to_owned(), |moment| moment.minute(zone));
@@ -389,9 +434,7 @@ pub fn compare(both: &Comparison, short: impl Fn(&str) -> String, zone: &TimeZon
         row(what, number(of(a)), number(of(b)), signed(more, count));
     }
     let mut doc = Doc::new();
-    let missing = unread(a.unread_files + b.unread_files).into_iter();
-    let missing = missing.chain(untimed(a.untimed_requests + b.untimed_requests));
-    doc.table("", table).list(no_price([&a.cost, &b.cost]).into_iter().chain(missing).collect());
+    doc.table("", table).list(known(&[a, b]));
     doc
 }
 
@@ -432,7 +475,8 @@ mod tests {
     #[test]
     fn a_session_is_called_by_as_much_as_it_takes() {
         let all = ["aaaabbbbcccc", "aaaabbbbdddd", "eeeeffffgggg", "ñ"].map(str::to_owned);
-        let said: Vec<String> = all.iter().map(|one| short(&all, one)).collect();
+        let ids = Ids::new(all.iter().cloned().chain(all.first().cloned()));
+        let said: Vec<String> = all.iter().map(|one| ids.short(one)).collect();
         assert_eq!(said, ["aaaabbbbc", "aaaabbbbd", "eeeeffff", "ñ"]);
     }
 

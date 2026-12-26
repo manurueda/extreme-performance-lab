@@ -7,11 +7,14 @@ use crate::line::Usage;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::io::{self, Read};
 use std::ops::AddAssign;
 use std::path::Path;
 
 /// Some models cost more for a request with more tokens than this in front of them. What is in the cache is there too.
 const LONG: u64 = 100_000;
+/// The largest file with prices that we read. The one that comes with the lab is a hundred times smaller.
+const MOST: u64 = 1 << 20;
 
 /// Tokens, by what they cost. They do not overlap.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -159,6 +162,20 @@ impl Price {
     }
 }
 
+/// What is in a file with prices. Reading a pipe could wait for ever.
+fn text(path: &Path) -> io::Result<String> {
+    let about = path.metadata()?;
+    if about.is_dir() {
+        return Err(io::ErrorKind::IsADirectory.into());
+    }
+    if !about.is_file() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    let mut text = String::new();
+    let read = std::fs::File::open(path)?.take(MOST + 1).read_to_string(&mut text)?;
+    if read as u64 > MOST { Err(io::ErrorKind::FileTooLarge.into()) } else { Ok(text) }
+}
+
 /// What each model costs, by its exact name.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Prices(BTreeMap<String, Price>);
@@ -167,7 +184,7 @@ impl Prices {
     /// Reads them from a file of TOML, with a table for each model.
     pub fn read(path: &Path) -> Result<Self> {
         // Neither the path nor what is in the file goes into an error: somebody can have said another file.
-        let text = std::fs::read_to_string(path)
+        let text = text(path)
             .map_err(|problem| anyhow!("{}", problem.kind()))
             .context("the file with the prices cannot be read")?;
         Self::parse(&text)

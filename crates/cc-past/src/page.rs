@@ -13,6 +13,7 @@ use lab_core::doc::{Table, plain};
 use lab_core::web::fingerprint;
 use lab_trace::{Span, union};
 use std::fmt::Write as _;
+use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
 const STYLE: &str = include_str!("page.css");
@@ -32,7 +33,10 @@ pub fn place(out: &Path, from: &Path) -> Result<PathBuf> {
     // Whatever way somebody says it, it is one place.
     let folder = folder.canonicalize().map_err(|problem| anyhow!("{WHERE}: its folder: {}", problem.kind()))?;
     let out = folder.join(name);
+    // The page takes the place of what is there, and a device or a pipe is not ours to take away.
+    let taken = |there: Metadata| !there.is_file();
     ensure!(!out.is_dir(), "{WHERE}: there is a folder with that name");
+    ensure!(!out.metadata().is_ok_and(taken), "{WHERE}: what is there is not a file");
     for closed in [Some(from.to_owned()), home()].into_iter().flatten() {
         let Ok(closed) = closed.canonicalize() else { continue };
         let closed = closed.ancestors().find(|folder| folder.ends_with(".claude")).unwrap_or(&closed);
@@ -51,7 +55,7 @@ pub fn write(out: &Path, page: &str) -> Result<()> {
 
 /// The page of a session.
 pub fn page(one: &Detail, zone: &TimeZone) -> String {
-    let clock = Clock::of(&one.summary, zone);
+    let clock = Clock::of(one, zone);
     let title = escape(&tell::title(&one.summary));
     let mut out = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\

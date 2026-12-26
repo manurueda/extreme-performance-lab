@@ -156,6 +156,8 @@ pub(crate) enum Opening {
     Words,
     /// A command with a slash, or what it prints.
     Command,
+    /// A command that the person runs by hand, with `!`.
+    ByHand,
     /// The person has pressed Escape.
     Interrupted,
 }
@@ -165,6 +167,8 @@ impl Opening {
         let commands = ["<command-name>", "<local-command-stdout>", "<local-command-caveat>"];
         if commands.iter().any(|one| text.starts_with(one)) {
             Self::Command
+        } else if text.starts_with("<bash-input>") {
+            Self::ByHand
         } else if text.starts_with("[Request interrupted") {
             Self::Interrupted
         } else {

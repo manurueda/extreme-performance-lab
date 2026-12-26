@@ -84,7 +84,8 @@ impl When {
     /// The first millisecond that is inside, if it is the beginning.
     pub fn first(self, zone: &TimeZone) -> u64 {
         match self {
-            Self::Day(day) => midnight(day, zone),
+            // Even if it is the last one of all, something can be after it.
+            Self::Day(day) => midnight(day, zone).min(u64::MAX - 1),
             Self::At(at) => ms(at),
         }
     }
@@ -98,8 +99,10 @@ impl When {
     }
 }
 
+/// What is before 1970 is then, and what is after all the days that there are, never.
 fn midnight(day: Date, zone: &TimeZone) -> u64 {
-    day.to_zoned_datetime(zone.clone()).map_or(0, |time| ms(time.timestamp()))
+    let beyond = if day.year() > 1970 { u64::MAX } else { 0 };
+    day.to_zoned_datetime(zone.clone()).map_or(beyond, |time| ms(time.timestamp()))
 }
 
 /// Milliseconds since 1970. What was before is then.
@@ -119,6 +122,14 @@ mod tests {
         assert_eq!(said(TEN), "2026-12-01T10:00:00.000Z");
         assert_eq!(said(TEN + 7), "2026-12-01T10:00:00.007Z");
         assert_eq!(said(0), "1970-01-01T00:00:00.000Z");
+    }
+
+    #[test]
+    fn a_day_that_is_beyond_all_is_not_before_any() {
+        let last: When = "9999-12-31".parse().unwrap();
+        assert_eq!((last.first(&TimeZone::UTC), last.after(&TimeZone::UTC)), (u64::MAX - 1, u64::MAX));
+        let old: When = "0001-01-01".parse().unwrap();
+        assert_eq!((old.first(&TimeZone::UTC), old.after(&TimeZone::UTC)), (0, 0));
     }
 
     #[test]

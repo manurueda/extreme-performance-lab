@@ -66,3 +66,21 @@ fn a_page_that_cannot_be_written_is_said() {
     assert_eq!((output.status.code(), out.as_str()), (Some(2), ""));
     assert!(err.contains("--out") && !err.contains(folder.to_str().unwrap()), "{err}");
 }
+
+#[test]
+fn a_page_takes_the_place_of_a_file_and_of_nothing_else() {
+    use std::os::unix::fs::FileTypeExt;
+    let world = World::new();
+    shop(&world);
+    world.write("page.html", "an old one");
+    assert!(page(&world, &[]).starts_with("<!DOCTYPE html>"));
+    let socket = world.path("socket");
+    let _open = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let link = world.path("link");
+    std::os::unix::fs::symlink(&socket, &link).unwrap();
+    for out in [&socket, &link] {
+        let output = world.run(&["page", FIRST, "--out", out.to_str().unwrap()]);
+        assert!(output.status.code() == Some(2) && both(&output).1.contains("not a file"));
+        assert!(out.metadata().unwrap().file_type().is_socket());
+    }
+}

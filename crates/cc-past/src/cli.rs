@@ -7,6 +7,7 @@ use crate::folder::{Found, find, usual};
 use crate::money::Prices;
 use crate::session::{Session, read};
 use crate::summary::{Comparison, Summary};
+use crate::tell::Ids;
 use crate::{names, page, tell};
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
@@ -112,12 +113,16 @@ fn closed(problem: &anyhow::Error) -> bool {
 
 /// Says something to whoever watches. It is no part of the answer.
 fn note(text: &str) {
-    eprintln!("cc-past: {}", lab_core::doc::plain(text));
+    // If nobody reads it, there is nobody to tell that either.
+    let _ = writeln!(io::stderr(), "cc-past: {}", lab_core::doc::plain(text));
 }
 
 impl How {
     fn answer(&self, command: Action) -> Result<()> {
-        let zone = TimeZone::system();
+        let zone = TimeZone::try_system().unwrap_or_else(|_| {
+            note("nobody knows in which time zone this computer is, so days and hours are those of UTC");
+            TimeZone::UTC
+        });
         let from = self.from.clone().map_or_else(usual, Ok)?;
         match command {
             Action::List(filter) => {
@@ -132,8 +137,8 @@ impl How {
                     note("no session is like that");
                     return Ok(());
                 }
-                let ids: Vec<String> = found.into_iter().map(|one| one.session).collect();
-                self.say(&all, || tell::list(&all, |one| tell::short(&ids, one), &zone))
+                let ids = Ids::new(found.into_iter().map(|one| one.session));
+                self.say(&all, || tell::list(&all, &ids, &zone))
             }
             Action::Show { session } => {
                 let prices = self.prices()?;
@@ -160,8 +165,8 @@ impl How {
                 let both = self.these(&found, [&a, &b])?;
                 let [a, b] = both.map(|one| Summary::of(&one, &prices));
                 let both = Comparison::of(a, b);
-                let ids: Vec<String> = found.into_iter().map(|one| one.session).collect();
-                self.say(&[&both], || tell::compare(&both, |one| tell::short(&ids, one), &zone))
+                let ids = Ids::new(found.into_iter().map(|one| one.session));
+                self.say(&[&both], || tell::compare(&both, &ids, &zone))
             }
             Action::Page { session, out } => {
                 let out = page::place(&out, &from)?;
@@ -275,6 +280,11 @@ fn say_all(problems: &[String]) {
 /// The one with this name, or the only one whose name begins like that.
 fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     let mut whole: Vec<&Found> = all.iter().filter(|one| one.session == name).collect();
+    let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
+    // One session that is in several folders is one.
+    if whole.is_empty() && begin.windows(2).all(|two| two[0].session == two[1].session) {
+        whole.clone_from(&begin);
+    }
     if whole.len() > 1 {
         note("that session is in several folders, and this is the one that changed last");
         whole.sort_by_key(|one| std::cmp::Reverse(one.changed()));
@@ -282,16 +292,14 @@ fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     if let Some(one) = whole.first() {
         return Ok(one);
     }
-    let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
-    match begin[..] {
-        [one] => Ok(one),
-        [] => bail!("no session has that id, and none begins like that: `cc-past list` says which there are"),
-        _ => {
-            let mut names: Vec<&str> = begin.iter().map(|one| one.session.as_str()).collect();
-            names.sort_unstable();
-            let rest = if names.len() > MANY { ", and more" } else { "" };
-            names.truncate(MANY);
-            bail!("{} begin like that: {}{rest}", many(begin.len(), "session"), names.join(", "))
-        }
+    if begin.is_empty() {
+        bail!("no session has that id, and none begins like that: `cc-past list` says which there are");
     }
+    let mut names: Vec<&str> = begin.iter().map(|one| one.session.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let how_many = many(names.len(), "session");
+    let rest = if names.len() > MANY { ", and more" } else { "" };
+    names.truncate(MANY);
+    bail!("{how_many} begin like that: {}{rest}", names.join(", "))
 }
