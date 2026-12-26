@@ -137,9 +137,12 @@ fn a_message_that_provokes_nothing_is_a_round_and_not_a_stretch() {
     assert_eq!((before.row.numbers.working_ms, before.by_round[0].working_ms), (15_000, 5_000));
 }
 
+/// The lines of an agent, its stretches and how long it worked.
+type Cut = (&'static str, &'static [(&'static str, &'static str)], i64);
+
 #[test]
 fn a_message_in_the_middle_of_the_work_cuts_it() {
-    let cases: [(&str, &[(&str, &str)], i64); 7] = [
+    let cases: [Cut; 7] = [
         ("M0 W10 A20 W25", &[("0", "25")], 25_000),
         ("M0 W10 M12 A20 W25", &[("0", "10"), ("12", "25")], 23_000),
         ("M0 M3 W10", &[("3", "10")], 7_000),
