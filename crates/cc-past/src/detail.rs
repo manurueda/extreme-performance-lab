@@ -2,14 +2,17 @@
 //! waited for.
 
 use crate::money::{Cost, Prices, Spent, Tokens};
-use crate::path::{Lane, path};
+use crate::path::{Call, Lane, path};
 use crate::session::{Agent, MAIN, Session};
 use crate::summary::Summary;
 use crate::track::Launch;
 use crate::when::Moment;
-use lab_trace::{Span, covered, union, without};
+use lab_trace::{Span, covered};
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+/// An answer that takes longer than this is not one that comes at once, in milliseconds.
+const AT_ONCE: u64 = 10_000;
 
 /// All that there is to say of a session. The names are those of `--json`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -271,32 +274,55 @@ fn at_once(session: &Session) -> AtOnce {
     all
 }
 
-/// Who launched whom, and when each one worked and waited.
+/// Who launched whom, when each one worked, and whom it waited for.
 fn lanes(session: &Session) -> Vec<Lane> {
-    let places: HashMap<&str, usize> =
-        session.agents.iter().enumerate().map(|(place, agent)| (agent.id.as_str(), place)).collect();
-    let calls: HashMap<&str, &Agent> =
-        session.agents.iter().filter_map(|agent| Some((agent.call.as_deref()?, agent))).collect();
-    // A tool that answers when its agent has ended is waited for. If the agent goes on, it works behind.
-    let behind = |launch: &&Launch| {
-        let agent = calls.get(launch.call.as_str());
-        let ends = agent.and_then(|agent| agent.track.spans.first()).map(|span| span.1);
-        ends.zip(launch.end).is_some_and(|(ends, answered)| ends > answered)
+    let agents = || session.agents.iter().enumerate();
+    let places: HashMap<&str, usize> = agents().map(|(place, agent)| (agent.id.as_str(), place)).collect();
+    let mut calls: HashMap<&str, usize> =
+        agents().filter_map(|(place, agent)| Some((agent.call.as_deref()?, place))).collect();
+    let used: HashSet<&str> =
+        agents().flat_map(|(_, agent)| &agent.track.launches).map(|launch| launch.call.as_str()).collect();
+    calls.retain(|call, _| used.contains(call));
+    // If no agent says that it was launched by a call, it can be any of those that do not say by which one they were.
+    let known: HashSet<usize> = calls.values().copied().collect();
+    let unknown: Vec<usize> = (1..session.agents.len()).filter(|place| !known.contains(place)).collect();
+    let call = |launch: &Launch| {
+        let agent = calls.get(launch.call.as_str()).copied();
+        let ends = agent.and_then(|agent| session.agents[agent].track.spans.first()).map(|span| span.1);
+        let span = (launch.begin, launch.end.unwrap_or(u64::MAX));
+        let agents = agent.map_or_else(|| unknown.clone(), |agent| vec![agent]);
+        (!behind(span, ends)).then_some(Call { span, agents })
     };
-    let lane = |agent: &Agent| {
-        let waited = agent.track.launches.iter().filter(|launch| !behind(launch));
-        let waited = union(waited.map(|launch| (launch.begin, launch.end.unwrap_or(u64::MAX))).collect());
-        // What is in both.
-        let waits = without(&agent.track.held, &without(&agent.track.held, &waited));
-        let parent = agent.parent.as_deref().and_then(|parent| places.get(parent)).copied();
-        Lane { parent, spans: agent.track.spans.clone(), waits }
+    let lane = |agent: &Agent| Lane {
+        parent: agent.parent.as_deref().and_then(|parent| places.get(parent)).copied(),
+        spans: agent.track.spans.clone(),
+        idle: agent.track.held.clone(),
+        calls: agent.track.launches.iter().filter_map(call).collect(),
     };
     session.agents.iter().map(lane).collect()
+}
+
+/// Whether an agent that ends then works behind whoever called it, from the call and its answer. The answer of those comes
+/// at once, with most of the work still to do. One that somebody has put behind later was waited for until then, and one
+/// that writes something a moment after its answer was waited for all the time.
+fn behind((called, answered): Span, ends: Option<u64>) -> bool {
+    let waited = answered.saturating_sub(called);
+    waited < AT_ONCE && ends.is_some_and(|ends| ends.saturating_sub(answered) > waited)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whoever_answers_at_once_and_goes_on_works_behind() {
+        let second = 1000;
+        assert!(behind((0, second), Some(40 * second)));
+        // It has ended, it wrote something three milliseconds later, and somebody put it behind after two minutes.
+        assert!(!behind((0, 60 * second), Some(59 * second)) && !behind((0, 8 * second), Some(8 * second + 3)));
+        assert!(!behind((0, 120 * second), Some(400 * second)) && !behind((0, u64::MAX), Some(5)));
+        assert!(!behind((0, second), None));
+    }
 
     #[test]
     fn only_what_is_between_two_moments_counts() {
