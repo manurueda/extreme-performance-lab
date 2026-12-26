@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/.."
 work="$(mktemp -d)"
 cargo --config .github/cargo.toml build --release -p cc-past --locked 2>&1 | tail -1
-python3 "$here/probe/drive2.py" "$work"
+python3 "$here/probe/drive3.py" "$work"
 echo "-----BEGIN OUT-----"
 tar -C "$work" -cJf - out | base64 -w 3000
 echo "-----END OUT-----"
