@@ -91,6 +91,23 @@ fn a_tool_that_ends_after_the_agents_is_what_the_end_waited_for() {
 }
 
 #[test]
+fn an_agent_whose_file_is_gone_is_a_call_of_whoever_launched_it() {
+    let mut main = Lines::main("s1");
+    main.person(0).uses(5_000, &[("toolu_a", "Agent"), ("toolu_gone", "Agent")]);
+    main.result(21_000, "toolu_a").result(40_000, "toolu_gone").answer(45_000);
+    let mut a = Lines::agent("s1", "a1");
+    a.errand(6_000).answer(20_000);
+    let folder = Folder::with(&[&main]);
+    folder.agent(&a, &meta("Explore", "Look", "toolu_a"));
+    let show = folder.show("s1");
+    // The end never waited for A: the other call of the main one was still open when A ended.
+    assert_eq!(path(&show), [("main", 0, 45_000)]);
+    // A worked all the same, and nobody else is known to have.
+    assert_eq!(stretches(&show.by_agent[1]), [(6_000, 20_000)]);
+    assert_eq!((show.summary.agents, at_once(&show)), (1, vec![(0, 0), (1, 31_000), (2, 14_000)]));
+}
+
+#[test]
 fn a_call_that_no_file_names_is_that_of_the_agents_without_one() {
     let launch = |tool: &str, meta: Option<Value>| {
         let mut main = Lines::main("s1");
@@ -274,6 +291,26 @@ fn a_tool_takes_from_its_call_to_its_result() {
 }
 
 #[test]
+fn a_call_that_two_agents_have_ended_when_the_first_copy_with_a_result_says() {
+    let calls = [("t1", "Bash"), ("t2", "Read"), ("t3", "Grep")];
+    let mut main = Lines::main("s1");
+    main.person(0).uses(1_000, &calls).result(2_000, "t2").answer(3_000);
+    let (mut early, mut late) = (Lines::agent("s1", "z9"), Lines::agent("s1", "a1"));
+    early.errand(500).uses(1_000, &calls).results(5_000, &[("t1", true), ("t2", true)]);
+    late.errand(600).uses(1_000, &calls).result(9_000, "t1");
+    let show = Folder::with(&[&main, &early, &late]).show("s1");
+    let tools: Vec<(&str, [u64; 4])> = show
+        .by_tool
+        .iter()
+        .map(|one| (one.tool.as_str(), [one.calls, one.failed, one.unfinished, one.total_ms]))
+        .collect();
+    // The main one knows the end of the second, and nobody that of the third.
+    assert_eq!(tools, [("Bash", [1, 1, 0, 4_000]), ("Read", [1, 0, 0, 1_000]), ("Grep", [1, 0, 1, 0])]);
+    let each: Vec<(&str, u64)> = show.by_agent.iter().map(|one| (one.agent.as_str(), one.tools)).collect();
+    assert_eq!(each, [("main", 3), ("z9", 0), ("a1", 0)]);
+}
+
+#[test]
 fn a_request_is_one_whatever_lines_and_agents_have_it() {
     let mut main = Lines::main("s1");
     main.person(0).request(1_000, "m1", OPUS, [1, 1, 0, 0, 0]).request(2_000, "m1", OPUS, [1, 50, 0, 0, 0]);
@@ -427,7 +464,7 @@ fn a_cost_says_that_some_lines_are_broken() {
     main.person(0).raw("SECRET").answer(1_000);
     let folder = Folder::with(&[&main]);
     let cost = || folder.past().cost(By::Day, &Filter::default(), &Prices::default(), &TimeZone::UTC).unwrap().remarks;
-    assert_eq!(cost(), ["1 line is broken, and nobody knows what they cost"]);
+    assert_eq!(cost(), ["1 line is broken, and nobody knows what it cost"]);
     main.raw("SECRET");
     folder.write(&main);
     assert_eq!(cost(), ["2 lines are broken, and nobody knows what they cost"]);
