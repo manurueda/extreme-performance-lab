@@ -36,6 +36,34 @@ jobs:
         env:
           WHO: ${{ matrix.who }}
         run: bash scripts/eval/exam.sh "$WHO"
+  sample:
+    if: contains(github.event.head_commit.message, '[sample]')
+    strategy:
+      fail-fast: false
+      matrix:
+        who: ${{ fromJSON('["w3e"]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Versions
+        run: rustup show active-toolchain || rustup toolchain install; rustc -vV; cargo -V
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ${{ runner.os }}
+          save-if: false
+      - name: Probe
+        env:
+          WHO: ${{ matrix.who }}
+        run: bash scripts/eval/sample.sh "$WHO"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sample-${{ matrix.who }}
+          path: sample/${{ matrix.who }}
+          retention-days: 3
   cross:
     if: contains(github.event.head_commit.message, '[cross]')
     runs-on: ubuntu-latest
