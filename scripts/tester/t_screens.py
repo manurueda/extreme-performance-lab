@@ -132,14 +132,15 @@ def tree(shown):
     agents = shown["by_agent"]
     ids = {a["agent"]: a for a in agents}
     above = {a["agent"]: a["parent"] if a["parent"] in ids else "main" for a in agents[1:]}
-    for one in list(above):
+    lost = []
+    for one in above:
         seen, at_ = {one}, above[one]
         while at_ != "main" and at_ not in seen:
             seen.add(at_)
             at_ = above[at_]
         if at_ != "main":
-            above[one] = None
-    above = {one: up or "main" for one, up in above.items()}
+            lost.append(one)
+    above = {one: "main" if one in lost else up for one, up in above.items()}
     waited = {one: [0, 0] for one in ids}
     for step in shown["path"]:
         waited[step["agent"]][0] += step["ms"]
@@ -232,7 +233,7 @@ def show_screen(shown, prices=True):
         out += ["Each moment of the work is of the one agent that the rest was waiting for.", "To end sooner, begin at the top."]
     if any(len(some) > 20 for some in (rounds, family, tools)):
         out += ["Each list has 20 rows at most here. With --json it is whole."]
-    return out
+    return out[:-1] if out[-1] == "" else out
 
 
 def cost_screen(how, groups):
