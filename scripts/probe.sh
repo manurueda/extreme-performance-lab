@@ -1,22 +1,3 @@
 #!/usr/bin/env bash
 set -uo pipefail
-echo "######## eight"
-python3 scripts/probe_eight.py 2>&1
-echo "######## forks"
-cargo --config .github/cargo.toml build --release -p cc-past --locked 2>&1 | tail -1
-python3 scripts/probe_forks.py 2>&1
-echo "#### WHAT THE TESTS DO NOT NOTICE"
-tools="${RUNNER_TEMP:?}/mutants"
-mkdir -p "$tools"
-curl -sSfL -o "$tools/tool.tar.gz" https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
-echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $tools/tool.tar.gz" | sha256sum -c || exit 0
-tar xzf "$tools/tool.tar.gz" -C "$tools"
-bin="$(dirname "$(find "$tools" -type f -name cargo-mutants | head -1)")"
-export PATH="$bin:$PATH" CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_TERM_COLOR=never
-out="$tools/four"
-mkdir -p "$out"
-timeout 1100 cargo mutants -p cc-past --test-tool nextest --baseline skip --timeout 40 -j 3 --no-shuffle --colors never -o "$out" -f crates/cc-past/src/tell.rs -f crates/cc-past/src/page.rs -f crates/cc-past/src/cli.rs > "$out/said.txt" 2>&1
-echo "== tell page cli: $(tail -1 "$out/said.txt" | cut -c1-300) at $SECONDS"
-for kind in caught missed timeout unviable; do echo "$kind $(wc -l < "$out/mutants.out/$kind.txt")"; done
-sed 's/^/MISSED /' "$out/mutants.out/missed.txt"
-sed 's/^/TIMEOUT /' "$out/mutants.out/timeout.txt"
+python3 scripts/probe_nine.py 2>&1
