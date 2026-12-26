@@ -34,14 +34,13 @@ fn whole(inside: &Inside, doc: &mut Doc) {
     let whole = &inside.shown.whole;
     let part = inside.share_of_all(whole.working_ms).map_or(String::new(), |share| format!(", {share} of it"));
     let waiting = match inside.waiting() {
-        None => "never".to_owned(),
-        Some(unknown) if unknown == UNKNOWN => unknown,
-        Some(ms) => format!("{ms}, when {}", inside.nobody_worked()),
+        Long::Took(ms) => format!("{ms}, when {}", inside.nobody_worked()),
+        other => other.or("never"),
     };
-    let agents = match (inside.agents(), whole.agents) {
-        (unknown, 0) if unknown == UNKNOWN => unknown,
-        (_, 0) => "only the main one".to_owned(),
-        (some, _) => format!("{some} and the main one, {}", inside.most_at_once()),
+    let agents = match (inside.alone(), whole.agents) {
+        (true, _) => "only the main one".to_owned(),
+        (false, 0) => UNKNOWN.to_owned(),
+        (false, _) => format!("{} and the main one, {}", inside.agents(), inside.most_at_once()),
     };
     let cache = inside.cached().map_or(String::new(), |share| format!(", {share} of them from the cache,"));
     doc.title(cut(&inside.title(), WIDE)).list(vec![
@@ -65,7 +64,7 @@ fn rounds(inside: &Inside, doc: &mut Doc) {
             one.n.to_string(),
             inside.clock(one.started),
             inside.grows(one.working_ms, took),
-            inside.round_waiting(one).unwrap_or_default(),
+            inside.round_waiting(one).or(""),
             inside.grows(one.requests as u64, tokens),
             inside.round_cost(&one.cost),
         ]);
@@ -104,7 +103,7 @@ fn agents(inside: &Inside, doc: &mut Doc) {
                 None => String::new(),
             },
             at_least(one.unread, one.working_ms, took),
-            inside.path(row).unwrap_or_default(),
+            inside.path(row).or(""),
             at_least(one.unread, one.tokens.read(), tokens),
             at_least(one.unread, one.tokens.output, tokens),
             money(&one.cost, !one.unread),
@@ -236,6 +235,27 @@ fn fit(table: &mut Table, column: usize, most: usize) {
     }
 }
 
+/// How long something was, as far as anybody knows.
+pub(crate) enum Long {
+    /// It never was.
+    Never,
+    /// Nobody knows whether it was.
+    Unknown,
+    /// This long, or at least.
+    Took(String),
+}
+
+impl Long {
+    /// In a cell of a table, where this is what goes if it never was.
+    pub(crate) fn or(self, never: &str) -> String {
+        match self {
+            Self::Never => never.to_owned(),
+            Self::Unknown => UNKNOWN.to_owned(),
+            Self::Took(ms) => ms,
+        }
+    }
+}
+
 /// An agent in its place: below whoever launched it.
 pub(crate) struct Row<'a> {
     pub(crate) one: &'a ByAgent,
@@ -351,25 +371,25 @@ impl<'a> Inside<'a> {
         self.grows(self.shown.whole.working_ms, took)
     }
 
-    /// While nobody did, and that is [`Self::nobody_worked`]. Nothing: never.
-    pub(crate) fn waiting(&self) -> Option<String> {
+    /// While nobody did, and that is [`Self::nobody_worked`].
+    pub(crate) fn waiting(&self) -> Long {
         if !self.main_read && self.shown.whole.rounds == 0 {
-            return Some(UNKNOWN.to_owned());
+            return Long::Unknown;
         }
         self.waited(self.shown.whole.waiting_ms, true)
     }
 
     /// The same in a round.
-    pub(crate) fn round_waiting(&self, one: &ByRound) -> Option<String> {
+    pub(crate) fn round_waiting(&self, one: &ByRound) -> Long {
         self.waited(one.waiting_ms, self.shown.by_round.last().is_some_and(|last| last.n == one.n))
     }
 
     /// What comes after the last thing that we know of the main one can be more of the wait.
-    fn waited(&self, ms: Ms, last: bool) -> Option<String> {
+    fn waited(&self, ms: Ms, last: bool) -> Long {
         match ms {
-            0 if last && !self.main_read => Some(UNKNOWN.to_owned()),
-            0 => None,
-            _ => Some(took(ms)),
+            0 if last && !self.main_read => Long::Unknown,
+            0 => Long::Never,
+            _ => Long::Took(took(ms)),
         }
     }
 
@@ -414,13 +434,13 @@ impl<'a> Inside<'a> {
         self.grows(self.shown.whole.tokens.output, tokens)
     }
 
-    /// How long the end waited for an agent. Nothing: it did not.
-    pub(crate) fn path(&self, row: &Row) -> Option<String> {
+    /// How long the end waited for an agent.
+    pub(crate) fn path(&self, row: &Row) -> Long {
         let one = row.one;
         match one.path_ms {
-            0 if one.unread || (!row.known && one.stretches > 0) => Some(UNKNOWN.to_owned()),
-            0 => None,
-            ms => Some(at_least(one.unread, ms, took)),
+            0 if one.unread || (!row.known && one.stretches > 0) => Long::Unknown,
+            0 => Long::Never,
+            ms => Long::Took(at_least(one.unread, ms, took)),
         }
     }
 

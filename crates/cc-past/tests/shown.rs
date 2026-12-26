@@ -121,6 +121,17 @@ agents     time  share
     assert!(section(&text, "Who the end waited for")[2].ends_with("  1  agent 1"), "{text}");
 }
 
+/// Nobody can read one of the files of a session, or a folder of it.
+fn unread(one: &mut Shown, what: Which) {
+    let session = one.whole.session.clone();
+    one.whole.unread.push(Unread { session, what, why: ErrorKind::PermissionDenied });
+}
+
+/// The words of a line, however far they are from each other.
+fn words(line: &str) -> String {
+    line.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[test]
 fn what_is_missing_is_said_beside_the_cost() {
     // A model without a price is in the first test. Here all have one, and nobody can read the files of two agents: of the
@@ -131,9 +142,7 @@ fn what_is_missing_is_said_beside_the_cost() {
     one.whole.broken_lines = 3;
     one.by_round[1].cost = Cost { cost_usd: Some(0.1), cost_known_usd: 0.1, no_price: Vec::new() };
     for (at, id) in [(1, "a1b2c3"), (4, "a4e5f6")] {
-        let what = Which::Agent(id.to_owned());
-        let session = one.whole.session.clone();
-        one.whole.unread.push(Unread { session, what, why: ErrorKind::PermissionDenied });
+        unread(&mut one, Which::Agent(id.to_owned()));
         one.by_agent[at].unread = true;
         one.by_agent[at].cost.cost_usd = None;
     }
@@ -152,14 +161,16 @@ fn what_is_missing_is_said_beside_the_cost() {
                  - 3 broken lines, not counted\n\n";
     assert!(text.contains(about), "{text}");
     let agents = section(&text, "Agents");
-    let words = |line: &str| line.split_whitespace().map(str::to_owned).collect::<Vec<_>>().join(" ");
-    let first = "1 Look for the slow test main 10:00 50 s+ 50 s 102,030+ 3,000+ $0.0691+";
+    let first = "1 Look for the slow test main 10:00 50 s+ 50 s+ 102,030+ 3,000+ $0.0691+";
     assert_eq!(words(agents[2]), first);
-    // It is no zero, and whoever launched it is not in the session.
-    assert_eq!(words(agents[5]), "4 agent a4e5f6 a0a0a0a… unknown unknown unknown unknown");
-    // Of which round the requests are that nobody could read, nobody knows either.
+    // It is no zero, and whoever launched it is not in the session. Nobody knows when it began, nor whether the end waited
+    // for it.
+    assert_eq!(words(agents[5]), "4 agent a4e5f6 a0a0a0a… unknown unknown unknown unknown unknown unknown");
+    // Of which round the work and the requests are that nobody could read, nobody knows either.
     let rounds = section(&text, "Rounds");
-    assert!(rounds[1].ends_with(" $0.6475+") && rounds[2].ends_with(" $0.1000+"), "{text}");
+    assert_eq!(words(rounds[1]), "1 10:00:00 3m 20s+ 13m 20s 13+ $0.6475+");
+    assert_eq!(words(rounds[2]), "2 10:16:40 1m 00s+ 4+ $0.1000+");
+    assert_eq!(rounds[4], "- waiting is when no agent that can be read worked");
 
     // Without any prices, it says what to do.
     let mut one = shown();
@@ -172,6 +183,121 @@ fn what_is_missing_is_said_beside_the_cost() {
         "{text}"
     );
     assert!(section(&text, "Agents")[1..6].iter().all(|line| line.ends_with(" unknown")), "{text}");
+    // And if a file cannot be read, it says what the `+` of the other numbers is.
+    unread(&mut one, Which::Agents);
+    let text = said(&one, &Voice { prices: Priced::Nowhere, ..voice() });
+    assert!(text.contains("- cost: unknown\n\n- +: at least that much\n- there are no prices"), "{text}");
+}
+
+/// Each of these lines is in the text, and none of the others.
+fn has(text: &str, lines: &[&str], not: &[&str]) {
+    for line in lines {
+        assert!(text.contains(&format!("\n{line}\n")), "there is no {line:?} in {text}");
+    }
+    for part in not {
+        assert!(!text.contains(part), "there is {part:?} in {text}");
+    }
+}
+
+#[test]
+fn without_the_main_file_nobody_knows_what_the_person_did() {
+    // Of the first one, all that its agents say.
+    let mut one = shown();
+    one.by_agent[0] = ByAgent { agent: "main".to_owned(), unread: true, ..ByAgent::default() };
+    one.path.retain(|piece| piece.agent != "main");
+    one.by_round.clear();
+    one.whole = Listed {
+        started: at(10.0),
+        ended: at(1050.0),
+        elapsed_ms: 1_040_000,
+        working_ms: 180_000,
+        waiting_ms: 860_000,
+        rounds: 0,
+        ..one.whole
+    };
+    unread(&mut one, Which::Main);
+    let text = said(&one, &voice());
+    let lines = [
+        "- elapsed: 17m 20s+",
+        "- working: 3m 00s+",
+        "- waiting: unknown",
+        "- agents: 4 and the main one, at least 3 at once",
+        "- requests: 17+",
+        "- tokens: 940,160+ read, 91.5% of them from the cache, and 13,000+ written",
+        "- 1 file cannot be read, and what it says is not counted",
+        "- 3m 00s+ of work and 17+ requests are of unknown rounds: the main file cannot be read",
+        "- together, the 3m 00s+ of work: `path` in the table above adds it up by agent",
+    ];
+    has(&text, &lines, &["never", "did not write", "$0.00", " 0 ms", "when no agent"]);
+    let agents = section(&text, "Agents");
+    assert_eq!(words(agents[1]), "main unknown unknown unknown unknown unknown unknown");
+    // All of the others are below it, so the end may have waited for any of them.
+    assert_eq!(words(agents[2]), "1 Look for the slow test main 10:00 50 s 50 s 102,030 3,000 $0.0691");
+    assert_eq!(words(agents[5]), "4 agent a4e5f6 unknown 10:16 40 s unknown 10,010 500 unknown");
+    // What is below a table of numbers that do not have a `+`.
+    let only = "- this is only of the files that can be read";
+    assert_eq!(text.matches(only).count(), 2, "{text}");
+
+    // Of this one, its beginning. After that the person can have written again.
+    let mut one = shown();
+    one.by_agent[0].unread = true;
+    one.by_agent[0].cost.cost_usd = None;
+    unread(&mut one, Which::Main);
+    let text = said(&one, &voice());
+    let lines = [
+        "- waiting: 13m 20s, when no agent that can be read worked",
+        "- the main file cannot be read to its end, so the last round may be several",
+    ];
+    has(&text, &lines, &["never", "no round"]);
+    assert_eq!(words(section(&text, "Rounds")[2]), "2 10:16:40 1m 00s+ unknown 4+ $0.1000+");
+    assert_eq!(words(section(&text, "Agents")[1]), "main 10:00 3m 20s+ 2m 00s+ 640,060+ 6,000+ $0.4702+");
+    one.whole.waiting_ms = 0;
+    has(&said(&one, &voice()), &["- waiting: unknown"], &["never"]);
+}
+
+#[test]
+fn a_folder_that_nobody_could_read_is_not_a_session_without_agents() {
+    let all = shown();
+    let mut one = Shown {
+        whole: Listed { agents: 0, waiting_ms: 0, most_at_once: 1, ..all.whole.clone() },
+        by_agent: all.by_agent[..1].to_vec(),
+        by_round: all.by_round[..1].to_vec(),
+        ..all
+    };
+    unread(&mut one, Which::Agents);
+    let text = said(&one, &voice());
+    // The main one was read, so the person did not go away. The others can have worked at any moment.
+    has(&text, &["- agents: unknown", "- waiting: never", "- requests: 17+"], &["only the main one", "at once\n- "]);
+    assert!(!section(&text, "Who the end waited for").is_empty());
+    assert!(!section(&text, "How many agents worked at once").is_empty());
+
+    let mut one = shown();
+    one.by_agent[4].parent = Some("a0a0a0".to_owned());
+    let path = |one: &Shown| words(section(&said(one, &voice()), "Agents")[5]);
+    assert_eq!(path(&one), "4 agent a4e5f6 a0a0a0 10:16 40 s 10,010 500 unknown");
+    unread(&mut one, Which::Agents);
+    has(&said(&one, &voice()), &["- agents: 4+ and the main one, at least 3 at once"], &["at most"]);
+    // Whoever launched this one can be in that folder.
+    assert_eq!(path(&one), "4 agent a4e5f6 a0a0a0 10:16 40 s unknown 10,010 500 unknown");
+}
+
+#[test]
+fn nobody_knows_whether_the_end_waited_for_whom_nobody_could_read() {
+    let mut one = shown();
+    one.by_agent[2].unread = true;
+    one.by_agent[2].cost.cost_usd = None;
+    one.by_agent[3].path_ms = 0;
+    unread(&mut one, Which::Agent("a2c3d4".to_owned()));
+    let agents = |one: &Shown| section(&said(one, &voice()), "Agents")[3..6].iter().map(|line| words(line)).collect();
+    let rows: Vec<String> = agents(&one);
+    assert_eq!(rows[0], "2 Rewrite the discounts main 10:01 1m 30s+ 30 s+ 140,040+ 2,500+ $0.1742+");
+    // This one was read, but whoever launched it was not, and could be waiting for it.
+    assert_eq!(rows[1], "3 Write the cases that nobody tests 2 10:01 1m 00s unknown 48,020 1,000 $0.0340");
+    // This one has nobody above whom we do not know.
+    assert_eq!(rows[2], "4 agent a4e5f6 unknown 10:16 40 s 10,010 500 unknown");
+    one.by_agent[2].path_ms = 0;
+    let rows: Vec<String> = agents(&one);
+    assert_eq!(rows[0], "2 Rewrite the discounts main 10:01 1m 30s+ unknown 140,040+ 2,500+ $0.1742+");
 }
 
 #[test]
@@ -230,6 +356,47 @@ fn more_than_twenty_rows_are_counted_and_not_shown() {
     assert!(text.contains("- and 1 tool that took less: --json has them all\n"), "{text}");
     // From 1 to 10 seconds, and the 0 is nothing.
     assert!(text.contains("- and other numbers of agents, 55 s in all: --json has them\n"), "{text}");
+    let at_once = section(&text, "How many agents worked at once");
+    assert!(at_once[1].starts_with("    11  ") && at_once[20].starts_with("    30  "), "{text}");
+
+    // If nobody could read one of those that are not here, what they cost is at least that.
+    let gone = (1..=150).find(|n| !shown.contains(n)).unwrap();
+    one.by_agent[gone].unread = true;
+    unread(&mut one, Which::Agent(format!("b{gone}")));
+    let text = said(&one, &voice());
+    let rest = "- and 131 agents that worked less, for $65.50+: --json and `cc-past page` have them all";
+    assert_eq!(section(&text, "Agents")[22], rest);
+}
+
+#[test]
+fn no_name_and_no_family_makes_a_table_wider() {
+    let mut one = shown();
+    let first = one.by_agent[1].clone();
+    // Ten agents, each one launched by the one before, and all with a very long name.
+    let below = |n: usize| ByAgent {
+        agent: format!("b{n}"),
+        number: n,
+        name: Some(format!("{n} {}", "a very long name ".repeat(20))),
+        parent: Some(if n == 1 { "main".to_owned() } else { format!("b{}", n - 1) }),
+        ..first.clone()
+    };
+    one.by_agent.truncate(1);
+    one.by_agent.extend((1..=10).map(below));
+    one.path = (1..=10).map(|n| PathPiece { agent: format!("b{n}"), started: at(n as f64), ms: 1000 }).collect();
+    // `said` looks at how wide each line is.
+    let text = said(&one, &voice());
+    let agents = section(&text, "Agents");
+    let far: Vec<usize> = (2..12).map(|at| agents[at][4..].find(|one| one != ' ').unwrap()).collect();
+    assert_eq!(far, [2, 4, 6, 8, 8, 8, 8, 8, 8, 8], "{text}");
+    assert!(section(&text, "Who the end waited for")[1..11].iter().all(|line| line.ends_with('…')), "{text}");
+}
+
+#[test]
+fn nobody_waited_and_that_has_no_row() {
+    let mut one = shown();
+    one.at_once.ms.insert(0, 0);
+    let text = said(&one, &voice());
+    assert_eq!(section(&text, "How many agents worked at once")[1..].len(), 3, "{text}");
 }
 
 #[test]
@@ -310,6 +477,15 @@ fn a_session_that_passes_midnight_says_the_day() {
     one.by_round.push(ByRound { n: 3, started: at(50_400.0), ended: at(50_400.0), ..ByRound::default() });
     assert!(section(&said(&one, &voice()), "Rounds")[3].starts_with("    3  12-02 00:00:00  "));
     assert!(section(&said(&shown(), &voice()), "Rounds")[2].starts_with("    2  10:16:40  "));
+
+    // A line of a broken clock can say any year.
+    let mut one = shown();
+    one.whole.ended = at(8000.0 * 365.0 * 86_400.0);
+    let text = said(&one, &voice());
+    assert!(
+        text.contains("- began: 2026-12-01 10:00:00, and ended 10021-") || text.contains("and ended 9999-"),
+        "{text}"
+    );
 }
 
 #[test]

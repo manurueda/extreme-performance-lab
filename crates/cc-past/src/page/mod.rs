@@ -12,7 +12,7 @@ mod tables;
 
 use crate::json::{ByAgent, Shown, Utc};
 use crate::say::{Voice, cut};
-use crate::text::show::{Inside, at_least, took};
+use crate::text::show::{Inside, Long, at_least, took};
 use lab_core::say::UNKNOWN;
 use scale::Scale;
 use std::fmt::Write as _;
@@ -102,9 +102,8 @@ impl Page<'_> {
             (false, _) => format!("and the main one. {}", capital(&inside.most_at_once())),
         };
         let (waiting, why) = match inside.waiting() {
-            None => ("never".to_owned(), String::new()),
-            Some(unknown) if unknown == UNKNOWN => (unknown, String::new()),
-            Some(ms) => (ms, part(whole.waiting_ms, inside.nobody_worked())),
+            Long::Took(ms) => (ms, part(whole.waiting_ms, inside.nobody_worked())),
+            other => (other.or("never"), String::new()),
         };
         let working = match whole.working_ms {
             0 if inside.all_read => "nobody worked",

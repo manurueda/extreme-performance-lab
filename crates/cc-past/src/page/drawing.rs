@@ -9,8 +9,7 @@ use super::{Page, escape, nobody};
 use crate::json::{ByAgent, Utc};
 use crate::model::Ms;
 use crate::say::together;
-use crate::text::show::{Row, longest, number, several, took};
-use lab_core::say::UNKNOWN;
+use crate::text::show::{Long, Row, longest, number, several, took};
 use lab_trace::math::Span;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -98,7 +97,7 @@ fn about(page: &Page) -> String {
     if !on.is_empty() {
         let mut most = longest(&on, 3, |row| row.one.path_ms).0;
         most.sort_by_key(|row| std::cmp::Reverse(row.one.path_ms));
-        let long = |row: &Row| page.inside.path(row).unwrap_or_default();
+        let long = |row: &Row| page.inside.path(row).or("");
         let most: Vec<String> = most.iter().map(|row| format!("{} ({})", page.link(row.one), long(row))).collect();
         let _ = write!(said, "The path is who the end was waiting for: most of all {}. ", together(&most, 0));
     }
@@ -344,10 +343,10 @@ fn tip(page: &Page, row: &Row) -> String {
         said.push_str("Its file cannot be read, or not to its end. ");
     }
     match inside.path(row) {
-        None if one.stretches > 0 => said.push_str("The end did not wait for it. "),
-        None => {}
-        Some(unknown) if unknown == UNKNOWN => said.push_str("Nobody knows whether the end waited for it. "),
-        Some(ms) => said.push_str(&format!("The end waited {ms} for it. ")),
+        Long::Never if one.stretches > 0 => said.push_str("The end did not wait for it. "),
+        Long::Never => {}
+        Long::Unknown => said.push_str("Nobody knows whether the end waited for it. "),
+        Long::Took(ms) => said.push_str(&format!("The end waited {ms} for it. ")),
     }
     let back = if one.background == Some(true) { ", in the background" } else { "" };
     match (one.number, row.parent, &one.parent) {

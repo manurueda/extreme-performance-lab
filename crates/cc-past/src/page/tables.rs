@@ -55,7 +55,7 @@ pub(super) fn agents(page: &Page) -> String {
             models = models.iter().map(|model| format!("{model}<br>")).collect::<String>(),
             when = when(page, row),
             working = page.working(one),
-            path = inside.path(row).unwrap_or_else(|| soft("no")),
+            path = inside.path(row).or(&soft("no")),
             requests = some(one.requests as u64),
             tools = some(one.tools as u64),
             read = some(one.tokens.read()),
@@ -207,7 +207,7 @@ pub(super) fn rounds(page: &Page) -> String {
             n = one.n,
             began = inside.clock(one.started),
             working = inside.grows(one.working_ms, took),
-            waiting = inside.round_waiting(one).unwrap_or_else(|| soft("no")),
+            waiting = inside.round_waiting(one).or(&soft("no")),
             requests = inside.grows(one.requests as u64, tokens),
             cost = inside.round_cost(&one.cost),
         );

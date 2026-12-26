@@ -122,6 +122,7 @@ tr:target > * { background: color-mix(in srgb, var(--one) 16%, var(--surface)); 
 .steps { width: auto; min-width: min(100%, 640px); }
 .steps tbody th { min-width: 0; }
 .steps td > a { overflow-wrap: anywhere; }
+.steps td .soft { white-space: normal; }
 .narrow { width: fit-content; max-width: 100%; }
 details summary { cursor: pointer; }
 .more { margin: 0 0 4px; }
@@ -136,6 +137,7 @@ details summary { cursor: pointer; }
 @media (max-width: 1359px) { .tall { max-height: 85vh; }
   .wide tbody th, .wide tfoot th, .wide thead th:first-child { position: sticky; left: 0; background: var(--surface); }
   .wide thead th:first-child { z-index: 3; }
+  .wide td a, .wide summary { scroll-margin-left: 308px; }
   .wide tr:target th { background: color-mix(in srgb, var(--one) 16%, var(--surface)); } }
 @media screen and (max-width: 900px) {
   .large { display: none; } .small { display: inline; }
@@ -158,6 +160,7 @@ details summary { cursor: pointer; }
   .data tbody th, .data tfoot th { min-width: 0; }
   .wide tbody th, .wide tfoot th { min-width: 132px; max-width: 132px; }
   .steps { min-width: 100%; font-size: 12px; } .steps th, .steps td { padding: 8px 5px; }
+  .steps thead th { white-space: normal; }
 }
 @media print {
   /* Paper has fewer greys. */
