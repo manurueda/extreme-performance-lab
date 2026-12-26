@@ -213,7 +213,7 @@ cache_write_1h = 0.2
 ```
 
 - **Each model needs the five numbers**, from zero up, and nothing else. A file with a field that is missing, wrong or misspelt is refused whole, because half a table gives a cost that looks right and is not. So is a file without any model.
-- **The name is the exact one.** A model that is not in the file has no price, even if its name is nearly the same. `cc-past` says which ones it misses. A name with a dot or a colon goes in quotes, as in `["model-1.5"]`.
+- **The name is the exact one.** A model that is not in the file has no price, even if its name is nearly the same. `cc-past` says which ones it misses. A name with a dot, a colon or another mark goes in quotes, as in `["model-1.5"]`.
 - **There is one price for each model, and it is the one of today.** So it does not know these:
   - Haiku 5.5 costs more in requests with more than 100,000 tokens in, from the cache or not: 0.50, 2.50, 0.05, 0.625 and 1, in the order of the table. With the prices above, those requests cost more than `cc-past` says.
   - Fast mode costs twice as much.

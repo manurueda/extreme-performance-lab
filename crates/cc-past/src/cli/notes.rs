@@ -168,7 +168,7 @@ mod tests {
     fn what_breaks_inside_says_where_and_nothing_else() {
         const CHILD: &str = "CC_PAST_TEST_BREAKS";
         if std::env::var_os(CHILD).is_some() {
-            run(|| panic!("xyzzy-said"));
+            let _ = run(|| panic!("xyzzy-said"));
         }
         let name = "cli::notes::tests::what_breaks_inside_says_where_and_nothing_else";
         let child = Command::new(std::env::current_exe().unwrap()).args(["--exact", name]).env(CHILD, "1").output();

@@ -270,9 +270,13 @@ fn it_ends_with_2_if_it_could_not_and_says_why() {
     }
 
     refuses(&world, &["page", "5f3c", "--out", &page, "--json"], "a page is not JSON");
-    refuses(&world, &["page", "5f3c", "--out", &path(&world.home())], "the page: is a directory");
+    refuses(
+        &world,
+        &["page", "5f3c", "--out", &path(&world.home())],
+        "the page: is a directory. --out says which file it is",
+    );
     let deep = path(&world.home().join("nowhere/page.html"));
-    refuses(&world, &["page", "5f3c", "--out", &deep], "the folder for the page: entity not found");
+    refuses(&world, &["page", "5f3c", "--out", &deep], "the folder for the page: entity not found. --out says where");
     assert!(!Path::new(&page).exists() && !Path::new(&nowhere).exists());
 
     let homeless = world.command().env_remove("HOME").arg("list").output().unwrap();
