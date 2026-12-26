@@ -3,6 +3,7 @@
 use super::Which;
 use crate::answer::{Days, Row};
 use crate::facts::Moment;
+use crate::read::composed;
 use anyhow::{Result, bail};
 use jiff::civil::Date;
 use std::cmp::Reverse;
@@ -19,10 +20,11 @@ impl Which {
         Ok(Days { since: self.since, until: self.until })
     }
 
-    /// Whether somebody asks for a session of this project. Capital letters or not are the same.
+    /// Whether somebody asks for a session of this project. Capital letters or not are the same, and so is an accent that
+    /// is not in its letter.
     pub fn has(&self, project: Option<&str>) -> bool {
         let Some(wanted) = &self.project else { return true };
-        project.unwrap_or_default().to_lowercase().contains(&wanted.to_lowercase())
+        project.unwrap_or_default().to_lowercase().contains(&composed(wanted).to_lowercase())
     }
 }
 
@@ -91,6 +93,7 @@ mod tests {
             limit: None,
         };
         assert!(which(None).has(None) && which(Some("HO")).has(Some("shop")) && which(Some("é")).has(Some("CAFÉ")));
+        assert!(which(Some("cafe\u{301}")).has(Some("caf\u{e9}s")));
         assert!(!which(Some("shop")).has(None) && !which(Some("shops")).has(Some("shop")));
     }
 }

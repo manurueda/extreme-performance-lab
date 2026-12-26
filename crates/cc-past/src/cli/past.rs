@@ -8,16 +8,13 @@ use crate::answer::{Days, Row, Shown};
 use crate::count::{self, Prices};
 use crate::facts::Session;
 use crate::problem::{Problem, why};
-use crate::read::{self, Conversations, Place};
+use crate::read::{self, Conversations, PROJECTS, Place};
 use jiff::tz::TimeZone;
 use lab_core::lab::Lab;
 use std::fs::File;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-
-/// How large a file with prices can be.
-const LARGEST: u64 = 1 << 20;
 
 /// Everything from outside that an answer needs.
 pub struct Past {
@@ -40,7 +37,8 @@ pub struct Past {
 impl Past {
     /// Looks where the conversations are, and reads none.
     pub fn open(cli: &Cli) -> Result<Self, Problem> {
-        let from = cli.from.clone().or_else(usual).ok_or(Problem::NoHome)?;
+        // Next to the projects, Claude Code has files that look like a session.
+        let from = cli.from.clone().or_else(|| Some(usual()?.join(PROJECTS))).ok_or(Problem::NoHome)?;
         let prices = prices(cli.prices.as_deref(), cli.lab.as_deref())?;
         let conversations = Conversations::open(&from)?;
         let (places, unseen) = conversations.places();
@@ -141,11 +139,18 @@ fn usual() -> Option<PathBuf> {
     read::usual(std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::var_os("HOME"))
 }
 
-/// Where nothing is written: the folder of Claude Code, the one that somebody says, and their conversations, that can be
-/// a link to somewhere else.
+/// Where nothing is written: the folder of Claude Code, also the one of the home if a variable says another, the one that
+/// somebody says, and their conversations, that can be a link to somewhere else.
 pub fn folders(cli: &Cli) -> Vec<PathBuf> {
-    let all = cli.from.clone().into_iter().chain(usual());
-    all.flat_map(|folder| [folder.join("projects"), folder]).collect()
+    let home = read::usual(None, std::env::var_os("HOME"));
+    // The folder of one project, such as `-home-ana-shop`, is among those of the others.
+    let others = cli.from.as_ref().and_then(|from| {
+        let from = from.canonicalize().ok()?;
+        let one = from.file_name()?.as_encoded_bytes().starts_with(b"-");
+        from.parent().filter(|above| one && above.ends_with(PROJECTS)).map(Path::to_owned)
+    });
+    let all = cli.from.clone().into_iter().chain(usual()).chain(home).chain(others);
+    all.flat_map(|folder| [folder.join(PROJECTS), folder]).collect()
 }
 
 /// The prices of the file that somebody says, or those of the lab, that may have none.
@@ -163,12 +168,6 @@ fn prices(said: Option<&Path>, lab: Option<&Path>) -> Result<Prices, Problem> {
     Prices::parse(&read.map_err(|problem| Problem::NoPrices(problem.kind()))?)
 }
 
-/// What a file says, if it is not too large.
 fn small(path: &Path) -> io::Result<String> {
-    let mut bytes = Vec::new();
-    File::open(path)?.take(LARGEST + 1).read_to_end(&mut bytes)?;
-    if bytes.len() as u64 > LARGEST {
-        return Err(ErrorKind::FileTooLarge.into());
-    }
-    String::from_utf8(bytes).map_err(|_| ErrorKind::InvalidData.into())
+    File::open(path).and_then(read::small)
 }

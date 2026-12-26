@@ -5,7 +5,7 @@ mod common;
 use cc_past::example::{self, HAIKU, OPUS, RESUMED, SESSION, at};
 use cc_past::facts::What::{self, Answered, Wrote};
 use cc_past::facts::{Agent, Parent, Session, Tokens};
-use cc_past::problem::Problem;
+use cc_past::problem::{Problem, Why};
 use cc_past::read::{self, Conversations};
 use common::{
     BROKEN, CWD, HALF, SAID, SLUG, World, answered, later, meta, nobodys, notice, others, peer, person, queued, says,
@@ -17,6 +17,7 @@ use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const PERSON: What = What::Message { person: true };
 const OTHER: What = What::Message { person: false };
@@ -89,6 +90,9 @@ fn each_kind_of_line_is_a_message_for_who_it_says() {
         (without(peer(0), "isMeta"), Some(OTHER), Some(OTHER)),
         (with(person(0), json!({ "isMeta": true })), None, Some(OTHER)),
         (later(0), None, Some(OTHER)),
+        // What comes with a picture that an agent has read, or with a skill.
+        (user(0, json!([{ "type": "image" }]), json!({ "isMeta": true })), None, None),
+        (user(0, json!([block(SAID)]), json!({ "isMeta": true })), None, None),
         (user(0, stopped.clone(), json!({})), None, None),
         (user(0, stopped, typed.clone()), None, None),
         (user(0, json!([{ "type": "image" }, block("[Request interrupted by user]")]), typed.clone()), None, None),
@@ -118,9 +122,79 @@ fn each_kind_of_line_is_a_message_for_who_it_says() {
     let stopped = user(0, json!([block("[Request interrupted by user]")]), json!({}));
     let summary = user(0, json!(SAID), json!({ "isCompactSummary": true }));
     assert_eq!(whats(&agent_of(&[stopped, summary, later(1), task(2)])), [OTHER]);
+    // Also if it comes next to the result of a tool that nobody knows.
+    let both = user(1, json!([result, block(SAID)]), json!({}));
+    assert_eq!(whats(&agent_of(&[asks(0, "msg_01", "toolu_01"), both.clone(), both])), [Wrote, OTHER, Answered]);
     // The file says whose a line is, and not the line.
     let line = with(person(0), json!({ "isSidechain": true, "agentId": "a1" }));
     assert_eq!(whats(&main_of(&[line])), [PERSON]);
+}
+
+#[test]
+fn a_fork_begins_with_the_call_that_launched_it() {
+    let world = World::empty();
+    let before = [person(0), asks(5, "msg_01", "toolu_01"), answered(6, &[("toolu_01", false)])];
+    let launches = wrote(10, "msg_02", OPUS, [1; 5], &[uses("toolu_02", "Agent")]);
+    world.session("s", &text(&[&before[..], &[launches.clone(), answered(12, &[("toolu_02", false)])]].concat()));
+    let result = json!({ "type": "tool_result", "tool_use_id": "toolu_02", "content": SAID });
+    let own = [
+        user(11, json!([result, { "type": "text", "text": SAID }]), json!({})),
+        with(asks(20, "msg_f1", "toolu_f1"), json!({ "effort": "low" })),
+        // Only the first time is its beginning.
+        answered(25, &[("toolu_f1", false), ("toolu_02", false)]),
+    ];
+    let link = json!({ "type": "fork-context-ref", "agentId": "f1" });
+    let about = with(meta("fork", "Try the other way", "toolu_02", "high"), json!({ "isFork": true }));
+    // It can have the last call of who launched it, or all that this one did before.
+    world.agent("s", "f1", Some(&about), &text(&[&[link, launches.clone()][..], &own].concat()));
+    world.agent("s", "f2", Some(&about), &text(&[&before[..], &[launches], &own].concat()));
+
+    let (session, problems) = read(&world, "s");
+    assert_eq!((problems, session.agents.len()), (vec![], 3));
+    for agent in &session.agents[1..] {
+        let marks: Vec<_> = agent.marks.iter().map(|mark| (mark.at, mark.what)).collect();
+        assert_eq!(marks, [(at(11), OTHER), (at(20), Wrote), (at(25), Answered)], "{}", agent.called());
+        assert_eq!((agent.kind.as_deref(), agent.effort.as_deref()), (Some("fork"), Some("low")));
+    }
+    let ids = |agent: &Agent| agent.requests.iter().map(|request| request.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(&session.agents[0]), ["msg_01", "msg_02"]);
+    assert_eq!(ids(&session.agents[1]), ["msg_f1"]);
+    let calls: Vec<_> = session.agents[1].calls.iter().map(|call| (call.id.as_str(), call.ended)).collect();
+    assert_eq!(calls, [("toolu_f1", Some(at(25)))]);
+}
+
+#[test]
+fn the_agents_of_a_workflow_have_a_folder_for_them() {
+    let world = World::empty();
+    world.session("s", "");
+    let lines = |ms| text(&[task(ms), asks(ms + 1, "msg_01", "toolu_01")]);
+    world.agent("s", "a1", None, &lines(3));
+    let about = json!({ "agentType": "workflow-subagent" });
+    world.agent_in("workflows/wf_1", "s", "w1", Some(&about), &format!("{}{BROKEN}", lines(1)));
+    world.agent_in("workflows/wf_1", "s", "w2", Some(&about), &lines(2));
+    // Whoever goes on with a workflow has a copy of what it did.
+    world.agent_in("workflows/wf_2", "s", "w1", Some(&about), &lines(1));
+    let folder = world.project().join("s/subagents/workflows");
+    std::fs::write(folder.join("wf_1/journal.jsonl"), BROKEN).unwrap();
+
+    let (session, problems) = read(&world, "s");
+    let who: Vec<_> = session.agents.iter().map(|agent| (agent.called(), agent.kind.as_deref())).collect();
+    let workflow = Some("workflow-subagent");
+    assert_eq!(who, [("main", None), ("w1", workflow), ("w2", workflow), ("a1", None)]);
+    assert_eq!((problems, session.broken_lines, &session.agents[1].parent), (vec![], 1, &Parent::Main));
+
+    // What is there and nobody reads is said: one that is somewhere else, and names that are not of Claude Code.
+    symlink(folder.join("wf_1"), folder.join("wf_3")).unwrap();
+    for id in ["main", "ana@shop", "xyzzy-said it", "", &"a".repeat(129)] {
+        world.agent("s", id, None, &lines(4));
+    }
+    let deep = ["d"; 130].join("/");
+    std::fs::create_dir_all(folder.join(deep)).unwrap();
+    let (session, problems) = read(&world, "s");
+    assert_eq!((session.agents.len(), session.unread_files), (4, 7));
+    let (whose, stranger) = (|why| Problem::Agents { session: "s".into(), why }, Problem::Stranger("s".into()));
+    assert_eq!(problems[..5], vec![stranger; 5]);
+    assert_eq!(problems[5..], [whose(Why::Deep), whose(Why::Link)]);
 }
 
 /// An agent whose file has these lines, of a session where the main one did nothing.
@@ -295,6 +369,26 @@ fn a_request_counts_once_with_its_last_usage() {
 }
 
 #[test]
+fn an_id_that_nobody_expects_is_not_lost() {
+    let long = "m".repeat(129);
+    let ids = ["xyzzy-said/1+a=", "msg 2", &long];
+    let mut lines = vec![person(0)];
+    for (at, id) in (1..).zip(ids) {
+        lines.push(asks(at, id, id));
+        lines.push(asks(at, id, id));
+        lines.push(answered(9, &[(id, true)]));
+    }
+    let agent = main_of(&lines);
+    assert_eq!(agent.requests.iter().map(|request| request.at).collect::<Vec<_>>(), [1, 2, 3].map(at));
+    let calls: Vec<_> = agent.calls.iter().map(|call| (call.at, call.ended, call.failed)).collect();
+    assert_eq!(calls, [1, 2, 3].map(|ms| (at(ms), Some(at(9)), true)));
+    // It can be anything, so it is not kept as it is.
+    let mut kept = agent.requests.iter().map(|request| &request.id).chain(agent.calls.iter().map(|call| &call.id));
+    assert!(kept.all(|id| id.len() == 64 && !id.contains(SAID)), "{agent:?}");
+    assert_eq!(main_of(&[asks(1, "", "")]).requests, []);
+}
+
+#[test]
 fn a_tool_ends_with_its_first_result() {
     let agent = main_of(&[
         asks(1, "msg_01", "toolu_01"),
@@ -347,6 +441,8 @@ fn who_launched_an_agent_and_what_it_is_called() {
         ("long", Some(with(whole.clone(), json!({ "description": "ñ".repeat(300) })))),
         ("path", Some(with(whole.clone(), json!({ "description": "Look at /home/ana/shop" })))),
         ("key", Some(with(whole.clone(), json!({ "description": format!("Try {key}") })))),
+        ("accent", Some(with(whole.clone(), json!({ "description": "Disen\u{303}o" })))),
+        ("hidden", Some(with(whole.clone(), json!({ "description": "\u{200b} \u{feff}" })))),
         ("strange", Some(strange)),
     ];
     for (id, about) in &all {
@@ -369,6 +465,7 @@ fn who_launched_an_agent_and_what_it_is_called() {
     assert_eq!(said("long").1[0], Some("ñ".repeat(200).as_str()));
     assert_eq!(said("path").1[0], Some("Look at ~/shop"));
     assert_eq!(said("key").1[0], Some("Try <key>"));
+    assert_eq!((said("accent").1[0], said("hidden").1[0]), (Some("Dise\u{f1}o"), None));
     assert_eq!(said("strange"), (Parent::Nobody, [None, Some("?"), None, Some("?")]));
 
     // The last line that says its effort is right, and not the other file.
@@ -387,12 +484,14 @@ fn who_launched_an_agent_and_what_it_is_called() {
 
     // What cannot be understood is said, and the agent is there. So is what is too large.
     let large = json!({ "agentType": "Explore", "more": "x".repeat(1 << 20) }).to_string();
-    for about in ["{\"description\":\"xyzzy-said", "[]", "", &large] {
+    let wrong = ErrorKind::InvalidData;
+    let abouts = [("{\"description\":\"xyzzy-said", wrong), ("[]", wrong), ("", wrong)];
+    for (about, why) in abouts.into_iter().chain([(large.as_str(), ErrorKind::FileTooLarge)]) {
         let file = world.project().join("s/subagents/agent-whole.meta.json");
         std::fs::write(file, about).unwrap();
         let (session, problems) = read(&world, "s");
         let (session_id, agent) = ("s".to_owned(), "whole".to_owned());
-        assert_eq!(problems, [Problem::Name { session: session_id, agent, why: ErrorKind::InvalidData }]);
+        assert_eq!(problems, [Problem::Name { session: session_id, agent, why: Why::System(why) }]);
         assert_eq!((session.unread_files, session.agents.len()), (1, all.len() + 1));
         let agent = session.agents.iter().find(|agent| agent.called() == "whole").unwrap();
         assert_eq!((&agent.kind, &agent.parent, agent.marks.len()), (&None, &Parent::Nobody, 3));
@@ -409,6 +508,7 @@ fn a_project_is_the_last_folder_of_where_it_began() {
         (&[CWD, "/home/ana/shop/deep"][..], Some("shop")),
         (&["/home/ana/shop/"], Some("shop")),
         (&[r"C:\Users\ana\shop"], Some("shop")),
+        (&["/srv/cafe\u{301}"], Some("caf\u{e9}")),
         (&["/", CWD], None),
         (&["", CWD], Some("shop")),
         // The folder of a person has their name.
@@ -469,6 +569,7 @@ fn what_cannot_be_read_is_said_and_the_rest_is_there() {
     let target = world.home().join("xyzzy-said.jsonl");
     std::fs::write(&target, text(&[person(0)])).unwrap();
     std::fs::create_dir(world.project().join("folder.jsonl")).unwrap();
+    assert!(Command::new("mkfifo").arg(world.project().join("pipe.jsonl")).status().unwrap().success());
     symlink(&target, world.project().join("link.jsonl")).unwrap();
     std::fs::create_dir(agents.join("agent-folder.jsonl")).unwrap();
     symlink(&target, agents.join("agent-link.jsonl")).unwrap();
@@ -479,14 +580,14 @@ fn what_cannot_be_read_is_said_and_the_rest_is_there() {
 
     let all = Conversations::open(&world.claude()).unwrap();
     let (places, mut said) = all.places();
-    assert!(matches!(said[..], [Problem::Project(_)]), "{said:?}");
+    assert_eq!(said, [Problem::Project(Why::Link)]);
     let ids: Vec<_> = places.iter().map(|place| place.session()).collect();
-    assert_eq!(ids, ["aside", "folder", "good", "link"]);
+    assert_eq!(ids, ["aside", "folder", "good", "link", "pipe"]);
 
     let read = |id: &str| all.read(read::find(&places, id).unwrap());
-    for id in ["folder", "link"] {
+    for (id, why) in [("folder", Why::Strange), ("link", Why::Link), ("pipe", Why::Strange)] {
         let problem = read(id).unwrap_err();
-        assert!(matches!(&problem, Problem::Session { session, .. } if session == id), "{problem:?}");
+        assert_eq!(problem, Problem::Session { session: id.to_owned(), why });
         said.push(problem);
     }
     let (session, problems) = read("good").unwrap();
@@ -495,15 +596,16 @@ fn what_cannot_be_read_is_said_and_the_rest_is_there() {
     let whose: Vec<_> = problems
         .iter()
         .map(|problem| match problem {
-            Problem::Agent { agent, .. } => ("agent", agent.as_str()),
-            Problem::Name { agent, .. } => ("name", agent.as_str()),
-            _ => ("", ""),
+            Problem::Agent { agent, why, .. } => ("agent", agent.as_str(), Some(*why)),
+            Problem::Name { agent, why, .. } => ("name", agent.as_str(), Some(*why)),
+            _ => ("", "", None),
         })
         .collect();
-    assert_eq!(whose, [("name", "a1"), ("agent", "folder"), ("agent", "link")]);
+    let (link, strange) = (Some(Why::Link), Some(Why::Strange));
+    assert_eq!(whose, [("name", "a1", link), ("agent", "folder", strange), ("agent", "link", link)]);
     said.extend(problems);
     let (session, problems) = read("aside").unwrap();
-    assert!(matches!(problems[..], [Problem::Agents { .. }]), "{problems:?}");
+    assert_eq!(problems, [Problem::Agents { session: "aside".to_owned(), why: Why::Link }]);
     assert_eq!((session.agents.len(), session.unread_files), (1, 1));
     said.extend(problems);
 
@@ -513,7 +615,8 @@ fn what_cannot_be_read_is_said_and_the_rest_is_there() {
     std::fs::set_permissions(&closed, PermissionsExt::from_mode(0o000)).unwrap();
     if std::fs::File::open(&closed).is_err() {
         let problem = all.read(read::find(&all.places().0, "closed").unwrap()).unwrap_err();
-        assert_eq!(problem, Problem::Session { session: "closed".to_owned(), why: ErrorKind::PermissionDenied });
+        let why = Why::System(ErrorKind::PermissionDenied);
+        assert_eq!(problem, Problem::Session { session: "closed".to_owned(), why });
         said.push(problem);
     }
     // One that has gone since somebody looked.

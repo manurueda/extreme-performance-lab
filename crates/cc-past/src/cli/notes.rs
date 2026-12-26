@@ -130,9 +130,8 @@ mod tests {
     use std::process::Command;
 
     fn agents(many: usize) -> Vec<Problem> {
-        let one =
-            |at| Problem::Agent { session: "5f3c".into(), agent: format!("c{at}"), why: ErrorKind::PermissionDenied };
-        (0..many).map(one).collect()
+        let why = Why::System(ErrorKind::PermissionDenied);
+        (0..many).map(|at| Problem::Agent { session: "5f3c".into(), agent: format!("c{at}"), why }).collect()
     }
 
     #[test]

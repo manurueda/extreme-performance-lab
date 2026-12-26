@@ -158,7 +158,8 @@ impl Sub for Tokens {
 /// Something that was asked of the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// The `message.id`. A session that goes on from another one has a copy of its lines, with the same ids.
+    /// The `message.id`, or a print of one that does not look like an id. A session that goes on from another one has a
+    /// copy of its lines, with the same ids.
     pub id: String,
     /// When its first line was written.
     pub at: Moment,
@@ -194,7 +195,7 @@ pub enum What {
 /// One use of a tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
-    /// The id of the `tool_use`.
+    /// The id of the `tool_use`, or a print of one that does not look like an id.
     pub id: String,
     /// The name of the tool, or `?` if what is there does not look like a name.
     pub tool: Arc<str>,
