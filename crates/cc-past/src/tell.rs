@@ -250,7 +250,7 @@ mod tests {
     }
 
     /// A main one, `c01` to `c25` each one launched by the one before, and `s01` to `s30` launched by the main one.
-    fn many() -> Shown {
+    fn crowd() -> Shown {
         let mut shown = example::shown();
         let main = shown.by_agent[0].clone();
         let agent = |id: String, parent: String| AgentRow { agent: id, parent: Some(parent), ..main.clone() };
@@ -265,7 +265,7 @@ mod tests {
 
     #[test]
     fn the_ones_that_matter_most_come_with_those_above_them() {
-        let mut shown = many();
+        let mut shown = crowd();
         let step = |agent: &str, ms| Step { agent: agent.to_owned(), started: at(0), ms };
         // There is no room for `c25` with the 24 above it. There is for `c03`, and then for 16 more.
         shown.path = vec![step("c25", 9_000), step("c03", 5_000), step("s30", 1_000), step("s30", 1_000)];
