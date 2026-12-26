@@ -55,7 +55,7 @@ An agent works in **stretches**. One begins with a message for it, and ends with
 | `total_ms`, `longest_ms` | Of a tool, from each call to its result. A call without a result is in `unfinished`, and has no time. Many run at once, so they add up to nothing of the session |
 | `at_once` | How long exactly 0, 1, 2… agents worked at once. Together it is `elapsed_ms` |
 | `path`, `path_ms` | Whom the end was waiting for: all of `working_ms`, given out to the agents without holes and with nothing twice. While somebody waits for several agents, the time is of the last one to end, and so on inside of that one |
-| `broken_lines`, `unread_files` | Lines that nobody can understand, and files that the system did not let us read. They are not counted in anything else, and the rest is. An agent with such a file is still one of the `agents`, and has `unread` |
+| `broken_lines`, `unread_files` | Lines that nobody can understand, and files that are gone, or that the system did not let us read. They are not counted in anything else, and the rest is. An agent with such a file is still one of the `agents`, and has `unread` |
 
 In a terminal, `$115.27+` means at least that much, and what is missing is said below. If nothing is known, it is `unknown`, and never a zero.
 
@@ -84,6 +84,19 @@ cache_write_1h = 1.0
 ```
 
 If a price is missing or makes no sense, that is an error and not a zero.
+
+## How large it can be
+
+Every command reads all of the sessions that it needs each time, and keeps nothing for the next one. With invented files, on a machine of GitHub with four processors, on 2026-12-26:
+
+| Files | Time | Memory |
+|---|---|---|
+| One session of 200 MB, with lines of up to 5 MB | 1.4 s | 13 MB |
+| One of 50 MB, with 150 agents of 1 MB each | 0.7 s | 15 MB |
+| One of 200 MB in short lines, with 337,000 requests | 1.9 s | 95 MB |
+| 2 GB in 400 sessions, all of them read by `list` or `cost` | 6.1 s | 28 MB |
+
+A line of more than 32 MiB is a broken one. Of a file of more than 4 GiB the beginning is read, and it says that the rest is missing.
 
 ## What never gets out
 
