@@ -16,6 +16,7 @@ Nunca se lee el `~/.claude/projects` de verdad: el programa se ejecuta siempre c
 
 import argparse
 import concurrent.futures
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -326,6 +327,11 @@ class Run:
         return found or objects(self.out)
 
 
+def crashed(code, said):
+    """Si se rompió: cómo acaba y qué escribe un programa de Rust, o de Python, que se sale por donde no debía."""
+    return code in (101, 134, -signal.SIGABRT, -signal.SIGSEGV) or bool(re.search(r"panicked|Traceback", said))
+
+
 class Work:
     """Lo que tiene a mano una comprobación: el programa, una carpeta suya y dónde apuntar lo que mira."""
 
@@ -605,11 +611,12 @@ def _(w):
 
 @check("list", "--limit", asks("Con `--project TEXTO`, `--since FECHA`, `--until FECHA` y `--limit N`."))
 def _(w):
-    # De tres sesiones, dos. Que sean las más nuevas lo mira también la del orden.
+    # De tres sesiones, las dos más nuevas, que son las primeras de la lista. En qué orden lo mira la primera.
     f = w.folder()
     for id, day in ((ONE, 1), (TWO, 2), (THREE, 3)):
         f.session(id, start=f"2026-12-0{day}T10:00:00").person(0).reply(10)
-    w.same(2, len(w.rows(f, "list", "--limit", "2")), "sesiones")
+    found = {str(row.get("session")) for row in w.rows(f, "list", "--limit", "2")}
+    w.same(sorted([TWO, THREE]), sorted(found))
 
 
 @check("list", "sin --from, la carpeta de Claude Code",
@@ -1300,7 +1307,8 @@ class Page(HTMLParser):
     def __init__(self, source):
         super().__init__(convert_charrefs=True)
         self.source, self.tags, self.styles, self.scripts = source, [], [], []
-        self.open, self.pieces, self.tables, self.rows = [], [], [], []
+        self.open, self.tables, self.rows = [], [], []
+        self.pieces = []  # cada texto que se lee, y el número de la tabla en que está: 0 si en ninguna
         self.feed(source)
         self.close()
 
@@ -1328,7 +1336,7 @@ class Page(HTMLParser):
         elif "script" in self.open:
             self.scripts.append(data)
         elif "template" not in self.open and ("title" not in self.open or "svg" in self.open) and data.strip():
-            self.pieces.append((data, "table" in self.open))
+            self.pieces.append((data, len(self.tables) if "table" in self.open else 0))
             if "tr" in self.open and self.rows:
                 self.rows[-1].append(data)
 
@@ -1439,12 +1447,16 @@ def _(w):
 
 @check("page", "el dibujo, con una fila por agente", asks("una línea de tiempo con una fila por agente"))
 def _(w):
-    # Cómo se dibuja da igual, y puede hacerlo con JavaScript: solo que cada agente esté, por su nombre o por
-    # su id, también fuera de la tabla.
+    # Cómo se dibuja da igual, y puede hacerlo con JavaScript o ser otra tabla: solo que cada agente esté, por su
+    # nombre o por su id, en algún sitio más que en la última tabla que lo dice.
     page, _run, _out = page_of(w, page_session(w))
-    outside = " ".join([*(text for text, table in page.pieces if not table), *page.scripts,
-                        *(value for tag, attrs in page.tags for value in attrs.values())])
-    w.same([], [name for name, who in (("Alfa", ALFA), ("Beta", BETA)) if not re.search(who, outside)], "sin fila")
+    unseen = " ".join([*page.scripts, *(value for _tag, attrs in page.tags for value in attrs.values())])
+    missing = []
+    for name, who in (("Alfa", ALFA), ("Beta", BETA)):
+        places = {table for text, table in page.pieces if re.search(who, text)}
+        if not re.search(who, unseen) and 0 not in places and len(places) < 2:
+            missing.append(name)
+    w.same([], missing, "sin fila")
 
 
 # ───────────────────────────── private ─────────────────────────────
@@ -1682,9 +1694,10 @@ def _(w):
         m.launch(10, "b2", name=s("otro agente")).reply(30)
         m.result(30, "toolu_a1", "toolu_b2").reply(40)
     hidden(w, f, s)
-    agents = by(rows_of(w.row(f, "show", ONE, "--no-names"), "by_agent"), "agent")
-    names = [str(agents.get(id, {}).get("name")) for id in ("a1", "b2")]
-    w.need(len(set(names)) == 2 and all(re.search(r"\d", name) for name in names), "dos números distintos", names)
+    agents = rows_of(w.row(f, "show", ONE, "--no-names"), "by_agent")
+    names = [str(agent.get("name")) for agent in agents if agent.get("agent") != "main"]
+    w.need(len(names) == len(set(names)) == 2 and all(re.search(r"\d", name) for name in names),
+           "dos números distintos", names)
 
 
 # ───────────────────────────── files ─────────────────────────────
@@ -1761,6 +1774,7 @@ def _(w):
     after = [w.ask(f, "list"), w.ask(f, "list", "--json")]
     said = any((a.err.strip() and a.err != b.err) or a.out != b.out for a, b in zip(after, before))
     w.need(said, "que lo diga", "lo mismo que si no estuviera")
+    w.need(not any(crashed(run.code, run.err) for run in after), "sin romperse", after[0])
 
 
 @check("files", "lo que copia una sesión retomada se cuenta una vez",
@@ -1975,8 +1989,9 @@ def _(w):
 @check("manners", "con Ctrl-C acaba con 130", CODES)
 def _(w):
     # Los precios son una tubería en la que nadie escribe: el programa se queda esperando a leerla, y ahí llega
-    # el Ctrl-C. Morir por la señal es lo mismo: es lo que una terminal enseña como 130. Si el programa no quiere
-    # leer una tubería y acaba antes de que llegue, esto no se puede probar.
+    # el Ctrl-C. Morir por la señal es lo mismo: es lo que una terminal enseña como 130. Hay quien solo lo apunta
+    # y lo mira cuando sigue leyendo: si no acaba enseguida, se le dan los precios para que siga. Y si el programa
+    # no quiere leer una tubería, y lo dice o contesta sin ella, esto no se puede probar.
     f = w.folder()
     f.session(ONE).person(0).reply(10)
     pipe = w.tmp / "pipe.toml"
@@ -1986,10 +2001,21 @@ def _(w):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=w.cwd, start_new_session=True,
         env={**{key: os.environ[key] for key in KEPT if key in os.environ}, "HOME": str(w.home), "TZ": "UTC0"})
     try:
-        process.wait(1.5)
-        raise Skip("acabó sin leer la tubería")
+        said = b"".join(process.communicate(timeout=1.5)).decode("utf-8", "replace")
     except subprocess.TimeoutExpired:
         process.send_signal(signal.SIGINT)
+    else:
+        w.need(said.strip() and not crashed(process.returncode, said), "que lea los precios, o diga por qué no",
+               f"código {process.returncode}: {short(said, 60) or 'nada'}")
+        raise Skip("acabó sin leer la tubería")
+    try:
+        process.communicate(timeout=1)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError):  # si ya no hay nadie leyendo
+            write = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+            time.sleep(0.2)
+            os.write(write, PRICES.encode())
+            os.close(write)
     try:
         process.communicate(timeout=5)
     except subprocess.TimeoutExpired:
@@ -2016,11 +2042,6 @@ def _(w):
 # ───────────────────────────── expected ─────────────────────────────
 
 
-def crashed(code, said):
-    """Si se rompió: cómo acaba y qué escribe un programa de Rust, o de Python, que se sale por donde no debía."""
-    return code in (101, 134, -signal.SIGABRT, -signal.SIGSEGV) or bool(re.search(r"panicked|Traceback", said))
-
-
 @check("expected", "--help dice las órdenes que hay", assumed("Quien no lo conoce empieza por `--help`."))
 def _(w):
     run = w.run("--help")
@@ -2032,10 +2053,11 @@ def _(w):
        assumed("Sin `--json` contesta algo para leer, con el nombre de lo que cuenta y su dinero; y los códigos de "
                "color de la terminal no se cuelan en un fichero ni en una tubería."))
 def _(w):
-    # La sesión de la página: proyecto shop, agentes Alfa y Beta, 12,5 $.
+    # La sesión de la página: proyecto shop, agentes Alfa y Beta, 12,5 $. Y otra que no cuesta nada.
     f = page_session(w)
+    f.session(TWO).person(0).reply(10, (0, 0))
     for order, names in ((("list",), ["shop", "12[.,]5"]), (("show", ONE), [ALFA, BETA, "12[.,]5"]),
-                         (("cost", "--by", "model"), ["opus", "12[.,]5"]), (("compare", ONE, ONE), ["12[.,]5"])):
+                         (("cost", "--by", "model"), ["opus", "12[.,]5"]), (("compare", ONE, TWO), ["12[.,]5"])):
         out = w.ask(f, *order).out
         w.same([], [name for name in names if not re.search(name, out)], f"{order[0]}, faltan")
         w.need("\x1b" not in out, "sin colores", f"{order[0]} trae códigos de color")
@@ -2048,7 +2070,8 @@ def _(w):
     f.session(uid("5f3c1")).person(0).reply(10)
     f.session(uid("5f3c2")).person(0).reply(10)
     run = w.ask(f, "show", "5f3c", "--json")
-    w.need(run.code in (1, 2) and not run.rows() and (run.out + run.err).strip(), "que diga que hay dos", str(run))
+    w.need(run.code in (1, 2) and not run.rows() and (run.out + run.err).strip() and not crashed(run.code, run.err),
+           "que diga que hay dos", run)
 
 
 @check("expected", "una descripción con HTML sale como texto",

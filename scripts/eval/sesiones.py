@@ -34,8 +34,8 @@ def stamp(ms):
 
 class Writer:
     """One file: an agent, with its lines in the order in which they were written."""
-    def __init__(self, world, session, cwd, agent=None):
-        self.w, self.r, self.session, self.cwd, self.agent, self.lines = world, world.r, session, cwd, agent, []
+    def __init__(self, world, session, cwd, agent=None, effort='medium'):
+        self.effort = effort; self.w, self.r, self.session, self.cwd, self.agent, self.lines = world, world.r, session, cwd, agent, []
 
     def line(self, kind, ms, **more):
         it = {'type': kind, 'uuid': self.w.id('u'), 'timestamp': stamp(ms), 'sessionId': self.session, 'cwd': self.cwd,
@@ -51,8 +51,8 @@ class Writer:
 
 
 class World:
-    def __init__(self, seed, odd=True):
-        self.r, self.n, self.odd = random.Random(seed), 0, odd
+    def __init__(self, seed, way='odd'):
+        self.r, self.n, self.odd, self.behind = random.Random(seed), 0, way == 'odd', way != 'front'
         self.broken = 0
 
     def id(self, prefix):
@@ -70,7 +70,7 @@ class World:
             if i: ms += r.randint(0, 1500)
             shown = dict(usage)
             if self.odd and i < len(blocks) - 1 and r.random() < .1: shown['output_tokens'] = max(1, usage['output_tokens'] // 2)
-            w.line('assistant', ms, effort='medium', requestId=self.id('req'), message={'id': mid, 'type': 'message', 'role': 'assistant', 'model': model, 'content': [block],
+            w.line('assistant', ms, effort=w.effort, requestId=self.id('req'), message={'id': mid, 'type': 'message', 'role': 'assistant', 'model': model, 'content': [block],
                    'stop_reason': 'tool_use' if uses else 'end_turn', 'usage': shown})
         return ms
 
@@ -93,7 +93,7 @@ class World:
                     ends = sorted(ms + r.randint(10, 20000) for _ in ids); r.shuffle(ids)
                     for i, end in zip(ids, ends): self.result(w, end, [i], r.random() < .2); ms = end
             else:                                              # agents, in front or behind
-                behind = r.random() < .5; many = r.choice([1, 1, 2, 3]); uses, born = [], []
+                behind = self.behind and r.random() < .5; many = r.choice([1, 1, 2, 3]); uses, born = [], []
                 for _ in range(many):
                     use = self.id('toolu'); uses.append({'type': 'tool_use', 'id': use, 'name': 'Agent', 'input': {'prompt': 'secret words', 'run_in_background': behind}}); born.append(use)
                 ms = self.answer(w, ms, model, uses); ends = []
@@ -108,7 +108,7 @@ class World:
         return self.answer(w, ms, model, [])
 
     def agent(self, parent, ms, depth, folder, use):
-        r = self.r; ident = 'a' + uuid.UUID(int=r.getrandbits(128)).hex[:16]; w = Writer(self, parent.session, parent.cwd, ident)
+        r = self.r; ident = 'a' + uuid.UUID(int=r.getrandbits(128)).hex[:16]; w = Writer(self, parent.session, parent.cwd, ident, r.choice(['low', 'medium', 'max']))
         model = r.choice(MODELS[:3]) if r.random() < .93 else MODELS[3]; later = []
         w.line('user', ms, message={'role': 'user', 'content': 'secret words'})
         end = self.work(w, ms, model, depth, folder, later)
@@ -121,7 +121,7 @@ class World:
             self.work(w, at, model, 2, folder, [])
         path = os.path.join(folder, 'subagents'); os.makedirs(path, exist_ok=True)
         open(os.path.join(path, f'agent-{ident}.jsonl'), 'w').write('\n'.join(w.lines) + '\n')
-        meta = {'agentType': r.choice(KINDS), 'description': f'Job {self.id("d")}', 'toolUseId': use, 'spawnDepth': depth, 'model': model, 'effort': r.choice(['low', 'medium', 'max'])}
+        meta = {'agentType': r.choice(KINDS), 'description': f'Job {self.id("d")}', 'toolUseId': use, 'spawnDepth': depth, 'model': model, 'effort': w.effort}
         if parent.agent: meta['parentAgentId'] = parent.agent
         if meta['agentType'] is None: del meta['agentType']
         if not (self.odd and r.random() < .05): json.dump(meta, open(os.path.join(path, f'agent-{ident}.meta.json'), 'w'))
@@ -130,7 +130,9 @@ class World:
     def session(self, root, project, ms, copied=None):
         r = self.r; ident = str(uuid.UUID(int=r.getrandbits(128), version=4)); home = os.path.join(root, 'projects', '-home-ana-' + project.replace('/', '-')); os.makedirs(home, exist_ok=True)
         folder = os.path.join(home, ident); w = Writer(self, ident, '/home/ana/' + project); model = r.choice(MODELS) if r.random() < .3 else MODELS[0]
-        if copied: w.lines = [json.dumps({**json.loads(l), 'sessionId': ident}, ensure_ascii=False) if l.startswith('{') else l for l in copied]
+        for l in copied or []:
+            try: w.lines.append(json.dumps({**json.loads(l), 'sessionId': ident}, ensure_ascii=False))
+            except ValueError: w.lines.append(l)
         for _ in range(r.randint(1, 4)):
             if self.odd and r.random() < .2: w.line('user', ms, isMeta=True, message={'role': 'user', 'content': '<command-name>/model</command-name>'}); ms += 500
             w.line('user', ms, promptSource=r.choice(['typed', 'typed', 'queued', 'sdk']), message={'role': 'user', 'content': 'secret words' if r.random() < .8 else [{'type': 'text', 'text': 'secret words'}]})
@@ -149,9 +151,9 @@ class World:
         return ident, w.lines, ms
 
 
-def make(seed, root, odd=True):
+def make(seed, root, way='odd'):
     """Writes the sessions under `root`/projects and the prices in `root`/prices.toml. Returns their ids."""
-    world = World(seed, odd); r = world.r; ms = 1_796_000_000_000 + r.randint(0, 5 * 86_400_000); ids = []; last = None
+    world = World(seed, way); r = world.r; odd = world.odd; ms = 1_796_000_000_000 + r.randint(0, 5 * 86_400_000); ids = []; last = None
     os.makedirs(root, exist_ok=True); open(os.path.join(root, 'prices.toml'), 'w').write(PRICES)
     for _ in range(r.randint(1, 3)):
         project = r.choice(['shop', 'blog', 'team/app']); copied = None

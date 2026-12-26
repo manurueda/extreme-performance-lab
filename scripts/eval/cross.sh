@@ -8,6 +8,8 @@ for who in $(cat scripts/eval/who); do
   mkdir -p "../bin/$who" && cp target/debug/cc-past "../bin/$who/" && programs+=("$who=$(cd "../bin/$who" && pwd)/cc-past")
 done
 [ -x scripts/eval/ref.py ] && programs+=("ref=$here/scripts/eval/ref.py")
-python3 scripts/eval/cruce.py --plain --seeds 1-150 "${programs[@]}"
+python3 scripts/eval/cruce.py --front --seeds 1-120 "${programs[@]}"
 echo; echo =======================================
-python3 scripts/eval/cruce.py --seeds 1001-1250 "${programs[@]}"
+python3 scripts/eval/cruce.py --plain --seeds 1001-1150 "${programs[@]}"
+echo; echo =======================================
+python3 scripts/eval/cruce.py --seeds 2001-2200 "${programs[@]}"
