@@ -228,6 +228,12 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
         ("a summary", json!({ "isCompactSummary": true, "promptSource": "typed", "message": words("before") })),
         ("a command", json!({ "message": words("<command-name>/model</command-name>") })),
         ("what a command prints", json!({ "message": words("<local-command-stdout>ok</local-command-stdout>") })),
+        ("what a command warns", json!({ "message": words("<local-command-caveat>x</local-command-caveat>") })),
+        ("what is typed by the program", json!({ "isMeta": true, "promptSource": "typed", "message": words("x") })),
+        (
+            "a notice of the program",
+            json!({ "isMeta": true, "promptSource": "system", "origin": { "kind": "task-notification" }, "message": words("x") }),
+        ),
         ("who interrupts", json!({ "promptSource": "typed", "message": listed("[Request interrupted by user]") })),
         ("another kind of line", json!({ "type": "attachment", "message": words("a file") })),
     ];
@@ -244,6 +250,11 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
         ("what waited in the queue", 2, json!({ "promptSource": "queued", "message": listed("more") })),
         ("what a program asks", 2, json!({ "promptSource": "sdk", "message": words("more") })),
         ("another session", 1, json!({ "isMeta": true, "origin": { "kind": "peer" }, "message": words("hello") })),
+        (
+            "what somebody typed in another session",
+            1,
+            json!({ "promptSource": "typed", "origin": { "kind": "peer" }, "message": words("hello") }),
+        ),
         (
             "a notice",
             1,
@@ -271,6 +282,107 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
         let one = world.one(&["show", FIRST]);
         assert_eq!(pick(&one, &["rounds", "working_ms"]), [rounds, 20_000], "{what}");
         assert_eq!(one["by_agent"][0]["stretches"], 2, "{what}");
+    }
+}
+
+#[test]
+fn a_subagent_has_messages_of_its_own() {
+    let words = |text: &str| json!({ "role": "user", "content": text });
+    let listed = |text: &str| json!({ "role": "user", "content": [{ "type": "text", "text": text }] });
+    let all = [
+        ("what somebody says to it later", 2, json!({ "isMeta": true, "message": words("go on") })),
+        ("the same, in a list", 2, json!({ "isMeta": true, "message": listed("go on") })),
+        ("another agent", 2, json!({ "origin": { "kind": "peer" }, "message": words("hello") })),
+        ("what is typed for it", 2, json!({ "promptSource": "typed", "message": words("more") })),
+        (
+            "a notice",
+            2,
+            json!({ "promptSource": "system", "origin": { "kind": "task-notification" }, "message": words("done") }),
+        ),
+        ("a text of nobody", 1, json!({ "message": words("a reminder") })),
+        ("a command", 1, json!({ "isMeta": true, "message": words("<command-name>/model</command-name>") })),
+        ("a summary", 1, json!({ "isCompactSummary": true, "isMeta": true, "message": words("before") })),
+        ("who interrupts", 1, json!({ "isMeta": true, "message": listed("[Request interrupted by user]") })),
+        ("nothing", 1, json!({ "isMeta": true, "message": { "role": "user", "content": [] } })),
+    ];
+    for (what, stretches, more) in all {
+        let world = World::new();
+        world.session(SHOP, FIRST, &[person(0.0, "go"), says(1.0, "msg_1")]);
+        let lines = [task(0.0, "look"), says(10.0, "msg_a"), line("user", 100.0, more), says(110.0, "msg_b")];
+        world.agent(FIRST, "a1", None, &lines);
+        let one = world.one(&["show", FIRST]);
+        let working = if stretches == 2 { 20_000 } else { 110_000 };
+        assert_eq!(pick(&one["by_agent"][1], &["stretches", "working_ms"]), [stretches, working], "{what}");
+        assert_eq!(one["rounds"], 1, "{what}");
+    }
+}
+
+#[test]
+fn what_is_known_of_each_agent_comes_from_whoever_says_it() {
+    let world = World::new();
+    let effort = |line: Value, effort: Value| with(line, json!({ "effort": effort }));
+    let main = [
+        person(0.0, "go"),
+        uses(5.0, "msg_1", "Task", "toolu_z"),
+        result(60.0, "toolu_z"),
+        effort(says(61.0, "msg_2"), json!("high")),
+    ];
+    world.session(SHOP, FIRST, &main);
+    // The lines say the effort better than the file next to them.
+    let first = [
+        task(5.0, "x"),
+        effort(uses(10.0, "msg_z1", "Agent", "toolu_a"), json!("max")),
+        result(50.0, "toolu_a"),
+        effort(says(60.0, "msg_z2"), json!("low")),
+    ];
+    world.agent(FIRST, "z1", Some(about("Explore", "the first one", "toolu_z")), &first);
+    // It does not say who launched it, and the lines of that one do. Nobody says what for.
+    let second = json!({ "agentType": "Plan", "toolUseId": "toolu_a", "spawnDepth": 2, "effort": "max" });
+    world.agent(FIRST, "a2", Some(second), &[task(10.0, "x"), effort(says(50.0, "msg_a"), Value::Null)]);
+    // It is not of the main one, and nobody says of whom. An answer that it has copied is not its own.
+    let copied = with_model(says(61.0, "msg_2"), "claude-haiku-9");
+    let third = [task(20.0, "x"), says(30.0, "msg_b"), with(copied, json!({ "timestamp": at(30.0), "uuid": "other" }))];
+    world.agent(FIRST, "b3", Some(json!({ "description": "lost", "spawnDepth": 3 })), &third);
+    let one = world.one(&["show", FIRST]);
+    let names = [
+        "agent",
+        "name",
+        "type",
+        "parent",
+        "effort",
+        "models",
+        "started",
+        "ended",
+        "stretches",
+        "working_ms",
+        "path_ms",
+        "requests",
+        "tools",
+    ];
+    let agents: Vec<_> = one["by_agent"].as_array().unwrap().iter().map(|agent| json!(pick(agent, &names))).collect();
+    let opus = json!(["claude-opus-5-6"]);
+    assert_eq!(
+        agents,
+        [
+            json!(["main", null, "main", null, "high", opus, at(0.0), at(61.0), 1, 61_000, 6000, 2, 1]),
+            json!(["z1", "the first one", "Explore", "main", "low", opus, at(5.0), at(60.0), 1, 55_000, 15_000, 2, 1]),
+            json!(["a2", null, "Plan", "z1", "max", opus, at(10.0), at(50.0), 1, 40_000, 40_000, 1, 0]),
+            json!(["b3", "lost", null, null, "medium", opus, at(20.0), at(30.0), 1, 10_000, 0, 1, 0]),
+        ]
+    );
+}
+
+#[test]
+fn a_tool_that_launches_agents_is_known_by_its_name() {
+    for tool in ["Agent", "Task"] {
+        let world = World::new();
+        let main =
+            [person(0.0, "go"), uses(5.0, "msg_1", tool, "toolu_1"), result(50.0, "toolu_1"), says(51.0, "msg_2")];
+        world.session(SHOP, FIRST, &main);
+        // This one does not say which use of a tool launched it.
+        world.agent(FIRST, "a1", Some(json!({ "description": "look" })), &[task(5.0, "x"), says(50.0, "msg_a")]);
+        let one = world.one(&["show", FIRST]);
+        assert_eq!((&one["by_agent"][0]["path_ms"], &one["by_agent"][1]["path_ms"]), (&json!(6000), &json!(45_000)));
     }
 }
 
@@ -438,6 +550,9 @@ fn a_broken_line_is_counted_and_a_half_one_is_not() {
     world.write(&format!("home/.claude/projects/{SHOP}/{FIRST}/subagents/agent-a1.jsonl"), "no\n");
     let one = world.one(&["list"]);
     assert_eq!(pick(&one, &["broken_lines", "requests", "working_ms"]), [3, 1, 10_000]);
+    for arguments in [&["list"][..], &["show", FIRST], &["compare", FIRST, FIRST]] {
+        assert!(world.say(arguments).contains("broken, and what they said"), "{arguments:?}");
+    }
     // The same half is broken if somebody has gone on behind it. And whole, it counts also without the end of the line.
     let broken = format!("{whole}{half}\n");
     world.write(&format!("home/.claude/projects/{SHOP}/{FIRST}.jsonl"), &broken);
@@ -511,6 +626,7 @@ fn what_a_file_that_is_not_there_would_say_is_unknown() {
     assert_eq!(one["by_agent"][1]["working_ms"], 30_000);
     let text = world.say(&["list"]);
     assert!(text.contains("unknown") && text.contains("at least $0.0002") && text.contains("1 file"), "{text}");
+    assert!(both(&world.run(&["list"])).1.contains("only the agents are left"));
 }
 
 /// A session and another one that goes on with it a day later, with a copy of its lines.
@@ -639,6 +755,10 @@ fn a_day_when_something_was_asked_is_one_of_the_session() {
     let cost = world.one(&[&["cost", "--by", "day"][..], &first].concat());
     assert_eq!(pick(&cost, &["key", "requests"]), [json!("2026-12-01"), json!(2)]);
     assert!(world.json(&["list", "--since", "2026-12-03"]).is_empty());
+    // One of which nobody knows any time is of the days of what is written in it.
+    world.session(SHOP, SECOND, &[says(3.0 * day, "msg_4"), says(3.0 * day + 5.0, "msg_5")]);
+    assert_eq!(ids(&world.json(&["list", "--since", "2026-12-03"])), [SECOND]);
+    assert_eq!(ids(&world.json(&["list", "--until", "2026-12-03"])), [FIRST]);
 }
 
 #[test]
@@ -678,7 +798,10 @@ fn a_model_without_a_price_has_no_cost_and_is_said() {
     assert_eq!((&one["cost_usd"], &one["no_price"]), (&Value::Null, &json!(["claude-new-1"])));
     close(&one["cost_known_usd"], 0.000_06);
     let text = world.say(&["list"]);
-    assert!(text.contains("at least $0.0001") && text.contains("claude-new-1"), "{text}");
+    assert!(text.contains("at least $0.0001") && text.contains("No price for: claude-new-1"), "{text}");
+    for arguments in [&["show", FIRST][..], &["compare", FIRST, FIRST], &["cost", "--by", "day"]] {
+        assert!(world.say(arguments).contains("No price for: claude-new-1"), "{arguments:?}");
+    }
     let show = world.one(&["show", FIRST]);
     assert_eq!((&show["by_agent"][0]["cost_usd"], &show["by_round"][0]["cost_usd"]), (&Value::Null, &Value::Null));
     let difference = world.one(&["compare", FIRST, FIRST])["difference"].clone();
@@ -699,6 +822,9 @@ fn prices_come_from_the_lab_if_nobody_says_others() {
     assert!(err.contains("prices.toml") && err.contains("--prices"), "{err}");
     world.write("lab/prices.toml", PRICES);
     close(&ask(&[]).1, 0.000_06);
+    world.write("another lab/lab.toml", "");
+    world.write("another lab/prices.toml", PRICES.replace("4.0", "400"));
+    close(&ask(&["--lab", world.path("another lab").to_str().unwrap()]).1, 0.004_02);
     let other = world.write("other.toml", PRICES.replace("4.0", "40"));
     close(&ask(&["--prices", other.to_str().unwrap()]).1, 0.000_42);
     // A price that is wrong is worse than none.
@@ -764,10 +890,17 @@ fn a_session_is_found_by_how_its_name_begins() {
     let (code, _, err) = show("5f");
     assert!(code == Some(2) && err.contains("5f3d00") && err.contains(FIRST), "{err}");
     // One that is in two folders is one, and the file that changed last is the one that counts.
-    world.session("-home-ana-tea", "5f3d00", &[person(0.0, "go"), says(3.0, "msg_z")]);
-    let (code, id, err) = show("5f3d0");
-    assert_eq!((code, id), (Some(0), json!("5f3d00")));
-    assert!(err.contains("several folders"), "{err}");
+    let tea = world.session("-home-ana-tea", "5f3d00", &[person(0.0, "go"), says(3.0, "msg_z")]);
+    let shop = world.projects().join(SHOP).join("5f3d00.jsonl");
+    let hour = std::time::Duration::from_secs(3600);
+    for (last, ms) in [(tea, 3000), (shop, 2000)] {
+        let changed = last.metadata().unwrap().modified().unwrap() + hour * (4 - ms / 1000);
+        std::fs::File::options().write(true).open(&last).unwrap().set_modified(changed).unwrap();
+        let (code, id, err) = show("5f3d0");
+        assert_eq!((code, id), (Some(0), json!("5f3d00")));
+        assert!(err.contains("several folders"), "{err}");
+        assert_eq!(world.one(&["show", "5f3d00"])["working_ms"], ms);
+    }
     assert!(show("5f").2.contains("3 sessions"));
     for none in ["zz", ""] {
         let (code, _, err) = show(none);
@@ -875,6 +1008,32 @@ fn a_name_that_no_tool_can_have_is_not_said() {
 }
 
 #[test]
+fn agents_in_a_folder_inside_are_there_and_what_cannot_be_read_of_them_is_said() {
+    let world = World::new();
+    world.session(SHOP, FIRST, &[person(0.0, "go"), says(5.0, "msg_1")]);
+    let folder = format!("home/.claude/projects/{SHOP}/{FIRST}/subagents");
+    world.write(&format!("{folder}/many/one/agent-a1.jsonl"), text(&[task(0.0, "x"), says(9.0, "msg_a")]));
+    world.write(&format!("{folder}/many/one/agent-a1.meta.json"), "[]");
+    let output = world.run(&["show", FIRST, "--json"]);
+    let (out, err) = both(&output);
+    let one: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(pick(&one, &["agents", "requests", "working_ms"]), [1, 2, 9000]);
+    assert!(err.contains("the name of one of the agents") && !err.contains("a1"), "{err}");
+}
+
+#[test]
+fn a_request_that_does_not_say_when_it_was_is_of_the_day_when_its_session_began() {
+    let world = World::new();
+    let day = 86_400.0;
+    let lost = with(says(day + 6.0, "msg_3"), json!({ "timestamp": null }));
+    let lines = [person(0.0, "go"), says(5.0, "msg_1"), person(day, "go"), says(day + 5.0, "msg_2"), lost];
+    world.session(SHOP, FIRST, &lines);
+    let days = world.json(&["cost", "--by", "day"]);
+    let days: Vec<_> = days.iter().map(|one| pick(one, &["key", "requests"])).collect();
+    assert_eq!(days, [[json!("2026-12-01"), json!(2)], [json!("2026-12-02"), json!(1)]]);
+}
+
+#[test]
 fn half_an_emoji_does_not_take_a_line_away() {
     let world = World::new();
     let half = |line: Value| format!("{}\n", line.to_string().replace("HALF", "\\ud83d"));
@@ -942,6 +1101,11 @@ fn if_nobody_reads_what_is_wrong_it_ends_all_the_same() {
     let (reader, writer) = std::io::pipe().unwrap();
     drop(reader);
     assert_eq!(world.command(&["show", "zz"]).stderr(writer).status().unwrap().code(), Some(2));
+    // Whoever reads the answer can have enough of it.
+    shop(&world);
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    assert_eq!(world.command(&["list"]).stdout(writer).status().unwrap().code(), Some(0));
 }
 
 #[test]

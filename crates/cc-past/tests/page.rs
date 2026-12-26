@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use serde_json::json;
 
 fn page(world: &World, more: &[&str]) -> String {
     let out = world.path("page.html");
@@ -74,8 +75,47 @@ fn what_is_drawn_is_where_it_happened() {
 }
 
 #[test]
+fn all_that_the_program_says_is_in_the_page() {
+    let world = World::new();
+    shop(&world);
+    let page = page(&world, &[]);
+    let row = |cells: &[&str]| {
+        let has = |line: &str| cells.iter().all(|cell| line.contains(&format!(">{cell}</td>")));
+        page.lines().any(|line| line.starts_with("<tr><td") && has(line))
+    };
+    let tables = ["agents", "rounds", "spent", "tools", "at-once", "waited", "path", "stretches"];
+    let places =
+        tables.map(|id| page.find(&format!("<table id=\"{id}\">")).unwrap_or_else(|| panic!("{id} is not there")));
+    assert!(places.is_sorted(), "{places:?}");
+    for cells in [
+        &["b2", "Explore", "1m 00s", "30 s", "10:01:10"][..],
+        &["2", "10:03:20", "10 s", "1", "$0.0001"],
+        &["main", "claude-opus-5-6", "130", "203", "3,000"],
+        &["Bash", "2", "1", "18 s"],
+        &["0", "1m 50s", "52.4%"],
+        &["c3", "Count the tests", "30 s", "30%"],
+        &["c3", "10:00:20", "30 s"],
+        &["a1", "10:00:10", "10:00:40", "30 s"],
+    ] {
+        assert!(row(cells), "{cells:?} is in no row");
+    }
+    // And what to know before believing them.
+    let mut file = std::fs::read_to_string(world.projects().join(SHOP).join(format!("{FIRST}.jsonl"))).unwrap();
+    file += "no\n";
+    file += &with_model(says(211.0, "msg_5"), "claude-new-1").to_string();
+    world.write(&format!("home/.claude/projects/{SHOP}/{FIRST}.jsonl"), file);
+    let page = self::page(&world, &[]);
+    assert!(page.contains("1 line was broken") && page.contains("No price for: claude-new-1"));
+}
+
+#[test]
 fn a_name_is_only_text() {
     let world = World::new();
+    let odd = [person(0.0, "go"), says(1.0, "msg_1")].map(|line| with(line, json!({ "cwd": "/srv/<b>&\"" })));
+    world.session("-srv", FIRST, &odd);
+    let title = page(&world, &[]);
+    assert!(!title.contains("<b>") && title.contains("of &lt;b&gt;&amp;&quot;</title>"));
+    std::fs::remove_dir_all(world.projects().join("-srv")).unwrap();
     shop(&world);
     let name = "<img src=x onerror=alert(1)>&\"' \u{202e}";
     world.agent(FIRST, "a1", Some(about("<b>x</b>", name, "toolu_a")), &[task(10.0, "x"), says(40.0, "msg_a")]);
