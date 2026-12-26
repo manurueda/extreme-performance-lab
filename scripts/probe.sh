@@ -1,5 +1,10 @@
 #!/usr/bin/env bash
 set -uo pipefail
+echo "######## eight"
+python3 scripts/probe_eight.py 2>&1
+echo "######## forks"
+cargo --config .github/cargo.toml build --release -p cc-past --locked 2>&1 | tail -1
+python3 scripts/probe_forks.py 2>&1
 echo "#### WHAT THE TESTS DO NOT NOTICE"
 tools="${RUNNER_TEMP:?}/mutants"
 mkdir -p "$tools"
@@ -8,24 +13,10 @@ echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $tools/t
 tar xzf "$tools/tool.tar.gz" -C "$tools"
 bin="$(dirname "$(find "$tools" -type f -name cargo-mutants | head -1)")"
 export PATH="$bin:$PATH" CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_TERM_COLOR=never
-cargo mutants --version
-for it in path detail cost choose session track line folder money names when summary page tell cli; do
-  echo "$it $(cargo mutants -p cc-past --list -f "crates/cc-past/src/$it.rs" | wc -l)"
-done
-end=$((SECONDS + 1320))
-try() {
-  local out="$tools/$1"; shift
-  local left=$((end - SECONDS))
-  [ "$left" -gt 60 ] || { echo "no time left for: $*"; return; }
-  local files=(); for it in "$@"; do files+=(-f "crates/cc-past/src/$it.rs"); done
-  mkdir -p "$out"
-  timeout "$left" cargo mutants -p cc-past --test-tool nextest --baseline skip --timeout 40 -j 3 --no-shuffle --colors never -o "$out" "${files[@]}" > "$out/said.txt" 2>&1
-  echo "== $*: $(tail -1 "$out/said.txt" | cut -c1-300) at $SECONDS"
-  for kind in caught missed timeout unviable; do echo "$kind $(wc -l < "$out/mutants.out/$kind.txt")"; done
-  sed 's/^/MISSED /' "$out/mutants.out/missed.txt"
-  sed 's/^/TIMEOUT /' "$out/mutants.out/timeout.txt"
-}
-try one path detail track
-try two session choose cost line
-try three folder summary when names money
-try four tell page cli
+out="$tools/four"
+mkdir -p "$out"
+timeout 1100 cargo mutants -p cc-past --test-tool nextest --baseline skip --timeout 40 -j 3 --no-shuffle --colors never -o "$out" -f crates/cc-past/src/tell.rs -f crates/cc-past/src/page.rs -f crates/cc-past/src/cli.rs > "$out/said.txt" 2>&1
+echo "== tell page cli: $(tail -1 "$out/said.txt" | cut -c1-300) at $SECONDS"
+for kind in caught missed timeout unviable; do echo "$kind $(wc -l < "$out/mutants.out/$kind.txt")"; done
+sed 's/^/MISSED /' "$out/mutants.out/missed.txt"
+sed 's/^/TIMEOUT /' "$out/mutants.out/timeout.txt"
