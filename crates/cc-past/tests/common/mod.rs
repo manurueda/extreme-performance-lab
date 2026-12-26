@@ -114,6 +114,11 @@ impl World {
     }
 }
 
+/// This part of an answer, as numbers or words that are easy to compare.
+pub fn pick(value: &Value, names: &[&str]) -> Vec<Value> {
+    names.iter().map(|name| value[*name].clone()).collect()
+}
+
 pub fn both(output: &Output) -> (String, String) {
     let text = |bytes: &[u8]| String::from_utf8(bytes.to_vec()).unwrap();
     (text(&output.stdout), text(&output.stderr))
