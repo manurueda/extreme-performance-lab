@@ -38,6 +38,7 @@ And where the time goes, agent by agent, with the path that the end was waiting 
 | [`cc-lab`](crates/cc-lab) | The register: who approved what, adopting a change and going back |
 | [`cc-resources`](crates/cc-resources) | Turns for builds, so that many agents do not start 200 compilers |
 | [`cc-audit`](crates/cc-audit) | What Claude Code has configured, where it comes from and what wins |
+| [`cc-past`](crates/cc-past) | Where the time and the money of the sessions that you already had went, agent by agent, without saying anything of what was said in them |
 | [`cc-prompt`](crates/cc-prompt) | Takes instructions away one by one, and prepares blind reviews |
 | [`cc-mcp`](crates/cc-mcp) | Measures, audits, compares and shares MCP servers, and is one |
 | [`cc-index`](crates/cc-index) | One index of the code for each revision, against ripgrep, ast-grep and rust-analyzer |
