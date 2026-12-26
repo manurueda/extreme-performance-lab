@@ -4,7 +4,7 @@ mod common;
 
 use cc_past::model::{Request, Tokens};
 use cc_past::money::Prices;
-use common::{FOREGROUND, PRICES, Place, SAID, TOKENS, USD, Writer, about, background, foreground, nested};
+use common::{FOREGROUND, PRICES, Place, SAID, TOKENS, USD, Writer, about, background, foreground, nested, tells};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::path::Path;
@@ -334,6 +334,67 @@ fn a_request_is_of_the_day_when_it_was_made() {
     let day = |day: &str, count| (day.to_owned(), count);
     assert_eq!(days("CST6"), [day("2026-12-03", 2), day("2026-12-02", 1), day("2026-12-01", 1)]);
     assert_eq!(days("UTC"), [day("2026-12-03", 2), day("2026-12-02", 2)]);
+}
+
+#[test]
+fn a_bad_table_of_prices_says_where_and_not_what() {
+    let place = Place::new();
+    foreground(&place);
+    let file = place.path().join("other.toml");
+    let refuses = |bytes: &[u8], why: &str| {
+        std::fs::write(&file, bytes).unwrap();
+        // `run` makes sure that nothing of what nobody may read is said.
+        let output = place.run(&["list", "--prices", file.to_str().unwrap()]);
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(said, format!("cc-past: the file of --prices cannot be used: {why}\n"));
+        assert_eq!((output.status.code(), output.stdout.as_slice()), (Some(2), &[][..]));
+    };
+    let good =
+        "[claude-opus-5-6]\ninput = 4\noutput = 20.0\ncache_read = 0.2\ncache_write_5m = 5.0\ncache_write_1h = 8.0\n";
+    let with = |from: &str, to: &str| {
+        assert!(good.contains(from));
+        good.replace(from, to)
+    };
+    refuses(with("cache_read = 0.2\n", "").as_bytes(), "`claude-opus-5-6` has no `cache_read`");
+    for bad in ["-4", "nan", "inf", "-inf", "'4.0'", "true", "[4]", "{ usd = 4 }", "1e9"] {
+        refuses(with("input = 4", &format!("input = {bad}")).as_bytes(), "`input` of `claude-opus-5-6` is not a price");
+    }
+    let long =
+        "\n[claude-opus-5-6.long]\nover = 1000\ninput = 8.0\noutput = 40.0\ncache_read = 0.4\ncache_write_5m = 10.0\n";
+    let who = "the price for long requests of `claude-opus-5-6`";
+    refuses(format!("{good}{long}").as_bytes(), &format!("{who} has no `cache_write_1h`"));
+    refuses(format!("{good}{}", long.replace("over = 1000\n", "")).as_bytes(), &format!("{who} has no `over`"));
+    for bad in ["-1", "0.5", "'many'"] {
+        let text = format!("{good}{}", long.replace("1000", bad));
+        refuses(text.as_bytes(), &format!("`over` in {who} is not a number of tokens"));
+    }
+    refuses(format!("{good}long = 4.0\n").as_bytes(), &format!("{who} is not a table"));
+
+    // It may be any other file. What is said then is where, and nothing that is written there, not even a name.
+    refuses(format!("{good}\n{SAID} {SAID}\n").as_bytes(), "line 8 is not TOML");
+    refuses(format!("{good}\n[claude-opus-5-6]\n{SAID} = 1\n").as_bytes(), "line 8 is not TOML");
+    refuses(format!("# hello\n{SAID} = '{SAID}'\n").as_bytes(), "line 2 is not a table of prices");
+    refuses(format!("\n\n[{SAID}]\n{SAID} = '{SAID}'\n").as_bytes(), "the table in line 3 has no `input`");
+    refuses(format!("[{SAID}]\ninput = '{SAID}'\n").as_bytes(), "`input` of the table in line 1 is not a price");
+    refuses(format!("['/home/somebody/{SAID}']\ninput = 4.0\n").as_bytes(), "the table in line 1 has no `output`");
+    refuses(format!("{good}[[{SAID}]]\ninput = 4.0\n").as_bytes(), "line 7 is not a table of prices");
+    refuses(&[good.as_bytes(), &[0xff, 0xfe]].concat(), "invalid data");
+    refuses(&vec![b'\n'; (1 << 20) + 1], "file too large");
+
+    // What is not needed changes nothing, and an empty table has no prices.
+    let more = format!("# {SAID}\n{good}since = 2026-12-01\n{SAID} = '{SAID}'\n");
+    std::fs::write(&file, more).unwrap();
+    let one = only(place.json(&["list", "--prices", file.to_str().unwrap()]));
+    assert!(same(one["cost_usd"].as_f64().unwrap(), 4.0 * USD), "{one}");
+    std::fs::write(&file, "").unwrap();
+    let said = place.run(&["list", "--prices", file.to_str().unwrap()]).stdout;
+    assert!(String::from_utf8(said).unwrap().contains("- there are no prices, so nobody knows what it cost: "));
+
+    // That of the lab has the same rules, and says which one it is.
+    std::fs::write(place.path().join("prices.toml"), with("output = 20.0", "output = -1")).unwrap();
+    let problem = Prices::of_the_lab(&place.path()).unwrap_err().to_string();
+    assert_eq!(problem, "`prices.toml` of the lab cannot be used: `output` of `claude-opus-5-6` is not a price");
+    assert!(!tells(&problem));
 }
 
 #[test]

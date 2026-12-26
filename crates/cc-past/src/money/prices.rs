@@ -7,9 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
+use toml::de::DeTable;
 
 /// A table of prices is never larger than this.
 const LARGEST: u64 = 1 << 20;
+/// The name of a model is never longer than this.
+const LONGEST: usize = 100;
+/// Nobody asks a dollar for each token. With a limit, no sum of these is too large for a number.
+const DEAREST: f64 = 1_000_000.0;
 /// What a price has, in the order of [`Tokens`].
 const FIELDS: [&str; 5] = ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"];
 
@@ -87,16 +92,25 @@ fn text(file: &Path) -> io::Result<String> {
     Ok(text)
 }
 
-/// Reads a table, or says where it is wrong. Somebody can give us another file by mistake, so what it says is not repeated.
+/// Reads a table, or says where it is wrong. Somebody can give us another file by mistake, and a private one, so what it says
+/// is not repeated.
 fn table(text: &str) -> Result<BTreeMap<String, Price>, String> {
+    let line = |at: usize| text.as_bytes().iter().take(at).filter(|one| **one == b'\n').count() + 1;
     let table: toml::Table = text.parse().map_err(|problem: toml::de::Error| {
-        let before = &text.as_bytes()[..problem.span().map_or(0, |at| at.start.min(text.len()))];
-        format!("line {} is not TOML", before.iter().filter(|one| **one == b'\n').count() + 1)
+        format!("line {} is not TOML", line(problem.span().map_or(0, |at| at.start)))
     })?;
+    // The same again, for where each name is: a table that is ready to be used does not say it.
+    let names = DeTable::parse(text).map(|all| {
+        let all = all.get_ref().iter();
+        all.map(|(name, _)| (name.get_ref().to_string(), name.span().start)).collect::<BTreeMap<_, _>>()
+    });
+    let names = names.unwrap_or_default();
     let mut all = BTreeMap::new();
     for (model, said) in table {
-        let who = called(&model);
-        let said = said.as_table().ok_or_else(|| format!("{who} is not a table of prices"))?;
+        let place = || line(names.get(&model).copied().unwrap_or(0));
+        let said = said.as_table().ok_or_else(|| format!("line {} is not a table of prices", place()))?;
+        let who =
+            if is_a_model(&model, said) { format!("`{model}`") } else { format!("the table in line {}", place()) };
         let usual = five(&who, said)?;
         let long = match said.get("long") {
             None => None,
@@ -117,16 +131,22 @@ fn five(who: &str, said: &toml::Table) -> Result<[f64; 5], String> {
     let mut all = [0.0; 5];
     for (each, field) in all.iter_mut().zip(FIELDS) {
         let said = said.get(field).ok_or_else(|| format!("{who} has no `{field}`"))?;
-        let number = said.as_float().or_else(|| said.as_integer().map(|whole| whole as f64));
-        *each = number
-            .filter(|usd| usd.is_finite() && *usd >= 0.0)
-            .ok_or_else(|| format!("`{field}` of {who} is not a price"))?;
+        *each = price(said).ok_or_else(|| format!("`{field}` of {who} is not a price"))?;
     }
     Ok(all)
 }
 
-/// How a model is called in an error. What does not look like the name of one is not repeated.
-fn called(model: &str) -> String {
+/// A number of dollars, if it is one.
+fn price(said: &toml::Value) -> Option<f64> {
+    let number = said.as_float().or_else(|| said.as_integer().map(|whole| whole as f64));
+    // A zero can have a sign, and nobody wants to read it.
+    number.filter(|usd| (0.0..=DEAREST).contains(usd)).map(f64::abs)
+}
+
+/// Whether an error can say this name: it looks like that of a model, and there is some price under it. If not, this may not
+/// be a table of prices at all, and only the line is said.
+fn is_a_model(name: &str, said: &toml::Table) -> bool {
     let letter = |one: char| one.is_ascii_alphanumeric() || matches!(one, '-' | '_' | '.' | ':' | '@' | '[' | ']');
-    if model.len() <= 100 && model.chars().all(letter) { format!("`{model}`") } else { "one of them".to_owned() }
+    let priced = FIELDS.iter().any(|field| said.get(*field).and_then(price).is_some());
+    priced && name.len() <= LONGEST && name.chars().all(letter)
 }
