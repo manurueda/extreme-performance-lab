@@ -36,19 +36,22 @@ const FILES: usize = 20;
 #[derive(Debug, Parser)]
 #[command(name = "cc-past", version)]
 struct Cli {
-    /// The folder with the sessions. Without it, the one of Claude Code on this computer.
+    /// Where the sessions are: the folder `projects` of Claude Code, the one that has it inside, or that of one
+    /// project. Without it, the one of this computer.
     #[arg(long, global = true, value_name = "FOLDER")]
     from: Option<PathBuf>,
-    /// What each model costs. Without it, `prices.toml` of the lab, if it has one.
+    /// A table in TOML with what each model costs. Without it, `prices.toml` of the lab. With neither, the cost is
+    /// `unknown`.
     #[arg(long, global = true, value_name = "FILE")]
     prices: Option<PathBuf>,
-    /// The folder of the lab. Without it, the nearest one above with a `lab.toml`.
+    /// The folder of the lab, for its `prices.toml`. Without it, the nearest one above with a `lab.toml`.
     #[arg(long, global = true, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
     lab: Option<PathBuf>,
     /// Answer in JSON, one object for each line.
     #[arg(long, global = true)]
     json: bool,
-    /// Call each project and each agent by a number, to show the answer to somebody.
+    /// Put a number in the place of each name that somebody chose, of projects, agents, tools and models, to show the
+    /// answer to others.
     #[arg(long, global = true)]
     no_names: bool,
     #[command(subcommand)]
@@ -63,7 +66,7 @@ enum Action {
     /// One session from the inside: round by round, agent by agent, what the tools took, how many agents worked at once, and
     /// whom the end was waiting for.
     Show {
-        /// Its id, or the beginning of it.
+        /// Its id, or the beginning of it, as `cc-past list` says it.
         session: String,
     },
     /// The money and the tokens, added up. What one session copied from another is there once.
@@ -74,7 +77,7 @@ enum Action {
         #[command(flatten)]
         filter: Filter,
     },
-    /// Two sessions, one beside the other, and the difference.
+    /// Two sessions, one beside the other, and the second one less the first one.
     Compare {
         /// The id of the first one, or the beginning of it.
         a: String,
@@ -83,9 +86,10 @@ enum Action {
     },
     /// One session as a page: the numbers, a drawing with a row for each agent, and the same in a table.
     Page {
-        /// Its id, or the beginning of it.
+        /// Its id, or the beginning of it, as `cc-past list` says it.
         session: String,
-        /// Where to write the page, whole or not at all. Never in the folder of Claude Code.
+        /// Where to write the page, in the place of what is there. Whole or not at all, and never in the folder of
+        /// Claude Code.
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
@@ -97,13 +101,15 @@ struct Filter {
     /// Only the projects with this in their name, in capitals or not.
     #[arg(long, value_name = "TEXT")]
     project: Option<String>,
-    /// Only what was worked from this day on, such as 2026-12-01.
+    /// Only what was worked from this day on, such as 2026-12-01, by the clock of this computer. 2026-12-01T10:00 is a
+    /// moment, and is good too.
     #[arg(long, value_name = "DAY")]
     since: Option<String>,
-    /// Only what was worked until the end of this day.
+    /// Only what was worked until the end of this day, or before this moment.
     #[arg(long, value_name = "DAY")]
     until: Option<String>,
-    /// Only the newest ones, and so many at most.
+    /// Only the newest sessions, and so many at most. Without it, all of them, but `list` says 20 if nobody asks for
+    /// JSON.
     #[arg(long, value_name = "N")]
     limit: Option<NonZeroUsize>,
 }

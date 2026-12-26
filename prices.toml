@@ -6,6 +6,17 @@
 #
 # The name is the one that the answer of the model has, with its date if it has one. What is not here: fast mode, inference
 # only in one country, batches, searches in the web, and whatever discount or subscription somebody has.
+#
+# When a new model comes out, or a price changes:
+#
+# 1. `cc-past cost --by model` says the exact name of each model that has no price. Put it between quotes if it has a dot, a
+#    `:` or an `@` in it, as in another cloud: ["claude-haiku-4-5@20251001"].
+# 2. Copy its five prices from the first page. The columns are in another order there: input, cache writes of 5 minutes and
+#    of 1 hour, cache reads, output.
+# 3. If the page has a second price for long requests, add a table with `.long` after the name, as claude-haiku-5-5 has.
+# 4. Change the day at the top, and ask again. If something here is wrong, `cc-past` says where.
+#
+# A price has no date, so the sessions of before a change are counted with the new one too.
 
 [claude-fable-5-2]
 input = 8.0

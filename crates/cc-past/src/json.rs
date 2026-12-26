@@ -231,9 +231,9 @@ pub enum By {
     Day,
     /// By project.
     Project,
-    /// By who answered.
+    /// By the model that answered.
     Model,
-    /// By type of agent.
+    /// By type of agent. The one that you talk to is `main`.
     Agent,
 }
 

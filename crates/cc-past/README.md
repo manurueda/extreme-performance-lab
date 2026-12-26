@@ -2,23 +2,112 @@
 
 Where the time and the money went in the sessions of Claude Code that you have already had. Claude Code leaves a file for each session on this computer, and another one for each of its agents, also for those of a workflow. This reads them. It starts nothing, asks no model, changes nothing there, and nothing that was said gets out.
 
-```sh
-cc-past list                                    # the last ones: when, how long, who waited for whom, and what it cost
-cc-past show 5f3c                               # one of them from the inside
-cc-past cost --by project --since 2026-12-01    # where the money went
-cc-past compare 71f5 5f3c                       # two of them, one beside the other
-cc-past page 5f3c --out session.html            # one of them as a page, to look at it or to show it
+## How to begin
+
+It is newer than the release 0.1.0, so compile it, in the folder of this repository and with the version of Rust that [`rust-toolchain.toml`](../../rust-toolchain.toml) says. There is nothing to configure:
+
+```console
+$ cargo build --release --package cc-past
+$ export PATH="$PWD/target/release:$PATH"
+$ cc-past list
+session   project  began             elapsed  working  waiting  rounds  agents     cost
+c04d91aa  notes    2026-12-02 16:20     54 s     54 s     0 ms       1       0  $0.1312
+5f3c2a1b  shop     2026-12-01 11:41  36m 15s  27m 43s   8m 32s       2       3    $1.89
+71f5e0c2  shop     2026-12-01 09:12  30m 17s  19m 00s  11m 17s       2       0  $0.8041
+
+- 3 sessions: 47m 37s of work, $2.83
 ```
+
+These sessions are invented, and all the examples here are of them.
+
+The cost needs [a table of prices](#prices), and this repository has one. To ask from another folder, say where this one is: `--lab FOLDER` each time, or `export CC_LAB_HOME="$PWD"` here, for as long as this terminal is open. Without a table all the rest is the same, and the cost is `unknown`.
+
+## One session from the inside
+
+The beginning of its id is enough:
+
+```console
+$ cc-past show 5f3c
+Session 5f3c2a1b of shop
+========================
+- began: 2026-12-01 11:41:05, and ended 12:17:20
+- elapsed: 36m 15s
+- working: 27m 43s, 76.5% of it
+- waiting: 8m 32s, when no agent worked
+- agents: 3 and the main one, at most 3 at once
+- requests: 63
+- tokens: 2,881,952 read, 90.4% of them from the cache, and 49,812 written
+- cost: $1.89
+
+Rounds
+------
+round  began     working  waiting  requests     cost
+    1  11:41:05  19m 35s   8m 32s        45  $0.9961
+    2  12:09:12   8m 08s                 18  $0.8949
+
+Agents
+------
+#  agent                         by    began  working     path     read  written     cost
+   main                                11:41  27m 43s  11m 58s  423,648    9,364  $0.6591
+1    Find the tests of the cart  main  11:42   2m 40s           804,064    6,800  $0.0206
+2    Write the discount          main  11:42  11m 29s  11m 29s  987,084   22,600  $0.5001
+3    Look for mistakes           main  12:09   4m 16s   4m 16s  667,156   11,048  $0.7112
+
+- an agent also works while it waits for one of its own: these add up to more than the session
+
+Who the end waited for
+----------------------
+from         time  #  agent
+11:41:05   1m 06s     main
+11:42:11  11m 29s  2  Write the discount
+11:53:40   7m 00s     main
+12:09:12     19 s     main
+12:09:31   4m 16s  3  Look for mistakes
+12:13:47   3m 33s     main
+
+- together, the 27m 43s of work: `path` in the table above adds it up by agent
+
+Tools
+-----
+tool   calls  failed  unfinished    total  longest
+Agent      3       0           0  18m 31s  11m 31s
+Bash      13       1           0  17m 21s   2m 42s
+Read      23       0           0     28 s      2 s
+Grep      10       0           0     15 s      2 s
+Edit      10       0           0     10 s      1 s
+
+- `Agent` is the time of the agents that somebody waited for
+- the time of a tool has in it the wait for a permission, or for your answer
+- tools run at once too: these times do not add up to anything of the session
+
+How many agents worked at once
+------------------------------
+agents     time  share
+     0   8m 32s  23.5%
+     1  11m 58s    33%
+     2  13m 05s  36.1%
+     3   2m 40s   7.4%
+```
+
+What this one says:
+
+- **When nobody worked.** It took 36 minutes, and in more than 8 of them it waited for the person.
+- **Where there is time to win.** Two agents worked at once, and the main one waited for both. The end waited only for the second one, `Write the discount`, and that is what `path` counts. If the first one had been twice as fast, the session would have ended at the same moment.
+- **What was paid for.** `read` and `written` are tokens. Each request brings the whole conversation again, so many more tokens are read than written. Nine of every ten came from the cache, where they cost much less.
+
+## Commands
 
 | Command | What it answers |
 |---|---|
-| `cc-past list` | The sessions, the newest first. In a terminal, 20 of them if `--limit` does not say how many |
-| `cc-past show SESSION` | One session: round by round, agent by agent, what the tools took, how many agents worked at once, and whom the end was waiting for |
-| `cc-past cost --by day` | The money and the tokens, added up by `day`, `project`, `model` or `agent`, which is the type of agent |
-| `cc-past compare SESSION SESSION` | Two sessions, and the second one less the first one |
-| `cc-past page SESSION --out FILE` | One session as a single file for a browser. It asks nobody for anything, and needs no JavaScript |
+| `cc-past list` | The sessions, the newest first. 20 of them, or as many as `--limit` says. With `--json`, all of them |
+| `cc-past show 5f3c` | One session: round by round, agent by agent, whom the end was waiting for, what the tools took, and how many agents worked at once |
+| `cc-past cost --by project --since 2026-12-01` | The money and the tokens, added up by `day`, `project`, `model` or `agent`, which is the type of agent. By day, if you do not say it |
+| `cc-past compare 71f5 5f3c` | Two sessions, and the second one less the first one |
+| `cc-past page 5f3c --out session.html` | One session as a single file for a browser, with a drawing that has a row for each agent. It asks nobody for anything, and needs no JavaScript. If there is already a file with that name, the page takes its place |
 
 A session is said by its id or by the beginning of it. If several begin like that, it says which ones.
+
+Each command ends with 0 if there is an answer, also if it is that there is nothing, and with 2 if there is none.
 
 All of them take these, before the name of the command or after it:
 
@@ -26,16 +115,16 @@ All of them take these, before the name of the command or after it:
 |---|---|
 | `--from FOLDER` | Where the sessions are: the folder `projects` of Claude Code, the one that has it inside, or that of a single project. Without it, the one of this computer: in `CLAUDE_CONFIG_DIR`, or in `~/.claude` |
 | `--prices FILE` | [What each model costs](#prices). Without it, `prices.toml` of the lab, if it has one |
-| `--lab FOLDER` | Where the lab is, as in every other program |
-| `--json` | One object for each line. Times are whole milliseconds, and moments are in UTC |
-| `--no-names` | Projects and agents are called by a number, to show the answer to somebody. So are the types of agent, the tools and the models that do not come with Claude Code, and an id with a name in it, because somebody chose them |
+| `--lab FOLDER` | Where the lab is, as in every other program. Here it is only for its `prices.toml` |
+| `--json` | [One object for each line](#in-json) |
+| `--no-names` | Projects and agents are called by a number, to show the answer to somebody. So is everything else that does not come with Claude Code, because somebody chose its name: types of agent, tools, models, and an id with a name in it |
 
 And `list` and `cost` take these. All of them can go together:
 
 | Option | |
 |---|---|
 | `--project TEXT` | The projects with this in their name, in capitals or not |
-| `--since DAY`, `--until DAY` | What was worked in those days, by the clock of this computer. Both days are whole inside. `2026-12-01T10:00` is a moment. A session that began before is there too, if it did something in those days that it did not copy. `list` shows all of it, but its last line and `cost` add up only what is of those days |
+| `--since DAY`, `--until DAY` | What was worked in those days, by the clock of this computer. Both days are whole inside. `2026-12-01T10:00` is a moment. A session that began before is there too, if it did something in those days that it did not copy. `list` shows all of it, but the total below and `cost` add up only what is of those days |
 | `--limit N` | The newest ones, and so many at most |
 
 ## What each number is
@@ -47,19 +136,35 @@ An agent works in **stretches**. One begins with a message for it, and ends with
 | `elapsed_ms` | From the first stretch to the end of the last one |
 | `working_ms` | Of an agent, its stretches one after another. Of a session or a round, when at least one agent worked: what overlaps is there once |
 | `waiting_ms` | The rest, when nobody worked. Nearly always it waited for you |
-| `rounds` | How many messages you wrote. Each round goes to the next message |
-| `agents` | How many there were, without the main one. `most_at_once` counts the main one too |
-| `requests` | How many times the model was asked. An answer in several lines or in several files is one |
+| `rounds` | How many messages you wrote. Each round goes to the next message. What was done before the first one is of no round |
+| `agents` | How many there were, without the main one. Each one has a file of its own. `most_at_once` counts the main one too |
+| `requests` | How many answers of the model there are. One in several lines or in several files is one. What failed without an answer is not counted |
 | `tokens` | What the model had in front of it (`input`, `cache_read`, `cache_write_5m`, `cache_write_1h`), and what it wrote (`output`) |
-| `cost_usd` | What that costs with the table of prices. It is `null` if one of the models has no price: then `cost_known_usd` has the part that is known, and `no_price` says which models are missing. That of an agent is `null` too if its file cannot be read, and that of a session if nothing else is known of it |
+| `cost_usd` | What that costs with the table of prices. It is `null` if one of the models has no price: then `cost_known_usd` has the part that is known, and `no_price` says which models are missing |
 | `total_ms`, `longest_ms` | Of a tool, from each call to its result. A call without a result is in `unfinished`, and has no time. Many run at once, so they add up to nothing of the session |
 | `at_once` | How long exactly 0, 1, 2… agents worked at once. Together it is `elapsed_ms` |
 | `path`, `path_ms` | Whom the end was waiting for: all of `working_ms`, given out to the agents without holes and with nothing twice. While somebody waits for several agents, the time is of the last one to end, and so on inside of that one |
-| `broken_lines`, `unread_files` | Lines that nobody can understand, and files that are gone, or that the system did not let us read. They are not counted in anything else, and the rest is. An agent with such a file is still one of the `agents`, and has `unread` |
+| `broken_lines`, `unread_files` | Lines that nobody can understand, and files that cannot be read, or not whole: they are gone, they are too large, or the system does not let us. What is missing is not counted in anything else |
 
-In a terminal, `$115.27+` means at least that much, and what is missing is said below. If nothing is known, it is `unknown`, and never a zero.
+If the file of an agent cannot be read, it is still one of the `agents`. It has `unread`, and its `cost_usd` is `null`. That of the session is then what the other files say, and `null` only if they say nothing. So look at `unread_files` next to it.
+
+In a terminal and in the page, `$115.27+` means at least that much, and what is missing is said below. If nothing is known, it is `unknown`, and never a zero.
 
 A session that goes on with another one begins with a copy of it. Each of the two is shown whole, but whatever adds up several sessions counts each request and each moment once, so the total can be less than the sum of what is above it. A copied request is of the session that ended first, whatever the filters leave out.
+
+## In JSON
+
+With `--json`, times are whole milliseconds, moments are in UTC, and what nobody knows is `null`.
+
+| Command | Each line is |
+|---|---|
+| `list` | A session: `session`, `project`, `started`, `ended`, and its numbers |
+| `show` | Only one line: the same, with `by_round`, `by_agent`, `by_tool`, `at_once` and `path` |
+| `cost` | A group: `by`, `key`, `sessions`, and its numbers. There is no line for the total |
+| `compare` | Only one line: `a`, `b` and `difference` |
+| `page` | Only one line: `session` and `bytes`, when the page is written |
+
+Of each agent, `tools` is how many calls it made, and `background` is `true` if nobody waited for it and `null` if nobody knows.
 
 ## Prices
 
@@ -85,6 +190,9 @@ cache_write_1h = 1.0
 
 If a price is missing or makes no sense, that is an error and not a zero.
 
+- **A new model** costs `unknown` until it is in the table. `cc-past cost --by model` says how it is called, and the beginning of the table says where its prices are and what else to do.
+- **A lab in another folder**, made with `cc-lab init`, has no table. Copy this one into it.
+
 ## How large it can be
 
 Every command reads all of the sessions that it needs each time, and keeps nothing for the next one. With invented files, on a machine of GitHub with four processors, on 2026-12-26:
@@ -96,21 +204,23 @@ Every command reads all of the sessions that it needs each time, and keeps nothi
 | One of 200 MB in short lines, with 337,000 requests | 1.9 s | 95 MB |
 | 2 GB in 400 sessions, all of them read by `list` or `cost` | 6.1 s | 28 MB |
 
-A line of more than 32 MiB is a broken one. Of a file of more than 4 GiB the beginning is read, and it says that the rest is missing.
+- A line of more than 32 MiB is a broken one.
+- Of a file of more than 4 GiB only the beginning is read, and it says `file too large`.
+- In a terminal, each table of `show` has the 20 rows that took longest. A page has 5,000 rounds, and 5,000 pieces of the path with the waits between them. If there are more, it is said below, and `--json` has them all.
 
 ## What never gets out
 
 Questions, answers, commands, results and paths: not in the terminal, not in JSON, not in the page and not in an error. What is read has no place where any of it could be kept, and the tests put a word in all those places and look for it in every answer.
 
-What does get out is the last folder of the project, and what each agent was launched for, in the few words of whoever did it. `--no-names` is for those. All names go through [the filter of the lab](../lab-core/src/private.rs) for what looks like a secret, and have 200 letters at most.
+What does get out is when things happened and how many there were, ids, the names of models, tools and types of agent, and two things in the words of somebody: the last folder of the project, and what each agent was launched for. `--no-names` puts a number in their place. All names go through [the filter of the lab](../lab-core/src/private.rs) for what looks like a secret, and have 200 letters at most.
 
-Nothing is written in the folder of Claude Code: `page` refuses to.
+Nothing is written in the folder of Claude Code, nor in the one of `--from`: `page` refuses to. Only you can open the page that it writes, until you give it to somebody.
 
 ## What it cannot know
 
 - **The clock.** Times are the ones that the files have, of the clock on the wall. If it went back, a time can be shorter than it was, but never less than nothing.
-- **What you really paid.** The cost is that of the tokens with a list price. Fast mode, inference only in one country, searches in the web, batches, discounts and subscriptions are not in the files or not in the table. The `cost_usd` of [`cc-report`](../cc-report) is another number: there Claude Code itself says it.
-- **What is not there any more.** Claude Code deletes sessions after 30 days, if `cleanupPeriodDays` in its settings does not say another number. When they go, what `cost` says of those days goes too, and with `--no-names` a project can get another number.
+- **What you really paid.** The cost is that of the tokens with a list price. Fast mode, inference only in one country, searches in the web, batches, discounts and subscriptions are not in the files or not in the table. A price has no date either: what you did before it changed is counted with the new one. The `cost_usd` of [`cc-report`](../cc-report) is another number: there Claude Code itself says it.
+- **What is not there.** Claude Code deletes sessions after 30 days, if `cleanupPeriodDays` in its settings does not say another number. Those of Claude Desktop and Cowork can stay for longer. When they go, what `cost` says of those days goes too, and with `--no-names` a project can get another number. And what ran with `claude --no-session-persistence` left no file, as [most runs of `cc-bench`](../cc-bench/README.md#what-stays-of-a-run).
 - **What a wait was for.** When no agent works, it can also be a command in the background that goes on. And while Claude waits for you in the middle of its work, for a permission or for the answer to a question, that is work of the agent and time of the tool: the files do not tell one from the other.
-- **What was not written.** In some versions before Claude Code 2.1.307, the files of agents have only the first tokens of each answer that they wrote. There `output` and the cost are too low, and nothing in the file says so.
+- **What was not written.** In some versions before Claude Code 2.1.307, the files of agents have only the first tokens of each answer that they wrote, and before 2.1.98 so could any file. There `output` and the cost are too low, and nothing in the file says so.
 - **What nobody documents.** The format is what Claude Code 2.1.358 writes. Fields and lines that we do not know are ignored. Older versions did not say who wrote each message, and there we go by how its text begins.
