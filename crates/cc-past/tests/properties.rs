@@ -160,7 +160,7 @@ impl<'a> Rule<'a> {
     fn last(&self, agent: usize, wait: Span, results: &[Moment]) -> Option<usize> {
         let calls = self.agents[agent].calls.iter();
         let awaited: Vec<&Call> = calls
-            .filter(|call| call.ended.is_some_and(|ended| results.contains(&ended)) && call.at <= wait.end())
+            .filter(|call| call.ended.is_some_and(|ended| results.contains(&ended)) && call.at < wait.end())
             .collect();
         let launched =
             |call: &Call| self.children(agent).any(|child| self.agents[child].launched_by.as_ref() == Some(&call.id));

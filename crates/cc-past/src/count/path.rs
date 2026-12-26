@@ -226,11 +226,12 @@ impl Used {
         Self { launched, own, children: known, unknown: Ends::of(unknown.into_iter()) }
     }
 
-    /// The last agent to finish in a wait with these results. Nothing if a tool of its own finished after it.
+    /// The last agent to finish in a wait with these results. Nothing if a tool of its own finished after it. Results
+    /// are found by their time, and a call that was asked for when the wait ended is of the next one.
     fn last(&self, from: Moment, to: Moment, results: &[Moment]) -> Option<usize> {
-        let own = results.iter().filter(|result| self.own.get(result).is_some_and(|&asked| asked <= to)).max();
+        let own = results.iter().filter(|result| self.own.get(result).is_some_and(|&asked| asked < to)).max();
         let launched = results.iter().filter_map(|result| self.launched.get(result)).flatten();
-        let known = launched.filter(|(asked, _)| *asked <= to).filter_map(|(_, child)| self.children.get(child));
+        let known = launched.filter(|(asked, _)| *asked < to).filter_map(|(_, child)| self.children.get(child));
         let ends = known.chain([&self.unknown]).filter_map(|ends| ends.last(from, to));
         let (end, child) = ends.max_by_key(|&(end, child)| (end, Reverse(child)))?;
         own.is_none_or(|&own| own <= end).then_some(child)

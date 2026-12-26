@@ -209,6 +209,9 @@ fn the_wait_is_of_the_last_one_to_finish() {
     path_is(vec![main("M0 W5 A15 W30", "tx:Agent:5-15"), unknown], "main:0+5 x:5+10 main:15+15");
     // Its call is another one: nobody waited for it.
     path_is(vec![main("M0 W5 A15 W30", "tz:Agent:5-15"), x.clone()], "main:0+30");
+    // The next tool is asked for, and ends, in the same moment in which the wait does: nobody waited for it before.
+    let moment = main("M0 W5 A15 W15 A15 W30", "tx:Agent:5-15 t1:Bash:15-15");
+    path_is(vec![moment, x.clone()], "main:0+5 x:5+10 main:15+15");
     // Both end at once: the first of them. And an agent goes before a tool.
     let twin = agent("y", "main", "ty", "M7 W14.8");
     path_is(vec![main("M0 W5 A15 W30", "tx:Agent:5-15 ty:Agent:5-15"), x, twin], "main:0+5 x:5+10 main:15+15");
