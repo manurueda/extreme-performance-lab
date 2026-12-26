@@ -315,6 +315,21 @@ fn a_tool_ends_with_its_first_result() {
 }
 
 #[test]
+fn a_call_that_two_files_have_is_of_the_first_agent() {
+    let world = World::empty();
+    world.session("s", &text(&[asks(1, "msg_01", "toolu_01"), answered(3, &[("toolu_01", false)])]));
+    let copied = [task(2), asks(4, "msg_01", "toolu_01"), asks(5, "msg_02", "toolu_02")];
+    world.agent("s", "a1", None, &text(&copied));
+    let (session, _) = read(&world, "s");
+    let calls = |agent: usize| {
+        let all = session.agents[agent].calls.iter();
+        all.map(|call| (call.id.as_str(), call.at, call.ended)).collect::<Vec<_>>()
+    };
+    assert_eq!(calls(0), [("toolu_01", at(1), Some(at(3)))]);
+    assert_eq!(calls(1), [("toolu_02", at(5), None)]);
+}
+
+#[test]
 fn who_launched_an_agent_and_what_it_is_called() {
     let world = World::empty();
     world.session("s", "");

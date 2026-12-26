@@ -101,10 +101,11 @@ impl Conversations {
         let (main, (others, broken, problems)) = main.map_err(failed)?;
         let mut agents = vec![main.agent];
         agents.extend(others);
-        // Several files can have the same request. It is of the first one.
-        let (prints, mut seen) = (RandomState::new(), HashSet::new());
+        // Several files can have the same request, with its calls. They are of the first one.
+        let (prints, mut asked, mut used) = (RandomState::new(), HashSet::new(), HashSet::new());
         for agent in &mut agents {
-            agent.requests.retain(|request| seen.insert(prints.hash_one(&request.id)));
+            agent.requests.retain(|request| asked.insert(prints.hash_one(&request.id)));
+            agent.calls.retain(|call| used.insert(prints.hash_one(&call.id)));
         }
         let session = Session {
             id: place.session.clone(),
