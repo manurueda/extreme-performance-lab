@@ -33,6 +33,8 @@ The ports of [`deploy/`](deploy) are only of this computer and have no password.
 
 What the lab measures is in `data/` and `private/`, only for you. Some of it is in plain text and has what your programs printed. `cc-report prune` says what is older than `keep` in `lab.toml`, and deletes it with `--yes`. `cc-report archive --yes` encrypts raw results for whoever `encrypt_to` says. Neither runs by itself. [What each thing is and until when it stays](crates/lab-store#what-is-deleted) also says what is never encrypted.
 
+`cc-past` reads the conversations that Claude Code keeps in its own folder, and only when you start it. It keeps nothing of them, writes nothing there, and [says what comes out](crates/cc-past/README.md#what-comes-out-and-what-does-not). No other program of ours opens them.
+
 ## Releases
 
 They are built on machines of GitHub from a tag, and each archive comes with a proof of that, which anybody can check:

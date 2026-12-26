@@ -236,6 +236,13 @@ Each look at the processes says what each program used, by its name, and `cc-rep
 
 A probe can have others, and its own documentation says what they are. They follow the same rules: a unit at the end, and every sample in the measure.
 
+## Sessions that you already had
+
+[`cc-past`](../crates/cc-past/README.md#what-each-number-is) reads what Claude Code left on the disk, and its README says what each of its numbers is. They are not of a run, and are never in a table with the ones above. Two of them have a name that is also here and come from another place:
+
+- Its `cost_usd` is worked out from the tokens and [a table of prices](../crates/cc-past/README.md#prices) that somebody wrote. It is not what Claude Code estimates.
+- Its time is by the clock of the lines in those files, which has a day and an hour and can go back. There is no monotonic one.
+
 ## In Prometheus
 
 [`deploy/`](../deploy) has other names for some of these, because Prometheus wants a unit in the middle and `_total` at the end of a sum. They are of everything that sends telemetry to it, and not of one run.
