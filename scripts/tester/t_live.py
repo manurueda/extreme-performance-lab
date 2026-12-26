@@ -43,7 +43,7 @@ def main():
             other = subprocess.Popen([sys.executable, os.path.abspath(__file__), "write", path, str(size), str(pause), str(halves)])
             runs = wrong = 0
             said = ""
-            until = time.time() + 20
+            until = time.time() + float(os.environ.get("ZQ_LIVE", 20))
             while time.time() < until:
                 code, out, err = world.ask("list", "--json")
                 rows = [json.loads(line) for line in out.splitlines()]

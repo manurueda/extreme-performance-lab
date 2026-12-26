@@ -117,7 +117,8 @@ def message(line, main, first):
         return None
     if first:
         return "other"
-    if line.get("isMeta") or kind in ("peer", "task-notification") or line.get("promptSource") in ("typed", "queued", "sdk"):
+    later = line.get("isMeta") and isinstance(body(line).get("content"), str)  # a list comes with a picture or a skill
+    if later or kind in ("peer", "task-notification") or line.get("promptSource") in ("typed", "queued", "sdk"):
         return "other"
     return None
 
@@ -303,7 +304,7 @@ def show(session, prices):
             "models": sorted({r[2] for r in own}),
             "started": said(min((s[0] for s in agent.stretches), default=agent.known)),
             "ended": said(max((s[1] for s in agent.stretches), default=agent.known)),
-            "stretches": len(agent.stretches), "working_ms": length(agent.stretches), "requests": len(own),
+            "stretches": len(agent.stretches), "working_ms": sum(e - b for b, e in agent.stretches), "requests": len(own),
             "tokens": add(own), "cost_usd": cost(prices, own)[0], "tools": sum(u[0] == agent.name for u in session.tools.values()),
         })
     tools = collections.defaultdict(list)
@@ -358,7 +359,7 @@ def path(session):
         launched = {(agents[one].meta or {}).get("toolUseId") for one in below[name]}
         for id_ in ids:
             use = session.tools.get(id_)
-            if use and use[0] == name and use[3] is not None and use[1] not in ("Agent", "Task") and id_ not in launched:
+            if use and use[0] == name and use[3] is not None and use[1] not in ("Agent", "Task", "Workflow") and id_ not in launched:
                 some.append((use[3], 0, 0, None))
         for one in below[name]:
             call = (agents[one].meta or {}).get("toolUseId")
@@ -401,7 +402,7 @@ def day_of(at, zone):
 
 
 def chosen(sessions, zone, project=None, since=None, until=None, limit=None):
-    """The sessions that `list` answers with, the newest first."""
+    """The sessions that `list` answers with, the last to end first."""
     def on(session):
         if since is None and until is None:
             return True
@@ -416,7 +417,7 @@ def chosen(sessions, zone, project=None, since=None, until=None, limit=None):
 
     out = [s for s in sessions if on(s) and (project is None or project.lower() in os.path.basename(s.cwd).lower())]
     out.sort(key=lambda s: s.name)
-    times = lambda s: (s.known, s.known) if s.begin is None else (s.begin, s.end)
+    times = lambda s: (s.known, s.known) if s.begin is None else (s.end, s.begin)
     out.sort(key=lambda s: (times(s)[0] is not None, times(s)), reverse=True)
     return out[:limit]
 
