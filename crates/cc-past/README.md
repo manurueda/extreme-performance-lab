@@ -11,6 +11,8 @@ Two things hold in every answer:
 - **Nothing that was said comes out**: no question, no answer, no command, no result and no path, not even in an error. What does come out is the name of the project, which is the last folder of the place of work, and what each agent, type of agent, tool and model is called. With `--no-names` neither the project nor what somebody wrote about an agent does.
 - **It only reads.** It changes nothing in the folder of Claude Code, starts nothing and asks nobody. The only file that it writes is the page that you ask for, and not in that folder.
 
+It keeps nothing between one time and the next, so it reads the files again each time. `list` and `cost` read those of all the sessions, also with a filter, and the other commands only those of the sessions that you name. On a machine of GitHub with Linux and four processors, built with `--release`, a session of 200 MB in one file takes less than a second and 17 MB of memory, one of 236 MB with 150 agents takes less than half a second and 40 MB, and ten sessions with 1.2 GB in all take less than two seconds and 72 MB.
+
 ## Commands
 
 | Command | What it answers |
@@ -161,7 +163,7 @@ The difference is what the second one has more. If the cost of one of them is no
 
 ```console
 $ cc-past page 5f3c --out page.html
-the page of the session 5f3c0a1e is written: 22.3 KiB
+the page of the session 5f3c0a1e is written: 24.2 KiB
 ```
 
 It has the numbers on top, then a line of time with a row for each agent, and below the same in tables. It asks the network for nothing. The file is written whole or not at all, and what was there with that name is replaced.
