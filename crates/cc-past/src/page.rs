@@ -41,7 +41,7 @@ pub fn page(shown: &Shown, zone: &TimeZone, priced: bool) -> String {
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<link rel=\"icon\" href=\"data:,\">\n",
     ]
     .concat();
-    let mut parts = vec![
+    let mut out = [
         head,
         format!("<title>{title}, session {session}</title>\n<style>\n{STYLE}</style>\n<main>\n"),
         format!("<header><h1>{}, session {session}</h1>\n", name(project)),
@@ -49,17 +49,17 @@ pub fn page(shown: &Shown, zone: &TimeZone, priced: bool) -> String {
         view.tiles(),
         view.lead(),
         view.missing(),
-    ];
+    ]
+    .concat();
     if let Some(drawn) = &view.drawn {
-        parts.push(picture::section(&view, drawn));
+        picture::section(&mut out, &view, drawn);
     }
-    parts.push(tables::section(&view));
-    parts.push(
+    tables::section(&mut out, &view);
+    out.push_str(
         "<footer class=\"quiet\">Made by cc-past, from what Claude Code wrote down. It has no word of what was \
-         said.</footer>\n</main>\n</html>\n"
-            .to_owned(),
+         said.</footer>\n</main>\n</html>\n",
     );
-    parts.concat()
+    out
 }
 
 /// What the picture and the tables share.
@@ -212,20 +212,19 @@ fn say_when(moment: DateTime, form: &str) -> String {
 
 /// The ones that are there from the beginning, and the others for whoever asks. `rest` says what those are.
 fn split<T>(
+    out: &mut String,
     rows: &[T],
     first: impl Fn(usize) -> bool,
-    make: impl Fn(&[&T]) -> String,
+    write: impl Fn(&mut String, &[&T]),
     rest: impl FnOnce(i64) -> String,
-) -> String {
+) {
     let (shown, others): (Vec<_>, Vec<_>) = rows.iter().enumerate().partition(|&(at, _)| first(at));
-    let only = |rows: Vec<(usize, &T)>| make(&rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>());
+    let only = |rows: Vec<(usize, &T)>| rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>();
     let many = others.len() as i64;
-    let mut out = only(shown);
+    write(out, &only(shown));
     if many > 0 {
-        // The page of a session with hundreds of thousands of messages is nearly all here, so there is no other copy.
         out.push_str(&format!("<details><summary>{}</summary>", rest(many)));
-        out.push_str(&only(others));
+        write(out, &only(others));
         out.push_str("</details>");
     }
-    out
 }

@@ -203,8 +203,9 @@ mod tests {
         let half = example::resumed_row().cost;
         let nothing = Cost { cost_known_usd: 0.0, ..half.clone() };
         assert_eq!([cost(&example::shown().row.cost), cost(&half), cost(&nothing)], ["$0.2813", ">$0.0843", "unknown"]);
+        let whole = example::shown().row.cost;
         let why = |cost, priced| why_unknown(cost, priced, |model| format!("`{model}`"));
-        assert_eq!(why(&example::shown().row.cost, true), None);
+        assert_eq!(why(&whole, true), None);
         assert_eq!(why(&half, true).unwrap(), "more than $0.0843: no price for `claude-next-1`");
         assert_eq!(why(&nothing, true).unwrap(), "no price for `claude-next-1`");
         assert_eq!(why(&nothing, false).unwrap(), "nobody knows: there are no prices");

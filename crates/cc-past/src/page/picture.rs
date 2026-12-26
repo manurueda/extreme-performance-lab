@@ -15,16 +15,10 @@ const WAIT_LETTER: f64 = 20.0;
 const DEEPER: usize = 12;
 const DEEPEST: usize = 4;
 
-pub(super) fn section(view: &View<'_>, drawn: &Drawn) -> String {
+pub(super) fn section(out: &mut String, view: &View<'_>, drawn: &Drawn) {
     let axis = &drawn.axis;
     let ticks = axis.ticks(view.zone);
     let agents: Vec<_> = view.members.iter().zip(&drawn.pieces).collect();
-    let rows = split(
-        &agents,
-        |at| view.members[at].first,
-        |some| chart(view, drawn, &ticks, some),
-        |rest| format!("The other {}: the end waited less for them", many(rest, "agent")),
-    );
     let cut = if axis.cuts.is_empty() { "" } else { "<span><i class=\"k cut\"></i>a long wait, cut short</span>" };
     let legend = [
         "<p class=\"legend\"><span><i class=\"k work\"></i>worked</span>",
@@ -33,11 +27,20 @@ pub(super) fn section(view: &View<'_>, drawn: &Drawn) -> String {
         cut,
         "<span><i class=\"k round\"></i>a round starts</span></p>",
     ];
-    format!(
-        "<section><h2>When each agent worked</h2>\n<p class=\"quiet\">{}</p>\n<figure>{}{rows}</figure></section>\n",
+    let _ = write!(
+        out,
+        "<section><h2>When each agent worked</h2>\n<p class=\"quiet\">{}</p>\n<figure>{}",
         about(view, drawn),
         legend.concat()
-    )
+    );
+    split(
+        out,
+        &agents,
+        |at| view.members[at].first,
+        |out, some| chart(out, view, drawn, &ticks, some),
+        |rest| format!("The other {}: the end waited less for them", many(rest, "agent")),
+    );
+    out.push_str("</figure></section>\n");
 }
 
 /// What somebody has to know to read it: from when until when, and what is not to scale.
@@ -85,19 +88,19 @@ fn about(view: &View<'_>, drawn: &Drawn) -> String {
 
 type Row<'a> = (&'a Member<'a>, &'a [Vec<Piece>; 2]);
 
-fn chart(view: &View<'_>, drawn: &Drawn, ticks: &[Tick], agents: &[&Row<'_>]) -> String {
+fn chart(out: &mut String, view: &View<'_>, drawn: &Drawn, ticks: &[Tick], agents: &[&Row<'_>]) {
     let axis = &drawn.axis;
-    let mut out = "<div class=\"chart\">".to_owned();
-    behind(&mut out, view, drawn, ticks);
+    out.push_str("<div class=\"chart\">");
+    behind(out, view, drawn, ticks);
 
     let mut clock = String::new();
     for tick in ticks {
         let day = tick.day.as_ref().map(|day| format!("<small>{day}</small>")).unwrap_or_default();
         let _ = write!(clock, "<span style=\"{}\">{}{day}</span>", label_at(tick.x), tick.clock);
     }
-    row(&mut out, "clock", 0, "Time", view.clock.as_deref().unwrap_or_default(), &clock);
-    row(&mut out, "rounds", 0, "Rounds", &tell::count(view.shown.by_round.len() as i64), &rounds(view, axis));
-    row(&mut out, "waiting", 0, "Nobody working", &tell::time(view.shown.row.numbers.waiting_ms), &waits(drawn));
+    row(out, "clock", 0, "Time", view.clock.as_deref().unwrap_or_default(), &clock);
+    row(out, "rounds", 0, "Rounds", &tell::count(view.shown.by_round.len() as i64), &rounds(view, axis));
+    row(out, "waiting", 0, "Nobody working", &tell::time(view.shown.row.numbers.waiting_ms), &waits(drawn));
     for (one, [work, end]) in agents {
         let svg = format!(
             "<svg viewBox=\"0 0 1000 18\" preserveAspectRatio=\"none\" aria-hidden=\"true\"><path class=\"work\" \
@@ -105,10 +108,9 @@ fn chart(view: &View<'_>, drawn: &Drawn, ticks: &[Tick], agents: &[&Row<'_>]) ->
             bars(work, 1, 10),
             bars(end, 13, 4)
         );
-        row(&mut out, "agent", one.deep, &name(one.agent.called()), &tell::time(one.agent.working_ms), &svg);
+        row(out, "agent", one.deep, &name(one.agent.called()), &tell::time(one.agent.working_ms), &svg);
     }
     out.push_str("</div>");
-    out
 }
 
 /// What goes through all the rows.
