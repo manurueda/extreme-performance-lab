@@ -379,7 +379,7 @@ fn nothing_changes_where_claude_code_has_its_files() {
     let kept = world.claude().join("projects/page.html");
     let arguments = ["page", "zz", "--out", kept.to_str().unwrap()];
     let project = world.project();
-    for (config, from) in [(world.home(), None), (world.home(), project.to_str())] {
+    for (config, from) in [(world.lab(), None), (world.lab(), project.to_str())] {
         let mut command = world.command();
         command.env("CLAUDE_CONFIG_DIR", config).env("HOME", world.home()).args(arguments);
         let output = command.args(from.into_iter().flat_map(|from| ["--from", from])).output().unwrap();

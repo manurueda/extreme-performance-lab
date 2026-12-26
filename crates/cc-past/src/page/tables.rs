@@ -192,7 +192,9 @@ fn pieces(out: &mut String, view: &View<'_>, drawn: &Drawn) {
         |at| view.members[at].first,
         |out, some| {
             out.push_str("<div class=\"each\">");
-            some.iter().for_each(|agent| one(out, agent));
+            for agent in some {
+                one(out, agent);
+            }
             out.push_str("</div>");
         },
         |rest| format!("The other {}", many(rest, "agent")),

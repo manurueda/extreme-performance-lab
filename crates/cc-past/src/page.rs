@@ -218,13 +218,14 @@ fn split<T>(
     write: impl Fn(&mut String, &[&T]),
     rest: impl FnOnce(i64) -> String,
 ) {
-    let (shown, others): (Vec<_>, Vec<_>) = rows.iter().enumerate().partition(|&(at, _)| first(at));
-    let only = |rows: Vec<(usize, &T)>| rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>();
-    let many = others.len() as i64;
-    write(out, &only(shown));
-    if many > 0 {
-        out.push_str(&format!("<details><summary>{}</summary>", rest(many)));
-        write(out, &only(others));
+    let (mut shown, mut others) = (Vec::new(), Vec::new());
+    for (at, row) in rows.iter().enumerate() {
+        if first(at) { shown.push(row) } else { others.push(row) }
+    }
+    write(out, &shown);
+    if !others.is_empty() {
+        out.push_str(&format!("<details><summary>{}</summary>", rest(others.len() as i64)));
+        write(out, &others);
         out.push_str("</details>");
     }
 }
