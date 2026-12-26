@@ -371,7 +371,12 @@ pub(crate) fn read<'a, T: Deserialize<'a>>(line: &'a [u8]) -> Result<T, Bad> {
     if line.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
         return Err(Bad::Broken);
     }
-    serde_json::from_slice(line).map_err(|problem| if problem.is_eof() { Bad::Half } else { Bad::Broken })
+    serde_json::from_slice(line).map_err(|problem| {
+        // Whoever reads numbers does not say that one ends too soon, only that it is none.
+        let number =
+            matches!(line.last(), Some(b'-' | b'+' | b'.' | b'e' | b'E')) && problem.column() + 1 >= line.len();
+        if problem.is_eof() || number { Bad::Half } else { Bad::Broken }
+    })
 }
 
 /// Puts a mark in the place of each half of a character, and says whether there was any. JavaScript cuts a text anywhere,
@@ -403,6 +408,20 @@ pub(crate) fn mend(line: &mut [u8]) -> bool {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn the_beginning_of_a_line_is_never_a_broken_one() {
+        let line =
+            br#"{"type":"user","x":[-1.5e-3,2E+4,"\ud83d\ude00",true,null],"message":{"content":[{"text":-0.5}]}}"#;
+        assert!(read::<Line>(line).is_ok());
+        for end in 1..line.len() {
+            let half = read::<Line>(&line[..end]).map(|_| ());
+            assert_eq!(half, Err(Bad::Half), "{}", String::from_utf8_lossy(&line[..end]));
+        }
+        for broken in [&b"{\"x\": oh"[..], b"{\"x\": -}", b"[1", b"no"] {
+            assert_eq!(read::<Line>(broken).map(|_| ()), Err(Bad::Broken), "{}", String::from_utf8_lossy(broken));
+        }
+    }
 
     #[test]
     fn what_is_something_else_is_as_if_it_was_not_there() {
