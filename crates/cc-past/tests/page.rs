@@ -64,5 +64,5 @@ fn a_page_that_cannot_be_written_is_said() {
     let output = world.run(&["page", FIRST, "--out", folder.to_str().unwrap()]);
     let (out, err) = both(&output);
     assert_eq!((output.status.code(), out.as_str()), (Some(2), ""));
-    assert!(err.contains("--out") && !err.contains("lab"), "{err}");
+    assert!(err.contains("--out") && !err.contains(folder.to_str().unwrap()), "{err}");
 }
