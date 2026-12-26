@@ -165,9 +165,10 @@ def a_notice_for_an_agent():
     print([(one["agent"], one["stretches"], one["working_ms"]) for one in show["by_agent"]], path_of(show))
 
 
-for scene in (behind_and_in_front, a_little_later, before_any_message, in_no_time, only_agents, twice, another_day, long_lines,
-              who_has_enough, the_door, nothing_there, other_launchers, a_notice_for_an_agent):
-    try:
-        scene()
-    except Exception as problem:
-        print(f"!! {scene.__name__}: {type(problem).__name__}: {problem}")
+if __name__ == "__main__":
+    for scene in (behind_and_in_front, a_little_later, before_any_message, in_no_time, only_agents, twice, another_day, long_lines,
+                  who_has_enough, the_door, nothing_there, other_launchers, a_notice_for_an_agent):
+        try:
+            scene()
+        except Exception as problem:
+            print(f"!! {scene.__name__}: {type(problem).__name__}: {problem}")

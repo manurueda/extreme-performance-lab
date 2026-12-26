@@ -70,7 +70,7 @@ ALL = [
     ("round-by-clock", P + "detail.rs", "let round = if agent.id == MAIN {", "let round = if false && agent.id == MAIN {"),
     ("round-ends-before", P + "detail.rs", ".unwrap_or(end.max(begin));", ".unwrap_or(end);"),
     ("models-of-copies", P + "detail.rs", "requests.iter().any(|request| request.model == *place);", "requests.iter().any(|request| request.model == *place) || true;"),
-    ("busy-is-total", P + "detail.rs", "ToolTime { busy_ms: covered(spans), ..tool };", "ToolTime { busy_ms: { covered(spans); tool.total_ms }, ..tool };"),
+    ("busy-is-total", P + "detail.rs", "ToolTime { busy_ms: covered(spans), ..tool };", "{ let one = ToolTime { busy_ms: covered(spans), ..tool }; ToolTime { busy_ms: one.total_ms, ..one } };"),
     ("path-ms-nothing", P + "detail.rs", "waited[piece.agent] += piece.span.1 - piece.span.0;", "waited[piece.agent] += (piece.span.1 - piece.span.0) / 2;"),
     ("nobody-behind", P + "detail.rs", "ends.zip(launch.end).is_some_and(|(ends, answered)| ends > answered)", "ends.zip(launch.end).is_some_and(|(ends, answered)| ends > answered && false)"),
     ("behind-if-same", P + "detail.rs", "is_some_and(|(ends, answered)| ends > answered)", "is_some_and(|(ends, answered)| ends >= answered)"),
@@ -181,7 +181,7 @@ def main():
                 path.write_text(text)
             with lock:
                 results[mutant[0]] = how
-                print(f"{how}: {mutant[0]} ({time.monotonic() - began:.0f} s) {who}", flush=True)
+                print(f"{how}: {mutant[0]} ({time.monotonic() - began:.0f} s, in {folder.name}) {who}", flush=True)
 
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
         list(pool.map(work, folders))

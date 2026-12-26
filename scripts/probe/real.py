@@ -156,6 +156,36 @@ answer = [{ text = "Done." }]
 """
 
 
+BOTH = """
+[[rule]]
+name = "launch one behind"
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Agent", input = { description = "behind", prompt = "BEHIND", subagent_type = "general-purpose", run_in_background = true } }]
+
+[[rule]]
+name = "call another"
+when = { agent = "main", turn = 2 }
+answer = [{ tool = "Agent", input = { description = "in front", prompt = "FRONT", subagent_type = "general-purpose", run_in_background = false } }]
+
+[[rule]]
+name = "the one behind"
+when = { agent = "sub", prompt = "BEHIND" }
+answer = [{ tokens = 30 }]
+first_event_ms = 4000
+
+[[rule]]
+name = "the one in front"
+when = { agent = "sub", prompt = "FRONT" }
+answer = [{ tokens = 30 }]
+first_event_ms = 1500
+
+[[rule]]
+name = "end"
+when = { agent = "main" }
+answer = [{ text = "Done." }]
+"""
+
+
 def get(address):
     with urllib.request.urlopen(address, timeout=120) as answer:
         return answer.read()
@@ -181,6 +211,17 @@ def shape(value, name=""):
     return value
 
 
+def brief(value):
+    """What is there, cut short."""
+    if isinstance(value, str):
+        return value if len(value) < 60 else value[:40] + f"… ({len(value)})"
+    if isinstance(value, dict):
+        return {key: brief(one) for key, one in list(value.items())[:40]}
+    if isinstance(value, list):
+        return [brief(one) for one in value[:3]] + ([f"… ({len(value)})"] if len(value) > 3 else [])
+    return value
+
+
 def one_line(line):
     keep = ["type", "subtype", "promptSource", "origin", "isMeta", "isCompactSummary", "isSidechain", "isApiErrorMessage", "agentId", "effort"]
     said = {key: line[key] for key in keep if key in line}
@@ -203,35 +244,22 @@ def one_line(line):
     return said
 
 
-def play(program, name, scenario, says=None, more=(), home=None, work=None, show=True, first="Do what the scenario says."):
-    print(f"\n=== {name}", flush=True)
-    home = home or pathlib.Path(tempfile.mkdtemp()).resolve()
-    work = work or pathlib.Path(tempfile.mkdtemp(prefix="shop-")).resolve()
+SEEDS = iter(range(101, 1000))
+
+
+def begin(scenario, work):
+    """Each one with its own seed: with the same one, the answers of two sessions would have the same names."""
     out = pathlib.Path(tempfile.mkdtemp())
+    if "seed =" not in scenario:
+        scenario = f"seed = {next(SEEDS)}\n{scenario}"
     (out / "scenario.toml").write_text(scenario)
     sim = subprocess.Popen(
         ["cc-sim", "serve", "--scenario", out / "scenario.toml", "--set", f"dir={work}", "--events", out / "events.jsonl", "--json"],
         stdout=subprocess.PIPE, text=True)
-    url = json.loads(sim.stdout.readline())["url"]
-    words = [program, "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", *more]
-    given = None
-    if says is None:
-        words.insert(2, first)
-    else:
-        words += ["--input-format", "stream-json"]
-        given = "".join(json.dumps({"type": "user", "message": {"role": "user", "content": one}}) + "\n" for one in says)
-    env = {
-        "PATH": os.environ["PATH"], "HOME": str(home), "ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": "cc-sim",
-        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_FAST_MODE": "1",
-        "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1", "TZ": "UTC",
-    }
-    if name == "full":
-        env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = "100000"
-    done = subprocess.run(words, cwd=work, env=env, input=given, capture_output=True, text=True, timeout=150)
-    sim.send_signal(signal.SIGTERM)
-    report = json.loads(sim.stdout.read().splitlines()[-1])
-    sim.wait(timeout=20)
-    print("claude ended with", done.returncode, "| the scenario:", {k: v for k, v in report.items() if k != "rules"}, done.stderr[:300])
+    return out, sim, json.loads(sim.stdout.readline())["url"]
+
+
+def look(home, out, show=True):
     events = [json.loads(one) for one in (out / "events.jsonl").read_text().splitlines()]
     truth = [one for one in events if one["kind"] == "request_finished"]
     sessions = sorted({one.get("session_id") for one in events if one.get("session_id")})
@@ -241,10 +269,18 @@ def play(program, name, scenario, says=None, more=(), home=None, work=None, show
         print("FILE", path.relative_to(projects))
         if path.suffix == ".json":
             print("   ", json.dumps(shape(json.loads(path.read_text()))))
+        elif path.suffix == ".record":
+            for line in path.read_text(errors="replace").splitlines()[:4]:
+                try:
+                    print("    record:", json.dumps(brief(json.loads(line)))[:1500])
+                except ValueError:
+                    print("    record, and no JSON:", line[:200])
         elif path.suffix == ".jsonl" and show:
             for line in path.read_text().splitlines():
                 line = json.loads(line)
-                if line.get("type") in ("user", "assistant", "system", "attachment", "progress", "summary") or "message" in line:
+                if line.get("type") == "cost-state" or line.get("subtype") == "compact_boundary":
+                    print("    whole:", json.dumps(brief(line))[:1200])
+                elif line.get("type") in ("user", "assistant", "system", "attachment", "progress", "summary") or "message" in line:
                     print("   ", json.dumps(one_line(line)))
                 else:
                     print("    other:", line.get("type"), sorted(line)[:8])
@@ -279,6 +315,36 @@ def play(program, name, scenario, says=None, more=(), home=None, work=None, show
         print("rounds:", [(r["n"], r["started"][11:23], r["ended"][11:23], r["working_ms"], r["requests"]) for r in one["by_round"]])
         print("tools:", [(t["tool"], t["calls"], t["failed"], t["unfinished"], t["total_ms"]) for t in one["by_tool"]])
         print("at once:", one["at_once"], "path:", [(p["agent"], p["started"][17:23], p["ms"]) for p in one["path"]])
+    return sessions
+
+
+def play(program, name, scenario, says=None, more=(), home=None, work=None, show=True, first="Do what the scenario says."):
+    print(f"\n=== {name}", flush=True)
+    home = home or pathlib.Path(tempfile.mkdtemp()).resolve()
+    work = work or pathlib.Path(tempfile.mkdtemp(prefix="shop-")).resolve()
+    out, sim, url = begin(scenario, work)
+    words = [program, "-p", "--model", "claude-opus-5-6", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", *more]
+    given = None
+    if says is None:
+        words.insert(2, first)
+    else:
+        words += ["--input-format", "stream-json"]
+        given = "".join(json.dumps({"type": "user", "message": {"role": "user", "content": one}}) + "\n" for one in says)
+    env = {
+        "PATH": os.environ["PATH"], "HOME": str(home), "ANTHROPIC_BASE_URL": url, "ANTHROPIC_API_KEY": "cc-sim",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1", "CLAUDE_CODE_DISABLE_FAST_MODE": "1",
+        "CLAUDE_CODE_GATEWAY_HINT_HEADERS": "1", "TZ": "UTC",
+    }
+    if name == "full":
+        env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = "100000"
+    if "CLAUDE_CODE_FORK_SUBAGENT" in os.environ:
+        env["CLAUDE_CODE_FORK_SUBAGENT"] = "1"
+    done = subprocess.run(words, cwd=work, env=env, input=given, capture_output=True, text=True, timeout=150)
+    sim.send_signal(signal.SIGTERM)
+    report = json.loads(sim.stdout.read().splitlines()[-1])
+    sim.wait(timeout=20)
+    print("claude ended with", done.returncode, "| the scenario:", {k: v for k, v in report.items() if k != "rules"}, done.stderr[:300])
+    sessions = look(home, out, show)
     return home, work, sessions
 
 
@@ -300,6 +366,8 @@ def main():
                 play(program, "full", FULL)
             elif part == "talk":
                 play(program, "talk", TALK, says=["Do what the scenario says.", "And more.", "/compact", "And the rest."])
+            elif part == "both":
+                play(program, "both", BOTH)
             elif part == "resumed":
                 home, work, sessions = play(program, "before", TALK, show=False)
                 play(program, "resumed", TALK, more=["--resume", sessions[0]], home=home, work=work, show=False, first="Go on.")
