@@ -149,9 +149,10 @@ impl Past {
         let chosen = count::choose(&sessions, filter);
         // The other answers have a number for them.
         let broken: u64 = chosen.iter().map(|place| sessions[*place].broken).sum();
-        if broken > 0 {
-            let lines = if broken == 1 { "1 line is".to_owned() } else { format!("{broken} lines are") };
-            remarks.push(format!("{lines} broken, and nobody knows what they cost"));
+        match broken {
+            0 => {}
+            1 => remarks.push("1 line is broken, and nobody knows what it cost".to_owned()),
+            _ => remarks.push(format!("{broken} lines are broken, and nobody knows what they cost")),
         }
         Ok(Told { answer: count::cost(&sessions, &chosen, by, filter, prices, zone), remarks })
     }
