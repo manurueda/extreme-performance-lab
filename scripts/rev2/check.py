@@ -150,7 +150,8 @@ def weird(many):
                 for k in range(r.randint(0, 14)):
                     at = max(0, at + r.choice([0, 1, 1, 2, 3, 7, 20, -1, -4, -30] if r.random() < 0.3 else [0, 1, 1, 2, 3, 7, 20]) * step)
                     letter = r.choice('PNXCRAAS' if a == 0 else 'ONXCRAAS')
-                    if a and not any(one[1] == 'O' for one in lines) and letter not in 'CRANXS':
+                    if a and letter == 'N' and not any(one[1] == 'O' for one in lines):
+                        # The first text of its file is its order, whatever it is.
                         letter = 'O'
                     more = {}
                     if letter == 'C':

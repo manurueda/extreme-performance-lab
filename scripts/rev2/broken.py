@@ -59,6 +59,11 @@ def main():
     all = programs()
     print(len(all), 'programs of tests', flush=True)
     print('as it is:', noticed(0, all) or 'everything passes', f'in {time.time() - begin:.0f} s', flush=True)
+    # Their own simulation, with a person who takes three seconds to answer in the place of 0.3.
+    for n, what in ((0, 'as it is'), (53, 'and what the person writes comes from the last answer')):
+        os.environ['NEXT'] = '3000'
+        print(f'the person takes 3 s, {what}:', [noticed(n, [one for one in all if '/path-' in one]) for _ in range(3)], flush=True)
+    del os.environ['NEXT']
     quiet = []
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
         waiting = {n: pool.submit(lambda n=n: None if time.time() - begin > limit else noticed(n, all)) for n in RULES}

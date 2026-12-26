@@ -436,7 +436,8 @@ impl Play {
                 Step::Next(after) => {
                     if who == 0 {
                         self.rest(who, at);
-                        let wrote = if *after { at + 300 } else { at - 50 };
+                        let later = std::env::var("NEXT").ok().and_then(|ms| ms.parse().ok()).unwrap_or(300);
+                        let wrote = if *after { at + later } else { at - 50 };
                         self.put(who, wrote, What::Message(Sender::Person));
                         at = at.max(wrote);
                     }
