@@ -36,7 +36,7 @@ pub fn list(sessions: &[Row], all: usize, here: &Here<'_>) -> Doc {
     }
 
     let mut doc = Doc::new();
-    doc.title("Your sessions, the newest first");
+    doc.title("Your sessions, the last to end first");
     let names = ["started", "project", ">took", ">worked", ">waited", ">agents", ">cost", "id"];
     doc.table("", fit(&names, rows, 1, 8, cut));
     if sessions.len() < all {
@@ -102,8 +102,8 @@ mod tests {
     }
 
     const LONG: &str = "\
-Your sessions, the newest first
-===============================
+Your sessions, the last to end first
+====================================
 started       project         took  worked    waited  agents      cost  id
 Dec 01 10:00  the-shop-…  123h 05m  4h 31m  118h 34m     150  $1234.50  77e0b1c2
 Dec 01 10:00  shop         24h 00m  1m 00s   23h 59m       0  >$0.0843  9a7b0000

@@ -76,6 +76,13 @@ fn the_newest_is_first_and_the_filters_leave_out_the_rest() {
     assert_eq!(listed(&world, &["--since", "2026-12-01", "--until", "2026-12-01"]), [RESUMED, SESSION]);
     // It began the day before, and went on.
     assert_eq!(listed(&world, &["--since", "2026-12-02"]), [RESUMED]);
+    // What is missing in the others is not said.
+    for filter in [["--limit", "1"], ["--since", "2026-12-02"]] {
+        for command in ["list", "cost"] {
+            let output = world.ask(&[&[command], &filter[..]].concat());
+            assert_eq!((output.status.code(), stderr(&output)), (Some(0), UNPRICED), "{command} {filter:?}");
+        }
+    }
     let some = stdout(&world.ask(&["list", "--limit", "1"])).to_owned();
     assert!(some.contains("\n1 of 2 sessions. For more: --limit 2, or --json for all of them.\n"), "{some}");
 
@@ -330,8 +337,8 @@ fn whoever_closes_the_pipe_has_enough() {
 }
 
 const LIST: &str = "\
-Your sessions, the newest first
-===============================
+Your sessions, the last to end first
+====================================
 started       project     took  worked   waited  agents      cost  id
 Dec 01 10:00  shop     24h 00m  1m 00s  23h 59m       0  >$0.0843  9a7b0000
 Dec 01 10:00  shop      2m 15s  1m 16s     59 s       4   $0.2813  5f3c0000
@@ -343,8 +350,8 @@ One of them from the inside: cc-past show 9a7b0000
 ";
 
 const LIST_UNPRICED: &str = "\
-Your sessions, the newest first
-===============================
+Your sessions, the last to end first
+====================================
 started       project     took  worked   waited  agents     cost  id
 Dec 01 10:00  shop     24h 00m  1m 00s  23h 59m       0  unknown  9a7b0000
 Dec 01 10:00  shop      2m 15s  1m 16s     59 s       4  unknown  5f3c0000
@@ -355,8 +362,8 @@ One of them from the inside: cc-past show 9a7b0000
 ";
 
 const LIST_NUMBERED: &str = "\
-Your sessions, the newest first
-===============================
+Your sessions, the last to end first
+====================================
 started       project       took  worked   waited  agents      cost  id
 Dec 01 10:00  project 1  24h 00m  1m 00s  23h 59m       0  >$0.0843  9a7b0000
 Dec 01 10:00  project 1   2m 15s  1m 16s     59 s       4   $0.2813  5f3c0000

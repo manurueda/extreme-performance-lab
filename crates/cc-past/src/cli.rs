@@ -52,7 +52,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Your sessions, the newest first.
+    /// Your sessions, the last to end first.
     List(Which),
     /// One session from the inside: rounds, agents, tools, and who the end was waiting for.
     Show {
@@ -96,7 +96,7 @@ struct Which {
     /// Only what was done on this day or before.
     #[arg(long, value_name = "DATE", value_parser = which::day)]
     until: Option<Date>,
-    /// Only the newest sessions, this many. Without it, `list` shows 20 of them in a terminal.
+    /// Only the last sessions to end, this many. Without it, `list` shows 20 of them in a terminal.
     #[arg(long, value_name = "N")]
     limit: Option<NonZeroUsize>,
 }
@@ -140,15 +140,14 @@ fn tell<'a, T: Serialize>(
 fn list(cli: &Cli, which: &Which) -> Result<()> {
     let days = which.days()?;
     let mut past = Past::open(cli)?;
-    let mut rows: Vec<_> = past.choose(which, days, |_| ()).into_iter().map(|(row, ())| row).collect();
+    // The last to end is the first, and with hundreds below it nobody would see it.
+    let most = which.limit.or(NonZeroUsize::new(MOST).filter(|_| !cli.json));
+    let (chosen, all) = past.choose(which, days, most, |_| ());
+    let mut rows: Vec<_> = chosen.into_iter().map(|(row, ())| row).collect();
     if rows.is_empty() {
         past.nothing();
         return Ok(());
     }
-    let all = rows.len();
-    // The newest one is the first, and with hundreds below it nobody would see it.
-    let most = which.limit.map(NonZeroUsize::get).or((!cli.json).then_some(MOST));
-    rows.truncate(most.unwrap_or(all));
     if cli.no_names {
         Names::default().rows(&mut rows);
     }
@@ -167,12 +166,12 @@ fn show(cli: &Cli, session: &str) -> Result<()> {
 fn cost(cli: &Cli, by: By, which: &Which) -> Result<()> {
     let days = which.days()?;
     let mut past = Past::open(cli)?;
-    let mut spent: Vec<_> = past.choose(which, days, Spent::of).into_iter().map(|(_, spent)| spent).collect();
-    if spent.is_empty() {
+    let (chosen, _) = past.choose(which, days, which.limit, Spent::of);
+    if chosen.is_empty() {
         past.nothing();
         return Ok(());
     }
-    spent.truncate(which.limit.map_or(usize::MAX, NonZeroUsize::get));
+    let spent = chosen.into_iter().map(|(_, spent)| spent).collect();
     let mut groups = count::cost(by, spent, days, &past.prices, &past.zone);
     if groups.is_empty() {
         past.notes.tell([], past.priced);

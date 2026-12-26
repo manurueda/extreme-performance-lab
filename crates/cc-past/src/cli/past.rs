@@ -13,6 +13,7 @@ use jiff::tz::TimeZone;
 use lab_core::lab::Lab;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 /// How large a file with prices can be.
@@ -53,29 +54,39 @@ impl Past {
         Here { zone: &self.zone, short: enough(self.places.iter().map(Place::session)), priced: self.priced }
     }
 
-    /// The sessions that somebody asks for, the newest first, as many as there are. Of each one there is its row, and what
-    /// `keep` leaves of it. What cannot be read is noted, and the others go on.
-    pub fn choose<T>(&mut self, which: &Which, days: Days, keep: impl Fn(Session) -> T) -> Vec<(Row, T)> {
+    /// The sessions that somebody asks for, the last to end first, and how many there are without `most`. Of each one
+    /// there is its row, and what `keep` leaves of it. What is missing in them is noted, and not what is in the others. A
+    /// session that cannot be read is noted too, because nobody knows which one it was, and the rest go on.
+    pub fn choose<T>(
+        &mut self,
+        which: &Which,
+        days: Days,
+        most: Option<NonZeroUsize>,
+        keep: impl Fn(Session) -> T,
+    ) -> (Vec<(Row, T)>, usize) {
         self.unseen.drain(..).for_each(|problem| self.notes.problem(problem));
         let mut all = Vec::new();
         for place in &self.places {
-            let session = match read(&self.conversations, place, &mut self.notes) {
-                Ok(session) => session,
+            let (session, problems) = match self.conversations.read(place) {
+                Ok(read) => read,
                 Err(problem) => {
                     self.notes.problem(problem);
                     continue;
                 }
             };
             self.read += 1;
-            let row = count::row(&session, &self.prices);
-            self.notes.read(&row.numbers);
-            let then = days == Days::default() || count::on(&session, days, &self.zone);
-            if then && which.has(row.project.as_deref()) {
-                all.push((row, keep(session)));
+            if which.has(session.project.as_deref()) && count::on(&session, days, &self.zone) {
+                all.push((count::row(&session, &self.prices), keep(session), problems));
             }
         }
-        all.sort_by(|(a, _), (b, _)| order(a).cmp(&order(b)));
-        all
+        all.sort_by(|(a, ..), (b, ..)| order(a).cmp(&order(b)));
+        let many = all.len();
+        all.truncate(most.map_or(many, NonZeroUsize::get));
+        let chosen = all.into_iter().map(|(row, kept, problems)| {
+            self.notes.session(&row.numbers, problems);
+            (row, kept)
+        });
+        (chosen.collect(), many)
     }
 
     /// Says why there is no session to answer with.
@@ -95,9 +106,9 @@ impl Past {
     /// One session from the inside.
     pub fn show(&mut self, said: &str) -> Result<Shown, Problem> {
         let place = self.find(said)?;
-        let session = read(&self.conversations, &place, &mut self.notes)?;
+        let (session, problems) = self.conversations.read(&place)?;
         let shown = count::show(&session, &self.prices);
-        self.notes.read(&shown.row.numbers);
+        self.notes.session(&shown.row.numbers, problems);
         Ok(shown)
     }
 
@@ -110,8 +121,9 @@ impl Past {
     }
 
     fn row(&mut self, place: &Place) -> Result<Row, Problem> {
-        let row = count::row(&read(&self.conversations, place, &mut self.notes)?, &self.prices);
-        self.notes.read(&row.numbers);
+        let (session, problems) = self.conversations.read(place)?;
+        let row = count::row(&session, &self.prices);
+        self.notes.session(&row.numbers, problems);
         Ok(row)
     }
 
@@ -123,13 +135,6 @@ impl Past {
         }
         found
     }
-}
-
-/// What a session did. What is missing in it is noted.
-fn read(from: &Conversations, place: &Place, notes: &mut Notes) -> Result<Session, Problem> {
-    let (session, problems) = from.read(place)?;
-    problems.into_iter().for_each(|problem| notes.problem(problem));
-    Ok(session)
 }
 
 fn usual() -> Option<PathBuf> {

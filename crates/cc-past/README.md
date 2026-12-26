@@ -3,7 +3,7 @@
 Where the time and the money went of the sessions of Claude Code that **you already had**. Claude Code leaves a file for each session on your disk, and one for each agent that it launched. `cc-past` reads them and answers. Nothing is started again, nothing is written there, and nothing that was said comes out.
 
 ```console
-$ cc-past list                                   # your sessions, the newest first
+$ cc-past list                                   # your sessions, the last to end first
 $ cc-past show 5f3c                              # one of them from the inside. The beginning of its id is enough
 $ cc-past cost --by day                          # the money and the tokens, added up
 $ cc-past compare 5f3c 9a7b                      # two sessions next to each other, and the difference
@@ -20,8 +20,8 @@ All the sessions here are invented, and so are their prices. Hours and days are 
 
 ```text
 $ cc-past list
-Your sessions, the newest first
-===============================
+Your sessions, the last to end first
+====================================
 started       project     took  worked   waited  agents      cost  id
 Dec 01 10:00  shop     24h 00m  1m 00s  23h 59m       0  >$0.0843  9a7b0000
 Dec 01 10:00  shop      2m 15s  1m 16s     59 s       4   $0.2813  5f3c0000
@@ -32,7 +32,7 @@ One of them from the inside: cc-past show 9a7b0000
 > before a cost: it is more than this, because a model has no price.
 ```
 
-The newest is the one that began last, and `--limit N` shows as many as you say in place of 20. There is no total on purpose: a session that goes on from another one (`claude --resume ID --fork-session`) has a copy of it inside, and that would count twice. `cc-past cost` adds up, and counts it once.
+`--limit N` shows as many as you say in place of 20. A session that goes on from another one (`claude --resume ID --fork-session`) has a copy of it inside. So it says that it started when the old one did, and there is no total on purpose: what they share would count twice. `cc-past cost` adds up, and counts it once.
 
 ### One session from the inside
 
@@ -139,7 +139,7 @@ The folder where you want it has to be there. If the file is there already, the 
 |---|---|---|
 | `--project TEXT` | `list`, `cost` | Only the projects with this in their name. Small and capital letters are the same |
 | `--since DATE`, `--until DATE` | `list`, `cost` | Only what was done from that day on, or until that day, both included, as in `2026-12-01`. `list` shows the whole session if some of it was done then. `cost` only counts the requests of those days |
-| `--limit N` | `list`, `cost` | Only the newest sessions, this many, of those that are left. For `cost` too it counts sessions, and not rows |
+| `--limit N` | `list`, `cost` | Only the last sessions to end, this many, of those that are left. For `cost` too it counts sessions, and not rows |
 | `--from FOLDER` | all | Where to read: a folder of Claude Code, its `projects`, or the folder of one project in there. Without it, the one that `CLAUDE_CONFIG_DIR` says, or `~/.claude` |
 | `--prices FILE` | all | [What each model costs](#prices). Without it, `prices.toml` of the lab, if there is one |
 | `--lab FOLDER` | all | [Where the lab is](#where-the-file-goes). Only its `prices.toml` is needed here |
@@ -150,7 +150,7 @@ What could not be read, what is broken and what has no price is said on standard
 
 It ends with 0 if it could answer. For `list` and `cost`, to find no session like that is an answer too. It ends with 2 if it could not: there is no such folder, the session of `show`, `compare` or `page` is not there or cannot be read, the prices are wrong, or the page cannot go where you say.
 
-`list` and `cost` read all the sessions each time, also with `--limit 1`: until then nobody knows which one is the newest. On a machine of GitHub a gigabyte of them takes about three seconds, once the system has it in memory.
+`list` and `cost` read all the sessions each time, also with `--limit 1`: until then nobody knows which one ended last. On a machine of GitHub a gigabyte of them takes about three seconds, once the system has it in memory.
 
 ## What each number is
 

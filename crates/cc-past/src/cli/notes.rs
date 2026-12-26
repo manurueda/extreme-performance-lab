@@ -54,8 +54,9 @@ impl Notes {
         self.problems.is_empty()
     }
 
-    /// The numbers of a session that was read.
-    pub fn read(&mut self, numbers: &Numbers) {
+    /// The numbers of a session of the answer, and what of it could not be read.
+    pub fn session(&mut self, numbers: &Numbers, problems: Vec<Problem>) {
+        self.problems.extend(problems);
         self.broken += numbers.broken_lines;
         self.untimed += numbers.untimed_requests;
     }
