@@ -42,6 +42,7 @@ One of them that surely does not hold is a rejection. One that is not sure is no
 - **A ratio over 1 is better**, whatever the metric. `Comparison::improvement` turns it into a part of the baseline.
 - **Tasks are strata and blocks are drawn.** Every task counts the same, and the interval speaks about these tasks, not about others that nobody ran.
 - **Medians get plain percentiles** and what is a mean gets the corrected interval, because the correction does not work for a median.
+- **`Bootstrap::default()`** draws 10,000 times, always from the same seed, for an interval of 95%.
 - **Restricted mean time to success** is the area under the curve of Kaplan and Meier until the shortest horizon of both arms. What was delivered and is wrong takes the whole horizon.
 - **The wait for the first event** is a line by least squares, because its parts are those of the mean: a queue that is long now and then counts. With five runs or more, whole runs are drawn for the interval. There is no estimate with fewer than 30 requests, if their sizes are alike, if the slope can be zero, if one request decides it, or if the cached tokens go along with the others.
 - **To show that quality is not worse takes many runs.** With a margin of 5% and arms that never fail, 73 of each. `design::runs_to_show_quality` says it before anybody pays for them.
