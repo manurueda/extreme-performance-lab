@@ -234,7 +234,54 @@ def lists():
     print("\n".join("  " + line for line in out.strip().splitlines()))
 
 
-for one in sys.argv[1:] or ["a1", "a2", "a3", "a4", "lab", "several", "closed", "many", "lists"]:
+def rest():
+    head("R1. One session, and three files with nothing but titles: how many sessions are there?")
+    where = folder("titles")
+    for at in range(3):
+        lines = Lines(where, f"aa00000{at}-0000-4000-8000-000000000001")
+        lines.path.write_text('{"type":"ai-title","aiTitle":"words"}\n')
+    Lines(where, "ab000000-0000-4000-8000-000000000001").person(0).says(10, "t1").write()
+    show("list", run("list", "--from", where))
+    show("list --project nothing", run("list", "--from", where, "--project", "nothing"))
+    show("cost --project nothing", run("cost", "--from", where, "--project", "nothing"))
+
+    head("R2. One field of the tokens has another name")
+    where = folder("field")
+    renamed = {("written_tokens" if name == "output_tokens" else name): value for name, value in USAGE.items()}
+    Lines(where, "ac000000-0000-4000-8000-000000000001").person(0).says(10, "k1").write()
+    Lines(where, "ad000000-0000-4000-8000-000000000001").person(100).says(110, "k2", renamed).write()
+    show("list", run("list", "--from", where))
+    show("list --json", run("list", "--from", where, "--json"))
+
+    head("R3. The folder of the agents is closed: the money")
+    where = folder("closed-money")
+    one = "ae000000-0000-4000-8000-000000000001"
+    Lines(where, one).person(0).calls(10, "z1", "Agent", "call-a").result(100, "call-a").says(110, "z2").write()
+    agent = Lines(where, one, "abc123").order(10).says(100, "z3").write(("Look", "Explore", "call-a"))
+    agent.path.parent.chmod(0)
+    show("show", run("show", "ae", "--from", where))
+    for words in (["cost", "--by", "agent"], ["cost", "--by", "agent", "--json"], ["compare", "ae", "ae"]):
+        show(" ".join(words), run(*words, "--from", where))
+    page = ROOT / "money.html"
+    show("page --json", run("page", "ae", "--from", where, "--out", page, "--json"))
+    agent.path.parent.chmod(0o700)
+
+    head("R4. compare against show, twice: how long, with 60 MB each")
+    where = folder("large")
+    for at, one in enumerate(("ba000000-0000-4000-8000-000000000001", "bb000000-0000-4000-8000-000000000001")):
+        main = Lines(where, one).person(at)
+        for n in range(60000):
+            main.says(at + 1 + n / 100, f"{one}{n}")
+        main.lines = [line.replace('"words"', '"' + "w" * 600 + '"') for line in main.lines]
+        main.write()
+    import time
+    for words in (["show", "ba", "--json"], ["list", "--json"], ["compare", "ba", "bb", "--json"]):
+        began = time.monotonic()
+        run(*words, "--from", where)
+        print(f"  {words[0]}: {time.monotonic() - began:.2f} s")
+
+
+for one in sys.argv[1:] or ["rest"]:
     try:
         globals()[one]()
     except Exception as problem:
@@ -242,68 +289,3 @@ for one in sys.argv[1:] or ["a1", "a2", "a3", "a4", "lab", "several", "closed", 
 PY
 python3 "$RUNNER_TEMP/cases.py"
 
-cargo_="cargo --config .github/cargo.toml"
-tests() {
-  $cargo_ nextest run -p cc-past --locked --no-fail-fast --profile ci 2>&1 \
-    | grep -E '^ *(Summary|FAIL|SIGABRT|TIMEOUT)|^error' | sed -E 's/\[ *[0-9.]+s\]//; s/^ +//' | sort -u | head -20
-}
-change() { # FILE OLD NEW
-  python3 - "$@" <<'PY'
-import pathlib, sys
-path, old, new = pathlib.Path(sys.argv[1]), sys.argv[2], sys.argv[3]
-text = path.read_text()
-assert text.count(old) == 1, f"{path}: {text.count(old)} times"
-path.write_text(text.replace(old, new))
-PY
-}
-back() { git checkout --quiet -- crates; }
-
-echo; echo "=== M1. A part that is not cli.rs looks at a variable and at the clock of this computer. Does any test see it?"
-change crates/cc-past/src/time/mod.rs 'pub fn times(session: &Session) -> Option<Times> {' \
-  'pub fn times(session: &Session) -> Option<Times> { let _ = (std::env::var_os("HOME"), jiff::tz::TimeZone::system(), jiff::Timestamp::now());'
-tests; back
-
-echo; echo "=== M2. A part that is not cli.rs prints. Does any test see it?"
-change crates/cc-past/src/text/cost.rs 'pub fn doc(answer: &Costs, voice: &Voice) -> Doc {' \
-  'pub fn doc(answer: &Costs, voice: &Voice) -> Doc { eprintln!("a line of nobody");'
-tests; back
-
-echo; echo "=== M3. The rounds go through the rule of the others. Does any test want the zero? And what does show say then?"
-change crates/cc-past/src/answer/show.rs 'cost: prices.cost(requests),
-        }
-    });' 'cost: super::at_least(prices.cost(requests), session.unread.iter().all(|one| matches!(one.what, crate::model::Which::NameOf(_)))),
-        }
-    });'
-tests
-$cargo_ build -p cc-past --bins --locked 2>&1 | grep -E '^(error|warning)'
-python3 "$RUNNER_TEMP/cases.py" a1 | grep -E 'closed|by_round'
-back
-
-echo; echo "=== M4. Which files matter for the money is written twice: only the one of say.rs changes"
-change crates/cc-past/src/say.rs '!matches!(file.what, Which::NameOf(_))' '!matches!(file.what, Which::NameOf(_) | Which::Agents)'
-tests; back
-echo "--- and only the one of json.rs"
-change crates/cc-past/src/json.rs 'matches!(one.what, Which::NameOf(_))' 'matches!(one.what, Which::NameOf(_) | Which::Agents)'
-tests; back
-
-echo; echo "=== M5. Without what nobody seems to use: answer::listed, Past::project and lab_trace::math::covered for others"
-python3 - <<'PY'
-import pathlib, re
-def cut(path, begin, end):
-    path = pathlib.Path(path)
-    text = path.read_text()
-    at = text.index(begin)
-    path.write_text(text[:at] + text[text.index(end, at) + len(end):])
-cut("crates/cc-past/src/answer/list.rs", "/// A session, as a list says it. Nothing", "\n}\n\n")
-cut("crates/cc-past/src/read/mod.rs", "    /// The project of a session: the same one that", "\n    }\n\n")
-for path, old, new in [("crates/cc-past/src/answer/mod.rs", "list, listed}", "list}"),
-                       ("crates/lab-trace/src/math.rs", "pub fn covered", "pub(crate) fn covered")]:
-    path = pathlib.Path(path)
-    assert old in path.read_text()
-    path.write_text(path.read_text().replace(old, new))
-PY
-echo "--- the programs"
-$cargo_ check -p cc-past -p lab-trace -p cc-lab --bins --lib --locked 2>&1 | grep -E '^error|^warning: unused|-->' | head
-echo "--- the tests"
-$cargo_ check -p cc-past --tests --locked 2>&1 | grep -E '^error|-->' | sort | uniq -c | head -20
-back
