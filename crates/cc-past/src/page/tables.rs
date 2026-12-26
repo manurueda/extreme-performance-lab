@@ -135,20 +135,32 @@ fn between(page: &Page, from: Ms, until: Ms) -> String {
     format!("{}{line}to\u{a0}{}", page.inside.clock(Utc(from)), page.inside.clock(Utc(until)))
 }
 
+/// A piece of the path or a wait: when it began, how long it was, and whose it is.
+type Step<'a> = (Ms, Ms, Option<&'a str>);
+
 /// The path piece by piece, with the waits in their place.
 pub(super) fn path(page: &Page) -> String {
     let inside = &page.inside;
-    let mut steps: Vec<(Ms, Ms, Option<&str>)> =
+    let pieces: Vec<Step> =
         inside.shown.path.iter().map(|piece| (piece.started.0, piece.ms, Some(piece.agent.as_str()))).collect();
     let waits = page.scale.iter().flat_map(|scale| &scale.waits);
-    steps.extend(waits.map(|wait| (wait.from, wait.until - wait.from, None)));
+    let waits: Vec<Step> = waits.map(|wait| (wait.from, wait.until - wait.from, None)).collect();
+    let (mut steps, mut more) = (Vec::new(), String::new());
+    // Each kind has its own room. If not, thousands of long waits would leave none for whoever worked.
+    for (all, what) in [(&pieces, "shorter piece"), (&waits, "shorter wait")] {
+        let (some, rest) = longest(all, MOST, |(_, ms, _)| *ms);
+        steps.extend(some);
+        if !rest.is_empty() {
+            let (many, all) = (several(rest.len(), what), took(added(rest.iter().map(|(_, ms, _)| *ms))));
+            let _ = writeln!(more, "<p class=\"quiet\">And {many}, {all} in all.</p>");
+        }
+    }
     if steps.is_empty() {
         return String::new();
     }
     steps.sort_by_key(|(at, ..)| *at);
-    let (some, rest) = longest(&steps, MOST, |(_, ms, _)| *ms);
     let mut rows = String::new();
-    for (at, ms, who) in some {
+    for (at, ms, who) in &steps {
         let who = match who {
             None if inside.all_read => soft("nobody: it waited for the person"),
             None => soft("nobody that can be read"),
@@ -157,18 +169,28 @@ pub(super) fn path(page: &Page) -> String {
         let (at, ms) = (inside.clock(Utc(*at)), took(*ms));
         let _ = writeln!(rows, "<tr><td class=\"t\">{at}</td><td class=\"n\">{ms}</td><td>{who}</td></tr>");
     }
-    let left = took(added(rest.iter().map(|(_, ms, _)| *ms)));
-    let more = match rest.len() {
-        0 => String::new(),
-        some => format!("<p class=\"quiet\">And {}, {left} in all.</p>\n", several(some, "shorter piece")),
-    };
     let columns = [("From", false), ("Time", true), ("Who worked for the end", false)];
+    let holes = if more.is_empty() { ", without holes" } else { "" };
+    let what = match waits.len() {
+        _ if more.is_empty() => format!("all its {} pieces", number(steps.len())),
+        0 => some_of(pieces.len(), "pieces"),
+        some => format!("{} and {}", some_of(pieces.len(), "pieces"), some_of(some, "waits")),
+    };
     format!(
         "<section aria-labelledby=\"path\">\n<h2 id=\"path\">Who the end waited for</h2>\n\
-         <p class=\"quiet\">The path, piece by piece, without holes. When an agent waits for several, that time is of the last \
-         one to finish.</p>\n{}{more}</section>",
-        narrow("path", &columns, &rows, steps.len(), "pieces"),
+         <p class=\"quiet\">The path, piece by piece{holes}. When an agent waits for several, that time is of the last one to \
+         finish.</p>\n{}{more}</section>",
+        narrow("path", &columns, &rows, steps.len(), &what),
     )
+}
+
+/// `all its 23 pieces`, or `the 5,000 longest of its 11,999 pieces`.
+fn some_of(all: usize, what: &str) -> String {
+    if all > MOST {
+        format!("the {} longest of its {} {what}", number(MOST), number(all))
+    } else {
+        format!("all its {} {what}", number(all))
+    }
 }
 
 /// From each message of the person to the next one.
@@ -198,7 +220,8 @@ pub(super) fn rounds(page: &Page) -> String {
         .collect();
     let columns =
         [("Round", false), ("Began", false), ("Working", true), ("Waiting", true), ("Requests", true), ("Cost", true)];
-    let table = if all.is_empty() { String::new() } else { narrow("rounds", &columns, &rows, all.len(), "rounds") };
+    let what = some_of(all.len(), "rounds");
+    let table = if all.is_empty() { String::new() } else { narrow("rounds", &columns, &rows, all.len(), &what) };
     if table.is_empty() && more.is_empty() {
         return String::new();
     }
@@ -208,7 +231,7 @@ pub(super) fn rounds(page: &Page) -> String {
     )
 }
 
-/// A table that is not as wide as the page. It is folded if it is long.
+/// A table that is not as wide as the page. It is folded if it is long, and then it says what there is in it.
 fn narrow(id: &str, columns: &[(&str, bool)], rows: &str, many: usize, what: &str) -> String {
     let table = format!(
         "<div class=\"scroll narrow\" tabindex=\"0\" role=\"region\" aria-labelledby=\"{id}\">\
@@ -218,8 +241,8 @@ fn narrow(id: &str, columns: &[(&str, bool)], rows: &str, many: usize, what: &st
     if many <= LONG {
         return table;
     }
-    let many = number(many);
-    format!("<details class=\"more\"><summary>All its {many} {what}, one after another</summary>{table}</details>\n")
+    let what = capital(what);
+    format!("<details class=\"more\"><summary>{what}, one after another</summary>{table}</details>\n")
 }
 
 /// The names of the columns, and whether they have numbers.
