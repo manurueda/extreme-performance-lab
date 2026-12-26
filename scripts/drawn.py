@@ -251,7 +251,7 @@ def page(s, tz):
     days = first.date() != last.date()
     when = lambda t: here(t, tz).strftime("%b %d %H:%M:%S" if days else "%H:%M:%S")
     begun, ended = here(s["started"], tz), here(s["ended"], tz)
-    until = ended.strftime("%a %b %d %Y, %H:%M:%S" if days else "%H:%M:%S")
+    until = ended.strftime("%a %b %d %Y, %H:%M:%S" if begun.date() != ended.date() else "%H:%M:%S")
     by = {a["id"]: a for a in s["agents"]}
     tokens = s["tokens"]
     most = max(k for k, v in s["at_once"].items() if v or not k)
@@ -314,7 +314,7 @@ def page(s, tz):
     empty = split(waits, longest(waits, lambda w: w[3] - w[2]), lambda some: table(["From", "To", ">For", "In the picture"], [
         [when(w[2]), when(w[3]), time(w[3] - w[2]), "cut short" if any(c[0] <= w[2] and w[3] <= c[1] for c in axis.cuts) else "to scale"] for w in some]),
         lambda n: f"The other {many(n, 'wait')}") if waits else ""
-    if tiny: empty += f'<p class="quiet">And {many(tiny, "wait")} of less than {time(near)}, {time(tiny_ms)} in all: too short for the picture.</p>'
+    if tiny: empty += f'<p class="quiet">{"And " if waits else ""}{many(tiny, "wait")} of less than {time(near)}, {time(tiny_ms)} in all: too short for the picture.</p>'
     note = "The longest ones, by the clock. " if len(r) > MOST else ""
     note2 = "The longest ones, by the clock. " if len(waits) > MOST else ""
     joined = f" What is less than {time(near)} apart is drawn as one piece, and it is one row in the tables." if any(

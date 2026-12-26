@@ -224,7 +224,7 @@ def main(many):
             differences.append(("how many", len(got), len(wanted)))
         if differences:
             wrong += 1
-            if wrong <= 6:
+            if wrong <= 40:
                 print(f"{number} ({len(apart['agents'])} agents, {len(apart['rounds'])} rounds): {len(differences)} differences")
                 for at, a, b in differences[:3]:
                     print("   ", at, "\n      program:", str(a)[:400], "\n      apart:  ", str(b)[:400])
