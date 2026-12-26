@@ -54,7 +54,8 @@ figure { position: relative; background: var(--surface); border: 1px solid var(-
 @supports selector(:has(a)) {
   .only { display: flex; gap: 8px; align-items: center; margin: 10px 0; min-height: 28px; width: fit-content; cursor: pointer; }
   .only input { width: 18px; height: 18px; margin: 0; accent-color: var(--one); }
-  body:has(#only:checked) tr.off { display: none; }
+  /* On paper nobody could see the box that hides the others, so there they are. */
+  @media screen { body:has(#only:checked) tr.off { display: none; } }
 }
 .lanes { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 13px; line-height: 22px; }
 .lanes th, .lanes td { padding: 0; border: 0; font-weight: 400; text-align: left; color: var(--ink); }
@@ -111,7 +112,7 @@ svg .n { fill: var(--ink); font-weight: 600; }
   position: sticky; top: 0; z-index: 2; }
 .wide th, .wide td { padding: 8px; }
 .data tbody th, .data tfoot th { font-weight: 600; min-width: 150px; max-width: 300px; overflow-wrap: anywhere; }
-.data tbody tr { scroll-margin-top: 48px; }
+.data tbody tr, .data tbody a, .data summary { scroll-margin-top: 48px; }
 .data tfoot > tr > * { border-top: 1px solid var(--axis); font-weight: 600; }
 .data .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .data .t { font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -120,6 +121,7 @@ svg .n { fill: var(--ink); font-weight: 600; }
 tr:target > * { background: color-mix(in srgb, var(--one) 16%, var(--surface)); }
 .steps { width: auto; min-width: min(100%, 640px); }
 .steps tbody th { min-width: 0; }
+.steps td > a { overflow-wrap: anywhere; }
 .narrow { width: fit-content; max-width: 100%; }
 details summary { cursor: pointer; }
 .more { margin: 0 0 4px; }
