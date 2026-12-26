@@ -15,7 +15,7 @@ cc-past page 5f3c --out session.html
 
 | Command | What it says |
 |---|---|
-| `list` | Your sessions, the newest first: of which project, when, how long each one took, for how much of that Claude worked and for how much it waited for you, how many agents there were and what it cost |
+| `list` | Your sessions, the one that you used last first: of which project, when, how long each one took, for how much of that Claude worked and for how much it waited for you, how many agents there were and what it cost |
 | `show SESSION` | A session from inside: round by round, agent by agent, which tools took the time, how many agents worked at once and who the end waited for |
 | `cost --by day` | The money and the tokens, added up. Also `--by project`, `model` or `agent`, which is the type of agent |
 | `compare SESSION SESSION` | Two sessions next to each other, and what the second one has more |
@@ -30,22 +30,22 @@ A session is said with its name or with the beginning of it. These are for all o
 | `--no-names` | Each project, each agent, each type of agent that does not come with Claude Code and each tool of an MCP server gets a number. The numbers are of that answer: in another one, the same project can have another number |
 | `--json` | One object on each line |
 
-`list` and `cost` can be asked for less. `--project TEXT` is a part of the name of the project, and capital letters do not matter. `--since DATE` and `--until DATE` are days of this computer, both inside, or moments such as `2026-12-01T10:00:00Z`: `list` says the sessions in which somebody worked in that time, whole, and `cost` only counts the requests that are in it. `--limit N` is the N newest sessions.
+`list` and `cost` can be asked for less. `--project TEXT` is a part of the name of the project, and capital letters do not matter. `--since DATE` and `--until DATE` are days of this computer, both inside, or moments such as `2026-12-01T10:00:00Z`: `list` says the sessions in which somebody worked in that time, whole, and `cost` only counts the requests that are in it. `--limit N` is the N sessions that you used last. One that you began last month and went on with today is the first one.
 
-It ends with 0, or with 2 if it could not. A line that is broken is counted, a file that cannot be read is said on standard error, and the rest goes on. The last line of a session that is still going on can be there only in part, and that is not a broken line.
+It ends with 0, or with 2 if it could not. If there are no sessions on this computer it says so, and that is a 0. A line that is broken is counted, a file that cannot be read is said on standard error, and the rest goes on. The last line of a session that is still going on can be there only in part, and that is not a broken line.
 
 ## What each number is
 
-- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch.
+- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It also begins when Claude Code goes on by itself, because somebody asked it to look again after a while or because it waited until a limit had gone; that is no round, because nobody wrote. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch.
 - **`working_ms`** of an agent is the time of its stretches. That of a session is the time in which at least one of its agents worked, so what overlaps counts once.
 - **`elapsed_ms`** goes from the beginning of the first stretch to the end of the last one, and **`waiting_ms`** is the rest: `elapsed_ms - working_ms`. A tool that waited for your permission was a part of a stretch, so that is time of work.
 - **A round** goes from a message of yours until the next one. A round of which nothing came is also one.
 - **A request** is an answer of the model, once, in however many lines and files it is. Messages that Claude Code writes itself are none.
 - **The time of a tool** goes from its use to its result. One without a result never ended: it is counted apart, and has no time. `total_ms` is all of its calls added up, and `busy_ms` the time in which at least one of them went on.
-- **Who the end waited for** (`path`) is the time that the session worked, shared out among its agents without holes and without overlaps. What an agent does itself is its own. While it only waits for others, that time is of the one of them that ends last, and the same inside of that one.
+- **Who the end waited for** (`path`) is the time that the session worked, shared out among its agents without holes and without overlaps. What an agent does itself is its own. While it only waits for the answer of agents that it called, that time is of the one of those that ends last, and the same inside of that one. Whoever works behind meanwhile has nothing of it. When an agent has nothing to do until a notice comes, the time is of the one that ends last of all that it launched.
 - **A day** is one on the clock of this computer.
 
-A session that goes on with another one begins with a copy of its lines. `list`, `show` and `compare` say each session whole, with that copy. `cost` counts what is in both once, in the older one, also when you do not ask for that one: `--limit 1` can cost less than the first line of `list`.
+A session that goes on with another one begins with a copy of its lines. `list`, `show` and `compare` say each session whole, with that copy. `cost` counts what is in both once, in the one that ended first, also when you do not ask for that one: `--limit 1` can cost less than the first line of `list`.
 
 ## What it costs
 
@@ -60,7 +60,7 @@ cache_write_5m = 5.0
 cache_write_1h = 8.0
 ```
 
-[`prices.toml`](prices.toml) has those that were public on 26 December 2026. Copy it to the folder of your lab, next to `lab.toml`, and look whether they are still the same.
+[`prices.toml`](prices.toml) has those that were public on 26 December 2026. It is also in the archive with the programs. Say it with `--prices`, or copy it to the folder of your lab, next to `lab.toml`, and look whether they are still the same.
 
 If a model has no price, the cost is unknown and the answer says which model it is. What the others cost is there as `at least`. It is never a zero.
 
@@ -68,10 +68,10 @@ If a model has no price, the cost is unknown and the answer says which model it 
 
 Times are whole milliseconds, and dates are in UTC, such as `2026-12-01T10:00:00.000Z`. What nobody knows is `null`.
 
-- **`list`**, one object for each session: `session`, `project`, `started`, `ended`, `elapsed_ms`, `working_ms`, `waiting_ms`, `rounds`, `agents` (without the main one), `requests`, `tokens` (`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`), `cost_usd` (`null` if a model has no price), `cost_known_usd` (what is of those that have one), `no_price` (the models that have none) and `broken_lines`.
+- **`list`**, one object for each session: `session`, `project`, `started`, `ended`, `elapsed_ms`, `working_ms`, `waiting_ms`, `rounds`, `agents` (without the main one), `requests`, `tokens` (`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`), `cost_usd` (`null` if a model has no price), `cost_known_usd` (what is of those that have one), `no_price` (the models that have none), `broken_lines` and `untimed_requests` (those that came before any message, so nobody knows how long they took: if there are no others, the times are 0 and mean nothing, and in words they are `unknown`).
 - **`show`**, one object: the same, and
   - `by_round`: `n`, `started`, `ended`, `working_ms`, `requests`, `cost_usd`, `cost_known_usd`, `no_price`;
-  - `by_agent`: `agent` (`main`, or its id), `name` (what it was launched for), `type`, `parent` (`main`, an id, or `null` if nobody says it), `effort`, `models`, `started`, `ended`, `stretches`, `working_ms`, `requests`, `tokens`, `cost_usd`, `cost_known_usd`, `no_price`, `tools` (how many times it used one) and `path_ms` (for how long the end waited for it);
+  - `by_agent`: `agent` (`main`, or its id), `name` (what it was launched for), `type`, `parent` (`main`, an id, or `null` if nobody says it), `effort`, `models`, `started`, `ended`, `stretches`, `working_ms`, `requests`, `tokens`, `cost_usd`, `cost_known_usd`, `no_price`, `tools` (how many times it used one), `untimed_requests` and `path_ms` (for how long the end waited for it);
   - `by_tool`: `tool`, `calls`, `failed`, `unfinished`, `total_ms`, `busy_ms`, `longest_ms`;
   - `at_once`: `most`, and `ms` with for how long there were exactly 0, 1, 2… at work, which adds up to `elapsed_ms`;
   - `path`: its pieces in order, with `agent`, `started` and `ms`. They add up to `working_ms`.
@@ -81,7 +81,7 @@ Times are whole milliseconds, and dates are in UTC, such as `2026-12-01T10:00:00
 
 ## What it cannot know
 
-- **The format is of nobody who promises anything.** It is what Claude Code 2.1.358 writes. What is not known is ignored. In sessions of an older version the lines may not say which messages are of a person, and then their requests are counted without any time, and standard error says how many there are.
+- **The format is of nobody who promises anything.** It is what Claude Code 2.1.358 writes. What is not known is ignored. In sessions of an older version the lines may not say which messages are of a person, and then their requests are counted without any time, and the answer says how many there are. Still older ones have the files of the agents next to those of the sessions: those are not read, and standard error says how many there are.
 - **Times come from the clock of the computer**, when each line was written. If the clock went back, what was before and what came after are two pieces, and nothing lasts less than nothing.
 - **A cost is an estimate** with the prices of the API. It does not know about fast mode, batches, searches of the web that are paid apart, or models with another price for long prompts. Whoever has a subscription does not pay by the token.
 - **How long a request waited** is not in these files. For that there is [`cc-profiler`](../cc-profiler), while a session goes on.
