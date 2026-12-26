@@ -245,8 +245,17 @@ def told(made, strict=False):
         "elapsed_ms": end - begin, "working_ms": working, "waiting_ms": end - begin - working, "rounds": len(rounds),
         "agents": len(files) - 1, "broken_lines": 0, **spent(everything),
     }
+    first_message = {who: next((n for n, one in enumerate(files[who]) if Maker.for_it(one, who == "main", True)), 10**9) for who in order}
+    adrift = {who: any(one["type"] == "assistant" for one in files[who][: first_message[who]]) for who in order}
+    untimed = {
+        one["message"]["id"] for who in order for one in files[who][: first_message[who]] if one["type"] == "assistant"
+    }
+    whole["untimed_requests"] = len(untimed)
+    known = bool(spans) or not any(adrift.values())
     if spans:
         whole.update(started=at(begin), ended=at(end))
+    if not known:
+        whole.update(elapsed_ms=None, working_ms=None, waiting_ms=None, rounds=None)
 
     # Tools.
     tools, launches = {}, collections.defaultdict(list)
@@ -368,7 +377,8 @@ def told(made, strict=False):
     for who in order:
         some = stretch[who]
         by_agent.append({
-            "agent": who, "parent": parent.get(who), "stretches": len(some), "working_ms": sum(b - a for a, b in merged[who]),
+            "agent": who, "parent": parent.get(who), "stretches": len(some),
+            "working_ms": sum(b - a for a, b in merged[who]) if some or not adrift[who] else None,
             "started": at(some[0][0]) if some else None, "ended": at(some[-1][1]) if some else None,
             "tools": used[who], **{key: value for key, value in spent(requests[who]).items()},
         })
@@ -422,7 +432,7 @@ def check(seed, days, adrift, tally, strict_cases):
         bad += differs(real.get(name, {}), one, name)
     if show["at_once"]["ms"] != detail["at_once"]:
         bad.append(f"at once: {show['at_once']['ms']} and not {detail['at_once']}")
-    if show["at_once"]["most"] != max(map(int, detail["at_once"]), default=0):
+    if show["at_once"]["most"] != (max(map(int, detail["at_once"]), default=0) if whole["elapsed_ms"] is not None else None):
         bad.append(f"most at once: {show['at_once']['most']}")
     if show["path"] != detail["path"]:
         bad.append(f"path: {show['path']} and not {detail['path']}")
@@ -432,9 +442,9 @@ def check(seed, days, adrift, tally, strict_cases):
     # What everything adds up to.
     for name, of in [("path", show["working_ms"]), ("by_round", None)]:
         total = sum(one["ms" if name == "path" else "working_ms"] for one in show[name])
-        if of is not None and total != of:
+        if name == "path" and total != (of or 0):
             bad.append(f"{name} adds up to {total} and not to {of}")
-    if sum(show["at_once"]["ms"].values()) != show["elapsed_ms"]:
+    if sum(show["at_once"]["ms"].values()) != (show["elapsed_ms"] or 0):
         bad.append("at_once does not add up to the whole")
     if sum(one["requests"] for one in show["by_agent"]) != show["requests"]:
         bad.append("the requests of the agents do not add up")

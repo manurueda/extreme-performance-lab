@@ -285,7 +285,7 @@ def look(home, out, show=True):
                 else:
                     print("    other:", line.get("type"), sorted(line)[:8])
     ask = lambda *words: subprocess.run(
-        ["cc-past", *words, "--from", str(projects), "--prices", str(ROOT / "crates/cc-past/prices.toml")],
+        ["cc-past", *words, "--from", str(projects), "--prices", str(ROOT / "prices.toml")],
         env={"PATH": os.environ["PATH"], "HOME": str(home), "TZ": "UTC"}, capture_output=True, text=True)
     listed = ask("list", "--json")
     print("list:", listed.stderr.strip())
