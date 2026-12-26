@@ -1,0 +1,115 @@
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1); --one: #257de0; --one-soft: #9dc8f7; --two: #f47230; --rest: #8c8c8c;
+  --focus: #0f4a96;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #a6a6a6; --grid: #303030; --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1); --one: #338ced; --one-soft: #1757ac; --two: #e76624; --rest: #7d7d7d;
+    --focus: #9dc8f7;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; max-width: 1360px; padding: 0 20px 48px; overflow-wrap: anywhere; }
+header { padding: 20px 0 8px; }
+h1 { font-size: 24px; font-weight: 650; line-height: 1.2; margin: 0 0 4px; }
+h2 { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
+p { margin: 0; }
+.quiet { color: var(--ink-2); }
+code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+section { margin: 0 0 32px; min-width: 0; }
+section > .quiet { max-width: 90ch; margin-bottom: 10px; }
+figure { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin: 0; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 12px 0 16px; }
+/* Each one draws the lines around it, so where there is none at the end there is no line either. */
+.tiles div { box-shadow: 0 0 0 1px var(--grid); padding: 12px 14px; min-width: 0; }
+.tiles dt { color: var(--ink-2); font-size: 12px; }
+.tiles dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; }
+.tiles dd + dd { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.notes { margin: 0 0 24px; padding: 0; list-style: none; }
+.notes li { margin: 0 0 8px; padding-left: 12px; border-left: 2px solid var(--two); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); margin: 0 0 12px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { flex: none; }
+
+/* The names have a column, and the drawing has the rest. What crosses all the rows is behind them, and lets itself be
+   pointed at through them. */
+.frame { position: relative; --names: 220px; }
+.top, .row { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); }
+.frame svg { display: block; width: 100%; overflow: visible; }
+/* A bit wider than the lines at both ends, to hide all of them. */
+.top { position: sticky; top: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--axis);
+  margin: 0 -2px; padding: 0 2px; }
+.top span { display: block; height: 15px; line-height: 15px; font-size: 11px; color: var(--ink-2); }
+.frame .behind { position: absolute; top: 0; left: var(--names); width: calc(100% - var(--names)); height: 100%; }
+.rows { position: relative; pointer-events: none; }
+.row { align-items: center; min-height: 26px; }
+.row + .row { border-top: 1px solid var(--grid); }
+.who { pointer-events: auto; padding: 4px 12px 4px 0; font-size: 12px; line-height: 1.3; }
+.who b { font-weight: 600; } .who span { color: var(--ink-2); }
+.bars .work rect { pointer-events: auto; }
+
+svg text { fill: var(--ink-2); font-size: 11px; font-family: inherit; font-variant-numeric: tabular-nums; }
+.grid { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+.round { stroke: var(--two); stroke-width: 1.5; }
+.cut { fill: var(--page); stroke: var(--rest); stroke-width: 1; stroke-dasharray: 3 3; }
+/* The border is there also when the time is too short to be seen. */
+.work rect { fill: var(--one-soft); stroke: var(--one-soft); stroke-width: 1.5; }
+.path rect { fill: var(--one); stroke: var(--one); stroke-width: 1.5; }
+
+details > summary { cursor: pointer; color: var(--ink-2); padding: 4px 0; }
+.scroll { overflow-x: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); margin-top: 4px;
+  width: fit-content; max-width: 100%; }
+table { border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 12px; border-bottom: 1px solid var(--grid); vertical-align: top; white-space: nowrap; }
+tbody tr:last-child > * { border-bottom: 0; }
+th { font-weight: 600; color: var(--ink-2); font-size: 12px; }
+thead th { border-bottom: 1px solid var(--axis); }
+tbody th { color: var(--ink); font-size: 13px; white-space: normal; min-width: 150px; max-width: 320px; position: sticky; left: 0;
+  background: var(--surface); }
+.n { text-align: right; font-variant-numeric: tabular-nums; }
+tbody th.n { min-width: 0; }
+td i, th i { color: var(--ink-2); font-weight: 400; }
+
+/* Names above their bars, and only the labels that have room there. */
+@media (max-width: 899px) {
+  .frame { --names: 0px; }
+  .top > div, .wide { display: none; }
+  .top, .row { grid-template-columns: minmax(0, 1fr); }
+  .row { padding: 4px 0; }
+  .who { padding: 0; }
+  .who b, .who span { background: var(--surface); }
+}
+@media (max-width: 720px) {
+  body { padding: 0 12px 32px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  figure { padding: 12px; }
+  th, td { padding: 6px 8px; }
+  tbody th { min-width: 110px; max-width: 150px; }
+}
+@media (forced-colors: active) {
+  svg text { fill: CanvasText; }
+  .work rect, .grid { fill: GrayText; stroke: GrayText; } .path rect { fill: CanvasText; stroke: CanvasText; }
+  .round { stroke: LinkText; } .cut { fill: Canvas; stroke: CanvasText; }
+}
+@media print {
+  @page { size: landscape; margin: 12mm; }
+  body { max-width: none; padding: 0; }
+  .top { position: static; }
+  .row, .tiles div, tr { break-inside: avoid; }
+  h2, section > .quiet { break-after: avoid; }
+  /* On paper nobody can move a table. */
+  .scroll { overflow: visible; border: 0; }
+  table { font-size: 8px; }
+  th, td { padding: 2px 4px; white-space: normal; }
+  th, tbody th { font-size: 8px; min-width: 0; position: static; }
+}
