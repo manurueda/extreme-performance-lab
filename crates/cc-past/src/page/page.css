@@ -1,0 +1,186 @@
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.1); --one: #257de0; --rest: #8c8c8c; --wait: #ededed; --focus: #0f4a96;
+}
+/* On paper it is always light. */
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #a6a6a6; --grid: #303030; --axis: #474747;
+    --border: rgba(255, 255, 255, 0.1); --one: #338ced; --rest: #7d7d7d; --wait: #2a2a2a; --focus: #9dc8f7;
+  }
+}
+* { box-sizing: border-box; }
+html { background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-size-adjust: 100%; }
+body { margin: 0 auto; max-width: 1360px; padding: 0 20px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 20px 0 8px; }
+h1 { font-size: 18px; font-weight: 650; margin: 0; overflow-wrap: anywhere; }
+h2 { font-size: 17px; font-weight: 650; margin: 0 0 4px; }
+p { margin: 0; }
+a { color: inherit; text-decoration: underline; text-decoration-color: var(--axis); text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--ink); }
+code { font: 0.92em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.quiet { color: var(--ink-2); max-width: 90ch; overflow-wrap: anywhere; }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: absolute; left: -9999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 9; background: var(--surface); color: var(--ink); padding: 8px 12px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+main:focus { outline: none; }
+section { margin: 0 0 32px; min-width: 0; }
+section > .quiet { margin-bottom: 10px; }
+section > .scroll + .quiet, section > .more + .quiet { margin-top: 6px; }
+footer { color: var(--ink-2); border-top: 1px solid var(--grid); padding-top: 12px; }
+footer p + p { margin-top: 4px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 1px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; overflow: hidden; margin: 12px 0 16px; }
+.tiles div { box-shadow: 0 0 0 1px var(--grid); padding: 12px 14px; min-width: 0; }
+.tiles dt { color: var(--ink-2); font-size: 12px; }
+.tiles dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+.tiles dd + dd { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.notes { margin: 0 0 24px; padding: 0; list-style: none; }
+.notes li { color: var(--ink-2); padding-left: 12px; border-left: 2px solid var(--axis); margin: 0 0 8px; overflow-wrap: anywhere; }
+
+/* The timeline: a table whose middle column is a drawing. */
+figure { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px;
+  margin: 0; min-width: 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12px; color: var(--ink-2); margin: 0 0 12px; padding: 0;
+  list-style: none; }
+.legend li { display: inline-flex; align-items: center; gap: 6px; }
+.legend svg { flex: none; }
+.only { display: none; }
+@supports selector(:has(a)) {
+  .only { display: flex; gap: 8px; align-items: center; margin: 10px 0; min-height: 28px; width: fit-content; cursor: pointer; }
+  .only input { width: 18px; height: 18px; margin: 0; accent-color: var(--one); }
+  body:has(#only:checked) tr.off { display: none; }
+}
+.lanes { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 13px; line-height: 22px; }
+.lanes th, .lanes td { padding: 0; border: 0; font-weight: 400; text-align: left; color: var(--ink); }
+.lanes .who { width: 250px; }
+.lanes .took { width: 72px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); }
+.lanes .when { padding: 0 8px; }
+.lanes tbody .when { position: relative; }
+.lanes thead th { position: sticky; top: 0; z-index: 2; background: var(--surface); font-size: 11px; line-height: 18px;
+  color: var(--ink-2); vertical-align: top; white-space: nowrap; }
+.lanes thead .took { vertical-align: bottom; }
+.lanes thead span { display: block; }
+.lanes a, .data a { unicode-bidi: isolate; }
+.lanes a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.lanes a:hover { text-decoration: underline; }
+.lanes tbody tr > * { border-top: 1px solid var(--grid); }
+.lanes tbody tr:hover > *, .lanes tbody tr:focus-within > * { background: color-mix(in srgb, var(--one) 9%, transparent); }
+.lanes tbody tr, .lanes tbody a { scroll-margin-top: 44px; }
+.track { display: block; width: 100%; height: 22px; overflow: visible; }
+.head { height: 36px; }
+.tip { position: absolute; left: 8px; top: 100%; z-index: 3; pointer-events: none; background: var(--surface); max-width: 420px;
+  border: 1px solid var(--axis); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16); overflow-wrap: anywhere; }
+.tip b { display: block; font-size: 13px; }
+/* Always there for whoever listens to the page. For whoever looks at it, only on the row where they are. */
+tr:not(:hover, :focus-within) .tip { width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
+.d1 a, .d2 a, .d3 a, .d4 a { position: relative; }
+.d1 a { padding-left: 14px; } .d2 a { padding-left: 28px; } .d3 a { padding-left: 42px; } .d4 a { padding-left: 56px; }
+.d1 a::before, .d2 a::before, .d3 a::before, .d4 a::before { content: ""; position: absolute; top: 4px; margin-left: -11px;
+  width: 7px; height: 7px; border: solid var(--axis); border-width: 0 0 1px 1px; }
+
+svg text { fill: var(--ink-2); font-size: 11px; font-family: inherit; }
+svg .n { fill: var(--ink); font-weight: 600; }
+/* What is behind every row is drawn once and stretched to the width of the screen. Its lines are not. */
+.grid, .round, .edge, .cut { fill: none; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.grid { stroke: var(--grid); }
+.round { stroke: var(--axis); }
+.wait { fill: var(--wait); }
+/* A wait that was cut has two edges, that are what is left at the sides of a thinner line. */
+.edge { stroke: var(--rest); stroke-width: 5; }
+.cut { stroke: var(--surface); stroke-width: 3; }
+.life { stroke: var(--rest); stroke-width: 1.5; }
+.work { fill: var(--one); }
+.back { fill: var(--surface); stroke: var(--one); stroke-width: 1.5; }
+.path { fill: var(--ink); }
+.small { display: none; }
+
+.scroll { overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.data { border-collapse: collapse; width: 100%; font-size: 13px; }
+.data th, .data td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+.data tbody:last-child > tr:last-child > *, .data tfoot > tr > * { border-bottom: 0; }
+.data .line { white-space: nowrap; }
+.data .wrap { display: inline-block; min-width: 100px; max-width: 170px; overflow-wrap: anywhere; white-space: normal; }
+.data thead th { font-weight: 600; color: var(--ink-2); font-size: 12px; white-space: nowrap; background: var(--surface);
+  position: sticky; top: 0; z-index: 2; }
+.wide th, .wide td { padding: 8px; }
+.data tbody th, .data tfoot th { font-weight: 600; min-width: 150px; max-width: 300px; overflow-wrap: anywhere; }
+.data tbody tr { scroll-margin-top: 48px; }
+.data tfoot > tr > * { border-top: 1px solid var(--axis); font-weight: 600; }
+.data .n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.data .t { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wide td > a { display: inline-block; min-width: 130px; overflow-wrap: anywhere; }
+.soft { color: var(--ink-2); white-space: nowrap; }
+tr:target > * { background: color-mix(in srgb, var(--one) 16%, var(--surface)); }
+.steps { width: auto; min-width: min(100%, 640px); }
+.steps tbody th { min-width: 0; }
+.narrow { width: fit-content; max-width: 100%; }
+details summary { cursor: pointer; }
+.more { margin: 0 0 4px; }
+.more > summary { color: var(--ink-2); padding: 4px 0; margin-bottom: 4px; }
+.data ol { margin: 4px 0 0; padding: 0; list-style: none; color: var(--ink-2); }
+
+/* Where there is room for every column, the names of the columns stay on top while the page moves. */
+@media (min-width: 1360px) { .wide { overflow: visible; } .wide thead th:first-child { border-radius: 10px 0 0; }
+  .wide thead th:last-child { border-radius: 0 10px 0 0; }
+  /* And there names and times can take another line, so that there is room for the longest numbers too. */
+  .wide td > a { min-width: 100px; } .wide .data:not(.days) .t { white-space: normal; min-width: 92px; } }
+@media (max-width: 1359px) { .tall { max-height: 85vh; }
+  .wide tbody th, .wide tfoot th, .wide thead th:first-child { position: sticky; left: 0; background: var(--surface); }
+  .wide thead th:first-child { z-index: 3; }
+  .wide tr:target th { background: color-mix(in srgb, var(--one) 16%, var(--surface)); } }
+@media screen and (max-width: 900px) {
+  .large { display: none; } .small { display: inline; }
+  .lanes, .lanes tbody { display: block; }
+  .lanes thead { display: block; position: sticky; top: 0; z-index: 2; background: var(--surface); }
+  .lanes thead th { position: static; }
+  .lanes tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .lanes .who, .lanes .took { width: auto; line-height: 20px; }
+  .lanes .took { padding-left: 8px; grid-area: 1 / 2; }
+  .lanes .when { grid-column: 1 / -1; padding: 0; }
+  .lanes thead .who, .lanes thead .took { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .lanes tbody tr { padding: 4px 0 6px; border-top: 1px solid var(--grid); } .lanes tbody tr > * { border: 0; }
+  .tip { left: 0; }
+}
+@media (max-width: 720px) {
+  body { padding: 0 12px 32px; }
+  figure { padding: 12px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .data th, .data td { padding: 8px; }
+  .data tbody th, .data tfoot th { min-width: 0; }
+  .wide tbody th, .wide tfoot th { min-width: 132px; max-width: 132px; }
+  .steps { min-width: 100%; font-size: 12px; } .steps th, .steps td { padding: 8px 5px; }
+}
+@media print {
+  /* Paper has fewer greys. */
+  :root { --wait: #dddddd; }
+  @page { size: landscape; margin: 12mm; }
+  html { font-size: 11px; background: none; }
+  body { max-width: none; padding: 0; }
+  .skip, .only, .tip { display: none; }
+  .scroll, figure { overflow: visible; max-height: none; border: 0; padding: 0; }
+  .lanes thead th, .data thead th, .wide thead th:first-child, .wide tbody th, .wide tfoot th { position: static; }
+  .data tfoot { display: table-row-group; }
+  .lanes { font-size: 11px; } .data { font-size: 9px; }
+  .data th, .data td { padding: 3px 5px; white-space: normal; }
+  .data thead th { font-size: 9px; }
+  .data tbody th, .data tfoot th { min-width: 110px; } .steps tbody th { min-width: 0; }
+  tr, .tiles div, .quiet { break-inside: avoid; }
+  h2, section > .quiet, .legend { break-after: avoid; }
+  a { text-decoration: none; }
+  .tiles { grid-template-columns: repeat(8, 1fr); } .tiles dd { font-size: 15px; } .tiles dd + dd, .tiles dt { font-size: 9px; }
+  /* What is folded on the screen is open on paper. */
+  details::details-content { content-visibility: visible; display: block; height: auto; }
+}
+/* Whoever chooses the colours has few, and a wait has to be neither the paper nor the work. */
+@media (forced-colors: active) {
+  .work, .path { fill: CanvasText; } .back { fill: Canvas; stroke: CanvasText; } .life, .grid { stroke: GrayText; } .edge { stroke: CanvasText; }
+  .round { stroke: CanvasText; } .wait { fill: GrayText; fill-opacity: 0.3; } .cut { stroke: Canvas; }
+  svg text, svg .n { fill: CanvasText; }
+}

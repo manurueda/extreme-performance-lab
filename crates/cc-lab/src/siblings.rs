@@ -12,7 +12,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 /// The names of those that there are, without `cc-`.
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 16] = [
     "audit",
     "bench",
     "cache",
@@ -21,6 +21,7 @@ pub const ALL: [&str; 15] = [
     "index",
     "mcp",
     "net",
+    "past",
     "profiler",
     "prompt",
     "remote",

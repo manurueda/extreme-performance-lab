@@ -173,7 +173,9 @@ def weird(many):
                         id = r.choice(own) if own and r.random() < 0.1 else f'toolu-{n}-{a}-{k}'
                         own.append(id)
                         calls.append((a, id))
-                        more = {'id': id, 'tool': r.choice(['Agent', 'Bash', 'Read', 'mcp__shop__pay'])}
+                        # Before its order, a call to another agent would be what a fork copies.
+                        born = a == 0 or any(one[1] == 'O' for one in lines)
+                        more = {'id': id, 'tool': r.choice(['Agent', 'Bash', 'Read', 'mcp__shop__pay'][not born:])}
                     elif letter == 'R':
                         ids = r.sample(own, min(len(own), r.randint(1, 3))) or ['toolu-of-nobody']
                         more = {'ids': ids, 'failed': [id for id in ids if r.random() < 0.3]}

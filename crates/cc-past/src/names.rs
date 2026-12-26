@@ -4,7 +4,6 @@
 //! Claude Code itself brings stays as it is, and so does an id that is only an id. Everything else that comes from a file
 //! goes, whatever it is: somebody chose it, and it may say whose the project is.
 
-use crate::broken;
 use crate::json::{By, Cost, Group, Listed, Shown};
 use crate::model::{MAIN, Unread, Which};
 use lab_core::say::UNKNOWN;
@@ -78,13 +77,11 @@ impl Numbers {
     pub fn shown(&mut self, one: &mut Shown) {
         self.listed(&mut one.whole);
         for round in &mut one.by_round {
-            if !broken(78) {
-                self.cost(&mut round.cost);
-            }
+            self.cost(&mut round.cost);
         }
         let mut agents: HashMap<String, usize> =
             one.by_agent.iter().map(|agent| (agent.agent.clone(), agent.number)).collect();
-        let mut more = if broken(80) { 0 } else { one.by_agent.iter().map(|agent| agent.number).max().unwrap_or(0) };
+        let mut more = one.by_agent.iter().map(|agent| agent.number).max().unwrap_or(0);
         let mut agent_id = |id: &mut String| {
             if *id != MAIN && !only_an_id(id) {
                 // Whoever launched one of them may have no file. It gets the next number.
@@ -101,15 +98,11 @@ impl Numbers {
         }
         for agent in &mut one.by_agent {
             agent_id(&mut agent.agent);
-            if !broken(75) {
-                agent.parent.iter_mut().for_each(&mut agent_id);
-            }
+            agent.parent.iter_mut().for_each(&mut agent_id);
             agent.name = (agent.number > 0).then(|| agent.number.to_string());
             agent.kind.iter_mut().for_each(|kind| self.kind(kind));
             agent.effort.iter_mut().for_each(|effort| self.effort(effort));
-            if !broken(77) {
-                agent.models.iter_mut().for_each(|model| self.model(model));
-            }
+            agent.models.iter_mut().for_each(|model| self.model(model));
             self.cost(&mut agent.cost);
         }
         for one in &mut one.by_tool {
@@ -127,9 +120,7 @@ impl Numbers {
                 By::Agent => one.key.iter_mut().for_each(|kind| self.kind(kind)),
             }
             self.cost(&mut one.cost);
-            if !broken(79) {
-                self.unread(&mut one.unread);
-            }
+            self.unread(&mut one.unread);
         }
     }
 
@@ -143,7 +134,6 @@ impl Numbers {
         for file in files {
             self.session(&mut file.session);
             match &mut file.what {
-                Which::NameOf(_) if broken(76) => {}
                 Which::Agent(id) | Which::NameOf(id) if !only_an_id(id) => id.clear(),
                 _ => {}
             }
@@ -159,7 +149,7 @@ impl Numbers {
     /// Claude Code calls them by a UUID, but anybody can copy a file and call it something. The number is short, because of
     /// an id only the first eight letters are said.
     fn session(&mut self, id: &mut String) {
-        if !id.split('-').all(only_an_id) && !broken(74) {
+        if !nobody_chose(id) {
             *id = format!("own-{}", self.sessions.number(id));
         }
     }
@@ -174,16 +164,16 @@ impl Numbers {
 
     /// Those of Claude Code are words such as `Bash` or `ListMcpResourcesTool`, and no other one is.
     fn tool(&mut self, tool: &mut String) {
-        let what = if tool.starts_with("mcp__") && !broken(73) { "MCP tool" } else { "own tool" };
+        let what = if tool.starts_with("mcp__") { "MCP tool" } else { "own tool" };
         let known = tool.starts_with(|first: char| first.is_ascii_uppercase())
-            && (broken(72) || tool.bytes().all(|letter| letter.is_ascii_alphabetic()));
+            && tool.bytes().all(|letter| letter.is_ascii_alphabetic());
         self.own(what, known || *tool == UNKNOWN, tool);
     }
 
     /// Those of Anthropic have the name that everybody knows, also in other clouds.
     fn model(&mut self, model: &mut String) {
         let name = match model.split_once("anthropic.") {
-            Some((region, name)) if REGIONS.contains(&region) || broken(71) => name,
+            Some((region, name)) if REGIONS.contains(&region) => name,
             _ => model.as_str(),
         };
         let known = name.starts_with("claude-") || name == UNKNOWN;
@@ -196,6 +186,11 @@ impl Numbers {
             *name = format!("{what} {}", self.own.entry(what).or_default().number(name));
         }
     }
+}
+
+/// Whether the id of a session is only a UUID, or the beginning of one, and not what somebody has called its file.
+pub(crate) fn nobody_chose(id: &str) -> bool {
+    id.split('-').all(only_an_id)
 }
 
 /// Whether these are only the figures that a computer made up. That of an agent that somebody gave a name to has it inside.

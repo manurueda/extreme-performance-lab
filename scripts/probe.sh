@@ -21,6 +21,17 @@ case "$(cat $here/what)" in
     echo "with what the tests check too (overflow of the numbers):"
     timeout 300 rev2 speed 2>&1 | tail -12
     ;;
+  joined)
+    python3 $here/check.py hand
+    python3 $here/check.py money
+    python3 $here/leaks.py
+    python3 $here/check.py weird 20000
+    python3 $here/check.py truth 500 12
+    python3 $here/check.py truth 200 40
+    echo "--- with what I propose"
+    BROKEN=90 python3 $here/check.py hand
+    BROKEN=90 python3 $here/check.py truth 500 12
+    ;;
   last)
     python3 $here/check.py hand
     python3 $here/check.py truth 500 12

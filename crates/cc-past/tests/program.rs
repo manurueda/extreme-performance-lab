@@ -2,10 +2,13 @@
 
 mod common;
 
-use common::{BACKGROUND, FOREGROUND, NESTED, PRICES, Place, SAID, TOKENS, USD, background, foreground, nested, tells};
+use common::{
+    BACKGROUND, FOREGROUND, NESTED, PRICES, Place, SAID, TOKENS, USD, at, background, foreground, nested, tells,
+};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
+use std::fs::Permissions;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
@@ -79,6 +82,87 @@ fn one_session_goes_from_the_files_to_an_answer() {
             assert_eq!(one[field], value, "{field} of {id}");
         }
     }
+}
+
+/// Every command says the same of a session, and what each part of it has adds up to the whole.
+#[test]
+fn all_the_numbers_of_a_session_agree() {
+    let place = Place::new();
+    foreground(&place);
+    background(&place);
+    nested(&place);
+    // By hand, in seconds: whom the end was waiting for, and for how long 0, 1, 2… agents worked at once.
+    let sessions = [
+        (FOREGROUND, vec![("main", 0, 10), ("b1b1b1", 10, 70), ("main", 70, 80)], vec![0, 20, 30, 30]),
+        (BACKGROUND, vec![("main", 0, 10), ("b2b2b2", 10, 100), ("main", 100, 110)], vec![0, 75, 33, 2]),
+        (
+            NESTED,
+            vec![("main", 0, 10), ("c3c3c3", 10, 20), ("e3e3e3", 20, 80), ("c3c3c3", 80, 90), ("main", 90, 100)],
+            vec![0, 20, 20, 20, 40],
+        ),
+    ];
+    let number = |one: &Value| one.as_u64().unwrap();
+    let dollars = |some: &[Value]| some.iter().map(|one| one["cost_usd"].as_f64().unwrap()).sum::<f64>();
+    let same = |a: f64, b: f64| (a - b).abs() < 1e-9;
+    let list = place.json(&["list"]);
+    for (id, path, at_once) in sessions {
+        let shown = &place.json(&["show", id])[0];
+        let listed = list.iter().find(|one| one["session"] == id).unwrap();
+        for (field, value) in listed.as_object().unwrap() {
+            assert_eq!(&shown[field], value, "{field} of {id}");
+        }
+        let whole = |field: &str| number(&shown[field]);
+        assert_eq!(whole("elapsed_ms"), whole("working_ms") + whole("waiting_ms"), "{id}");
+
+        let pieces = path.iter().map(|(agent, from, until)| {
+            json!({"agent": agent, "started": at(f64::from(*from)).to_string(), "ms": (until - from) * 1000})
+        });
+        assert_eq!(shown["path"], json!(pieces.collect::<Vec<_>>()), "{id}");
+        let ms: BTreeMap<String, i32> =
+            at_once.iter().enumerate().map(|(agents, seconds)| (agents.to_string(), seconds * 1000)).collect();
+        assert_eq!(shown["at_once"], json!({"most": at_once.len() - 1, "ms": ms}), "{id}");
+        assert_eq!(shown["most_at_once"], json!(at_once.len() - 1), "{id}");
+
+        let (rounds, agents) = (shown["by_round"].as_array().unwrap(), shown["by_agent"].as_array().unwrap());
+        let sum = |some: &[Value], field: &str| some.iter().map(|one| number(&one[field])).sum::<u64>();
+        assert_eq!((rounds.len(), agents.len()), (number(&shown["rounds"]) as usize, whole("agents") as usize + 1));
+        for field in ["working_ms", "waiting_ms", "requests"] {
+            assert_eq!(sum(rounds, field), whole(field), "{field} of the rounds of {id}");
+        }
+        assert_eq!(sum(agents, "requests"), whole("requests"), "{id}");
+        // What each one put into the path is all the work, and nobody has more of it than it worked.
+        assert_eq!(sum(agents, "path_ms"), whole("working_ms"), "{id}");
+        assert!(agents.iter().all(|one| number(&one["path_ms"]) <= number(&one["working_ms"])), "{id}");
+        assert_eq!(sum(agents, "tools"), sum(shown["by_tool"].as_array().unwrap(), "calls"), "{id}");
+        assert!(same(dollars(rounds), dollars(std::slice::from_ref(shown))), "{id}");
+        assert!(same(dollars(agents), dollars(std::slice::from_ref(shown))), "{id}");
+        for (field, all) in shown["tokens"].as_object().unwrap() {
+            assert_eq!(agents.iter().map(|one| number(&one["tokens"][field])).sum::<u64>(), number(all), "{field}");
+        }
+    }
+
+    for (by, expected) in [
+        ("day", json!({"2026-12-01": 16})),
+        ("project", json!({"shop": 10, "weather": 6})),
+        ("model", json!({"claude-opus-5-6": 16})),
+        ("agent", json!({"main": 8, "general-purpose": 4, "Explore": 3, "shop-tester": 1})),
+    ] {
+        let groups = place.json(&["cost", "--by", by]);
+        let requests: BTreeMap<&str, &Value> =
+            groups.iter().map(|one| (one["key"].as_str().unwrap(), &one["requests"])).collect();
+        assert_eq!(json!(requests), expected, "{by}");
+        assert!(same(dollars(&groups), dollars(&list)) && same(dollars(&list), 16.0 * USD), "{by}");
+        for (field, one) in ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"].iter().zip(TOKENS) {
+            let all: u64 = groups.iter().map(|group| number(&group["tokens"][field])).sum();
+            assert_eq!(all, 16 * one, "{field} by {by}");
+        }
+    }
+
+    let compared = &place.json(&["compare", FOREGROUND, NESTED])[0];
+    let one = |id: &str| list.iter().find(|one| one["session"] == id).unwrap();
+    assert_eq!((&compared["a"], &compared["b"]), (one(FOREGROUND), one(NESTED)));
+    let difference = &compared["difference"];
+    assert_eq!((&difference["elapsed_ms"], &difference["requests"]), (&json!(20_000), &json!(2)));
 }
 
 #[test]
@@ -201,6 +285,62 @@ fn it_ends_with_what_the_others_do() {
     drop(child.stdout.take());
     let output = child.wait_with_output().unwrap();
     assert_eq!((output.status.code(), said(&output).1), (Some(0), String::new()));
+}
+
+/// Somebody shows the answer to others. The same word is in every place where a person can put a name: the project, the file
+/// of a session, an agent and its id, its type, its effort, a tool and a model.
+#[test]
+fn without_names_no_command_says_one() {
+    let place = Place::new();
+    let id = "5f0e4c1d-0005-4000-8000-000000000005";
+    let mut main = place.session("acme-shop", id);
+    main.uses("acme-model-1", TOKENS).person(0.0);
+    main.calls(10.0, "k1", "mcp__acme__send", "call-1").calls(10.0, "k1", "Agent", "call-2");
+    main.result(12.0, "call-1").result(40.0, "call-2").says(50.0, "k2");
+    let about = |call: &str| {
+        let mut about = common::about("Ask acme for the invoices", "acme-tester", call);
+        about["effort"] = json!("acme-hard");
+        Some(about)
+    };
+    let mut agent = place.agent("acme-shop", id, "acmefixer-0a1b2c3d", about("call-2"));
+    agent.order(10.0).calls(20.0, "k3", "acme_tool", "call-3").result(30.0, "call-3").says(40.0, "k4");
+    // What cannot be read is said outside of the answer, and that is seen too.
+    place.agent("acme-shop", id, "acmeclosed-0a1b2c3d", about("call-4"));
+    let closed = place.project("acme-shop").join(id).join("subagents/agent-acmeclosed-0a1b2c3d.jsonl");
+    std::fs::set_permissions(closed, Permissions::from_mode(0o000)).unwrap();
+    for (one, from) in [("acme-before", 100.0), ("acme-after", 200.0)] {
+        place.session("acme-shop", one).person(from).says(from + 10.0, one);
+    }
+
+    let page = place.home().join("page.html");
+    let of = |words: &[&str]| {
+        let output = place.run(words);
+        assert_eq!(output.status.code(), Some(0), "{words:?}: {}", said(&output).1);
+        let (out, aside) = said(&output);
+        let written = std::fs::read_to_string(&page).unwrap_or_default();
+        let _ = std::fs::remove_file(&page);
+        format!("{out}{written}{aside}")
+    };
+    let out = page.to_str().unwrap();
+    for command in [
+        &["list"][..],
+        &["show", "5f"],
+        &["cost", "--by", "day"],
+        &["cost", "--by", "project"],
+        &["cost", "--by", "model"],
+        &["cost", "--by", "agent"],
+        &["compare", "5f", "acme-b"],
+        &["page", "5f", "--out", out],
+    ] {
+        for more in [&[][..], &["--json"]] {
+            let words = [command, more].concat();
+            assert!(of(&words).contains("acme"), "{words:?} has names if nobody says anything");
+            let without = of(&[&words[..], &["--no-names"]].concat());
+            assert!(!without.contains("acme"), "{words:?}: {without}");
+            assert!(without.contains("an agent of session 5f0e4c1d cannot be read"), "{words:?}: {without}");
+        }
+    }
+    refuses(&place.run(&["show", "a", "--no-names"]), "2 sessions begin with `a`");
 }
 
 /// All that there is below a folder: what it has, when it changed, and who may touch it.

@@ -134,8 +134,9 @@ pub fn minute(at: Utc, zone: &TimeZone) -> String {
 }
 
 /// Outside of the lab this is the first thing that happens to anybody, so it says both ways out.
-const NO_PRICES: &str = "there are no prices, so nobody knows what it cost: --prices says a file with them, and CC_LAB_HOME \
-                         where the lab is";
+const NO_PRICES: &str =
+    "there are no prices, so nobody knows what it cost: --prices says a file with them, --lab a lab";
+
 /// So many things of a kind are said one by one. More are counted.
 const SOME: usize = 5;
 
@@ -211,8 +212,7 @@ mod tests {
         assert_eq!(voice.missing(&whole, &[&broken]), ["3 broken lines, not counted"]);
         assert_eq!(voice.missing(&whole, &[&broken; 6]), ["6 sessions: 18 broken lines, not counted"]);
         voice.prices = Priced::Nowhere;
-        let nobody = "there are no prices, so nobody knows what it cost: --prices says a file with them, and CC_LAB_HOME where \
-                      the lab is";
+        let nobody = "there are no prices, so nobody knows what it cost: --prices says a file with them, --lab a lab";
         assert_eq!(voice.missing(&nothing, &[&all]), [nobody]);
     }
 }

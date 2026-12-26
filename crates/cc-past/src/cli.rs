@@ -7,7 +7,7 @@ use crate::answer::{self, Asked};
 use crate::json::{By, Shown};
 use crate::model::Unread;
 use crate::money::Prices;
-use crate::names::Numbers;
+use crate::names::{self, Numbers};
 use crate::problem::Problem;
 use crate::read::{self, Past};
 use crate::say::{Priced, Voice};
@@ -262,7 +262,8 @@ fn usual() -> Option<PathBuf> {
     read::usual(std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::var_os("HOME"))
 }
 
-/// The session that somebody means, from the inside.
+/// The session that somebody means, from the inside. What goes wrong is said without names if the answer has none: of its id
+/// only what somebody typed is repeated.
 fn inside(
     past: &Past,
     typed: &str,
@@ -270,22 +271,30 @@ fn inside(
     voice: &Voice,
     numbers: &mut Option<Numbers>,
 ) -> Result<Shown, Problem> {
-    let found = past.find(typed, &voice.zone)?;
+    let found = past.find(typed, &voice.zone).map_err(|problem| match problem {
+        Problem::Several { typed, mut some, more } if numbers.is_some() => {
+            let all = some.len() + more;
+            some.retain(|one| one.split(' ').next().is_some_and(names::nobody_chose));
+            Problem::Several { typed, more: all - some.len(), some }
+        }
+        problem => problem,
+    })?;
     if found.folders > 1 {
-        aside(format!("session {} is in {} folders, and this is the largest one", voice.id(&found.id), found.folders));
+        aside(format!("session {typed} is in {} folders, and this is the largest one", found.folders));
     }
     let session = past.read(found);
-    let mut files = session.unread.clone();
+    let shown = answer::show(&session, prices);
+    let mut files = session.unread;
     if let Some(numbers) = numbers {
         numbers.unread(&mut files);
     }
-    match (answer::show(&session, prices), files.first()) {
+    match (shown, files.first()) {
         (Some(shown), _) => {
             unread(&files);
             Ok(shown)
         }
         (None, Some(file)) => Err(Problem::Unread(file.clone())),
-        (None, None) => Err(Problem::Empty { session: session.id, broken: session.broken }),
+        (None, None) => Err(Problem::Empty { session: typed.to_owned(), broken: session.broken }),
     }
 }
 

@@ -69,7 +69,8 @@ impl fmt::Display for Problem {
             Self::NotAnId => write!(f, "that is not the beginning of an id"),
             Self::Nobody(typed) => write!(f, "no session begins with `{typed}`: `cc-past list` says them"),
             Self::Several { typed, some, more } => {
-                write!(f, "{} sessions begin with `{typed}`: {}", some.len() + more, together(some, *more))
+                write!(f, "{} sessions begin with `{typed}`", some.len() + more)?;
+                if some.is_empty() { Ok(()) } else { write!(f, ": {}", together(some, *more)) }
             }
             Self::Unread(file) => write!(f, "{file}"),
             Self::Empty { session, broken: 0 } => {
@@ -96,8 +97,13 @@ impl fmt::Display for Unread {
         let (session, why) = (short(&self.session), reason(self.why));
         match &self.what {
             Which::Main => write!(f, "session {session} cannot be read: {why}"),
+            // With `--no-names`, one that somebody gave a name to has no id here.
+            Which::Agent(id) if id.is_empty() => write!(f, "an agent of session {session} cannot be read: {why}"),
             Which::Agent(id) => write!(f, "agent {id} of session {session} cannot be read: {why}"),
             Which::Agents => write!(f, "the agents of session {session} cannot be read: {why}"),
+            Which::NameOf(id) if id.is_empty() => {
+                write!(f, "the name of an agent of session {session} cannot be read: {why}")
+            }
             Which::NameOf(id) => write!(f, "the name of agent {id} of session {session} cannot be read: {why}"),
         }
     }

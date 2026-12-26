@@ -41,7 +41,7 @@ pub struct Agent {
     pub name: Option<String>,
     /// [`MAIN`], or its type.
     pub kind: Option<String>,
-    /// [`MAIN`] or an id. Nothing for the main one, or if nobody says it.
+    /// [`MAIN`] or an id. Nothing for the main one, or if nobody says it. Nor does this one go round in circles.
     pub parent: Option<String>,
     /// The call that launched it, and never one of its own. It does not go round in circles: from each agent you get to one
     /// without it.
