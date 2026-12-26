@@ -36,6 +36,7 @@ And where the time goes, agent by agent, with the path that the end was waiting 
 | [`cc-profiler`](crates/cc-profiler) | What happens inside of a run: the stream, hooks, OpenTelemetry and the machine, in one file |
 | [`cc-report`](crates/cc-report) | Answers, comparisons, regressions and the dashboard |
 | [`cc-lab`](crates/cc-lab) | The register: who approved what, adopting a change and going back |
+| [`cc-past`](crates/cc-past) | Where the time and the money went of the sessions that you have already had, without a word of what was said |
 | [`cc-resources`](crates/cc-resources) | Turns for builds, so that many agents do not start 200 compilers |
 | [`cc-audit`](crates/cc-audit) | What Claude Code has configured, where it comes from and what wins |
 | [`cc-prompt`](crates/cc-prompt) | Takes instructions away one by one, and prepares blind reviews |
@@ -55,6 +56,7 @@ $ cargo build --release && export PATH="$PWD/target/release:$PATH"
 $ cc-lab init .                        # this folder is the lab. It only adds what is not there
 $ cc-lab doctor                        # what is missing on this computer for each line of research
 $ cc-audit claude                      # what Claude Code has configured, and which file wins. It only reads
+$ cc-past list                         # your sessions of Claude Code: how long, how much Claude worked, what they cost
 $ cc-host sample                       # how the machine is now
 $ cc-term probe shells                 # what each shell takes to start
 $ cc-report demo                       # invented runs, to see what an answer looks like

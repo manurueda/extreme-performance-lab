@@ -193,13 +193,8 @@ impl Places {
     /// The ones of Claude Code for whoever runs this, in this folder.
     pub fn of_claude(project: &Path) -> Self {
         let folder = |name: &str| std::env::var_os(name).filter(|folder| !folder.is_empty()).map(PathBuf::from);
-        let (user, claude) = match folder("CLAUDE_CONFIG_DIR") {
-            Some(moved) => (Some(moved.join(".claude.json")), Some(moved)),
-            None => {
-                let home = folder("HOME");
-                (home.as_ref().map(|home| home.join(".claude.json")), home.map(|home| home.join(".claude")))
-            }
-        };
+        let user = folder("CLAUDE_CONFIG_DIR").or_else(|| folder("HOME")).map(|folder| folder.join(".claude.json"));
+        let claude = lab_core::claude::folder(|name| std::env::var_os(name));
         let managed =
             if cfg!(target_os = "macos") { "/Library/Application Support/ClaudeCode" } else { "/etc/claude-code" };
         let project = std::fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());

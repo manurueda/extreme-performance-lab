@@ -94,8 +94,7 @@ impl Places {
         if let Some(name) = self.environment.get("CLAUDE_CODE_PROJECT_DIR_NAME").filter(|name| !name.is_empty()) {
             return name.clone();
         }
-        let folder = self.main.as_ref().unwrap_or(&self.project).to_string_lossy();
-        folder.chars().map(|one| if one.is_ascii_alphanumeric() { one } else { '-' }).collect()
+        lab_core::claude::project(&self.main.as_ref().unwrap_or(&self.project).to_string_lossy())
     }
 
     /// From the highest folder down to the project.

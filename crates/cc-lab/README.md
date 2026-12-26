@@ -3,7 +3,7 @@
 The door of the lab, and the register of what was decided: which experiments there are, what came out, who approved what, and how to go back.
 
 ```sh
-cc-lab init ~/lab            # a lab ready to work. --refer leaves the tasks in the repository
+cc-lab init ~/lab            # a lab ready to work, also with what the models cost. --refer leaves the tasks in the repository
 cc-lab doctor                # what is there and what is missing for each line of research. It changes nothing, and ends with 1 if something is missing
 cc-lab bench run EXP-0001    # any other word is the program with that name: here, cc-bench
 ```

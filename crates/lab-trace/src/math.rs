@@ -1,9 +1,10 @@
 //! The little arithmetic that the rest needs: spans of time that overlap.
 
 use crate::timeline::Phase;
+use std::collections::BTreeMap;
 
-/// From when until when, in nanoseconds. The end is not inside.
-pub(crate) type Span = (u64, u64);
+/// From when until when. The end is not inside. Here in nanoseconds, and whoever else uses it chooses the unit.
+pub type Span = (u64, u64);
 
 /// Nanoseconds as milliseconds.
 pub(crate) fn ms(ns: u64) -> f64 {
@@ -16,7 +17,7 @@ pub(crate) fn ns(ms: f64) -> Option<u64> {
 }
 
 /// The same time with nothing twice, in order.
-pub(crate) fn union(mut spans: Vec<Span>) -> Vec<Span> {
+pub fn union(mut spans: Vec<Span>) -> Vec<Span> {
     spans.retain(|(begin, end)| begin < end);
     spans.sort_unstable();
     let mut all: Vec<Span> = Vec::with_capacity(spans.len());
@@ -30,12 +31,12 @@ pub(crate) fn union(mut spans: Vec<Span>) -> Vec<Span> {
 }
 
 /// How long all of them last together, when nothing is counted twice.
-pub(crate) fn covered(spans: Vec<Span>) -> u64 {
+pub fn covered(spans: Vec<Span>) -> u64 {
     union(spans).iter().map(|(begin, end)| end - begin).sum()
 }
 
-/// What is in `these` and not in `those`. Both come from [`union`].
-pub(crate) fn without(these: &[Span], those: &[Span]) -> Vec<Span> {
+/// What is in `these` and not in `those`. Both have to come from [`union`], or to be as if they did.
+pub fn without(these: &[Span], those: &[Span]) -> Vec<Span> {
     let mut left = Vec::new();
     let mut next = 0;
     for &(begin, end) in these {
@@ -58,18 +59,28 @@ pub(crate) fn without(these: &[Span], those: &[Span]) -> Vec<Span> {
     left
 }
 
-/// The most of them that there are at once. One that ends when another begins is not there at the same time.
-pub(crate) fn most_at_once(spans: &[Span]) -> usize {
+/// For how long there was exactly one of them, exactly two, and so on. One that ends when another begins is not there at
+/// the same time.
+pub fn at_once(spans: &[Span]) -> BTreeMap<usize, u64> {
     let mut edges: Vec<(u64, bool)> =
         spans.iter().filter(|s| s.0 < s.1).flat_map(|s| [(s.0, true), (s.1, false)]).collect();
-    // `false` goes before `true`, so what ends goes first.
     edges.sort_unstable();
-    let (mut now, mut most) = (0_usize, 0);
-    for (_, begins) in edges {
+    let mut all = BTreeMap::new();
+    let (mut now, mut since) = (0_usize, 0);
+    for (time, begins) in edges {
+        if now > 0 && time > since {
+            *all.entry(now).or_default() += time - since;
+        }
+        since = time;
+        // `false` goes before `true`, so what ends goes first.
         now = if begins { now + 1 } else { now - 1 };
-        most = most.max(now);
     }
-    most
+    all
+}
+
+/// The most of them that there are at once.
+pub(crate) fn most_at_once(spans: &[Span]) -> usize {
+    at_once(spans).last_key_value().map_or(0, |(most, _)| *most)
 }
 
 /// Gives each instant between `from` and `to` to one phase: the first in the order of [`Phase`] of those that go on
@@ -120,6 +131,8 @@ mod tests {
         assert_eq!(without(&[(0, 10), (12, 20)], &[(2, 3), (9, 13), (30, 40)]), [(0, 2), (3, 9), (13, 20)]);
         assert_eq!(without(&[(0, 4), (5, 9)], &[(0, 9)]), []);
         assert_eq!(most_at_once(&[(0, 5), (5, 9), (4, 6), (7, 7)]), 2);
+        assert_eq!(at_once(&[(0, 5), (5, 9), (4, 6), (7, 7), (20, 21)]), BTreeMap::from([(1, 8), (2, 2)]));
+        assert_eq!((most_at_once(&[]), most_at_once(&[(3, 3)])), (0, 0));
     }
 
     #[test]

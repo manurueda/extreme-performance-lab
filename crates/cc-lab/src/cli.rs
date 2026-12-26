@@ -42,7 +42,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Make a lab ready to work in a folder. What is there already stays as it is.
+    /// Make a lab ready to work in a folder: suites, experiments, tasks, and what the models cost. What is there already
+    /// stays as it is.
     Init {
         /// Where.
         folder: PathBuf,
@@ -629,7 +630,14 @@ fn make(folder: &std::path::Path, from: Option<&std::path::Path>, refer: bool, j
         Some(from) => Some(from.to_owned()),
         None => init::repository(&near),
     };
-    let did = init::init(folder, repository.as_deref(), refer)?;
+    let mut did = init::init(folder, repository.as_deref(), refer)?;
+    // Whoever has the programs of a release has no repository, and the prices next to them.
+    let program = std::env::current_exe().and_then(|program| program.canonicalize());
+    if repository.is_none()
+        && let Some(next) = program.as_deref().ok().and_then(std::path::Path::parent)
+    {
+        init::prices(&mut did, &next.join(init::PRICES))?;
+    }
     if json {
         line(&did)?;
         return Ok(true);

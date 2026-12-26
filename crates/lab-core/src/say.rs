@@ -131,7 +131,14 @@ pub fn bytes(mut value: f64) -> String {
 
 /// Dollars.
 pub fn usd(value: f64) -> String {
-    if value == 0.0 || value.abs() >= 1.0 { format!("${value:.2}") } else { format!("${value:.4}") }
+    if value < 0.0 {
+        return format!("-{}", usd(-value));
+    }
+    // It would be rounded to nothing, and it is not.
+    if value > 0.0 && value < 0.000_05 {
+        return "<$0.0001".to_owned();
+    }
+    if value == 0.0 || value >= 1.0 { format!("${value:.2}") } else { format!("${value:.4}") }
 }
 
 /// A part of a whole.
@@ -183,6 +190,8 @@ pub const EXAMPLES: &[(&str, f64, &str)] = &[
     ("memory_used_bytes", 17_179_869_184.0, "16 GiB"),
     ("cost_usd", 0.0123, "$0.0123"),
     ("cost_usd", 12.0, "$12.00"),
+    ("cost_usd", -0.5, "-$0.5000"),
+    ("cost_usd", 0.000_01, "<$0.0001"),
     ("cache_share", 0.905, "90.5%"),
     ("cpu_ratio", 1.0, "100%"),
     ("tps_task", 2840.0, "2,840/s"),

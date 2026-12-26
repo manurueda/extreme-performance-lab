@@ -6,14 +6,12 @@
 use crate::math::ns;
 use crate::thing::{Channel, Failure, Judge, Part, Sight, Things};
 use crate::timeline::{Kind, Who};
+use lab_core::claude::LAUNCHERS;
 use lab_core::event::{HostSample, Metric, ProcessSample, Source, Span, Usage};
 use lab_core::run::Outcome;
 use lab_core::{AgentId, Body, Event, Observed};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-
-/// The names of the tool that launches a subagent, now and before.
-const LAUNCHERS: [&str; 2] = ["Agent", "Task"];
 
 /// Requests with which Claude Code finds out whether it can work. They are not of the task.
 const CHECKS: [&str; 3] = ["model_validation", "quota_check", "verify_api_key"];

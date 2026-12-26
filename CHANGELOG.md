@@ -8,12 +8,14 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- [`cc-past`](crates/cc-past) says where the time and the money went of the sessions of Claude Code that you have already had: `list`, `show`, `cost`, `compare`, and `page`, which writes a page to look at one. Nothing of what was said gets out, and with `--no-names` not even the names of projects, agents and servers of MCP. What the models cost is in [`prices.toml`](prices.toml), that `cc-lab init` copies to a new lab, also from next to the programs of a release.
 - [The first comparison with the real model](results/2026-12-real-model/README.md#one-line-in-place-of-a-summary): with one line at the end in place of a summary, two short tasks take 15 % less.
 - [The second one](results/2026-12-real-model/README.md#asking-for-agents): when its instructions ask for agents, a large task of parts that need nothing from each other takes 39 % less, and costs 1.7 times as much.
 
 ### Fixed
 
 - `cc-report` said "1 blocks".
+- `cc-report` said `$-0.5000` for half a dollar less, and `$0.0000` for a cost that is little and not nothing. Now it says `-$0.5000` and `<$0.0001`.
 
 ## [0.1.0] - 2026-12-25
 

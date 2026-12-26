@@ -12,7 +12,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 /// The names of those that there are, without `cc-`.
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 16] = [
     "audit",
     "bench",
     "cache",
@@ -21,6 +21,7 @@ pub const ALL: [&str; 15] = [
     "index",
     "mcp",
     "net",
+    "past",
     "profiler",
     "prompt",
     "remote",
@@ -135,6 +136,19 @@ mod tests {
             ask("trap '' TERM; while :; do sleep 0.05; done", 100).unwrap_err().to_string().contains("did not answer")
         );
         assert!(began.elapsed() < Duration::from_secs(20));
+    }
+
+    #[test]
+    fn each_program_of_the_repository_is_one_of_them() {
+        let crates = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
+        let mut there: Vec<String> = crates
+            .map(|one| one.unwrap().path())
+            .filter(|one| one.join("src/main.rs").is_file())
+            .filter_map(|one| Some(one.file_name()?.to_str()?.strip_prefix("cc-")?.to_owned()))
+            .filter(|name| name != "lab")
+            .collect();
+        there.sort();
+        assert_eq!(there, ALL);
     }
 
     #[test]
