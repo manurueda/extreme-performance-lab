@@ -13,6 +13,7 @@ pub use compare::compare;
 pub use cost::{Costs, costs};
 pub use list::{Listing, list, listed};
 pub use show::show;
+pub(crate) use some::lost;
 
 use crate::json::Cost;
 use crate::time::Period;

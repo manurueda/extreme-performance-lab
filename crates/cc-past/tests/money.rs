@@ -4,7 +4,7 @@ mod common;
 
 use cc_past::model::{Request, Tokens};
 use cc_past::money::Prices;
-use common::{FOREGROUND, Place, SAID, TOKENS, USD, Writer, about, background, foreground, nested};
+use common::{FOREGROUND, PRICES, Place, SAID, TOKENS, USD, Writer, about, background, foreground, nested};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::path::Path;
@@ -210,6 +210,39 @@ fn the_cost_is_each_token_by_its_price() {
 }
 
 #[test]
+fn without_prices_the_lab_has_them_or_nobody_knows() {
+    let place = Place::new();
+    foreground(&place);
+    let (from, lab) = (place.projects(), place.path().join("lab"));
+    std::fs::create_dir_all(&lab).unwrap();
+    std::fs::write(lab.join("lab.toml"), "").unwrap();
+    let ask = |more: &[&str], lab: Option<&Path>| {
+        let words = [&["list", "--from", from.to_str().unwrap()][..], more].concat();
+        let lab: Vec<(&str, &OsStr)> = lab.iter().map(|lab| ("CC_LAB_HOME", lab.as_os_str())).collect();
+        let output = place.run_with(&words, &lab);
+        assert_eq!((output.status.code(), String::from_utf8_lossy(&output.stderr).as_ref()), (Some(0), ""));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // Neither without a lab nor with one that has no table does anybody know.
+    for lab in [None, Some(lab.as_path())] {
+        let one: Value = serde_json::from_str(&ask(&["--json"], lab)).unwrap();
+        assert_eq!((&one["cost_usd"], known(&one)), (&Value::Null, 0.0));
+        assert_eq!(one["no_price"], json!(["claude-opus-5-6"]));
+        let said = ask(&[], lab);
+        assert!(said.lines().nth(1).unwrap().ends_with("  unknown") && !said.contains('$'), "{said}");
+        assert!(said.contains("\n- 1 session: 1m 20s of work, of unknown cost\n- there are no prices, so"), "{said}");
+    }
+    let dearer = PRICES.replace("output = 20.0", "output = 40.0");
+    std::fs::write(lab.join("prices.toml"), dearer).unwrap();
+    let one: Value = serde_json::from_str(&ask(&["--json"], Some(&lab))).unwrap();
+    assert!(same(known(&one), 4.0 * (USD + 0.002)), "{one}");
+    // What somebody says goes first.
+    let one: Value =
+        serde_json::from_str(&ask(&["--json", "--prices", place.prices().to_str().unwrap()], Some(&lab))).unwrap();
+    assert!(same(known(&one), 4.0 * USD), "{one}");
+}
+
+#[test]
 fn a_long_request_has_its_own_price() {
     let place = Place::new();
     let prices = Prices::read(&place.prices()).unwrap();
@@ -234,6 +267,51 @@ fn a_long_request_has_its_own_price() {
     main.uses("claude-haiku-5-5", LONG).says(3.0, "h3");
     let one = only(place.json(&["cost", "--by", "model"]));
     assert!(same(known(&one), 0.0012 + HAIKU), "{one}");
+}
+
+#[test]
+fn a_model_without_a_price_is_unknown_and_never_zero() {
+    let place = Place::new();
+    let mut main = place.session("shop", "7c");
+    main.person(0.0).says(10.0, "p1").person(20.0).uses("claude-mystery-1", TOKENS).says(30.0, "p2");
+    place.session("shop", "7d").person(100.0).uses("claude-mystery-1", TOKENS).says(110.0, "p3");
+    let unknown = |one: &Value, usd: f64, what: &str| {
+        assert_eq!((&one["cost_usd"], &one["no_price"]), (&Value::Null, &json!(["claude-mystery-1"])), "{what}");
+        assert!(same(known(one), usd), "{what}: {one}");
+    };
+    let [mystery, part] = place.json(&["list"]).try_into().unwrap();
+    unknown(&mystery, 0.0, "a session with nothing else");
+    unknown(&part, USD, "a session with something else");
+    let shown = only(place.json(&["show", "7c"]));
+    assert!(same(shown["by_round"][0]["cost_usd"].as_f64().unwrap(), USD));
+    unknown(&shown["by_round"][1], 0.0, "a round");
+    unknown(&shown["by_agent"][0], USD, "an agent");
+    let day = only(place.json(&["cost"]));
+    unknown(&day, USD, "a day");
+    let both = only(place.json(&["compare", "7c", "7d"]));
+    assert_eq!(both["difference"]["cost_usd"], Value::Null);
+    assert!(same(known(&both["difference"]), -USD));
+
+    // In a terminal, in every table and in what is below.
+    let said = |words: &[&str]| String::from_utf8(place.run(words).stdout).unwrap();
+    let ends = |text: &str, at: usize, end: &str| {
+        let line = text.lines().nth(at).unwrap();
+        assert!(line.ends_with(end), "{line:?} does not end with {end:?}");
+    };
+    let list = said(&["list"]);
+    ends(&list, 1, "  unknown");
+    ends(&list, 2, "  $0.0036+");
+    ends(&list, 4, " of work, $0.0036+");
+    let cost = said(&["cost", "--by", "model"]);
+    ends(&cost, 1, "  $0.0036");
+    ends(&cost, 2, "  unknown");
+    ends(&cost, 3, "  $0.0036+");
+    let compare = said(&["compare", "7c", "7d"]);
+    ends(&compare, 18, "$0.0036+  unknown     unknown");
+    for text in [&list, &cost, &compare] {
+        assert!(text.contains("\n- +: at least that much\n- claude-mystery-1 has no price: see --prices\n"), "{text}");
+        assert!(!text.contains("$0.00\n") && !text.contains("$0.00 "), "{text}");
+    }
 }
 
 #[test]

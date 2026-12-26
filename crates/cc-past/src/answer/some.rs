@@ -122,3 +122,16 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
     unread.extend(all.iter().flat_map(|one| one.listed.unread.iter().cloned()));
     Chosen { all, older, unread }
 }
+
+/// The sessions of which there is nothing but files that cannot be read. They are in no list, but nobody can say that a
+/// total is whole without them.
+pub(crate) fn lost(sessions: &[Listed], unread: &[Unread]) -> Vec<Listed> {
+    let mut all: Vec<Listed> = Vec::new();
+    for file in unread.iter().filter(|file| !sessions.iter().any(|one| one.unread.contains(file))) {
+        match all.last_mut() {
+            Some(last) if last.session == file.session => last.unread.push(file.clone()),
+            _ => all.push(Listed { session: file.session.clone(), unread: vec![file.clone()], ..Listed::default() }),
+        }
+    }
+    all
+}

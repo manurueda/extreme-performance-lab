@@ -1,15 +1,28 @@
-//! The answers of `list`, `show`, `cost` and `compare`: what is in them, and which sessions they are about.
+//! The answers of `list`, `show`, `cost` and `compare`: what is in them, which sessions they are about, and how the first,
+//! the third and the last one are read in a terminal.
 
 mod common;
 
-use cc_past::answer::compare;
-use cc_past::json::{Compared, Cost, Listed, Utc};
+use cc_past::answer::{Asked, Costs, Listing, compare, costs, list};
+use cc_past::json::{By, Compared, Cost, Group, Listed, Utc};
 use cc_past::model::{Tokens, Unread, Which};
+use cc_past::money::Prices;
+use cc_past::read::Past;
+use cc_past::say::{Priced, Voice};
+use cc_past::text;
+use cc_past::time::Period;
+use cc_report::{Doc, Style};
 use common::{FOREGROUND, NESTED, Place, SAID, TOKENS, USD, Writer, about, foreground, nested, shown};
 use jiff::Timestamp;
+use jiff::tz::TimeZone;
 use serde_json::{Value, json};
+use std::fs::{Permissions, set_permissions};
 use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
+/// One that goes on with [`FOREGROUND`] the day after.
+const RESUMED: &str = "5e0e4c1d-0005-4000-8000-000000000005";
 /// How many seconds there are in a day.
 const DAY: f64 = 86_400.0;
 
@@ -38,6 +51,23 @@ fn resumed(place: &Place, project: &str, old: &str, new: &str) -> Writer {
 
 fn same(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-12
+}
+
+/// What it prints when somebody reads it.
+fn words(place: &Place, words: &[&str]) -> String {
+    let output = place.run(words);
+    assert_eq!(output.status.code(), Some(0), "{words:?}: {}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn voice() -> Voice {
+    Voice { names: true, zone: TimeZone::UTC, letters: 8, prices: Priced::Lab }
+}
+
+/// How an answer is read in a terminal. The first line of `expected` is empty, to see all of it here as it is.
+fn reads(answer: &Doc, expected: &str) {
+    let written = answer.write(Style::Terminal);
+    assert_eq!(written, expected[1..], "\n{written}");
 }
 
 fn when(moment: &str) -> Utc {
@@ -111,6 +141,138 @@ fn three() -> [Listed; 3] {
 }
 
 #[test]
+fn the_newest_goes_first() {
+    let place = Place::new();
+    // Neither the ids nor the files are in that order, and two of them are at the same time.
+    for (id, from) in [("3c", 200.0), ("9e", 50.0), ("2b", 100.0), ("9d", 50.0), ("1a", 300.0)] {
+        place.session("shop", id).person(from).says(from + 10.0, id);
+    }
+    // It begins when the one that it goes on with did, and ends after all of them.
+    resumed(&place, "shop", "2b", "0d").person(400.0).says(410.0, "more");
+    let order = ["1a", "3c", "0d", "2b", "9d", "9e"];
+    assert_eq!(ids(&place.json(&["list"])), order);
+    assert_eq!(ids(&place.json(&["list", "--limit", "3"])), order[..3]);
+    let text = words(&place, &["list"]);
+    assert_eq!(text.lines().skip(1).map_while(|line| line.split_whitespace().next()).collect::<Vec<_>>(), order);
+}
+
+#[test]
+fn a_list_in_a_terminal() {
+    // As it was drawn, with nothing missing.
+    let [shop, last, long] = three();
+    let sessions = vec![
+        drawn("5fa09b13", "weather", "2026-12-02T16:05:00Z", [2_393_000, 406_000], [5, 0], whole(3.53)),
+        last.clone(),
+        drawn("e92b7741", "garden-planner", "2026-11-30T18:21:00Z", [829_400, 422_900], [2, 3], whole(1.73)),
+        drawn("3ac8150d", "weather", "2026-11-28T10:02:00Z", [19_140_000, 4_620_000], [9, 41], whole(37.48)),
+        shop,
+        drawn("d0043ee8", "invoices-to-pdf", "2026-11-25T12:15:00Z", [88_000, 88_000], [1, 0], whole(0.5725)),
+    ];
+    let mut answer = Listing { sessions, there: 223, working_ms: 8_957_000, cost: whole(77.3), ..Listing::default() };
+    reads(
+        &text::list::doc(&answer, &voice()),
+        "
+session   project          began             elapsed  working  waiting  rounds  agents     cost
+5fa09b13  weather          2026-12-02 16:05  39m 53s   6m 46s  33m 07s       5       0    $3.53
+5f3c2a1b  shop             2026-12-01 11:41   2h 03m  39m 08s   1h 24m       4      10   $24.32
+e92b7741  garden-planner   2026-11-30 18:21  13m 49s   7m 03s   6m 47s       2       3    $1.73
+3ac8150d  weather          2026-11-28 10:02   5h 19m   1h 17m   4h 02m       9      41   $37.48
+71f5d9b6  shop             2026-11-27 15:40  29m 44s  17m 52s  11m 52s       4       9    $9.67
+d0043ee8  invoices-to-pdf  2026-11-25 12:15   1m 28s   1m 28s     0 ms       1       0  $0.5725
+
+- 6 sessions: 2h 29m of work, $77.30
+",
+    );
+    // A limit says what it left out, and a total that is not the sum of the column says why.
+    answer.sessions.truncate(3);
+    (answer.older, answer.shared, answer.partly) = (214, true, true);
+    let text = text::list::doc(&answer, &voice()).write(Style::Terminal);
+    let below = "
+- 3 sessions: 2h 29m of work, $77.30. And 214 older ones: --limit 217 shows them all
+- less than the column: what two sessions share, or do at once, counts once
+- only of those days: above, each session is whole
+";
+    assert!(text.ends_with(below), "{text}");
+
+    // Whatever is missing is said below.
+    let garden = drawn("b7e40c52", "garden-planner", "2026-12-03T17:32:00Z", [1_835_600, 814_400], [3, 6], whole(8.99));
+    let why = ErrorKind::PermissionDenied;
+    let file =
+        Unread { session: format!("08d6e3fa{}", &garden.session[8..]), what: Which::Agent("a90c1f".into()), why };
+    let unread = Listed {
+        unread: vec![file.clone()],
+        ..drawn("08d6e3fa", "shop", "2026-12-02T09:48:00Z", [5_587_000, 2_202_000], [6, 23], whole(24.37))
+    };
+    let mut answer = Listing {
+        sessions: vec![garden, long, answer.sessions.remove(0), unread, last],
+        working_ms: 19_080_000,
+        cost: part(176.49),
+        unread: vec![file],
+        ..Listing::default()
+    };
+    reads(
+        &text::list::doc(&answer, &voice()),
+        "
+session   project         began             elapsed  working  waiting  rounds  agents      cost
+b7e40c52  garden-planner  2026-12-03 17:32  30m 36s  13m 34s  17m 01s       3       6     $8.99
+c41d09e7  shop            2026-12-03 09:04   6h 05m   3h 42m   2h 23m      20     150  $115.27+
+5fa09b13  weather         2026-12-02 16:05  39m 53s   6m 46s  33m 07s       5       0     $3.53
+08d6e3fa  shop            2026-12-02 09:48   1h 33m  36m 42s  56m 25s       6      23   $24.37+
+5f3c2a1b  shop            2026-12-01 11:41   2h 03m  39m 08s   1h 24m       4      10    $24.32
+
+- 5 sessions: 5h 18m of work, $176.49+
+- +: at least that much
+- claude-haiku-5-5 has no price: see --prices
+- 08d6e3fa: 1 file cannot be read, and what it says is not counted
+- c41d09e7: 3 broken lines, not counted
+",
+    );
+    // A name does not push the numbers out of the terminal.
+    answer.sessions[0].project = Some("the-shop-of-somebody-who-likes-long-names".to_owned());
+    let text = text::list::doc(&answer, &voice()).write(Style::Terminal);
+    assert!(text.contains("  the-shop-of-somebody-who-like…  2026-12-03 17:32  "), "{text}");
+}
+
+#[test]
+fn the_total_of_a_list_counts_everything_once() {
+    let place = Place::new();
+    foreground(&place);
+    let below = |more: &[&str]| {
+        let text = words(&place, &[&["list"][..], more].concat());
+        text.split_once("\n\n").unwrap().1.to_owned()
+    };
+    let less = "- less than the column: what two sessions share, or do at once, counts once\n";
+    let days = "- only of those days: above, each session is whole\n";
+    // One alone is the sum of its column, and nobody has to explain anything.
+    assert_eq!(below(&[]), "- 1 session: 1m 20s of work, $0.0146\n");
+    // One from 0 to 80 and one from 0 to 100 at the same time.
+    nested(&place);
+    assert_eq!(below(&[]), format!("- 2 sessions: 1m 40s of work, $0.0364\n{less}"));
+    // Two that share something. What the first one has is there once, however few of them are shown.
+    resumed(&place, "shop", FOREGROUND, RESUMED).person(DAY).says(DAY + 10.0, "r1");
+    assert_eq!(below(&["--project", "shop"]), format!("- 2 sessions: 1m 30s of work, $0.0182\n{less}"));
+    let older = "And 1 older one: --limit 2 shows them all";
+    let one = ["--project", "shop", "--limit", "1"];
+    assert_eq!(below(&one), format!("- 1 session: 1m 30s of work, $0.0036. {older}\n{less}"));
+    // Of a day, the session is whole above and the total has only that day.
+    assert_eq!(below(&["--since", "2026-12-02"]), format!("- 1 session: 10 s of work, $0.0036\n{days}"));
+    let both = ["--since", "2026-12-01T10:01"];
+    assert_eq!(below(&both), format!("- 3 sessions: 50 s of work, $0.0255\n{less}{days}"));
+
+    // In a terminal there are 20, and it says how to see the others.
+    let place = Place::new();
+    for at in 0..22 {
+        let from = f64::from(at) * 100.0;
+        place.session("shop", &format!("{at:02}")).person(from).says(from + 1.0, &format!("q{at}"));
+    }
+    let text = words(&place, &["list"]);
+    assert_eq!(text.lines().count(), 1 + 20 + 1 + 1);
+    let total = "\n\n- 20 sessions: 20 s of work, $0.0728. And 2 older ones: --limit 22 shows them all\n";
+    assert!(text.ends_with(total), "{text}");
+    assert_eq!(place.json(&["list"]).len(), 22);
+}
+
+#[test]
 fn each_filter_leaves_what_it_says() {
     let place = Place::new();
     for (id, project, from) in [("a1", "shop-api", 0.0), ("b1", "Shop", DAY), ("c1", "garden", 2.0 * DAY)] {
@@ -177,6 +339,53 @@ fn a_session_that_was_resumed_today_is_of_today() {
         assert_eq!(listed(&["--until", "2026-12-01"]).len(), 3);
         assert_eq!(listed(&[]).len(), 5);
     }
+}
+
+#[test]
+fn with_days_the_total_is_of_those_days() {
+    let place = Place::new();
+    foreground(&place);
+    nested(&place);
+    resumed(&place, "shop", FOREGROUND, RESUMED).person(90_000.0).says(90_010.0, "r1");
+    // Midnight is 50,400 seconds after the moment 0, in the middle of this one.
+    place.session("garden", "4d").person(50_000.0).says(50_010.0, "m1").says(51_000.0, "m2");
+    let past = Past::open(&place.projects()).unwrap();
+    let prices = Prices::read(&place.prices()).unwrap();
+    let zone = TimeZone::UTC;
+    for (since, until, sessions, requests, working_ms) in [
+        (None, None, 4, 13, 1_110_000),
+        (None, Some("2026-12-01"), 3, 11, 500_000),
+        (Some("2026-12-02"), None, 2, 2, 610_000),
+        (Some("2026-12-02"), Some("2026-12-02"), 2, 2, 610_000),
+        (Some("2026-12-01T10:00"), Some("2026-12-01T10:01"), 2, 4, 60_000),
+        (Some("2026-12-03"), None, 0, 0, 0),
+    ] {
+        let period = Period::new(since, until, &zone).unwrap();
+        for (project, limit) in [(None, None), (Some("shop"), None), (None, Some(1)), (Some("o"), Some(2))] {
+            let asked = Asked { project: project.map(str::to_owned), period, limit };
+            let one = list(&past, &asked, &prices);
+            for by in [By::Day, By::Project, By::Model, By::Agent] {
+                let other = costs(&past, &asked, by, &prices, &zone);
+                let what = format!("{since:?} {until:?} {project:?} {limit:?} {by:?}");
+                assert_eq!(one.sessions, other.sessions, "{what}");
+                assert_eq!(one.cost, other.all.cost, "{what}");
+                assert_eq!(other.groups.iter().map(|one| one.requests).sum::<usize>(), other.all.requests, "{what}");
+                let usd: f64 = other.groups.iter().map(|one| one.cost.cost_known_usd).sum();
+                assert!(same(usd, one.cost.cost_known_usd), "{what}");
+                assert!(same(usd, other.all.requests as f64 * USD), "{what}");
+                assert_eq!(other.all.tokens.output, 100 * other.all.requests as u64, "{what}");
+                if (project, limit) == (None, None) {
+                    let all = (one.sessions.len(), other.all.requests, one.working_ms);
+                    assert_eq!(all, (sessions, requests, working_ms), "{what}");
+                }
+            }
+        }
+    }
+    // Both say it with the same words.
+    let days = ["--since", "2026-12-02"];
+    let [list, cost] = ["list", "cost"].map(|command| words(&place, &[&[command][..], &days].concat()));
+    assert!(list.contains("\n- 2 sessions: 10m 10s of work, $0.0073\n"), "{list}");
+    assert!(cost.lines().any(|line| line.starts_with("all ") && line.ends_with("  $0.0073")), "{cost}");
 }
 
 /// The numbers of a row, by the names of its fields.
@@ -473,4 +682,282 @@ fn the_difference_is_the_second_less_the_first() {
     let huge = Listed { broken_lines: u64::MAX, ..Listed::default() };
     assert_eq!(compare(huge.clone(), Listed::default()).difference.broken_lines, -i64::MAX);
     assert_eq!(compare(Listed::default(), huge).difference.broken_lines, i64::MAX);
+}
+
+#[test]
+fn two_sessions_side_by_side_in_a_terminal() {
+    let [shop, last, long] = three();
+    reads(
+        &text::compare::doc(&compare(shop.clone(), last.clone()), &voice()),
+        "
+71f5d9b6 and 5f3c2a1b
+=====================
+- 71f5d9b6: shop, 2026-11-27 15:40
+- 5f3c2a1b: shop, 2026-12-01 11:41
+
+what                     71f5d9b6    5f3c2a1b   difference
+elapsed                   29m 44s      2h 03m      +1h 33m
+working                   17m 52s     39m 08s     +21m 16s
+waiting                   11m 52s      1h 24m      +1h 12m
+rounds                          4           4         same
+agents                          9          10           +1
+most at once                    5           5         same
+requests                      165         381         +216
+input tokens                4,739      12,094       +7,355
+output tokens              82,743     190,115     +107,372
+read from the cache    15,634,872  54,897,335  +39,262,463
+written to it, for 5m     541,279   1,522,598     +981,319
+written to it, for 1h     295,222     432,573     +137,351
+cost                        $9.67      $24.32      +$14.66
+
+- they did different work: this says where time and money went, and not which way is better
+",
+    );
+    reads(
+        &text::compare::doc(&compare(last.clone(), long), &voice()),
+        "
+5f3c2a1b and c41d09e7
+=====================
+- 5f3c2a1b: shop, 2026-12-01 11:41
+- c41d09e7: shop, 2026-12-03 09:04
+
+what                     5f3c2a1b     c41d09e7    difference
+elapsed                    2h 03m       6h 05m       +4h 02m
+working                   39m 08s       3h 42m       +3h 02m
+waiting                    1h 24m       2h 23m      +59m 21s
+rounds                          4           20           +16
+agents                         10          150          +140
+most at once                    5           16           +11
+requests                      381        2,949        +2,568
+input tokens               12,094       91,574       +79,480
+output tokens             190,115    1,452,347    +1,262,232
+read from the cache    54,897,335  271,609,474  +216,712,139
+written to it, for 5m   1,522,598   13,487,268   +11,964,670
+written to it, for 1h     432,573      422,717        -9,856
+cost                       $24.32     $115.27+       unknown
+
+- they did different work: this says where time and money went, and not which way is better
+- +: at least that much
+- claude-haiku-5-5 has no price: see --prices
+- c41d09e7: 3 broken lines, not counted
+",
+    );
+
+    // Without a file of one of them, what it cost is not whole, and neither is the difference. If nothing is known of it, no
+    // number has a `+` and nobody explains one.
+    let row = |text: &str| text.lines().find(|line| line.starts_with("cost ")).unwrap().to_owned();
+    let file = Unread { session: last.session.clone(), what: Which::Main, why: ErrorKind::PermissionDenied };
+    let unread = Listed { unread: vec![file], ..last.clone() };
+    let text = text::compare::doc(&compare(unread, shop.clone()), &voice()).write(Style::Terminal);
+    assert!(row(&text).ends_with("  $24.32+       $9.67      unknown"), "{text}");
+    assert!(text.contains("\n- +: at least that much\n"), "{text}");
+    let nothing = Listed { cost: part(0.0), ..last.clone() };
+    let text = text::compare::doc(&compare(nothing, shop), &voice()).write(Style::Terminal);
+    assert!(row(&text).ends_with("  unknown       $9.67      unknown"), "{text}");
+    assert!(!text.contains("at least"), "{text}");
+
+    // One beside itself did the same, and what it lacks is said once.
+    let twice = Listed { broken_lines: 2, ..last };
+    let text = text::compare::doc(&compare(twice.clone(), twice), &voice()).write(Style::Terminal);
+    assert_eq!(text.matches("  same\n").count(), 13, "{text}");
+    assert!(text.ends_with("  same\n\n- 2 broken lines, not counted\n"), "{text}");
+}
+
+/// What the drawings add up.
+fn group(by: By, key: Option<&str>, [sessions, requests]: [usize; 2], [read, written]: [u64; 2], cost: Cost) -> Group {
+    let tokens = Tokens { cache_read: read, output: written, ..Tokens::default() };
+    Group { by, key: key.map(str::to_owned), sessions, requests, tokens, cost, unread: Vec::new() }
+}
+
+#[test]
+fn costs_in_a_terminal() {
+    let answer = |groups: Vec<Group>| {
+        let all = group(By::Day, None, [5, 1_337], [150_892_577, 675_216], whole(73.77));
+        Costs { groups, all, sessions: Vec::new(), there: 223, unread: Vec::new() }
+    };
+    let day = |day, [requests, read, written]: [u64; 3], usd| {
+        group(By::Day, Some(day), [1, requests as usize], [read, written], whole(usd))
+    };
+    reads(
+        &text::cost::doc(
+            &answer(vec![
+                day("2026-12-01", [381, 56_864_600, 190_115], 24.32),
+                day("2026-11-30", [46, 2_822_277, 20_271], 1.73),
+                day("2026-11-28", [736, 74_298_309, 375_475], 37.48),
+                day("2026-11-27", [165, 16_476_112, 82_743], 9.67),
+                day("2026-11-25", [9, 431_279, 6_612], 0.5725),
+            ]),
+            &voice(),
+        ),
+        "
+day         sessions  requests  tokens read  tokens written     cost
+2026-12-01         1       381   56,864,600         190,115   $24.32
+2026-11-30         1        46    2,822,277          20,271    $1.73
+2026-11-28         1       736   74,298,309         375,475   $37.48
+2026-11-27         1       165   16,476,112          82,743    $9.67
+2026-11-25         1         9      431,279           6,612  $0.5725
+all                5     1,337  150,892,577         675,216   $73.77
+",
+    );
+    let kind = |kind, some, tokens, usd| group(By::Agent, kind, some, tokens, whole(usd));
+    let mut agents = answer(vec![
+        kind(Some("general-purpose"), [4, 669], [55_206_952, 342_196], 30.78),
+        kind(Some("main"), [5, 302], [64_379_601, 151_842], 25.37),
+        kind(None, [1, 55], [9_500_326, 29_393], 3.96),
+    ]);
+    agents.all.by = By::Agent;
+    reads(
+        &text::cost::doc(&agents, &voice()),
+        "
+type of agent    sessions  requests  tokens read  tokens written    cost
+general-purpose         4       669   55,206,952         342,196  $30.78
+main                    5       302   64,379,601         151,842  $25.37
+unknown                 1        55    9,500,326          29,393   $3.96
+all                     5     1,337  150,892,577         675,216  $73.77
+",
+    );
+
+    // What is missing goes below, and in each row that lacks something.
+    let [_, last, long] = three();
+    let file = Unread { session: last.session.clone(), what: Which::Agent("a90c1f".into()), why: ErrorKind::NotFound };
+    let model =
+        |model, some, tokens, cost| Group { unread: vec![file.clone()], ..group(By::Model, model, some, tokens, cost) };
+    let answer = Costs {
+        groups: vec![
+            model(Some("claude-opus-5-6"), [5, 2_522], [294_598_208, 1_234_220], whole(145.51)),
+            model(Some("claude-sonnet-5-6"), [4, 1_210], [100_730_650, 605_229], whole(30.98)),
+            group(By::Model, Some("claude-haiku-5-5"), [1, 230], [18_909_719, 113_499], part(0.0)),
+        ],
+        all: model(None, [5, 3_962], [414_238_577, 1_952_948], part(176.49)),
+        sessions: vec![long, Listed { unread: vec![file.clone()], ..last }],
+        there: 223,
+        unread: vec![file.clone()],
+    };
+    reads(
+        &text::cost::doc(&answer, &voice()),
+        "
+model              sessions  requests  tokens read  tokens written      cost
+claude-opus-5-6           5     2,522  294,598,208       1,234,220  $145.51+
+claude-sonnet-5-6         4     1,210  100,730,650         605,229   $30.98+
+claude-haiku-5-5          1       230   18,909,719         113,499   unknown
+all                       5     3,962  414,238,577       1,952,948  $176.49+
+
+- +: at least that much
+- claude-haiku-5-5 has no price: see --prices
+- 5f3c2a1b: 1 file cannot be read, and what it says is not counted
+- c41d09e7: 3 broken lines, not counted
+",
+    );
+
+    // With a session where the model was never asked, there is an answer too.
+    let place = Place::new();
+    place.session("shop", "7a").person(0.0);
+    let text = words(&place, &["cost", "--by", "project"]);
+    assert_eq!(
+        text,
+        "project  sessions  requests  tokens read  tokens written   cost\nall             0         0            0               0  $0.00\n"
+    );
+    assert!(place.json(&["cost", "--by", "project"]).is_empty());
+}
+
+#[test]
+fn what_cannot_be_read_is_in_every_answer() {
+    let place = Place::new();
+    let closed = |path: &Path| set_permissions(path, Permissions::from_mode(0o000)).unwrap();
+    // The first one lacks the lines of an agent, and the second one only the name of one.
+    place
+        .session("shop", "6a")
+        .person(0.0)
+        .calls(10.0, "u1", "Agent", "call-a")
+        .result(50.0, "call-a")
+        .says(60.0, "u2");
+    place.agent("shop", "6a", "x1", Some(about("Look", "Explore", "call-a"))).order(10.0).says(40.0, "u3");
+    closed(&place.project("shop").join("6a/subagents/agent-x1.jsonl"));
+    place.session("garden", "6b").person(100.0).says(110.0, "u4");
+    place.agent("garden", "6b", "y1", Some(about("Look", "Plan", "call-b"))).order(101.0).says(105.0, "u5");
+    closed(&place.project("garden").join("6b/subagents/agent-y1.meta.json"));
+    place.session("weather", "6c").person(200.0).says(210.0, "u6");
+    place.agent("weather", "6c", "z1", Some(about("Look", "Explore", "call-c"))).order(201.0).says(205.0, "u7");
+
+    let sessions = place.json(&["list"]);
+    let said = |one: &Value| (one["unread_files"].as_u64().unwrap(), one["agents"].as_u64().unwrap());
+    assert_eq!(ids(&sessions), ["6c", "6b", "6a"]);
+    assert_eq!(sessions.iter().map(said).collect::<Vec<_>>(), [(0, 1), (1, 1), (1, 1)]);
+    // No price is missing, so there is a number for what was read, and beside it how many files were not.
+    assert!(sessions.iter().all(|one| same(one["cost_usd"].as_f64().unwrap(), 2.0 * USD)));
+    let shown = only(place.json(&["show", "6a"]));
+    assert_eq!((said(&shown), &shown["by_agent"][1]["unread"]), ((1, 1), &json!(true)));
+    let agent = &shown["by_agent"][1];
+    assert_eq!(
+        (&agent["cost_usd"], &agent["cost_known_usd"], &agent["no_price"]),
+        (&Value::Null, &json!(0.0), &json!([]))
+    );
+    assert!(same(shown["by_agent"][0]["cost_usd"].as_f64().unwrap(), 2.0 * USD));
+    let both = only(place.json(&["compare", "6c", "6a"]));
+    assert_eq!((said(&both["b"]).0, &both["difference"]["unread_files"]), (1, &json!(1)));
+    assert_eq!(both["difference"]["cost_usd"], Value::Null);
+
+    // Of a group, those of the sessions that are in it, and those of an agent of that type.
+    let groups = |by: &str| {
+        let all = place.json(&["cost", "--by", by]);
+        let each =
+            all.iter().map(|one| (one["key"].as_str().map(str::to_owned), one["unread_files"].as_u64().unwrap()));
+        let mut each: Vec<_> = each.collect();
+        each.sort();
+        each
+    };
+    let key = |key: &str| Some(key.to_owned());
+    assert_eq!(groups("day"), [(key("2026-12-01"), 2)]);
+    assert_eq!(groups("project"), [(key("garden"), 1), (key("shop"), 1), (key("weather"), 0)]);
+    assert_eq!(groups("agent"), [(None, 1), (key("Explore"), 1), (key("main"), 2)]);
+
+    let output = place.run(&["list"]);
+    let (text, aside) = (String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap());
+    let line = |start: &str| text.lines().find(|line| line.starts_with(start)).unwrap();
+    assert!(line("6a ").ends_with("  $0.0073+") && line("6b ").ends_with("  $0.0073"), "{text}");
+    let below = "$0.0218+\n- +: at least that much\n- 6a: 1 file cannot be read, and what it says is not counted\n";
+    assert!(text.ends_with(below), "{text}");
+    for file in ["agent x1 of session 6a", "the name of agent y1 of session 6b"] {
+        assert!(aside.contains(&format!("cc-past: {file} cannot be read: permission denied\n")), "{aside}");
+    }
+    let text = words(&place, &["cost", "--by", "agent"]);
+    let line = |start: &str| text.lines().find(|line| line.starts_with(start)).unwrap();
+    assert!(line("Explore ").ends_with("  $0.0036+") && line("all ").ends_with("  $0.0218+"), "{text}");
+    assert!(text.ends_with(&below["$0.0218+\n".len()..]), "{text}");
+}
+
+#[test]
+fn a_session_that_cannot_be_read_at_all_leaves_no_total_whole() {
+    let place = Place::new();
+    place.session("shop", "6a").person(0.0).says(10.0, "u1");
+    place.session("garden", "6b").person(100.0).says(110.0, "u2");
+    set_permissions(place.project("garden").join("6b.jsonl"), Permissions::from_mode(0o000)).unwrap();
+    // Nobody can tell its project or its days, so it is said with any filter.
+    for filter in [&[][..], &["--project", "shop"], &["--until", "2026-12-01"], &["--limit", "1"]] {
+        let aside = |command: &str| {
+            let output = place.run(&[&[command][..], filter].concat());
+            let said = String::from_utf8(output.stderr).unwrap();
+            assert_eq!(said, "cc-past: session 6b cannot be read: permission denied\n", "{command} {filter:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let why = "\n- +: at least that much\n- 6b: 1 file cannot be read, and what it says is not counted\n";
+        let list = aside("list");
+        assert!(list.lines().nth(1).unwrap().ends_with("  $0.0036"), "{list}");
+        assert!(list.ends_with(&format!("\n- 1 session: 10 s of work, $0.0036+{why}")), "{list}");
+        let cost = aside("cost");
+        assert!(cost.lines().nth(1).unwrap().ends_with("  $0.0036"), "{cost}");
+        assert!(cost.contains("  $0.0036+\n") && cost.ends_with(why), "{cost}");
+        assert_eq!(ids(&place.json(&[&["list"][..], filter].concat())), ["6a"]);
+    }
+
+    // There was an agent, and that is all that is known. It is not free.
+    let place = Place::new();
+    place.session("shop", "6c").person(0.0).says(10.0, "u3");
+    place.agent("shop", "6c", "x1", None).order(5.0);
+    set_permissions(place.project("shop").join("6c.jsonl"), Permissions::from_mode(0o000)).unwrap();
+    let one = only(place.json(&["list"]));
+    assert_eq!((&one["unread_files"], &one["agents"], &one["requests"]), (&json!(1), &json!(1), &json!(0)));
+    assert_eq!((&one["cost_usd"], &one["cost_known_usd"]), (&Value::Null, &json!(0.0)));
+    let text = String::from_utf8(place.run(&["list"]).stdout).unwrap();
+    assert!(text.lines().nth(1).unwrap().ends_with("  unknown") && text.contains(", of unknown cost\n"), "{text}");
 }
