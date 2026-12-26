@@ -519,6 +519,45 @@ def cases():
     check("how many worked at once", one["at_once"], {"most": 2, "ms": {"1": 3_605_100, "2": 59_900}})
     w.gone()
 
+    print("== a session where every line is broken")
+    w = World()
+    w.session(A, [person(0), says(10, "m1")])
+    w.write(f"home/.claude/projects/{SHOP}/{B}.jsonl", b"\0" * 4096)
+    code, out, err, _ = w.run("list", "--json")
+    show("a file full of zeros, as after a power cut: list says", [code, len(out.splitlines()), err.strip()])
+    show("show says of it", pick(w.one("show", B), "broken_lines", "requests"))
+    w.gone()
+
+    print("== a day of 25 hours, and one of 23")
+    w = World()
+    for number, when in enumerate(["2026-10-24T21:30:00.000Z", "2026-10-24T22:30:00.000Z", "2026-10-25T22:30:00.000Z", "2026-10-25T23:30:00.000Z",
+                                   "2026-03-28T23:30:00.000Z", "2026-03-29T21:30:00.000Z", "2026-03-29T22:30:00.000Z"]):
+        w.session(f"s{number}", [{**person(0), "timestamp": when}, {**says(0, f"m{number}"), "timestamp": when.replace("30:00.000", "31:00.000")}])
+    madrid = {"TZ": "Europe/Madrid"}
+    check("each day with its requests", {row["key"][5:]: row["requests"] for row in w.json("cost", "--by", "day", env=madrid)},
+          {"03-29": 2, "03-30": 1, "10-24": 1, "10-25": 2, "10-26": 1})
+    check("those two days alone", [sum(row["requests"] for row in w.json("cost", "--by", "day", "--since", day, "--until", day, env=madrid)) for day in ["2026-03-29", "2026-10-25"]], [2, 2])
+    w.gone()
+
+    print("== a clock that goes back two seconds while the main one waits, and an agent that is interrupted")
+    w = World()
+    w.session(A, [person(0), uses(10, "m1", "Agent", "t1"), result(608.1, "t1"), says(612, "m2")])
+    w.agent(A, "a1", about("Explore", "Look", "t1"), [task(10), uses(12, "s1", "Bash", "t2"), result(600, "t2"), says(610, "s2")])
+    one = w.one("show", A)
+    check("whose the ten minutes are", {agent["agent"]: round(agent["path_ms"] / 1000) for agent in one["by_agent"]}, {"main": 14, "a1": 598})
+    w.gone()
+
+    print("== the main file cannot be read, and those of its agents can")
+    if os.getuid() != 0:
+        w = World()
+        path = w.session(A, [person(0), uses(5, "m1", "Agent", "t1", tokens=[1_000_000, 0, 0, 0, 0]), result(40, "t1"), says(45, "m2")])
+        w.agent(A, "a1", about("Explore", "Look", "t1"), [task(5), says(39, "s1")])
+        os.chmod(path, 0)
+        code, out, err, _ = w.run("list", "--json")
+        show("what list says", [pick(json.loads(out), "rounds", "requests", "cost_usd", "cost_known_usd", "broken_lines"), err.strip()])
+        os.chmod(path, 0o600)
+        w.gone()
+
     print("== the help")
     w = World()
     code, out, err, _ = w.run("list", "--help", prices=False)
@@ -761,6 +800,83 @@ class File:
         return [used["input_tokens"], used["output_tokens"], used["cache_read_input_tokens"], inside["ephemeral_5m_input_tokens"], inside["ephemeral_1h_input_tokens"]]
 
 
+def waited(files, abouts, order):
+    """Who the end waited for, moment by moment, as the README tells it. `order` is that of the agents, for two that end at once."""
+    read = {name: File(lines, name == "main") for name, lines in files.items()}
+    parent = {name: abouts[name].get("parentAgentId", "main") for name in files if name != "main"}
+    by_call = {abouts[name]["toolUseId"]: name for name in abouts}
+    children = {name: [one for one in order if parent.get(one) == name] for name in files}
+    waits = {}
+    for name, lines in files.items():
+        waits[name], last, open_ones = [], None, {}
+        born = False
+        for one in lines:
+            when, content = moment(one["timestamp"]), one["message"]["content"]
+            blocks = content if isinstance(content, list) else []
+            results = [block["tool_use_id"] for block in blocks if block["type"] == "tool_result"]
+            if one["type"] == "assistant":
+                last = when if born else None
+                for block in blocks:
+                    if block["type"] == "tool_use" and block["name"] == "Agent":
+                        open_ones[block["id"]] = when
+            elif results:
+                if last is not None:
+                    for call, begin in open_ones.items():
+                        spans = join(read[by_call[call]].stretches)
+                        answered = next((moment(other["timestamp"]) for other in lines if other["type"] == "user" and isinstance(other["message"]["content"], list)
+                                         and any(block.get("tool_use_id") == call for block in other["message"]["content"])), None)
+                        if not (spans and answered is not None and spans[0][1] > answered):
+                            waits[name].append((max(last, begin), when))
+                    last = when
+                for call in results:
+                    open_ones.pop(call, None)
+            elif for_it(one, blocks, content, name == "main", born):
+                born, last, open_ones = True, when, {}
+        waits[name] = join(waits[name])
+    active = {}
+
+    def all_of(name):
+        if name not in active:
+            active[name] = join([span for span in read[name].stretches] + [tuple(span) for child in children[name] for span in all_of(child)])
+        return active[name]
+
+    inside = lambda spans, at: next((span for span in spans if span[0] <= at < span[1]), None)
+    all_of("main")
+    worked = {name: join(read[name].stretches) for name in files}
+
+    def whose(name, at):
+        if inside(worked[name], at) and not inside(waits[name], at):
+            return name
+        ends = [(inside(active[child], at)[1], -order.index(child), child) for child in children[name] if inside(active[child], at)]
+        if ends:
+            return whose(max(ends)[2], at)
+        return name if inside(worked[name], at) else None
+
+    edges = sorted({edge for spans in [*worked.values(), *waits.values()] for span in spans for edge in span})
+    out = []
+    for a, b in zip(edges, edges[1:]):
+        who = whose("main", a)
+        if who is None:
+            continue
+        if out and out[-1][0] == who and out[-1][1] + out[-1][2] == a:
+            out[-1][2] += b - a
+        else:
+            out.append([who, a, b - a])
+    return [[who, stamp(begin), long] for who, begin, long in out]
+
+
+def for_it(one, blocks, content, main, born):
+    """Whether something that comes in is a message for the agent."""
+    texts = [block["text"] for block in blocks if block["type"] == "text"] if blocks else [content]
+    if one.get("isCompactSummary") or (blocks and texts and texts[0].startswith("[Request interrupted")):
+        return False
+    if not main:
+        return bool(not born or one.get("isMeta"))
+    kind = one.get("origin", {}).get("kind")
+    typed = one.get("promptSource") in ("typed", "queued", "sdk") and not one.get("isMeta")
+    return typed or kind == "peer" or (one.get("promptSource") == "system" and kind == "task-notification")
+
+
 def cost_of(requests):
     known, missing = 0.0, set()
     for one in requests:
@@ -923,6 +1039,25 @@ def model(first_seed, last_seed):
                 first.setdefault(name, (seed, got.get(name), want[name]))
         for name in adds_up(one):
             wrong[name] = wrong.get(name, 0) + 1
+        order = [row["agent"] for row in one["by_agent"]]
+        want = waited({"main": main, **{name: lines for name, (_, lines) in maker.agents.items()}}, {name: about_it for name, (about_it, _) in maker.agents.items()}, order)
+        got = [pick(step, "agent", "started", "ms") for step in one["path"]]
+        if got != want:
+            differ["path"] = differ.get("path", 0) + 1
+            first.setdefault("path", (seed, got, want))
+        # Some time that begins and ends exactly when something happened.
+        moments = [moment(line_of_it["timestamp"]) for lines in [main, *(lines for _, lines in maker.agents.values())] for line_of_it in lines]
+        since, until = sorted(maker.random.choices(moments, k=2))
+        if seed % 2 == 0:
+            asked = {}
+            for number, lines in enumerate([main, *(lines for _, lines in maker.agents.values())]):
+                for key, request in File(lines, number == 0).requests.items():
+                    asked.setdefault(key, request["at"])
+            want = sum(since <= at_it <= until for at_it in asked.values())
+            got = sum(row["requests"] for row in w.json("cost", "--by", "model", "--since", stamp(since), "--until", stamp(until)))
+            if got != want:
+                differ["cost of a window"] = differ.get("cost of a window", 0) + 1
+                first.setdefault("cost of a window", (seed, got, want))
         for agent, (about_it, _) in maker.agents.items():
             row = next(row for row in one["by_agent"] if row["agent"] == agent)
             if row["parent"] != about_it.get("parentAgentId", "main"):

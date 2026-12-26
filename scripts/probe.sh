@@ -19,11 +19,9 @@ for which in given tried; do
   [ "$which" = tried ] && diff "$RUNNER_TEMP/given.txt" "$RUNNER_TEMP/tried.txt"
   python3 -B scripts/limits.py halves 2>&1
   for part in 0 1 2 3; do
-    { python3 -B scripts/limits.py model $((part * 500)) $((part * 500 + 500)) 2>&1; python3 -B scripts/limits.py broken $((part * 400)) $((part * 400 + 400)) 2>&1; } > "$RUNNER_TEMP/$which-$part.txt" &
+    { python3 -B scripts/limits.py model $((10000 + part * 700)) $((10000 + part * 700 + 700)) 2>&1; python3 -B scripts/limits.py broken $((10000 + part * 200)) $((10000 + part * 200 + 200)) 2>&1; } > "$RUNNER_TEMP/$which-$part.txt" &
   done
   wait
   cat "$RUNNER_TEMP/$which"-?.txt
 done
-cargo --config .github/cargo.toml build --release -p cc-past --locked 2>&1 | tail -1
-PATH="$here/target/release:$clean" timeout 900 python3 -B scripts/limits.py speed brief 2>&1
 exit 0
