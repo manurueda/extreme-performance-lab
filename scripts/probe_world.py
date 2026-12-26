@@ -89,7 +89,8 @@ first = [
     one.person(3000),
     one.says(3050, "msg_5"),
 ]
-one.write(first)
+# Its person called it `mend-the-shop`, as with `/rename`.
+one.write([{"type": "custom-title", "customTitle": "mend-the-shop", "sessionId": one.session}] + first)
 one.agent("a1b2c3", [one.task(6), one.uses(20, "msg_a1", "Bash", "toolu_y"), one.result(100, "toolu_y"),
                      one.says(400, "msg_a2")], about("general-purpose", "Look for the slow test", "toolu_a"))
 one.agent("b2c3d4", [one.task(6), one.uses(30, "msg_b1", "Read", "toolu_z"), one.result(40, "toolu_z"),
@@ -119,3 +120,7 @@ lost.write([lost.person(3 * DAY), lost.uses(3 * DAY + 5, "msg_51", "Bash", "tool
 # One with a line that is broken and with half of the last one.
 broken = Session(TEA[0], "bad06666-ffff-4fff-8fff-0000000000e6", TEA[1])
 broken.write([broken.person(5 * DAY), broken.says(5 * DAY + 45, "msg_61")], '{"type": oh no\n{"type":"assistant","mess')
+
+# One that somebody opened and left.
+nothing = Session(TEA[0], "e0777777-7777-4777-8777-0000000000e7", TEA[1])
+nothing.write([{"type": "mode", "mode": "normal", "sessionId": nothing.session}])
