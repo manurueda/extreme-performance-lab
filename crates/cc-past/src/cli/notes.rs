@@ -2,6 +2,7 @@
 //! sessions together.
 
 use crate::answer::{Cost, Numbers};
+use crate::facts::STRANGE;
 use crate::problem::Problem;
 use cc_report::doc::plain;
 use lab_core::say::many;
@@ -67,8 +68,14 @@ impl Notes {
 
     fn lines(&self, models: &BTreeSet<&str>, priced: bool) -> Vec<String> {
         let mut lines = Vec::new();
-        if !models.is_empty() {
-            lines.push(if priced { no_price(models) } else { NO_PRICES.to_owned() });
+        if !models.is_empty() && !priced {
+            lines.push(NO_PRICES.to_owned());
+        }
+        if priced {
+            let named = models.iter().copied().filter(|&model| model != STRANGE).collect::<Vec<_>>();
+            lines.extend((!named.is_empty()).then(|| no_price(&named)));
+            // Nobody can write down a price for it.
+            lines.extend(models.contains(STRANGE).then(|| NO_NAME.to_owned()));
         }
         lines.extend(self.problems.iter().take(PROBLEMS).map(Problem::to_string));
         if self.problems.len() > PROBLEMS {
@@ -98,8 +105,10 @@ impl Notes {
 const NO_PRICES: &str =
     "there are no prices, so no cost is known. Put them in prices.toml of the lab, or use --prices FILE";
 
-fn no_price(models: &BTreeSet<&str>) -> String {
-    let said: Vec<&str> = models.iter().copied().take(MODELS).collect();
+const NO_NAME: &str = "a model is not called like one, so nobody knows which it was: its cost is unknown";
+
+fn no_price(models: &[&str]) -> String {
+    let said = &models[..models.len().min(MODELS)];
     let more = if models.len() > MODELS { format!(" and {} more", models.len() - MODELS) } else { String::new() };
     let (its, it) = if models.len() == 1 { ("its cost is", "it") } else { ("their cost is", "them") };
     format!("no price for {}{more}: {its} unknown. Put {it} in prices.toml", said.join(", "))
@@ -156,6 +165,9 @@ mod tests {
         let many = say(&["a", "b", "c", "d", "e", "f", "g", "h"], true);
         assert_eq!(many, ["no price for a, b, c, d, e and 3 more: their cost is unknown. Put them in prices.toml"]);
         assert_eq!(say(&["b", "a"], false), [NO_PRICES]);
+        assert_eq!(say(&["?"], true), [NO_NAME]);
+        assert_eq!(say(&["?", "a"], true), ["no price for a: its cost is unknown. Put it in prices.toml", NO_NAME]);
+        assert_eq!(say(&["?"], false), [NO_PRICES]);
     }
 
     #[test]

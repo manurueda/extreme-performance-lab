@@ -1,7 +1,7 @@
 //! The few words that may get out: projects, agents, tools, models. What does not look like one of them is not said.
 
 use super::json;
-use crate::facts::Parent;
+use crate::facts::{Parent, STRANGE};
 use lab_core::private::scrub;
 use std::collections::HashSet;
 use std::fs::File;
@@ -25,11 +25,11 @@ fn named(text: &str, marks: &[u8]) -> bool {
     (1..=LONGEST_NAME).contains(&text.len()) && text.bytes().all(fine)
 }
 
-/// The name that a value of JSON says, or `?` if what it says does not look like one. Nothing if it says none.
+/// The name that a value of JSON says, or [`STRANGE`] if what it says does not look like one. Nothing if it says none.
 pub fn name(value: &str) -> Option<String> {
     let text = json::text(value).filter(|text| !text.is_empty())?;
     let fine = named(&text, b"-_.:/@[]") && !text.starts_with('/');
-    Some(if fine { text.into_owned() } else { "?".to_owned() })
+    Some(if fine { text.into_owned() } else { STRANGE.to_owned() })
 }
 
 /// The id that a value of JSON says. Nothing if it does not look like one.

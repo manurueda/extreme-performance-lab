@@ -3,7 +3,7 @@
 use super::json;
 use super::lines::{Line, Lines};
 use super::names::{self, Shared};
-use crate::facts::{Agent, Call, Mark, Moment, Request, Tokens, What};
+use crate::facts::{Agent, Call, Mark, Moment, Request, STRANGE, Tokens, What};
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::{BuildHasher, RandomState};
@@ -135,7 +135,7 @@ impl Reader<'_> {
             }
             Entry::Vacant(place) => {
                 place.insert(all.len());
-                let model = self.shared.one(model.as_deref().unwrap_or("?"));
+                let model = self.shared.one(model.as_deref().unwrap_or(STRANGE));
                 all.push(Request { id, at, model, tokens: tokens.unwrap_or_default() });
             }
         }
@@ -145,7 +145,7 @@ impl Reader<'_> {
         let all = &mut self.told.agent.calls;
         if let Entry::Vacant(place) = self.calls.entry(self.prints.hash_one(&id)) {
             place.insert(all.len());
-            let tool = self.shared.one(tool.as_deref().unwrap_or("?"));
+            let tool = self.shared.one(tool.as_deref().unwrap_or(STRANGE));
             all.push(Call { id, tool, at, ended: None, failed: false });
         }
     }
