@@ -1,0 +1,331 @@
+//! What requests cost: by the table of prices, each one once, and with the same sum whichever way somebody adds it up.
+
+mod common;
+
+use cc_past::model::{Request, Tokens};
+use cc_past::money::Prices;
+use common::{FOREGROUND, Place, SAID, TOKENS, USD, Writer, about, background, foreground, nested};
+use serde_json::{Value, json};
+use std::ffi::OsStr;
+use std::path::Path;
+
+/// A session of the garden, that goes past midnight and has something of everything.
+const GARDEN: &str = "4d0e4c1d-0004-4000-8000-000000000004";
+/// One that goes on with [`FOREGROUND`] the day after.
+const RESUMED: &str = "5e0e4c1d-0005-4000-8000-000000000005";
+/// What a request with [`TOKENS`] costs with `claude-sonnet-5-6`.
+const SONNET: f64 = USD / 2.0;
+/// So many in front of `claude-haiku-5-5` are one more than its first price is for.
+const LONG: [u64; 5] = [1, 1, 100_000, 0, 0];
+/// And what that costs: 0.5 + 2.5 + 5,000, for each million.
+const HAIKU: f64 = 0.005003;
+const FIELDS: [&str; 5] = ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"];
+
+/// The answer, when it is only one object.
+fn only(all: Vec<Value>) -> Value {
+    let [one]: [Value; 1] = all.try_into().expect("the answer is one object");
+    one
+}
+
+/// A session that goes on with another one: it begins with the same lines, and in them there is only another session. Whoever
+/// goes on from another folder may find that one in them too.
+fn resumed(place: &Place, old: (&str, &str), new: (&str, &str)) -> Writer {
+    let lines = std::fs::read_to_string(place.project(old.0).join(format!("{}.jsonl", old.1))).unwrap();
+    let session = |id: &str| format!("\"sessionId\":\"{id}\"");
+    let folder = |project: &str| format!("{SAID}/{project}\"");
+    let lines = lines.replace(&session(old.1), &session(new.1)).replace(&folder(old.0), &folder(new.0));
+    assert!(lines.contains(&session(new.1)) && lines.contains(&folder(new.0)));
+    let mut writer = place.session(new.0, new.1);
+    writer.raw(&lines);
+    writer
+}
+
+/// Up to what a computer loses when it adds.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-12
+}
+
+fn known(one: &Value) -> f64 {
+    one["cost_known_usd"].as_f64().unwrap()
+}
+
+fn requests(one: &Value) -> u64 {
+    one["requests"].as_u64().unwrap()
+}
+
+fn tokens(one: &Value) -> [u64; 5] {
+    FIELDS.map(|field| one["tokens"][field].as_u64().unwrap())
+}
+
+/// A group: its key, its sessions and its requests.
+type Row<'a> = (Option<&'a str>, u64, u64);
+
+/// All of it together: how many requests, their tokens, and what is known of their cost.
+fn sum(some: &[Value]) -> (u64, [u64; 5], f64) {
+    let mut all = [0; 5];
+    for one in some {
+        all.iter_mut().zip(tokens(one)).for_each(|(sum, one)| *sum += one);
+    }
+    (some.iter().map(requests).sum(), all, some.iter().map(known).sum())
+}
+
+/// A request, as whoever reads the files gives it.
+fn request(id: &str, model: &str, [input, output, cache_read, cache_write_5m, cache_write_1h]: [u64; 5]) -> Request {
+    let tokens = Tokens { input, output, cache_read, cache_write_5m, cache_write_1h };
+    Request { id: id.into(), at: 0, model: model.into(), tokens }
+}
+
+/// Five sessions: three of an afternoon, one that goes past midnight with four models, an agent of which nobody says the type
+/// and a request in the files of two agents, and one that goes on with the first one.
+fn several() -> Place {
+    let place = Place::new();
+    foreground(&place);
+    background(&place);
+    nested(&place);
+    let mut main = place.session("garden", GARDEN);
+    main.person(50_000.0).says(50_010.0, "m1").uses("claude-sonnet-5-6", TOKENS).says(51_000.0, "m2");
+    main.uses("claude-haiku-5-5", LONG).says(51_010.0, "m3").uses("claude-mystery-1", TOKENS).says(51_020.0, "m4");
+    let mut agent = place.agent("garden", GARDEN, "d4d4d4", None);
+    agent.order(51_005.0).says(51_015.0, "m5").uses("claude-sonnet-5-6", TOKENS).says(51_016.0, "m2");
+    resumed(&place, ("shop", FOREGROUND), ("shop", RESUMED)).person(90_000.0).says(90_010.0, "r1");
+    place
+}
+
+#[test]
+fn by_day_project_model_and_agent_the_sum_is_the_same() {
+    let place = several();
+    // Each key with its sessions and its requests: with the keys mixed up, the sum would be the same.
+    let ways: [(&str, &[Row]); 4] = [
+        ("day", &[(Some("2026-12-02"), 2, 5), (Some("2026-12-01"), 4, 17)]),
+        ("project", &[(Some("shop"), 3, 11), (Some("weather"), 1, 6), (Some("garden"), 1, 5)]),
+        (
+            "model",
+            &[
+                (Some("claude-opus-5-6"), 5, 19),
+                (Some("claude-haiku-5-5"), 1, 1),
+                (Some("claude-sonnet-5-6"), 1, 1),
+                (Some("claude-mystery-1"), 1, 1),
+            ],
+        ),
+        (
+            "agent",
+            &[
+                (Some("main"), 5, 13),
+                (Some("general-purpose"), 2, 4),
+                (Some("Explore"), 2, 3),
+                (Some("shop-tester"), 1, 1),
+                (None, 1, 1),
+            ],
+        ),
+    ];
+    let whole = 19.0 * USD + SONNET + HAIKU;
+    let all_tokens = [211, 2_101, 121_000, 4_200, 1_050];
+    for (by, expected) in ways {
+        let groups = place.json(&["cost", "--by", by]);
+        let said: Vec<Row> =
+            groups.iter().map(|one| (one["key"].as_str(), one["sessions"].as_u64().unwrap(), requests(one))).collect();
+        assert_eq!(said, expected, "{by}");
+        assert!(groups.iter().all(|one| one["by"] == by));
+        let (count, read, usd) = sum(&groups);
+        assert_eq!((count, read), (22, all_tokens), "{by}");
+        assert!(same(usd, whole), "{by}: {usd}");
+        // Of the model without a price nobody knows the cost, in whatever group it is.
+        let unknown = groups.iter().filter(|one| one["cost_usd"].is_null());
+        assert!(unknown.clone().all(|one| one["no_price"] == json!(["claude-mystery-1"])), "{by}");
+        assert_eq!(unknown.count(), 1, "{by}");
+    }
+
+    // The sessions one by one have what was copied too: two requests of the main agent.
+    let sessions = place.json(&["list"]);
+    let (count, read, usd) = sum(&sessions);
+    let copied = TOKENS.map(|one| 2 * one);
+    assert_eq!((count, read), (24, [0, 1, 2, 3, 4].map(|at| all_tokens[at] + copied[at])));
+    assert!(same(usd, whole + 2.0 * USD), "{usd}");
+    // And inside of each one, its agents and its rounds have all of it.
+    for session in sessions {
+        let id = session["session"].as_str().unwrap();
+        let shown = only(place.json(&["show", id]));
+        for part in ["by_agent", "by_round"] {
+            let some = shown[part].as_array().unwrap();
+            assert_eq!(some.iter().map(requests).sum::<u64>(), requests(&session), "{part} of {id}");
+            assert!(same(some.iter().map(known).sum(), known(&session)), "{part} of {id}");
+        }
+        assert_eq!(sum(shown["by_agent"].as_array().unwrap()).1, tokens(&session), "{id}");
+    }
+}
+
+#[test]
+fn a_request_in_several_lines_or_files_counts_once() {
+    let place = Place::new();
+    let mut main = place.session("shop", "7a");
+    main.person(0.0).calls(1.0, "q1", "Agent", "call-a").calls(2.0, "q1", "Agent", "call-b").says(3.0, "q1");
+    main.result(20.0, "call-a").result(21.0, "call-b").says(22.0, "q2");
+    // The first agent repeats one of the main one, and the second one repeats one of the first.
+    let agent = |id, call| place.agent("shop", "7a", id, Some(about("Look", "Explore", call)));
+    agent("a1", "call-a").order(4.0).says(5.0, "q1").says(6.0, "q3");
+    agent("b1", "call-b").order(7.0).says(8.0, "q3").says(9.0, "q4");
+
+    let shown = only(place.json(&["show", "7a"]));
+    assert_eq!((requests(&shown), tokens(&shown)), (4, TOKENS.map(|one| 4 * one)));
+    assert!(same(known(&shown), 4.0 * USD));
+    // It is of the first one that has it, in their order.
+    let each: Vec<(&str, u64)> = shown["by_agent"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| (one["agent"].as_str().unwrap(), requests(one)))
+        .collect();
+    assert_eq!(each, [("main", 2), ("a1", 1), ("b1", 1)]);
+    let groups = place.json(&["cost", "--by", "agent"]);
+    let each: Vec<(&str, u64)> = groups.iter().map(|one| (one["key"].as_str().unwrap(), requests(one))).collect();
+    assert_eq!(each, [("Explore", 2), ("main", 2)]);
+}
+
+#[test]
+fn the_cost_is_each_token_by_its_price() {
+    let place = Place::new();
+    let prices = Prices::read(&place.prices()).unwrap();
+    // A million of each kind, alone, costs what the table says.
+    for (kind, usd) in [4.0, 20.0, 0.2, 5.0, 8.0].into_iter().enumerate() {
+        let mut tokens = [0; 5];
+        tokens[kind] = 1_000_000;
+        let cost = prices.cost(&[request("one", "claude-opus-5-6", tokens)]);
+        assert_eq!((cost.cost_usd, cost.cost_known_usd, cost.no_price.len()), (Some(usd), usd, 0), "{}", FIELDS[kind]);
+    }
+    // The name is that one, whole and as it is written.
+    for model in ["claude-opus-5-6-20261201", "claude-opus-5", "Claude-Opus-5-6", "opus"] {
+        let cost = prices.cost(&[request("one", model, TOKENS)]);
+        assert_eq!((cost.cost_usd, cost.no_price), (None, vec![model.to_owned()]));
+    }
+    // Without any request it is free, and that is known.
+    let nothing: [Request; 0] = [];
+    let cost = prices.cost(&nothing);
+    assert_eq!((cost.cost_usd, cost.cost_known_usd.is_sign_positive()), (Some(0.0), true));
+    // Whoever writes a number that makes no sense gets a number.
+    assert!(prices.cost(&[request("one", "claude-opus-5-6", [u64::MAX; 5])]).cost_known_usd.is_finite());
+
+    foreground(&place);
+    let one = only(place.json(&["list"]));
+    assert!(same(one["cost_usd"].as_f64().unwrap(), 4.0 * USD) && same(known(&one), 4.0 * USD), "{one}");
+}
+
+#[test]
+fn a_long_request_has_its_own_price() {
+    let place = Place::new();
+    let prices = Prices::read(&place.prices()).unwrap();
+    let cost = |some: &[[u64; 5]]| {
+        let all: Vec<Request> = some.iter().map(|tokens| request("one", "claude-haiku-5-5", *tokens)).collect();
+        prices.cost(&all).cost_usd.unwrap()
+    };
+    // All that is in front of the model counts, and what it writes does not.
+    assert!(same(cost(&[[10_000, 500_000, 50_000, 30_000, 10_000]]), 0.257_25));
+    // One more, and all of it goes at the second price.
+    assert!(same(cost(&[[10_001, 500_000, 50_000, 30_000, 10_000]]), 1.286_250_5));
+    // Two short ones are still short, however much there is in both, and a long one beside them is long.
+    assert!(same(cost(&[[0, 0, 60_000, 0, 0], [0, 0, 60_000, 0, 0]]), 0.0012));
+    assert!(same(cost(&[[0, 0, 60_000, 0, 0], [0, 0, 200_000, 0, 0]]), 0.0006 + 0.01));
+    // A table without a second price is as good: for those there are no long requests.
+    let long = [0, 0, 1_000_000, 0, 0];
+    assert!(same(prices.cost(&[request("one", "claude-opus-5-6", long)]).cost_known_usd, 0.2));
+
+    // And so it goes through the program.
+    let mut main = place.session("shop", "7b");
+    main.person(0.0).uses("claude-haiku-5-5", [0, 0, 60_000, 0, 0]).says(1.0, "h1").says(2.0, "h2");
+    main.uses("claude-haiku-5-5", LONG).says(3.0, "h3");
+    let one = only(place.json(&["cost", "--by", "model"]));
+    assert!(same(known(&one), 0.0012 + HAIKU), "{one}");
+}
+
+#[test]
+fn a_request_is_of_the_day_when_it_was_made() {
+    let place = Place::new();
+    // Six hours before UTC, midnight is 20 hours after the moment 0. This session begins on the 1st there, and so does one of
+    // its answers, though the last line of it is of the next day.
+    let midnight = 72_000.0;
+    let mut main = place.session("shop", "7e");
+    main.person(midnight - 60.0).says(midnight - 0.001, "d1").says(midnight, "d1").says(midnight, "d2");
+    main.person(midnight + 86_400.0).says(midnight + 86_401.0, "d3").says(midnight + 86_402.0, "d4");
+    let (from, prices) = (place.projects(), place.prices());
+    let words = ["cost", "--json", "--from", from.to_str().unwrap(), "--prices", prices.to_str().unwrap()];
+    let days = |zone: &str| {
+        let output = place.run_with(&words, &[("TZ", OsStr::new(zone))]);
+        let text = String::from_utf8(output.stdout).unwrap();
+        let groups = text.lines().map(|line| serde_json::from_str::<Value>(line).unwrap());
+        groups.map(|one| (one["key"].as_str().unwrap().to_owned(), requests(&one))).collect::<Vec<_>>()
+    };
+    let day = |day: &str, count| (day.to_owned(), count);
+    assert_eq!(days("CST6"), [day("2026-12-03", 2), day("2026-12-02", 1), day("2026-12-01", 1)]);
+    assert_eq!(days("UTC"), [day("2026-12-03", 2), day("2026-12-02", 2)]);
+}
+
+#[test]
+fn what_a_resumed_session_copied_counts_once_in_a_sum() {
+    // Whichever of the two goes first by its id, and whichever was written first.
+    for (old, new) in [("8a", "8b"), ("8b", "8a")] {
+        let place = Place::new();
+        let mut first = place.session("shop", old);
+        first.person(0.0).calls(5.0, "c1", "Agent", "call-a").result(50.0, "call-a").says(60.0, "c2");
+        place.agent("shop", old, "a1", Some(about("Look", "Explore", "call-a"))).order(6.0).says(40.0, "c3");
+        resumed(&place, ("shop", old), ("shop", new)).person(86_400.0).says(86_410.0, "c4").says(86_420.0, "c5");
+        // The old one goes on too, but it still ends before.
+        first.person(70.0).says(80.0, "c6");
+
+        // Each one is shown whole, as it is there.
+        let each = |id: &str| requests(&place.json(&["show", id])[0]);
+        assert_eq!((each(old), each(new)), (4, 4), "{old} and {new}");
+        // Together they are 6, and what they share is of the one that ended first.
+        let cost = |words: &[&str]| {
+            let groups = place.json(&[&["cost"], words].concat());
+            groups.iter().map(|one| (one["sessions"].as_u64().unwrap(), requests(one))).collect::<Vec<_>>()
+        };
+        assert_eq!(cost(&["--by", "day"]), [(1, 2), (1, 4)], "{old} and {new}");
+        assert_eq!(cost(&["--by", "project"]), [(2, 6)]);
+        assert_eq!(cost(&["--by", "agent"]), [(2, 5), (1, 1)]);
+        // And so it is whatever somebody leaves out: the new one has only what is its own.
+        assert_eq!(cost(&["--by", "project", "--limit", "1"]), [(1, 2)]);
+        assert_eq!(cost(&["--by", "project", "--since", "2026-12-02"]), [(1, 2)]);
+        assert_eq!(cost(&["--by", "project", "--until", "2026-12-01"]), [(1, 4)]);
+    }
+}
+
+#[test]
+fn a_copy_in_another_project_is_of_the_same_session_with_any_filter() {
+    let place = Place::new();
+    place.session("shop", "8c").person(0.0).says(5.0, "e1").says(6.0, "e2");
+    resumed(&place, ("shop", "8c"), ("garden", "8d")).person(100.0).says(110.0, "e3");
+    let by_project = place.json(&["cost", "--by", "project"]);
+    let each: Vec<(&str, u64)> = by_project.iter().map(|one| (one["key"].as_str().unwrap(), requests(one))).collect();
+    assert_eq!(each, [("shop", 2), ("garden", 1)]);
+    // Asking for one of them says the same as the row that it has among all.
+    for one in &by_project {
+        let alone = place.json(&["cost", "--by", "project", "--project", one["key"].as_str().unwrap()]);
+        assert_eq!(&alone, std::slice::from_ref(one));
+    }
+}
+
+#[test]
+fn the_same_id_in_two_folders_is_two_sessions() {
+    let place = Place::new();
+    place.session("shop", "8e").person(0.0).says(5.0, "g1");
+    place.session("garden", "8e").person(0.0).says(5.0, "g2");
+    assert_eq!(place.json(&["list"]).len(), 2);
+    let one = only(place.json(&["cost"]));
+    assert_eq!((&one["sessions"], requests(&one)), (&json!(2), 2));
+}
+
+#[test]
+fn the_prices_of_the_lab_can_be_read() {
+    let lab = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let prices = Prices::of_the_lab(&lab).unwrap();
+    assert!(!prices.is_empty());
+    // Those that the examples of the documents name, and the one with two prices.
+    let one = |model: &str, tokens| prices.cost(&[request("one", model, tokens)]).cost_usd;
+    for model in ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5", "claude-fable-5-2"] {
+        assert!(one(model, TOKENS).is_some_and(|usd| usd > 0.0), "{model}");
+    }
+    let (short, long) =
+        (one("claude-haiku-5-5", [0, 0, 100_000, 0, 0]), one("claude-haiku-5-5", [0, 0, 100_001, 0, 0]));
+    assert!(long.unwrap() > 2.0 * short.unwrap());
+    // A lab without a table knows no price, and that is no failure.
+    assert!(Prices::of_the_lab(&Place::new().home()).unwrap().is_empty());
+}

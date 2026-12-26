@@ -17,4 +17,5 @@ mod once;
 mod prices;
 
 pub use once::once;
+pub(crate) use once::{Copied, share_out};
 pub use prices::Prices;
