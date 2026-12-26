@@ -15,6 +15,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).parent))
 import drawn  # noqa: E402
 
 ROOT = pathlib.Path("target/pages").resolve()
+PAGE = ROOT.with_name("page.html")
 START = 1796119200000
 MODELS = ["claude-opus-5-6", "claude-haiku-5-5", "claude-next-1"]
 PRICES = "".join(f"[{name}]\ninput = {a}\noutput = {b}\ncache_read = {c}\ncache_write_5m = {d}\ncache_write_1h = {e}\n"
@@ -209,11 +210,11 @@ def main(many):
         ask = lambda *arguments: subprocess.run(["cc-past", *arguments, "--from", str(ROOT), "--prices", str(ROOT / "prices.toml")],
                                                 env={"HOME": str(ROOT), "TZ": zone, "PATH": __import__("os").environ["PATH"]}, capture_output=True, text=True, check=True).stdout
         shown = json.loads(ask("show", id, "--json"))
-        ask("page", id, "--out", str(ROOT / "page.html"))
+        ask("page", id, "--out", str(PAGE))
         for one in shown["by_agent"]:
             assert one["stretches"] == len(session.spans(one["agent"])), (id, one["agent"])
         apart = told(shown, session)
-        got = Events((ROOT / "page.html").read_text()).all
+        got = Events(PAGE.read_text()).all
         wanted = Events(drawn.page(apart, drawn.zone(hours))).all
         axis = drawn.Axis(apart)
         seen.update(sessions=1, agents=len(apart["agents"]), rounds=len(apart["rounds"]), cuts=len(axis.cuts), waits=len(axis.waits),
