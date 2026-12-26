@@ -964,20 +964,105 @@ fn whoever_asks_wrong_is_told_and_nothing_is_answered() {
     }
 }
 
+/// What a person reads, with a bar between two columns.
+fn columns(text: &str) -> String {
+    let line = |line: &str| {
+        let cells: Vec<&str> = line.split("  ").map(str::trim).filter(|cell| !cell.is_empty()).collect();
+        cells.join(" | ") + "\n"
+    };
+    text.lines().map(line).collect()
+}
+
 #[test]
-fn people_read_the_same_numbers() {
+fn people_read_the_same_numbers_each_one_in_its_place() {
     let world = World::new();
     shop(&world);
-    let list = world.say(&["list"]);
-    for said in ["5f3c0000", "shop", "2026-12-01 10:00", "3m 30s", "1m 40s", "1m 50s", "$0.0060"] {
-        assert!(list.contains(said), "{said} is not in\n{list}");
-    }
-    let show = world.say(&["show", FIRST]);
-    for said in ["Look for the slow test", "general-purpose", "claude-haiku-9", "Bash", "2m 05s", "at once"] {
-        assert!(show.contains(said), "{said} is not in\n{show}");
-    }
-    let cost = world.say(&["cost", "--by", "agent"]);
-    for said in ["main", "Explore", "all", "9"] {
-        assert!(cost.contains(said), "{said} is not in\n{cost}");
-    }
+    let has = |arguments: &[&str], tables: &[&[&str]]| {
+        let text = columns(&world.say(arguments));
+        for table in tables {
+            let table = table.join("\n") + "\n";
+            assert!(text.contains(&table), "{arguments:?}: this is not in the answer\n{table}\nand this is\n{text}");
+        }
+    };
+    let list = [
+        "session | project | began | took | Claude worked | waited for you | agents | cost",
+        "5f3c0000 | shop | 2026-12-01 10:00 | 3m 30s | 1m 40s | 1m 50s | 3 | $0.0060",
+    ];
+    has(&["list"], &[&list]);
+    let whole = [
+        "took | 3m 30s",
+        "Claude worked | 1m 40s",
+        "waited for you | 1m 50s",
+        "cost | $0.0060",
+        "rounds | 2",
+        "agents, besides the main one | 3",
+        "requests to the model | 9",
+        "tokens | 3,478",
+    ];
+    let rounds = [
+        "round | began | Claude worked | requests | cost",
+        "1 | 10:00:00 | 1m 30s | 8 | $0.0059",
+        "2 | 10:03:20 | 10 s | 1 | $0.0001",
+    ];
+    let times = [
+        "agent | what for | type | worked | the end waited for it | began | ended | stretches | tools | launched by",
+        "main | main | 1m 40s | 40 s | 10:00:00 | 10:03:30 | 2 | 3",
+        "a1 | Look for the slow test | general-purpose | 30 s | 0 ms | 10:00:10 | 10:00:40 | 1 | 1 | main",
+        "b2 | Read the old notes | Explore | 1m 00s | 30 s | 10:00:10 | 10:01:10 | 1 | 1 | main",
+        "c3 | Count the tests | Explore | 30 s | 30 s | 10:00:20 | 10:00:50 | 1 | 0 | b2",
+    ];
+    let spent = [
+        "agent | models | effort | requests | input | output | cache read | cache written 5m | cache written 1h | cost",
+        "main | claude-opus-5-6 | medium | 4 | 130 | 203 | 3,000 | 40 | 50 | $0.0058",
+        "a1 | claude-opus-5-6 | medium | 2 | 20 | 2 | 0 | 0 | 0 | $0.0001",
+        "b2 | claude-haiku-9 | medium | 2 | 20 | 2 | 0 | 0 | 0 | <$0.0001",
+        "c3 | claude-opus-5-6 | medium | 1 | 10 | 1 | 0 | 0 | 0 | $0.0001",
+    ];
+    let tools = [
+        "tool | calls | failed | never ended | all calls added up | at least one going on | longest",
+        "Agent | 3 | 0 | 0 | 2m 05s | 1m 00s | 1m 00s",
+        "Bash | 2 | 1 | 0 | 18 s | 18 s | 10 s",
+    ];
+    let at_once = ["agents | for | of the session", "0 | 1m 50s | 52.4%", "1 | 40 s | 19%", "2 | 20 s | 9.5%"];
+    let waited = [
+        "agent | what for | for | of the work",
+        "main | 40 s | 40%",
+        "b2 | Read the old notes | 30 s | 30%",
+        "c3 | Count the tests | 30 s | 30%",
+    ];
+    has(&["show", FIRST], &[&whole, &rounds, &times, &spent, &tools, &at_once, &waited]);
+    let first = "type of agent | sessions | requests | input | output | cache read | cache written 5m | cache written 1h | cost";
+    has(
+        &["cost", "--by", "agent"],
+        &[
+            &[first],
+            &["main | 1 | 4 | 130 | 203 | 3,000 | 40 | 50 | $0.0058"],
+            &["Explore | 1 | 3 | 30 | 3 | 0 | 0 | 0 | $0.0001"],
+            &["all | 1 | 9 | 180 | 208 | 3,000 | 40 | 50 | $0.0060"],
+        ],
+    );
+    world.session(
+        "-home-ana-tea",
+        SECOND,
+        &[with(person(60.0, "go"), json!({ "cwd": "/home/ana/tea" })), says(65.0, "msg_9")],
+    );
+    let both = [
+        "5f3c0000 | 77ab0000 | difference",
+        "project | shop | tea",
+        "began | 2026-12-01 10:00 | 2026-12-01 10:01",
+        "took | 3m 30s | 5 s | -3m 25s",
+        "Claude worked | 1m 40s | 5 s | -1m 35s",
+        "waited for you | 1m 50s | 0 ms | -1m 50s",
+        "cost | $0.0060 | $0.0001 | -$0.0059",
+        "rounds | 2 | 1 | -1",
+        "agents, besides the main one | 3 | 0 | -3",
+        "requests to the model | 9 | 1 | -8",
+        "tokens: input | 180 | 10 | -170",
+        "tokens: output | 208 | 1 | -207",
+        "tokens: cache read | 3,000 | 0 | -3,000",
+        "tokens: cache written 5m | 40 | 0 | -40",
+        "tokens: cache written 1h | 50 | 0 | -50",
+        "broken lines | 0 | 0 | 0",
+    ];
+    has(&["compare", FIRST, SECOND], &[&both]);
 }

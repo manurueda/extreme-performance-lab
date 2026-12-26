@@ -46,6 +46,34 @@ fn a_page_has_the_numbers_then_a_line_for_each_agent_and_then_the_tables() {
 }
 
 #[test]
+fn what_is_drawn_is_where_it_happened() {
+    let world = World::new();
+    shop(&world);
+    let page = page(&world, &[]);
+    // A hundred seconds of work, and a pause that is drawn as if it had thirty. Each second is a hundred and thirtieth of
+    // the width, which is ten thousand.
+    let bar = |begin: u32, end: u32| format!("M{begin} 3H{end}V17H{begin}Z");
+    let lane = |worked: &[(u32, u32)], waited: &[(u32, u32)]| {
+        let all = |bars: &[(u32, u32)]| bars.iter().map(|(begin, end)| bar(*begin, *end)).collect::<String>();
+        format!("<path class=\"worked\" d=\"{}\"/><path class=\"waited\" d=\"{}\"/>", all(worked), all(waited))
+    };
+    let lanes = [
+        ("main", lane(&[(0, 6923), (9231, 10_000)], &[(0, 769), (5385, 6923), (9231, 10_000)])),
+        ("Look for the slow test", lane(&[(769, 3077)], &[])),
+        ("Read the old notes", lane(&[(769, 5385)], &[(769, 1538), (3846, 5385)])),
+        ("Count the tests", lane(&[(1538, 3846)], &[(1538, 3846)])),
+    ];
+    let drawn: Vec<&str> = page.lines().filter(|line| line.contains("class=\"lane\"")).collect();
+    for ((who, lane), line) in lanes.iter().zip(&drawn) {
+        assert!(line.contains(who) && line.contains(lane), "{who}: {lane} is not in\n{line}");
+    }
+    assert!(page.contains("<path class=\"you\" d=\"M0 0V1M9231 0V1\"/>"), "what the person wrote");
+    assert!(page.contains("<path class=\"pause\" d=\"M6923 0H9231V1H6923Z\"/>"), "the pause");
+    let hours = ["10:00:00", "10:00:32", "10:01:05", "10:01:57", "10:03:30"].map(|hour| format!("<span>{hour}</span>"));
+    assert!(page.contains(&hours.concat()), "the hours");
+}
+
+#[test]
 fn a_name_is_only_text() {
     let world = World::new();
     shop(&world);
