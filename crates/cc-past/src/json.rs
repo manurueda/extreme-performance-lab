@@ -39,7 +39,7 @@ impl Serialize for Utc {
 /// What some requests cost, in dollars.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Cost {
-    /// All of it. Nothing, if one of the models has no price.
+    /// All of it. Nothing, if one of the models has no price, or if nothing is known because a file cannot be read.
     pub cost_usd: Option<f64>,
     /// The part that is known.
     pub cost_known_usd: f64,
@@ -250,7 +250,8 @@ pub struct Group {
     /// What that cost.
     #[serde(flatten)]
     pub cost: Cost,
-    /// The files of these sessions that cannot be read. JSON says how many.
+    /// The files of these sessions that cannot be read, and those of other sessions with an agent of this type or of this
+    /// project. JSON says how many.
     #[serde(rename = "unread_files", serialize_with = "how_many")]
     pub unread: Vec<Unread>,
 }
@@ -285,7 +286,7 @@ pub struct Difference {
     pub most_at_once: i64,
     pub requests: i64,
     pub tokens: TokensDifference,
-    /// Nothing, if that of one of the two is not known.
+    /// Nothing, if that of one of the two is not known, or is only a part because a file cannot be read.
     pub cost_usd: Option<f64>,
     pub cost_known_usd: f64,
     pub broken_lines: i64,

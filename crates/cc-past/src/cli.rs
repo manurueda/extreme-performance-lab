@@ -7,7 +7,7 @@ use crate::answer::{self, Asked};
 use crate::json::{By, Shown};
 use crate::model::Unread;
 use crate::money::Prices;
-use crate::names::Numbers;
+use crate::names::{self, Numbers};
 use crate::problem::Problem;
 use crate::read::{self, Past};
 use crate::say::{Priced, Voice};
@@ -182,18 +182,20 @@ fn answer(cli: Cli) -> Result<(), Problem> {
                 asked.limit = asked.limit.or(Some(ROWS));
             }
             let mut answer = answer::list(&past, &asked, &prices);
+            if let Some(numbers) = &mut numbers {
+                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
+                numbers.cost(&mut answer.cost);
+                numbers.unread(&mut answer.unread);
+            }
             unread(&answer.unread);
             if answer.sessions.is_empty() {
                 nobody(answer.there, &filter, &answer.unread);
                 return Ok(());
             }
-            if let Some(numbers) = &mut numbers {
-                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
-            }
             if cli.json { lines(&answer.sessions) } else { words(&text::list::doc(&answer, &voice)) }
         }
         Action::Show { session } => {
-            let mut shown = inside(&past, &session, &prices, &voice)?;
+            let mut shown = inside(&past, &session, &prices, &voice, &mut numbers)?;
             if let Some(numbers) = &mut numbers {
                 numbers.shown(&mut shown);
             }
@@ -201,19 +203,22 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         }
         Action::Cost { by, filter } => {
             let mut answer = answer::costs(&past, &filter.asked(&voice.zone)?, by, &prices, &voice.zone);
+            if let Some(numbers) = &mut numbers {
+                numbers.groups(&mut answer.groups);
+                numbers.groups(std::slice::from_mut(&mut answer.all));
+                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
+                numbers.unread(&mut answer.unread);
+            }
             unread(&answer.unread);
             if answer.sessions.is_empty() {
                 nobody(answer.there, &filter, &answer.unread);
                 return Ok(());
             }
-            if let Some(numbers) = &mut numbers {
-                numbers.groups(&mut answer.groups);
-            }
             if cli.json { lines(&answer.groups) } else { words(&text::cost::doc(&answer, &voice)) }
         }
         Action::Compare { a, b } => {
-            let mut a = inside(&past, &a, &prices, &voice)?.whole;
-            let mut b = inside(&past, &b, &prices, &voice)?.whole;
+            let mut a = inside(&past, &a, &prices, &voice, &mut numbers)?.whole;
+            let mut b = inside(&past, &b, &prices, &voice, &mut numbers)?.whole;
             if a.session == b.session {
                 aside("those are the same session");
             }
@@ -226,7 +231,7 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         Action::Page { session, out } => {
             // Before reading anything, so that nobody waits for a page that has nowhere to go.
             let out = place(&out, past.folder())?;
-            let mut shown = inside(&past, &session, &prices, &voice)?;
+            let mut shown = inside(&past, &session, &prices, &voice, &mut numbers)?;
             if let Some(numbers) = &mut numbers {
                 numbers.shown(&mut shown);
             }
@@ -257,20 +262,39 @@ fn usual() -> Option<PathBuf> {
     read::usual(std::env::var_os("CLAUDE_CONFIG_DIR"), std::env::var_os("HOME"))
 }
 
-/// The session that somebody means, from the inside.
-fn inside(past: &Past, typed: &str, prices: &Prices, voice: &Voice) -> Result<Shown, Problem> {
-    let found = past.find(typed, &voice.zone)?;
+/// The session that somebody means, from the inside. What goes wrong is said without names if the answer has none: of its id
+/// only what somebody typed is repeated.
+fn inside(
+    past: &Past,
+    typed: &str,
+    prices: &Prices,
+    voice: &Voice,
+    numbers: &mut Option<Numbers>,
+) -> Result<Shown, Problem> {
+    let found = past.find(typed, &voice.zone).map_err(|problem| match problem {
+        Problem::Several { typed, mut some, more } if numbers.is_some() => {
+            let all = some.len() + more;
+            some.retain(|one| one.split(' ').next().is_some_and(names::nobody_chose));
+            Problem::Several { typed, more: all - some.len(), some }
+        }
+        problem => problem,
+    })?;
     if found.folders > 1 {
-        aside(format!("session {} is in {} folders, and this is the largest one", voice.id(&found.id), found.folders));
+        aside(format!("session {typed} is in {} folders, and this is the largest one", found.folders));
     }
     let session = past.read(found);
-    match (answer::show(&session, prices), session.unread.first()) {
+    let shown = answer::show(&session, prices);
+    let mut files = session.unread;
+    if let Some(numbers) = numbers {
+        numbers.unread(&mut files);
+    }
+    match (shown, files.first()) {
         (Some(shown), _) => {
-            unread(&session.unread);
+            unread(&files);
             Ok(shown)
         }
         (None, Some(file)) => Err(Problem::Unread(file.clone())),
-        (None, None) => Err(Problem::Empty { session: session.id, broken: session.broken }),
+        (None, None) => Err(Problem::Empty { session: typed.to_owned(), broken: session.broken }),
     }
 }
 

@@ -28,7 +28,7 @@ All of them take these, before the name of the command or after it:
 | `--prices FILE` | [What each model costs](#prices). Without it, `prices.toml` of the lab, if it has one |
 | `--lab FOLDER` | Where the lab is, as in every other program |
 | `--json` | One object for each line. Times are whole milliseconds, and moments are in UTC |
-| `--no-names` | Projects and agents are called by a number, to show the answer to somebody. The types of agent and the tools of MCP that are not of Claude Code itself are too, because somebody chose their names |
+| `--no-names` | Projects and agents are called by a number, to show the answer to somebody. So are the types of agent, the tools and the models that do not come with Claude Code, and an id with a name in it, because somebody chose them |
 
 And `list` and `cost` take these. All of them can go together:
 
@@ -51,7 +51,7 @@ An agent works in **stretches**. One begins with a message for it, and ends with
 | `agents` | How many there were, without the main one. `most_at_once` counts the main one too |
 | `requests` | How many times the model was asked. An answer in several lines or in several files is one |
 | `tokens` | What the model had in front of it (`input`, `cache_read`, `cache_write_5m`, `cache_write_1h`), and what it wrote (`output`) |
-| `cost_usd` | What that costs with the table of prices. It is `null` if one of the models has no price: then `cost_known_usd` has the part that is known, and `no_price` says which models are missing. That of an agent is `null` too if its file cannot be read |
+| `cost_usd` | What that costs with the table of prices. It is `null` if one of the models has no price: then `cost_known_usd` has the part that is known, and `no_price` says which models are missing. That of an agent is `null` too if its file cannot be read, and that of a session if nothing else is known of it |
 | `total_ms`, `longest_ms` | Of a tool, from each call to its result. A call without a result is in `unfinished`, and has no time. Many run at once, so they add up to nothing of the session |
 | `at_once` | How long exactly 0, 1, 2… agents worked at once. Together it is `elapsed_ms` |
 | `path`, `path_ms` | Whom the end was waiting for: all of `working_ms`, given out to the agents without holes and with nothing twice. While somebody waits for several agents, the time is of the last one to end, and so on inside of that one |
@@ -59,7 +59,7 @@ An agent works in **stretches**. One begins with a message for it, and ends with
 
 In a terminal, `$115.27+` means at least that much, and what is missing is said below. If nothing is known, it is `unknown`, and never a zero.
 
-A session that goes on with another one begins with a copy of it. Each of the two is shown whole, but whatever adds up several sessions counts each request and each moment once, so the total can be less than the sum of what is above it. A copied request is of the session that ended first.
+A session that goes on with another one begins with a copy of it. Each of the two is shown whole, but whatever adds up several sessions counts each request and each moment once, so the total can be less than the sum of what is above it. A copied request is of the session that ended first, whatever the filters leave out.
 
 ## Prices
 

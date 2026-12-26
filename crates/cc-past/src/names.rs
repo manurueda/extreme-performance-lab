@@ -149,7 +149,7 @@ impl Numbers {
     /// Claude Code calls them by a UUID, but anybody can copy a file and call it something. The number is short, because of
     /// an id only the first eight letters are said.
     fn session(&mut self, id: &mut String) {
-        if !id.split('-').all(only_an_id) {
+        if !nobody_chose(id) {
             *id = format!("own-{}", self.sessions.number(id));
         }
     }
@@ -186,6 +186,11 @@ impl Numbers {
             *name = format!("{what} {}", self.own.entry(what).or_default().number(name));
         }
     }
+}
+
+/// Whether the id of a session is only a UUID, or the beginning of one, and not what somebody has called its file.
+pub(crate) fn nobody_chose(id: &str) -> bool {
+    id.split('-').all(only_an_id)
 }
 
 /// Whether these are only the figures that a computer made up. That of an agent that somebody gave a name to has it inside.
