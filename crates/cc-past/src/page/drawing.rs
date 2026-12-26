@@ -354,7 +354,7 @@ fn tip(page: &Page, row: &Row) -> String {
         (0, ..) => {}
         (_, Some(parent), _) => said.push_str(&format!("Launched by {}{back}. ", page.name(parent))),
         (_, None, Some(id)) => said.push_str(&format!("Launched by {}{back}. ", nobody(id))),
-        (_, None, None) => said.push_str("Nobody knows who launched it. "),
+        (_, None, None) => said.push_str(&format!("Nobody knows who launched it{back}. ")),
     }
     let (name, cost) = (page.name(one), page.cost(one));
     format!("<div class=\"tip\"><b aria-hidden=\"true\">{name}</b>{said}Cost: {cost}.</div>")
