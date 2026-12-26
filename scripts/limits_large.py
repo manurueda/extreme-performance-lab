@@ -8,6 +8,7 @@ and whether the requests and the tokens are those that were written.
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -55,7 +56,7 @@ class Shape:
     def __init__(self, name):
         self.folder = f"{FOLDER}/{name}"
         self.project = f"{self.folder}/projects/-home-ana-shop"
-        self.requests, self.sessions, self.first = 0, 1, ID
+        self.requests, self.sessions, self.first, self.once = 0, 1, ID, None
         os.makedirs(f"{self.project}/{ID}/subagents")
 
     def main(self, session=ID):
@@ -206,7 +207,8 @@ def chain(shape):
         shape.first = f"{number:08x}-0000-4000-8000-000000000001"
         with open(f"{shape.project}/{shape.first}.jsonl", "w") as file:
             file.writelines(text)
-    shape.sessions, shape.requests = 40, None
+    # The first one has 260 requests, the second one 520, and so on. Together they are only those of the last one.
+    shape.sessions, shape.requests, shape.once = 40, 260 * 40 * 41 // 2, turn
 
 
 def lines(shape, files, each, length):
@@ -345,12 +347,15 @@ def run(words, most=100):
     """What it says, how it ended, the seconds and the most memory. A small process starts it, for Linux counts the memory
     of whoever starts a program as if it were of the program."""
     with open(f"{FOLDER}/said", "wb") as said:
+        env = {"PATH": "/usr/bin:/bin", "HOME": f"{FOLDER}/home", "TZ": "Europe/Madrid"}
+        small = subprocess.Popen([sys.executable, "-I", "-S", "-c", ALONE, *words], stdout=said, stderr=subprocess.PIPE, env=env, start_new_session=True)
         try:
-            small = subprocess.run([sys.executable, "-I", "-S", "-c", ALONE, *words], stdout=said, stderr=subprocess.PIPE, timeout=most, env={"PATH": "/usr/bin:/bin", "HOME": f"{FOLDER}/home", "TZ": "Europe/Madrid"})
+            _, aside = small.communicate(timeout=most)
         except subprocess.TimeoutExpired:
-            subprocess.run(["pkill", "-9", "-f", words[0]])
+            os.killpg(small.pid, signal.SIGKILL)
+            small.communicate()
             return None, most, 0, ""
-    *aside, last = small.stderr.decode(errors="replace").strip().splitlines()
+    *aside, last = aside.decode(errors="replace").strip().splitlines()
     code, seconds, memory = json.loads(last)
     return code, seconds, memory, " ".join(aside).strip()
 
@@ -392,7 +397,8 @@ def main():
                 with open(f"{FOLDER}/said") as file:
                     rows = [json.loads(line) for line in file]
                 found = sum(one["requests"] for one in rows)
-                if shape.requests is not None and (found != shape.requests or sum(one["tokens"]["output"] for one in rows) != 100 * shape.requests):
+                right = shape.once if shape.once and words[0] == "cost" else shape.requests
+                if found != right or sum(one["tokens"]["output"] for one in rows) != 100 * right:
                     notes.append(f"SAYS {found} REQUESTS")
                 if words[0] == "list" and len(rows) != shape.sessions:
                     notes.append(f"SAYS {len(rows)} SESSIONS")

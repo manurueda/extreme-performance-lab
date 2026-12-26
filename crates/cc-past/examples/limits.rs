@@ -902,6 +902,100 @@ fn try_it(
     bad
 }
 
+/// The same with the program itself, as somebody would use it: the five commands, with whatever options.
+fn with_the_program(rng: &mut Rng, program: &str, folder: &Path, prices: &Path, words: bool) -> Vec<String> {
+    let mut bad = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for project in fs::read_dir(folder).into_iter().flatten().flatten() {
+        for one in fs::read_dir(project.path()).into_iter().flatten().flatten() {
+            let name = one.file_name().to_string_lossy().into_owned();
+            ids.extend(name.strip_suffix(".jsonl").map(str::to_owned));
+        }
+    }
+    ids.push("5f".to_owned());
+    let out = folder.with_file_name("page.html");
+    for command in 0..5 {
+        let (a, b) = (ids[rng.below(ids.len())].clone(), ids[rng.below(ids.len())].clone());
+        let by = rng.pick(&["day", "project", "model", "agent"]).to_owned();
+        let page = out.to_string_lossy().into_owned();
+        let mut line: Vec<String> = match command {
+            0 => vec!["list".into()],
+            1 => vec!["show".into(), a],
+            2 => vec!["cost".into(), "--by".into(), by],
+            3 => vec!["compare".into(), a, b],
+            _ => vec!["page".into(), a, "--out".into(), page],
+        };
+        if command == 0 || command == 2 {
+            let day = moment(START + rng.below(1_500) as i64 * 3_600_000)[..10].to_owned();
+            match rng.below(5) {
+                0 => line.extend(["--since".into(), day]),
+                1 => line.extend(["--until".into(), day]),
+                2 => line.extend(["--project".into(), "SHO".into()]),
+                3 => line.extend(["--limit".into(), "2".into()]),
+                _ => {}
+            }
+        }
+        let (json, names) = (rng.one_in(2), rng.one_in(2));
+        line.extend(json.then(|| "--json".to_owned()));
+        line.extend((!names).then(|| "--no-names".to_owned()));
+        let zone = rng.pick(&["UTC", "Europe/Madrid", "Pacific/Apia"]).to_owned();
+        let done = std::process::Command::new("timeout")
+            .args(["20", program])
+            .args(&line)
+            .arg("--from")
+            .arg(folder)
+            .arg("--prices")
+            .arg(prices)
+            .env_clear()
+            .envs([("PATH", "/usr/bin:/bin"), ("HOME", "/nowhere"), ("TZ", zone.as_str())])
+            .output()
+            .unwrap();
+        let (said, aside) = (String::from_utf8_lossy(&done.stdout), String::from_utf8_lossy(&done.stderr));
+        let code = done.status.code().unwrap_or(-1);
+        must!(bad, code == 0 || code == 2, "PROGRAM {line:?} ends with {code}: {aside}");
+        must!(bad, !aside.contains("a mistake of ours"), "PROGRAM {line:?}: {aside}");
+        must!(bad, code == 0 || !aside.is_empty(), "PROGRAM {line:?} fails and says nothing");
+        must!(bad, code == 0 || said.is_empty(), "PROGRAM {line:?} fails and says something: {said}");
+        must!(bad, aside.lines().all(|line| line.starts_with("cc-past: ")), "PROGRAM {line:?} says {aside}");
+        must!(bad, !aside.contains(&*folder.to_string_lossy()), "PROGRAM {line:?} says where it is");
+        // What was typed may be repeated, and an id is typed here.
+        let shown = if names { said.to_string() } else { said.to_string() + &aside };
+        let typed = line.iter().any(|one| one.contains("nm5"));
+        look(&mut bad, words, names || typed, "the program", &shown);
+        look(&mut bad, words, true, "what the program says aside", &aside);
+        if json && code == 0 {
+            for one in said.lines() {
+                let Ok(one) = serde_json::from_str::<Value>(one) else {
+                    bad.push(format!("PROGRAM {line:?} says something that is not JSON"));
+                    continue;
+                };
+                negative(&mut bad, &one, "");
+            }
+        }
+    }
+    bad
+}
+
+/// No number is less than nothing, apart from those of a difference. And all of them are numbers.
+fn negative(bad: &mut Vec<String>, one: &Value, name: &str) {
+    match one {
+        Value::Object(all) => {
+            all.iter().filter(|(name, _)| *name != "difference").for_each(|(name, one)| negative(bad, one, name))
+        }
+        Value::Array(all) => all.iter().for_each(|one| negative(bad, one, name)),
+        Value::Number(number) => must!(bad, number.as_f64().is_some_and(|number| number >= 0.0), "{name} is {number}"),
+        Value::Null => {
+            must!(
+                bad,
+                ["cost_usd", "project", "name", "type", "parent", "background", "effort", "started", "ended", "key"]
+                    .contains(&name),
+                "{name} is nothing"
+            );
+        }
+        _ => {}
+    }
+}
+
 fn main() {
     let mut words = std::env::args().skip(1);
     let mut number = |usual: u64| words.next().and_then(|word| word.parse().ok()).unwrap_or(usual);
@@ -911,12 +1005,13 @@ fn main() {
     let prices = root.join("prices.toml");
     fs::write(&prices, PRICES).unwrap();
     std::panic::set_hook(Box::new(|_| {}));
-    let (began, turns, sessions) = (Instant::now(), AtomicU64::new(0), AtomicU64::new(0));
+    let (began, turns, sessions, started) = (Instant::now(), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0));
     let slowest: Mutex<(Duration, u64)> = Mutex::default();
     let wrong: Mutex<BTreeMap<String, (u64, u64)>> = Mutex::default();
     std::thread::scope(|scope| {
         for thread in 0..threads {
-            let (root, prices, turns, sessions, slowest, wrong) = (&root, &prices, &turns, &sessions, &slowest, &wrong);
+            let (root, prices, turns, sessions, slowest, wrong, started) =
+                (&root, &prices, &turns, &sessions, &slowest, &wrong, &started);
             scope.spawn(move || {
                 for turn in 0.. {
                     if began.elapsed() > Duration::from_secs(seconds) {
@@ -932,6 +1027,11 @@ fn main() {
                     let since = Instant::now();
                     let bad = catch_unwind(AssertUnwindSafe(|| try_it(&mut rng, &folder, prices, &mains, kind)));
                     let took = since.elapsed();
+                    let mut bad = bad;
+                    if let (Ok(bad), Ok(program), true) = (&mut bad, std::env::var("CC_PAST"), rng.one_in(3)) {
+                        bad.extend(with_the_program(&mut rng, &program, &folder, prices, kind < 2));
+                        started.fetch_add(5, Ordering::Relaxed);
+                    }
                     turns.fetch_add(1, Ordering::Relaxed);
                     sessions.fetch_add(mains.len() as u64, Ordering::Relaxed);
                     let mut slow = slowest.lock().unwrap();
@@ -967,10 +1067,10 @@ fn main() {
             });
         }
     });
-    let (turns, sessions) = (turns.into_inner(), sessions.into_inner());
+    let (turns, sessions, started) = (turns.into_inner(), sessions.into_inner(), started.into_inner());
     let (slow, which) = *slowest.lock().unwrap();
     println!(
-        "{turns} folders with {sessions} sessions in {:.0} s; the slowest one took {slow:.1?} (seed {which})",
+        "{turns} folders with {sessions} sessions and {started} times the program in {:.0} s; the slowest one took {slow:.1?} (seed {which})",
         began.elapsed().as_secs_f64()
     );
     for (what, (seed, times)) in wrong.lock().unwrap().iter() {
