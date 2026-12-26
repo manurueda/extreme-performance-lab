@@ -10,7 +10,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 - [The first comparison with the real model](results/2026-12-real-model/README.md#one-line-in-place-of-a-summary): with one line at the end in place of a summary, two short tasks take 15 % less.
 - [The second one](results/2026-12-real-model/README.md#asking-for-agents): when its instructions ask for agents, a large task of parts that need nothing from each other takes 39 % less, and costs 1.7 times as much.
-- [`cc-past`](crates/cc-past): where the time and the money went of the sessions of Claude Code that you already had. It lists them, shows one from the inside, adds up what they cost, compares two and writes a page to look at one. It only reads, and nothing that was said comes out.
+- [`cc-past`](crates/cc-past): where the time and the money went of the sessions of Claude Code that you already had. It lists them, shows one from the inside, adds up what they cost, compares two and writes a page to look at one. It only reads, and nothing that was said comes out. What they cost comes from a `prices.toml` that you write: [its README](crates/cc-past/README.md#prices) has one to begin with.
 
 ### Fixed
 

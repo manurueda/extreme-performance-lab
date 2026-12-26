@@ -64,7 +64,7 @@ $ cc-report dashboard serve            # http://127.0.0.1:8787/, until Ctrl-C
 $ cc-report demo --remove --yes        # and without them
 ```
 
-You can leave `cargo build` out: [the last release](https://github.com/manurueda/extreme-performance-lab/releases/latest) has the programs, for Macs with Apple silicon and for Linux with glibc 2.39 or newer. Unpack its archive and put that folder in the PATH. The tasks and the experiments are only in the repository, so clone it too.
+You can leave `cargo build` out: [the last release](https://github.com/manurueda/extreme-performance-lab/releases/latest) has the programs, for Macs with Apple silicon and for Linux with glibc 2.39 or newer. Unpack its archive and put that folder in the PATH. What is newer than that release is at the top of [CHANGELOG.md](CHANGELOG.md), and has to be built. The tasks and the experiments are only in the repository, so clone it too.
 
 Then an experiment. `plan` says the order, how long it takes at most and whether somebody pays. Without `--spend` nothing that asks the real provider runs:
 
