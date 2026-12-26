@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from checks import FORMAT, PETITION, check
-from examples import behind, crossed, inside, together
+from examples import behind, both_behind, crossed, inside, together
 from sessions import HOUR, stamp
 
 
@@ -36,7 +36,8 @@ def an_agent_behind(ask):
     world.write()
     found = ask.show(world, one)
     expected = {
-        "elapsed_ms": 230_000,  # the last stretch is not of the main one
+        "ended": stamp(230),  # the last stretch is not of the main one
+        "elapsed_ms": 230_000,
         "working_ms": 105_000,  # main 0 to 10, one 10 to 60, main 60 to 75 and 200 to 210, another 210 to 230: 75 + 30
         "waiting_ms": 125_000,  # from 75 to 200
         "rounds": 1,  # a notice is no message of the person
@@ -116,14 +117,21 @@ def messages_for_nobody(ask):
     main.slash(115)
     main.says(130, "m2", "text")
     main.slash(500)
-    # In the other one the person interrupts, and one of the tools still answers.
+    # In the other one the person interrupts, and one of the tools still answers. The second time an agent is at work, and
+    # its file says it too.
     main = stopped.main
     main.typed(0)
     main.says(5, "m1", "Bash:b1", "Read:r1")
     main.stop(8)
     main.result(12, "b1", failed=True)
     main.typed(60)
-    main.says(70, "m2", "text")
+    main.says(62, "m2", "Agent:g1")
+    agent = stopped.agent("a1b2c3", "Explore", "Count the files", "g1")
+    agent.task(62)
+    agent.says(64, "a1", "Bash:b2")
+    agent.stop(66)
+    agent.result(69, "b2", failed=True)
+    main.result(70, "g1", failed=True)
     main.stop(75)
     world.write()
     found = ask.show(world, one)
@@ -135,7 +143,8 @@ def messages_for_nobody(ask):
     # 0 to 12, and 60 to 70. If the interruption began something, 5 + 4 + 10.
     expected = {"elapsed_ms": 70_000, "working_ms": 22_000, "waiting_ms": 48_000, "rounds": 2}
     ask.fields("show, with an interruption,", expected, found)
-    ask.same("stretches with an interruption", {"main": 2}, of_each(found, "stretches"))
+    ask.same("stretches with an interruption", {"main": 2, "a1b2c3": 1}, of_each(found, "stretches"))
+    ask.same("working_ms with an interruption", {"main": 22_000, "a1b2c3": 7000}, of_each(found, "working_ms"))  # 62 to 69
 
 
 @check(PETITION, "un mensaje de otro agente")
@@ -206,17 +215,21 @@ def whom_the_end_waited_for(ask):
     together(several)
     inside(nested)
     behind(late)
-    one = crossed(world.session("8c6f3d4e"))
+    one, both = crossed(world.session("8c6f3d4e")), both_behind(world.session("9d7a4e5f"))
     world.write()
     # Of two at once, the one that ends at 60 and not the one that ends at 40.
-    expected = [("main", 0, 10), ("b2c3d4", 10, 50), ("main", 60, 10), ("main", 100, 20)]
-    ask.same("the path with two at once", moments(expected), path(ask.show(world, several)))
+    expected = "main 0-10, b2c3d4 10-60, main 60-70, main 100-120"
+    ask.same("the path with two at once", expected, path(ask.show(world, several)))
     # And inside of another one the same: until 50 and not until 35.
-    expected = [("main", 0, 10), ("a1b2c3", 10, 10), ("c3d4e5", 20, 30), ("a1b2c3", 50, 10), ("main", 60, 10)]
-    ask.same("the path with one inside of another", moments(expected), path(ask.show(world, nested)))
+    expected = "main 0-10, a1b2c3 10-20, b2c3d4 20-50, a1b2c3 50-60, main 60-70"
+    ask.same("the path with two inside of another", expected, path(ask.show(world, nested)))
     # When the main one has ended, there is one alone.
-    expected = [("main", 0, 10), ("c3d4e5", 10, 50), ("main", 60, 15), ("main", 200, 10), ("d4e5f6", 210, 20)]
-    ask.same("the path with one behind", moments(expected), path(ask.show(world, late)))
+    expected = "main 0-10, c3d4e5 10-60, main 60-75, main 200-210, d4e5f6 210-230"
+    ask.same("the path with one behind", expected, path(ask.show(world, late)))
+    # And when there are two, it waits for the one that ends at 60, and that one for its own until 50. Whoever works for the
+    # other one is not there.
+    expected = "main 0-10, a1b2c3 10-20, c3d4e5 20-50, a1b2c3 50-60, main 60-70"
+    ask.same("the path with two behind", expected, path(ask.show(world, both)))
     # With all of it at once nobody has said whose each moment is, but there is somebody in each one, and only one.
     found = ask.show(world, one)
     pieces = [(at(its["started"]), at(its["started"]) + its["ms"], its["agent"]) for its in found["path"]]
@@ -251,17 +264,14 @@ def at(moment):
     return round((datetime.strptime(moment, "%Y-%m-%dT%H:%M:%S.%fZ") - begun).total_seconds() * 1000)
 
 
-def moments(pieces):
-    """The pieces of a path, from seconds."""
-    return [[agent, stamp(begin), length * 1000] for agent, begin, length in pieces]
-
-
 def path(found):
-    """The pieces of an answer. Two of the same agent, one right after the other, are one, and what takes nothing is none."""
+    """The path of an answer, in seconds: `main 0-10, a1b2c3 10-60`. Two pieces of the same agent, one right after the
+    other, are one, and what takes nothing is none."""
     pieces = []
     for its in found["path"]:
-        if pieces and pieces[-1][0] == its["agent"] and at(pieces[-1][1]) + pieces[-1][2] == at(its["started"]):
+        begin = at(its["started"])
+        if pieces and pieces[-1][0] == its["agent"] and pieces[-1][2] == begin:
             pieces[-1][2] += its["ms"]
         elif its["ms"]:
-            pieces.append([its["agent"], its["started"], its["ms"]])
-    return pieces
+            pieces.append([its["agent"], begin, begin + its["ms"]])
+    return ", ".join(f"{agent} {begin / 1000:g}-{end / 1000:g}" for agent, begin, end in pieces)

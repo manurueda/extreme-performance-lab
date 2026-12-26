@@ -2,7 +2,7 @@
 
 import re
 
-from asking import Wrong
+from asking import Asking, Wrong
 from checks import PETITION, check
 from page import Page
 from reading import says_moment, says_money, says_time
@@ -24,9 +24,10 @@ def by_itself(ask):
 @check(PETITION, "arriba los números, después una línea de tiempo con una fila por agente y, debajo, la misma información en una tabla")
 def in_its_order(ask):
     page = the_page(ask)
-    table = page.table([SLOW, BOLD])
-    if not ask.true("a table with all the agents, also without JavaScript", table, f"{len(page.tables)} tables without them"):
-        return
+    one_of_the_tables(ask, page, order)
+
+
+def order(ask, page, table):
     # The timeline is before the table. If a script draws it, the names are in the script.
     rows = [page.last(name, table.place) for name in (SLOW, BOLD)]
     if None not in rows:
@@ -44,9 +45,14 @@ def in_its_order(ask):
 @check(PETITION, "y sin JavaScript, y lo que dice el dibujo está también en la tabla")
 def the_same_in_the_table(ask):
     page = the_page(ask)
-    table = page.table([SLOW, BOLD])
-    if not ask.true("a table with all the agents, also without JavaScript", table, f"{len(page.tables)} tables without them"):
-        return
+    one_of_the_tables(ask, page, what_it_says)
+    # A name is only text, whatever it has.
+    text = page.text()
+    for name in (SLOW, BOLD, TRICK, "shop"):
+        ask.true(f"{name!r} in the page, letter by letter", name in text, "another thing, or nothing")
+
+
+def what_it_says(ask, page, table):
     ask.true("the main agent in the table", any(re.search(r"\bmain\b", cell, re.IGNORECASE) for row in table.rows for cell, _ in row), table.rows)
     slow, bold = table.about(SLOW), table.about(BOLD)
     # One worked from 10 to 40 and from 300 to 320, and the other one from 10 to 100.
@@ -58,10 +64,17 @@ def the_same_in_the_table(ask):
     # The drawing shows that it worked twice, and so does the table: how often, or when the second time was.
     twice = re.search(r"(?<![\w.,:])2(?![\w.,:])", slow) or says_moment(slow, 300)
     ask.true(f"that {SLOW!r} worked twice, or when the second time was", twice, slow)
-    # A name is only text, whatever it has.
-    text = page.text()
-    for name in (SLOW, BOLD, TRICK, "shop"):
-        ask.true(f"{name!r} in the page, letter by letter", name in text, "another thing, or nothing")
+
+
+def one_of_the_tables(ask, page, looks):
+    """A page can have more tables with the agents, such as one of whom the end waited for. One that is right is enough."""
+    wrong = []
+    for table in page.tables_of([SLOW, BOLD]):
+        with_it = Asking(ask.place)
+        looks(with_it, page, table)
+        wrong.append(with_it.wrong)
+    if ask.true("a table with all the agents, also without JavaScript", wrong, f"{len(page.tables)} tables without them"):
+        ask.wrong += min(wrong, key=len)
 
 
 def the_page(ask):

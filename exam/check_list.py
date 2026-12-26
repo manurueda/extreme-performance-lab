@@ -5,7 +5,7 @@ import re
 from asking import Wrong
 from checks import FORMAT, PETITION, check
 from examples import together, two_rounds
-from reading import says_money, says_time
+from reading import FIRST_DAY, says_money, says_time, says_tokens
 from sessions import DAY, HOUR, PARENTS, World, encode, said, short, stamp, usage
 
 WHOLE = ("elapsed_ms", "working_ms", "waiting_ms", "rounds", "agents", "requests", "broken_lines")
@@ -17,7 +17,7 @@ MOMENT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z")
 @check(PETITION, "Un objeto por línea. Los tiempos son enteros en milisegundos y las fechas, en UTC, como `2026-12-01T10:00:00.000Z`.")
 def every_field(ask):
     world = ask.world()
-    two_rounds(world.session("5f3c0a1b"))
+    whole = two_rounds(world.session("5f3c0a1b"))
     short(world, "0b6d41c8", DAY, "blog")
     world.write()
     first = ask.good("list", "--json", world=world)
@@ -37,6 +37,10 @@ def every_field(ask):
         for name in ("cost_usd", "cost_known_usd"):
             ask.true(f"a number as {name}", type(one.get(name)) in (int, float), one.get(name, "nothing"))
         ask.same("no_price", [], one.get("no_price", "nothing"))
+    listed = next((one for one in sessions if one.get("session") == whole.id), {})
+    found = ask.show(world, whole)
+    for name in FIELDS:
+        ask.same(f"{name} of `show`, as `list` says it", listed.get(name), found.get(name, "nothing"))
     again = ask.good("list", "--json", world=world)
     ask.true("the same answer to the same question", first.out == again.out, "another one")
 
@@ -85,7 +89,8 @@ def only_some(ask):
         (["--until", "2026-12-06"], ["7d33a2b3", "1c22a2b3", "9e11a2b3"]),  # days 5, 3 and 1
         (["--since", "2026-12-04", "--until", "2026-12-08"], ["3f44a2b3", "7d33a2b3"]),  # days 7 and 5
         (["--since", "2026-12-02", "--until", "2026-12-08", "--project", "shop"], ["7d33a2b3"]),  # day 5
-        (["--since", "2026-12-02", "--limit", "1", "--project", "shop"], ["7d33a2b3"]),
+        (["--limit", "1", "--project", "shop"], ["7d33a2b3"]),  # the newest of those, and not the newest if it is one
+        (["--limit", "1", "--until", "2026-12-06"], ["7d33a2b3"]),
     ]:
         ask.same(f"the list with {' '.join(words)}", expected, starts(ask.list(world, *words)))
     nobody = ask.good("list", "--json", "--project", "nobody-has-this", world=world, codes=(0, 1))
@@ -109,16 +114,16 @@ def only_some(ask):
 @check(FORMAT, "El nombre de la carpeta no dice bien la ruta (`/home/ana/shop` y `/home/ana-shop` dan la misma): el proyecto sale del campo `cwd` de las líneas.")
 def the_project(ask):
     world = ask.world()
-    # Two places whose folder has the same name.
+    # Two places whose folder has the same name, and one that JSON does not write as it is.
     one, other = world.session("5f3c0a1b", "ana/shop"), world.session("6a4d1b2c", "ana-shop")
-    third = world.session("7b5e2c3d", "añil tienda")
+    third = world.session("7b5e2c3d", 'añil "tienda"')
     for place, session in enumerate((one, other, third)):
         session.main.typed(place * HOUR)
         session.main.says(place * HOUR + 10, "m1", "text")
     world.write()
     if one.folder != other.folder:
         raise Wrong("the exam itself is wrong: those folders should be the same")
-    expected = {one.id: "shop", other.id: "ana-shop", third.id: "añil tienda"}
+    expected = {one.id: "shop", other.id: "ana-shop", third.id: 'añil "tienda"'}
     ask.same("the projects", expected, {its.get("session"): its.get("project") for its in ask.list(world)})
 
 
@@ -135,6 +140,9 @@ def the_folder_of_this_computer(ask):
     short(other, "0b6d41c8", 0)
     found = ask.list(other.write(), env={"HOME": str(home)})
     ask.same("the sessions of --from", ["0b6d41c8"], starts(found))
+    # Where Claude Code has never been, there is nothing to say, or it could not. That is no reason to crash.
+    answer = ask.run("list", env={"HOME": str(ask.place.fresh("empty-home"))})
+    ask.true("a quiet end where there is no ~/.claude", not answer.crashed, answer.how)
 
 
 @check(FORMAT, "no cuentan para nada de lo que se pide")
@@ -186,6 +194,7 @@ def for_people(ask):
     world.write()
     text = ask.good("list", world=world).out
     ask.true("the project in the list for people", "shop" in text, text)
+    ask.true("when it was, on December 1 at 10:00, in the list for people", FIRST_DAY.search(text), text)
     for what, ms in [("elapsed", 120_000), ("working", 90_000), ("waiting", 30_000)]:  # see `only_once` in check_times
         ask.true(f"{ms // 1000} s {what} in the list for people", says_time(text, ms), text)
     ask.true("3.00 dollars in the list for people", says_money(text, 3.0), text)  # 6 requests x 0.50
@@ -195,12 +204,15 @@ def for_people(ask):
         text = ask.good("show", known, world=world).out
         for name in ("Look for the slow test", "Read the old notes", "Agent", "Read"):
             ask.true(f"{name!r} in what `show` says for people", name[:10] in text, text)
-        for what, ms in [("the first agent", 30_000), ("the second one", 50_000), ("the main one", 90_000)]:
+        for what, ms, requests in [("the first agent", 30_000, 2), ("the second one", 50_000, 1), ("the main one", 90_000, 3)]:
             ask.true(f"{ms // 1000} s of {what} in what `show` says for people", says_time(text, ms), text)
+            ask.true(f"{requests / 2:.2f} dollars of {what} in what `show` says for people", says_money(text, requests / 2), text)
+            ask.true(f"tokens of {what} in what `show` says for people", says_tokens(text, requests), text)
     text = ask.good("cost", "--by", "agent", world=world).out
-    for name, dollars in [("main", 1.5), ("general-purpose", 1.0), ("Explore", 0.5)]:  # 3, 2 and 1 requests x 0.50
+    for name, requests in [("main", 3), ("general-purpose", 2), ("Explore", 1)]:  # each one x 0.50
         row = "\n".join(line for line in text.splitlines() if name in line)
-        ask.true(f"{dollars:.2f} dollars next to {name}", says_money(row, dollars), text)
+        ask.true(f"{requests / 2:.2f} dollars next to {name}", says_money(row, requests / 2), text)
+        ask.true(f"the tokens next to {name}", says_tokens(row, requests), text)
 
 
 def five_days(ask):

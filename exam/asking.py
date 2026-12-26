@@ -1,7 +1,8 @@
 """Types commands as somebody would, and keeps all that comes out of them.
 
 Each check gets an `Asking`: it makes folders with sessions, asks `cc-past`, and writes down what is not as it should be.
-Nothing of the computer gets in: another home, no lab, a folder with nothing in it, and UTC.
+Nothing of the computer gets in: another home, no lab, a folder with nothing in it, UTC, and a `claude` that only writes
+down that somebody started it.
 """
 
 import hashlib
@@ -32,6 +33,11 @@ class Answer:
         """How it ended, in words."""
         said = " ".join(self.err.split())[:160]
         return ("it goes on" if self.code is None else f"it ends with {self.code}") + (f" and says: {said}" if said else "")
+
+    @property
+    def crashed(self):
+        """Whether it fell over: it has neither an answer nor a reason, but the traces of a fall."""
+        return self.code not in (0, 1, 2) or "panicked" in self.err or "Traceback" in self.err
 
     def objects(self):
         """The JSON objects of the answer, one from each line. If there is something else, it is not what was asked."""
@@ -89,7 +95,11 @@ class Place:
             folder.mkdir()
         self.prices = root / "prices.toml"
         self.prices.write_text(PRICES)
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "TZ": "UTC", "LANG": "C.UTF-8"}
+        programs, self.launched = root / "bin", root / "launched"
+        programs.mkdir()
+        (programs / "claude").write_text(f"#!/bin/sh\necho \"$@\" >> '{self.launched}'\n")
+        (programs / "claude").chmod(0o755)
+        self.env = {"PATH": f"{programs}:{os.environ['PATH']}", "HOME": str(self.home), "TZ": "UTC", "LANG": "C.UTF-8"}
 
     def fresh(self, name):
         """A new folder."""

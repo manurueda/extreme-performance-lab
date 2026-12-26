@@ -46,12 +46,14 @@ def how_it_ends(ask):
 @check(ARCHITECTURE, "**Standard output is the answer** and standard error is for whoever watches. With `--json` the answer is JSON, one object for each line.")
 def what_goes_where(ask):
     world = ask.world()
-    # A name can have anything. On a screen it is only text.
-    one = world.session("5f3c0a1b")
-    together(one)
-    one.agent("e5f6a7", "Explore", "Red \x1b[31mletters\x07 here", "g3").task(10)
-    one.agents["e5f6a7"].says(12, "e1", "text")
-    other = two_rounds(world.session("6a4d1b2c"))
+    # A name can have anything. On a screen it is only text. And whoever cuts a long one does not cut a letter in two: these
+    # have letters of three and of four bytes.
+    one = together(world.session("5f3c0a1b"))
+    for its, name in [("e5f6a7", "Red \x1b[31mletters\x07 here"), ("f6a7b8", "a" + "🔍🧪🧭🧹" * 20)]:
+        agent = one.agent(its, "Explore", name, f"tool-of-{its}")
+        agent.task(10)
+        agent.says(12, its, "text")
+    other = two_rounds(world.session("6a4d1b2c", "検索ページ" * 16))
     world.write()
     for words, objects in [
         (["list"], 2),
@@ -68,6 +70,7 @@ def what_goes_where(ask):
             ask.true(f"not {name} in what `{words[0]}` says for people", sign not in text, repr(text[max(0, text.find(sign) - 20) :][:60]))
     names = {its["agent"]: its["name"] for its in ask.show(world, one)["by_agent"]}
     ask.true("the name of that agent", "letters" in str(names.get("e5f6a7")), names.get("e5f6a7"))
+    ask.page(world, one)
 
 
 @check(ARCHITECTURE, "and 130 after Ctrl-C")
@@ -142,6 +145,8 @@ def it_only_reads(ask):
     home = [name for name in look(ask.place.home) if name not in (".", ".local") and not name.startswith((".local/share", "Library"))]
     ask.same("what this exam left in the home until now", [], home)
     ask.same("what it left in the folder where it was started", ["."], list(look(ask.place.here)))
+    # All of this was a question about what there is, so nobody had to start Claude Code again.
+    ask.true("that this exam never saw it start `claude`", not ask.place.launched.exists(), "it did")
     # And it works where nobody may write.
     expected = ask.good("list", "--json", world=world, codes=(0, 1, 2)).out
     folders = [world.projects, *(path for path in world.projects.rglob("*") if path.is_dir())]

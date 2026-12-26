@@ -188,12 +188,14 @@ class Log:
             self.line(at, "assistant", effort=self.effort, requestId=f"req_{message['id']}", message=message)
 
     def result(self, at, *tools, failed=False):
-        """What these tools answered, in one line."""
+        """What these tools answered, in one line. It can be a text, or a list as in a message."""
+        content, more = said("result"), {"stdout": said("result"), "filePath": f"{PARENTS}/zqresult"}
+        if self.count % 2:
+            content, more = [{"type": "text", "text": content}], content
         blocks = []
         for its in tools:
-            block = {"type": "tool_result", "tool_use_id": self.session.tool(its), "content": said("result")}
+            block = {"type": "tool_result", "tool_use_id": self.session.tool(its), "content": content}
             blocks.append({**block, "is_error": True} if failed else block)
-        more = {"stdout": said("result"), "filePath": f"{PARENTS}/zqresult"}
         self.line(at, "user", toolUseResult=more, message={"role": "user", "content": blocks})
 
     def fault(self, at):

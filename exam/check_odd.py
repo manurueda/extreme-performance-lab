@@ -26,6 +26,8 @@ def broken_lines(ask):
     agent.raw(b'{"type":"assistant","message":{"content":[{"text":"' + said("broken").encode())
     agent.says(30, "a1", "text")
     main.result(30, "g1")
+    # What a tool answered whose `tool_use` was in one of those lines.
+    main.result(35, "lost")
     main.says(40, "m2", "text")
     # And both are still being written.
     agent.half = b'{"type":"assistant","message":{"id":"msg_y","content":"' + said("broken").encode()
@@ -120,6 +122,7 @@ def many_agents(ask):
     main.says(170, "m2", "text")
     world.write()
     found = ask.show(world, one)
+    ask.true("the same answer to the same question", found == ask.show(world, one), "another one")
     expected = {
         "elapsed_ms": 170_000,
         "working_ms": 170_000,
@@ -135,12 +138,11 @@ def many_agents(ask):
     ask.same("most at once", 151, found["at_once"].get("most"))
     # The main one alone 0 to 10 and 160 to 170. And each second one less: from 151 at once to 2.
     ask.same("the time with so many at once", {"1": 20_000, **{str(many): 1000 for many in range(2, 152)}}, dict(at_once(found)))
-    ask.same("the path", [("main", 10_000), ("a00149", 150_000), ("main", 10_000)], [(who, ms) for who, _, ms in path(found)])
+    ask.same("the path", "main 0-10, a00149 10-160, main 160-170", path(found))
     page = Page(ask.page(world, one))
     names = [f"Part {number:03} of it" for number in range(count)]
-    table = page.table(names)
-    missing = [] if table else [name for name in names if not any(its.has(name) for its in page.tables)]
-    ask.true("every agent in one table of the page", table, f"{len(missing)} of 150 are in no table")
+    missing = [name for name in names if not any(its.has(name) for its in page.tables)]
+    ask.true("every agent in one table of the page", page.tables_of(names), f"{len(missing)} of 150 are in no table")
 
 
 @check(FORMAT, "Es un formato sin documentar: puede traer campos y tipos que no están aquí, y se ignoran.")
@@ -166,7 +168,10 @@ def what_nobody_expects(ask):
     main.raw(b'{"type":"system","content":"zqwrong \xff\xfe"}')
     main.typed(100)
     main.says(120, "m2", "text")
-    empty = world.session("7b5e2c3d")
+    # The file of an agent is there before it says anything.
+    odd.agent("a1b2c3", "Explore", "Count the files", "g1")
+    # Of these two, one has nothing at all, and somebody opened the other one and never wrote.
+    empty, silent = world.session("7b5e2c3d"), world.session("8c6f3d4e")
     world.write()
     world.path(empty).write_bytes(b"")
     found = {its.get("session"): its for its in ask.list(world)}
@@ -176,6 +181,13 @@ def what_nobody_expects(ask):
     its = found.get(odd.id) or {}
     ask.fields("the odd session", {"rounds": 2, "ended": "2026-12-01T10:02:00.000Z"}, its)
     ask.true("2 requests or more", type(its.get("requests")) is int and its["requests"] >= 2, its.get("requests"))
+    # Whether those two are in the list, nobody can say either. But nothing took any time there.
+    for one in (empty, silent):
+        times = [found.get(one.id, {}).get(name) for name in ("elapsed_ms", "working_ms", "waiting_ms")]
+        ask.true("no time in a session where nobody wrote", not any(times), times)
+        for words in (["show", one.id], ["page", one.id, "--out", ask.place.fresh("page") / "page.html"]):
+            answer = ask.run(*words, world=world)
+            ask.true(f"an answer or a reason from `{words[0]}` of a session where nobody wrote", not answer.crashed, answer.how)
     for words in (["show", odd.id], ["show", odd.id, "--json"], ["cost", "--by", "day"], ["cost", "--by", "agent", "--json"]):
         ask.good(*words, world=world)
 

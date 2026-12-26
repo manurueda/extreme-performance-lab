@@ -46,12 +46,13 @@ def together(one):
 
 
 def inside(one):
-    """An agent that launches two others and waits for them, while the main one waits for it.
+    """An agent that launches two others and waits for them, while the main one waits for it. The one that ends last is the
+    first one that it launched, and in `together` it is the other one.
 
     main    0 ------------------------------------------------- 70
     a1b2c3       10 ------------------------------------- 60
-    b2c3d4             20 --------- 35
-    c3d4e5             20 ------------------- 50
+    b2c3d4             20 ------------------- 50
+    c3d4e5             20 --------- 35
     """
     main = one.main
     main.typed(0)
@@ -61,12 +62,12 @@ def inside(one):
     boss.says(20, "a1", "Agent:g2", "Agent:g3")
     first = one.agent("b2c3d4", "Explore", "Count the files", "g2", parent="a1b2c3")
     first.task(20)
-    first.says(35, "b1", "text")
+    first.says(50, "b1", "text")
     second = one.agent("c3d4e5", "Explore", "Read the old notes", "g3", parent="a1b2c3")
     second.task(20)
-    second.says(50, "c1", "text")
-    boss.result(35, "g2")
-    boss.result(50, "g3")
+    second.says(35, "c1", "text")
+    boss.result(35, "g3")
+    boss.result(50, "g2")
     boss.says(60, "a2", "text")
     main.result(60, "g1")
     main.says(70, "m2", "text")
@@ -99,6 +100,43 @@ def behind(one):
     another = one.agent("d4e5f6", "Explore", "Read the old notes", "g2")
     another.task(210)
     another.says(230, "d1", "text")
+    return one
+
+
+def both_behind(one):
+    """Two agents work behind at once when the main one has ended, and each of them waits for another one: a1b2c3 for
+    c3d4e5, and b2c3d4 for d4e5f6. The notice of the one that ends first wakes nobody up.
+
+    main    0 -- 10 .................................... 60 -- 70
+    a1b2c3       10 ----------------------------------- 60
+    b2c3d4       10 ------------------ 40
+    c3d4e5               20 ----------------- 50
+    d4e5f6            15 --------- 35
+    """
+    main = one.main
+    main.typed(0)
+    main.says(10, "m1", "Agent:g1", "Agent:g2")
+    main.result(10, "g1", "g2")
+    main.says(10, "m2", "text")
+    first = one.agent("a1b2c3", "general-purpose", "Try every size", "g1")
+    first.task(10)
+    first.says(20, "a1", "Agent:g3")
+    first.result(50, "g3")
+    first.says(60, "a2", "text")
+    second = one.agent("b2c3d4", "Explore", "Read the old notes", "g2")
+    second.task(10)
+    second.says(15, "b1", "Agent:g4")
+    second.result(35, "g4")
+    second.says(40, "b2", "text")
+    third = one.agent("c3d4e5", "Explore", "Count the files", "g3", parent="a1b2c3")
+    third.task(20)
+    third.says(50, "c1", "text")
+    fourth = one.agent("d4e5f6", "Explore", "Look for the names", "g4", parent="b2c3d4")
+    fourth.task(15)
+    fourth.says(35, "d1", "text")
+    main.notice(40)
+    main.notice(60)
+    main.says(70, "m3", "text")
     return one
 
 

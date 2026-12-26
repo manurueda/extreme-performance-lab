@@ -1,14 +1,17 @@
 """What it cost: by the table of prices, in groups, and one session next to another."""
 
+import re
+
 from check_list import FIELDS
 from checks import PETITION, check
 from examples import together, two_rounds
+from page import Page
 from reading import AMOUNT, says_money
 from sessions import DAY, HAIKU, HOUR, OPUS, PRICES, short
 
 FAST = "claude-opus-5-6-fast"
-# How somebody may say that a cost is not known, or that there is more to it.
-UNKNOWN = ("unknown", "?", "no price", "without", "not known", "n/a", "—", "–", " - ", "null", "none", "+", "≥", ">", "at least")
+# How somebody may say that a cost is not known, or that there is more to it: in words, with a sign, or as `1.50+`.
+UNKNOWN = re.compile(r"known|no price|without|priced|missing|incomplete|partial|at least|n/a|null|none|[?≥>—–]| - |\d\+", re.IGNORECASE)
 
 
 @check(PETITION, "**`cc-past cost --by day|project|model|agent`** — el dinero y los tokens, sumados.")
@@ -136,13 +139,13 @@ def without_a_price(ask):
     # And for people: no zero in its place, and not what is known as if it were all.
     text = ask.good("cost", "--by", "model", world=world).out
     for line in text.splitlines():
-        if FAST in line and not any(word in line.lower() for word in UNKNOWN):
+        if FAST in line and not UNKNOWN.search(line):
             nothing = any((sign or rest) and not int(whole + rest) for sign, whole, rest in AMOUNT.findall(line))
             ask.true(f"no zero as the cost of {FAST}", not nothing, line)
     ask.true(f"{FAST} in `cost` for people", FAST in text, text)
-    answer = ask.good("list", world=world)
-    text = answer.out + answer.err
-    ask.true("a word in `list` that the cost is not known", FAST in text or any(word in text.lower() for word in UNKNOWN), text)
+    page = Page(ask.page(world, one)).text()
+    for where, text in [("list", said(ask, "list", world=world)), ("show", said(ask, "show", one.id, world=world)), ("page", page)]:
+        ask.true(f"a word in `{where}` that the cost is not known", FAST in text or UNKNOWN.search(text), text)
 
 
 @check(PETITION, "Sin `--prices`, se usa `prices.toml` del laboratorio, si está.")
@@ -154,9 +157,10 @@ def the_prices_of_the_lab(ask):
     for folder in (lab, empty):
         (folder / "lab.toml").write_text("")
         (folder / "below").mkdir()
-    # Twice as dear as the ones that the exam says elsewhere: one request is 1.00 and not 0.50.
+    # Twice as dear as the ones that the exam says elsewhere: one request is 1.00 and not 0.50. And without a point where
+    # there is nothing behind it, as somebody writes them: `output = 40`.
     double = "\n".join(
-        f"{line.split(' = ')[0]} = {2 * float(line.split(' = ')[1])}" if " = " in line else line for line in PRICES.splitlines()
+        f"{line.split(' = ')[0]} = {2 * float(line.split(' = ')[1]):g}" if " = " in line else line for line in PRICES.splitlines()
     )
     (lab / "prices.toml").write_text(double)
     # Some programs of the lab want `--lab` before the command.
@@ -198,8 +202,11 @@ def side_by_side(ask):
         "rounds": 0,  # 2 - 2
         "agents": 2,  # 2 - 0
         "requests": 2,  # 6 - 4
+        "broken_lines": 0,
         "cost_usd": 1.0,  # 3.00 - 2.00
-        "tokens": {"input": 50_000, "output": 20_000, "cache_read": 200_000},  # those of two requests
+        "cost_known_usd": 1.0,
+        # Those of two requests.
+        "tokens": {"input": 50_000, "output": 20_000, "cache_read": 200_000, "cache_write_5m": 40_000, "cache_write_1h": 20_000},
     }
     ask.fields("difference", expected, found.get("difference"))
     found = ask.one(ask.good("compare", one.id, odd.id, "--json", world=world, codes=(0, 1)), "compare")
@@ -208,3 +215,10 @@ def side_by_side(ask):
     text = ask.good("compare", one.id, other.id, world=world, codes=(0, 1)).out
     for dollars in (2.0, 3.0):
         ask.true(f"{dollars:.2f} dollars in what `compare` says for people", says_money(text, dollars), text)
+    ask.true("the difference for people, 1.00 dollars or 50 %", says_money(text, 1.0) or re.search(r"\b50(\.0+)?\s?%", text), text)
+
+
+def said(ask, *words, **more):
+    """All that somebody reads after typing this."""
+    answer = ask.good(*words, **more)
+    return answer.out + answer.err

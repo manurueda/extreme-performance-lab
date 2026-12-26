@@ -1,7 +1,7 @@
 """`cc-past show`: one session from inside, round by round, agent by agent and tool by tool."""
 
 from checks import FORMAT, PETITION, check
-from examples import inside, two_rounds
+from examples import crossed, inside, two_rounds
 from sessions import HAIKU, OPUS, short, stamp, usage
 
 
@@ -22,6 +22,7 @@ def round_by_round(ask):
     main.says(110, "m3", "text")
     main.typed(200)
     main.says(230, "m4", "text")
+    other = crossed(world.session("6a4d1b2c"))
     world.write()
     rounds = ask.show(world, one)["by_round"]
     if not ask.same("the number of rounds", 3, len(rounds)):
@@ -39,6 +40,12 @@ def round_by_round(ask):
         ask.true(f"{' or '.join(end)} as round {place + 1}.ended", its.get("ended") in end, its.get("ended"))
     numbers = [its.get("n") for its in rounds]
     ask.true("rounds one after another as n", [n - numbers[0] for n in numbers] == [0, 1, 2], numbers)
+    # In the other one an agent goes on when the second round begins, at 20. The first one has somebody at work all of the
+    # time, and the second one from 20 to 47.5 and from 47.6 to 55: 27.5 + 7.4.
+    rounds = ask.show(world, other)["by_round"]
+    ask.same("working_ms of rounds with an agent across them", [20_000, 34_900], [its.get("working_ms") for its in rounds])
+    ask.same("the requests of both of them", 8, sum(its["requests"] for its in rounds))  # m1 to m5, a1 and a2, and b1
+    ask.same("ended of the last round, that has two pieces", stamp(55), rounds[-1].get("ended"))
 
 
 @check(PETITION, "`by_agent`: `agent` (`main` o su id), `name` (su descripción, o `null`), `type`, `parent` (`main`, un id o `null`), `effort`, `models`")
@@ -110,6 +117,9 @@ def agents_without_a_name(ask):
     ask.same("the name of each", names, {key: found.get(key, {}).get("name", "nothing") for key in names})
     times = {"a1b2c3": 10_000, "b2c3d4": 20_000, "c3d4e5": 30_000, "d4e5f6": 40_000}
     ask.same("working_ms of each", times, {key: found.get(key, {}).get("working_ms") for key in times})
+    # How the group of those without a type is called, nobody has said. But they are in one.
+    groups = ask.cost(world, "agent")
+    ask.same("the requests of all kinds of agent", 6, sum(its["requests"] for its in groups.values()))
 
 
 @check(PETITION, "**El tiempo de una herramienta** va de la línea con el `tool_use` a la línea con su `tool_result`. La que no tiene resultado no acabó: se cuenta aparte y no tiene tiempo.")

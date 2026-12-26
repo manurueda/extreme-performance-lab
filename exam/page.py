@@ -117,8 +117,10 @@ class Page(HTMLParser):
             self.js += text
         elif not any(quiet for _, quiet in self.open):
             self.read(text)
-            if self.inside and self.inside[-1].rows and ("td" in tags or "th" in tags):
-                self.inside[-1].rows[-1][-1][0] += f"{' '.join(text.split())} "
+            # Between a row and its first cell there can be space, also in a table inside of another one.
+            row = self.inside[-1].rows[-1] if self.inside and self.inside[-1].rows else []
+            if row and ("td" in tags or "th" in tags):
+                row[-1][0] += f"{' '.join(text.split())} "
 
     def read(self, text):
         text = " ".join(text.split())
@@ -149,10 +151,10 @@ class Page(HTMLParser):
         """What somebody reads between two places."""
         return " | ".join(text for place, text in self.seen if after < place < before)
 
-    def table(self, names):
-        """The last table where all of these are, or nothing."""
-        return next((table for table in reversed(self.tables) if all(map(table.has, names))), None)
+    def tables_of(self, names):
+        """The tables where all of these are."""
+        return [table for table in self.tables if all(map(table.has, names))]
 
     def last(self, name, before):
         """The last place before another one where somebody reads this name, or how it begins. Or nothing."""
-        return max((place for place, text in self.seen if place < before and name[:11] in text), default=None)
+        return max((place for place, text in self.seen if place < before and name[:8] in text), default=None)
