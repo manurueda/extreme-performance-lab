@@ -115,7 +115,7 @@ td i, th i { color: var(--ink-2); font-weight: 400; }
   /* Above what crosses the rows, as on a screen, and also for who prints without backgrounds. */
   .top { position: relative; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   section > .quiet, .legend, .top, .row, .tiles div, tr, thead { break-inside: avoid; }
-  h2, section > .quiet, .legend, .top { break-after: avoid; }
+  h2, section > .quiet, summary, .legend, .top { break-after: avoid; }
   /* On paper nobody can move a table, nor open it. */
   .scroll { overflow: visible; border: 0; }
   details:not([open]) .paper { display: inline; }
