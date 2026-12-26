@@ -146,7 +146,7 @@ The folder where you want it has to be there. If the file is there already, the 
 | `--no-names` | all | [Numbers in place of names](#what-comes-out-and-what-does-not) |
 | `--json` | all but `page` | [One object for each line](#for-a-program) |
 
-What could not be read, what is broken and what has no price is said on standard error, and the rest goes on. A link inside of `projects` is not followed, and counts as something that could not be read. If two projects have the same session, `show`, `compare` and `page` take the one of the first and say so: with `--from` and the folder of a project you choose.
+What could not be read, what is broken and what has no price is said on standard error, and the rest goes on. A link inside of `projects` is not followed, and counts as something that could not be read. If two projects have the same session, `show`, `compare` and `page` take the one whose folder goes first by its name, and say so: with `--from` and the folder of a project you choose.
 
 It ends with 0 if it could answer. For `list` and `cost`, to find no session like that is an answer too. It ends with 2 if it could not: there is no such folder, the session of `show`, `compare` or `page` is not there or cannot be read, the prices are wrong, or the page cannot go where you say.
 
@@ -213,7 +213,7 @@ cache_write_1h = 0.2
 ```
 
 - **Each model needs the five numbers**, from zero up, and nothing else. A file with a field that is missing, wrong or misspelt is refused whole, because half a table gives a cost that looks right and is not. So is a file without any model.
-- **The name is the exact one.** A model that is not in the file has no price, even if its name is nearly the same. `cc-past` says which ones it misses. A name with a dot, a colon or another mark goes in quotes, as in `["model-1.5"]`.
+- **The name is the exact one.** A model that is not in the file has no price, even if its name is nearly the same. `cc-past` says which ones it misses. A name with a dot, a colon or another mark goes in quotes, as in `["model-1.5"]`. A model that is called by where it is on a disk, as one of your own can be, is a `?` in every answer, and nobody knows what it cost.
 - **There is one price for each model, and it is the one of today.** So it does not know these:
   - Haiku 5.5 costs more in requests with more than 100,000 tokens in, from the cache or not: 0.50, 2.50, 0.05, 0.625 and 1, in the order of the table. With the prices above, those requests cost more than `cc-past` says.
   - Fast mode costs twice as much.
