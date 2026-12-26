@@ -329,8 +329,11 @@ impl Crew {
             for place in places {
                 let (agent, path) = &mut self.agents[place];
                 let read = path.as_ref().map(|path| Track::read(path, Whose::Subagent, &self.launchers, &known));
-                // It could be read a moment ago. If it cannot be read any more, what it said then is what there is.
-                if let Some(Ok((track, lines))) = read {
+                // Without a message of its own behind the copy nobody would know what began the rest, so it stays as it was.
+                // So does one that cannot be read any more.
+                if let Some(Ok((track, lines))) = read
+                    && track.requests.iter().all(|request| !request.adrift)
+                {
                     agent.track = track;
                     known.extend(lines);
                 }
