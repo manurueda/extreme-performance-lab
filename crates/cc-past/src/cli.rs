@@ -40,13 +40,14 @@ struct How {
     /// computer.
     #[arg(long, global = true, value_name = "FOLDER")]
     from: Option<PathBuf>,
-    /// What each model costs, in TOML. Without it, `prices.toml` in the folder of the lab.
+    /// What each model costs, in TOML. Without it, `prices.toml` in the folder of the lab, next to `lab.toml`.
     #[arg(long, global = true, value_name = "FILE")]
     prices: Option<PathBuf>,
-    /// The folder of the lab. Without it, the nearest one above with a `lab.toml`.
+    /// The folder of the lab. Without it, the nearest one above with a `lab.toml`, or the one that every user has.
     #[arg(long, global = true, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
     lab: Option<PathBuf>,
-    /// Say numbers in the place of the names of projects and agents, to show the answer to somebody.
+    /// Say numbers in the place of the names of projects, agents, types of agent and tools of MCP, to show the answer to
+    /// somebody.
     #[arg(long, global = true)]
     no_names: bool,
     /// Answer in JSON, one object for each line.
@@ -56,11 +57,11 @@ struct How {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Your sessions, the newest first: how long each one took, for how long Claude worked and waited, and its cost.
+    /// Your sessions, those that began last first: how long each one took, for how long Claude worked and waited, and its cost.
     List(Filter),
     /// A session from inside: its rounds, its agents, its tools, how many worked at once and who the end waited for.
     Show {
-        /// Its name, or the beginning of it.
+        /// Its id, which `list` says, or the beginning of it.
         session: String,
     },
     /// The money and the tokens, added up. What a session copied from the one it goes on with counts once.
@@ -73,14 +74,14 @@ enum Action {
     },
     /// Two sessions next to each other, and what the second one has more.
     Compare {
-        /// The first one: its name, or the beginning of it.
+        /// The first one: its id, which `list` says, or the beginning of it.
         a: String,
         /// The other one.
         b: String,
     },
     /// Write a page to look at a session: one file that opens by itself.
     Page {
-        /// Its name, or the beginning of it.
+        /// Its id, which `list` says, or the beginning of it.
         session: String,
         /// Where. If there is a file there already, this takes its place.
         #[arg(long, value_name = "FILE")]
@@ -284,7 +285,7 @@ fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
     match begin[..] {
         [one] => Ok(one),
-        [] => bail!("no session is called like that, and none begins like that: `cc-past list` says which there are"),
+        [] => bail!("no session has that id, and none begins like that: `cc-past list` says which there are"),
         _ => {
             let mut names: Vec<&str> = begin.iter().map(|one| one.session.as_str()).collect();
             names.sort_unstable();
