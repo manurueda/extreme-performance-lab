@@ -2,8 +2,8 @@
 
 use crate::timeline::Phase;
 
-/// From when until when, in nanoseconds. The end is not inside.
-pub(crate) type Span = (u64, u64);
+/// From when until when. The end is not inside. Here in nanoseconds, and whoever else uses it chooses the unit.
+pub type Span = (u64, u64);
 
 /// Nanoseconds as milliseconds.
 pub(crate) fn ms(ns: u64) -> f64 {
@@ -16,7 +16,7 @@ pub(crate) fn ns(ms: f64) -> Option<u64> {
 }
 
 /// The same time with nothing twice, in order.
-pub(crate) fn union(mut spans: Vec<Span>) -> Vec<Span> {
+pub fn union(mut spans: Vec<Span>) -> Vec<Span> {
     spans.retain(|(begin, end)| begin < end);
     spans.sort_unstable();
     let mut all: Vec<Span> = Vec::with_capacity(spans.len());
@@ -30,12 +30,12 @@ pub(crate) fn union(mut spans: Vec<Span>) -> Vec<Span> {
 }
 
 /// How long all of them last together, when nothing is counted twice.
-pub(crate) fn covered(spans: Vec<Span>) -> u64 {
+pub fn covered(spans: Vec<Span>) -> u64 {
     union(spans).iter().map(|(begin, end)| end - begin).sum()
 }
 
-/// What is in `these` and not in `those`. Both come from [`union`].
-pub(crate) fn without(these: &[Span], those: &[Span]) -> Vec<Span> {
+/// What is in `these` and not in `those`. Both have to come from [`union`], or to be as if they did.
+pub fn without(these: &[Span], those: &[Span]) -> Vec<Span> {
     let mut left = Vec::new();
     let mut next = 0;
     for &(begin, end) in these {

@@ -35,6 +35,7 @@ mod tokens;
 mod view;
 
 pub use agents::{Agent, Runs};
+pub use math::{Span, covered, union, without};
 pub use path::{Path, Segment};
 pub use programs::{Program, ProgramKind};
 pub use service::{CacheLoss, Service};

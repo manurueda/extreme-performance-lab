@@ -16,12 +16,11 @@
 //! - [`page`]: the dashboard.
 //! - [`prometheus`]: the latest results for Prometheus.
 //! - [`demo`]: invented numbers.
-//! - [`doc`]: an answer in a terminal or in Markdown.
+//! - [`doc`]: an answer in a terminal or in Markdown, which is of the whole lab.
 
 pub mod cli;
 pub mod compare;
 pub mod demo;
-pub mod doc;
 pub mod experiment;
 pub mod factorial;
 pub mod levels;
@@ -34,4 +33,4 @@ pub mod say;
 pub mod scoreboard;
 pub mod waiting;
 
-pub use doc::{Doc, Style};
+pub use lab_core::doc::{self, Doc, Style};

@@ -11,6 +11,7 @@
 //! - [`incident`]: when something was wrong with the service, the network or the machine.
 //! - [`environment`]: where it ran, to know which runs can be compared.
 //! - [`kept`]: all that is in `data/` and `private/`, and until when.
+//! - [`doc`]: an answer as people read it, in a terminal or in Markdown, with the numbers of [`say`].
 //! - [`folder`]: files inside of a folder, without following a link out of it.
 //! - [`socket`]: a socket whose other side has gone, which is not the same on a Mac and on Linux.
 //!
@@ -22,6 +23,7 @@
 //! 3. Prompts, arguments and results are kept as a size and a fingerprint, unless somebody asks for more ([`private`]).
 
 pub mod clock;
+pub mod doc;
 pub mod environment;
 pub mod event;
 pub mod experiment;
