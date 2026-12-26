@@ -1,4 +1,4 @@
-//! From the facts to the numbers. In most of these, a session is written like in the README: `M0 W10 A20` is a message at
+//! From the facts to the numbers. In most of these, a session is written like this: `M0 W10 A20` is a message at
 //! 0 seconds, a line of the agent at 10 and the result of a tool at 20.
 
 mod common;
