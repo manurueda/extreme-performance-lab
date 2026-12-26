@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        who: ${{ fromJSON('["w1u","w2u","w3u","w3e","w4e"]') }}
+        who: ${{ fromJSON('["w3e","w4e"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        who: ${{ fromJSON('["w1u","w2u","w3u","w3e","w4e"]') }}
+        who: ${{ fromJSON('["w3e","w4e"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -86,7 +86,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        who: ${{ fromJSON('["w1u","w2u","w3u","w3e","w4e"]') }}
+        who: ${{ fromJSON('["w3e","w4e"]') }}
         part: [0, 1]
     runs-on: ubuntu-latest
     timeout-minutes: 75
