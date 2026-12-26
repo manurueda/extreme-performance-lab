@@ -53,6 +53,7 @@ Libraries are called `lab-*` and programs `cc-*`. Each program is also a library
 | [`cc-prompt`](../crates/cc-prompt) | Variants of instructions: ablation, stable prefixes, blind reviews | `lab-stats` |
 | [`cc-bench`](../crates/cc-bench) | Prepares tasks, runs experiments and checks the work | nearly all, and `cc-net` for the distance to the provider around each run |
 | [`cc-report`](../crates/cc-report) | Answers, comparisons, regressions, scoreboard and dashboard | `lab-*`, and `cc-prompt` for the reviews that were done |
+| [`cc-past`](../crates/cc-past) | Where the time and the money of the sessions that somebody already had went, from what Claude Code leaves on the disk | `cc-report`, to write for a terminal |
 | [`cc-lab`](../crates/cc-lab) | The register of experiments, approvals, adopting and going back | `lab-*`, `cc-report`, and `cc-prompt` for the same |
 
 Nobody uses what is not in the last column, apart from `lab-core`, which everybody uses. If a part needs another one, it changes here first.

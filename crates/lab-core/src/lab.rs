@@ -7,6 +7,7 @@
 //! fixtures/       the tasks                       (reviewed, in Git)
 //! decisions/      what was decided, and by whom   (reviewed, in Git)
 //! incidents.toml  when something was wrong with the service, the network or the machine
+//! prices.toml     what each model costs, for `cc-past`
 //! data/           what was measured               (never in Git)
 //!   runs/<run>/   run.json, events.jsonl and the raw results of one run
 //!   bench.lock    held by whoever runs an experiment
@@ -179,6 +180,11 @@ impl Lab {
     /// When something was wrong with the service, the network or the machine: see [`crate::incident`].
     pub fn incidents(&self) -> PathBuf {
         self.root.join("incidents.toml")
+    }
+
+    /// What each model costs, in dollars for a million tokens: for `cc-past`.
+    pub fn prices(&self) -> PathBuf {
+        self.root.join("prices.toml")
     }
 
     /// The list of folders outside of the lab that runs have made, one on each line. Whoever makes one writes it there
