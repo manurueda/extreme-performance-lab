@@ -1157,7 +1157,10 @@ fn a_name_that_no_tool_and_no_model_can_have_is_not_said() {
     assert_eq!((&one["by_agent"][0]["models"], &one["no_price"]), (&json!(["unknown"]), &json!(["unknown"])));
     let effort = with(says(1.0, "msg_1"), json!({ "effort": "as a quiet horse" }));
     world.session(SHOP, FIRST, &[person(0.0, "go"), effort]);
-    assert_eq!(world.one(&["show", FIRST])["by_agent"][0]["effort"], "unknown");
+    let about = json!({ "agentType": "Explore", "effort": "as a quiet horse" });
+    world.agent(FIRST, "a1", Some(about), &[task(0.0, "look")]);
+    let one = world.one(&["show", FIRST]);
+    assert_eq!([&one["by_agent"][0]["effort"], &one["by_agent"][1]["effort"]], ["unknown", "unknown"]);
     assert!(!world.say(&["cost", "--by", "model"]).contains("horse"));
 }
 

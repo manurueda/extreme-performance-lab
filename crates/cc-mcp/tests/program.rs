@@ -65,6 +65,33 @@ fn a_catalog_starts_only_what_it_may() {
 }
 
 #[test]
+fn the_servers_of_the_user_are_where_the_folder_of_claude_code_is() {
+    let home = tempfile::tempdir().unwrap();
+    let project = home.path().join("project");
+    for folder in ["project", "moved"] {
+        std::fs::create_dir(home.path().join(folder)).unwrap();
+    }
+    for (file, name) in [(".claude.json", "near"), ("moved/.claude.json", "far")] {
+        let servers = json!({ "mcpServers": { name: { "command": PROGRAM } } });
+        std::fs::write(home.path().join(file), servers.to_string()).unwrap();
+    }
+    let names = |moved: &str| {
+        let done = Command::new(PROGRAM)
+            .args(["--json", "catalog", "--project"])
+            .arg(&project)
+            .env_remove("CC_LAB_HOME")
+            .env("HOME", home.path())
+            .env("CLAUDE_CONFIG_DIR", moved)
+            .output()
+            .unwrap();
+        lines::<Value>(&done).iter().map(|one| one["name"].clone()).collect::<Vec<_>>()
+    };
+    let moved = home.path().join("moved");
+    // One that is empty is as if it was not there.
+    assert_eq!((names(""), names(moved.to_str().unwrap())), (vec![json!("near")], vec![json!("far")]));
+}
+
+#[test]
 fn an_audit_finds_what_lies() {
     let home = tempfile::tempdir().unwrap();
     let config = config(home.path(), &[("good", &["test-server"]), ("bad", &["test-server", "--lies"])]);

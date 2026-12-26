@@ -3,7 +3,7 @@
 use crate::folder::Found;
 use crate::line::{self, About};
 use crate::money::Spent;
-use crate::track::{Lines, Track, Whose};
+use crate::track::{Lines, Track, Whose, proper};
 use lab_trace::{Span, covered, union};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -298,7 +298,7 @@ fn about(path: &Path) -> io::Result<Agent> {
         kind: about.agent_type.owned(),
         parent: about.parent_agent_id.owned(),
         near: about.spawn_depth.number().is_none_or(|depth| depth <= 1),
-        effort: about.effort.owned(),
+        effort: about.effort.text().map(|effort| proper(effort).to_owned()),
         call: about.tool_use_id.owned(),
         unread: false,
         track: Track::default(),

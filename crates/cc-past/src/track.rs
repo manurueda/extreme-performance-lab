@@ -491,7 +491,7 @@ fn fingerprint(line: &Line<'_>) -> Option<u64> {
 
 /// What a tool is called, if that can be the name of one. When a model writes a call wrong, what it asked for can be
 /// where the name should be, and that is something that was said.
-fn proper(name: &str) -> &str {
+pub(crate) fn proper(name: &str) -> &str {
     named(name, b"_-")
 }
 
