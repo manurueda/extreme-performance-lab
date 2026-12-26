@@ -134,7 +134,7 @@ pub struct AgentRow {
     /// When it worked, by the clock. In JSON, how many there are.
     #[serde(rename = "stretches", serialize_with = "how_many")]
     pub spans: Vec<Span>,
-    /// How long it worked.
+    /// How long it worked: its stretches added up. Two of them overlap only if the clock went back, and count both.
     pub working_ms: i64,
     /// How often it asked the model.
     pub requests: i64,

@@ -240,7 +240,7 @@ impl Used {
 
 /// Whether a tool launches agents. One without a file of its agent is not work of whoever used it either.
 fn launches(call: &Call) -> bool {
-    matches!(&*call.tool, "Agent" | "Task")
+    matches!(&*call.tool, "Agent" | "Task" | "Workflow")
 }
 
 /// When some stretches end, by the clock, each moment once.

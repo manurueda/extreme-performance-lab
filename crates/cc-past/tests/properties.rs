@@ -3,7 +3,7 @@
 use cc_past::answer::{By, Days, Shown};
 use cc_past::count::{self, Prices, Spent};
 use cc_past::example::{self, HAIKU, NEXT, OPUS};
-use cc_past::facts::{Agent, Call, Mark, Moment, Parent, Request, Session, Span, Tokens, What, above};
+use cc_past::facts::{Agent, Call, Mark, Moment, Parent, Request, Session, Span, Tokens, What, above, union};
 use jiff::tz::TimeZone;
 use proptest::prelude::*;
 use std::cmp::Reverse;
@@ -226,8 +226,11 @@ proptest! {
         prop_assert_eq!(at_once.ms.values().sum::<i64>(), numbers.elapsed_ms);
         prop_assert_eq!(at_once.ms[&0], numbers.waiting_ms);
         prop_assert!(at_once.ms.keys().copied().eq(0..=at_once.most));
-        let worked: i64 = shown.by_agent.iter().map(|agent| agent.working_ms).sum();
+        // An agent is there once, also when the clock goes back into what it had already done.
+        let long = |spans: Vec<Span>| spans.iter().map(|span| span.ms()).sum::<i64>();
+        let worked: i64 = shown.by_agent.iter().map(|agent| long(union(agent.spans.clone()))).sum();
         prop_assert_eq!(at_once.ms.iter().map(|(&many, ms)| many as i64 * ms).sum::<i64>(), worked);
+        prop_assert!(shown.by_agent.iter().all(|agent| agent.working_ms == long(agent.spans.clone())));
 
         prop_assert_eq!(shown.path.iter().map(|step| step.ms).sum::<i64>(), numbers.working_ms);
         prop_assert!(shown.path.iter().all(|step| step.ms > 0));

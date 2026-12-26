@@ -6,7 +6,7 @@ mod common;
 use cc_past::answer::{By, Compared, Cost, Days, Group, Row, Shown, ToolRow};
 use cc_past::count::{self, Prices, Spent};
 use cc_past::example::{self, DAY, HAIKU, NEXT, OPUS, RESUMED, SESSION};
-use cc_past::facts::{Agent, Call, Mark, Moment, Parent, Request, Session, Span, Tokens, What};
+use cc_past::facts::{Agent, Call, Mark, Moment, Parent, Request, Session, Span, Tokens, What, union};
 use cc_past::problem::Problem;
 use common::same;
 use jiff::civil::date;
@@ -149,12 +149,16 @@ fn a_message_in_the_middle_of_the_work_cuts_it() {
         ("M0 W20 A15 W18", &[("0", "20")], 20_000),
         ("M0 W10 M-50 W-40", &[("-50", "-40"), ("0", "10")], 20_000),
         ("W5 W9", &[], 0),
-        // The clock goes back into what was already done: that time is there once.
-        ("M0 W10 M5 W12", &[("0", "10"), ("5", "12")], 12_000),
+        // The clock goes back into what was already done, and each one took what it took.
+        ("M0 W10 M5 W12", &[("0", "10"), ("5", "12")], 17_000),
     ];
     for (text, wanted, working_ms) in cases {
-        let main = &shown(vec![main_one(text)]).by_agent[0];
+        let shown = shown(vec![main_one(text)]);
+        let main = &shown.by_agent[0];
         assert_eq!((&main.spans, main.working_ms), (&spans(wanted), working_ms), "{text}");
+        // In the session, what overlaps is there once.
+        let once: i64 = union(main.spans.clone()).iter().map(|span| span.ms()).sum();
+        assert_eq!(shown.row.numbers.working_ms, once, "{text}");
     }
     let main = Agent { calls: calls("t1:Bash:10-20"), ..main_one("M0 W10 M12 A20 W25") };
     assert_eq!(shown(vec![main]).by_tool[0].total_ms, 10_000);
@@ -210,6 +214,9 @@ fn the_wait_is_of_the_last_one_to_finish() {
     // Nobody says which call launched it: it is enough that it ends in there.
     let unknown = agent("x", "", "", "M5.2 W14.8");
     path_is(vec![main("M0 W5 A15 W30", "tx:Agent:5-15"), unknown], "main:0+5 x:5+10 main:15+15");
+    // The agents of a workflow do not say their call. The one of the workflow ends after them, and is not work.
+    let one = agent("x", "main", "", "M5.2 W14.8");
+    path_is(vec![main("M0 W5 A16 W30", "t1:Workflow:5-16"), one], "main:0+5 x:5+11 main:16+14");
     // Its call is another one: nobody waited for it.
     path_is(vec![main("M0 W5 A15 W30", "tz:Agent:5-15"), x.clone()], "main:0+30");
     // The next tool is asked for, and ends, in the same moment in which the wait does: nobody waited for it before.
