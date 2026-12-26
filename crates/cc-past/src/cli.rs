@@ -182,18 +182,20 @@ fn answer(cli: Cli) -> Result<(), Problem> {
                 asked.limit = asked.limit.or(Some(ROWS));
             }
             let mut answer = answer::list(&past, &asked, &prices);
+            if let Some(numbers) = &mut numbers {
+                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
+                numbers.cost(&mut answer.cost);
+                numbers.unread(&mut answer.unread);
+            }
             unread(&answer.unread);
             if answer.sessions.is_empty() {
                 nobody(answer.there, &filter, &answer.unread);
                 return Ok(());
             }
-            if let Some(numbers) = &mut numbers {
-                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
-            }
             if cli.json { lines(&answer.sessions) } else { words(&text::list::doc(&answer, &voice)) }
         }
         Action::Show { session } => {
-            let mut shown = inside(&past, &session, &prices, &voice)?;
+            let mut shown = inside(&past, &session, &prices, &voice, &mut numbers)?;
             if let Some(numbers) = &mut numbers {
                 numbers.shown(&mut shown);
             }
@@ -201,19 +203,22 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         }
         Action::Cost { by, filter } => {
             let mut answer = answer::costs(&past, &filter.asked(&voice.zone)?, by, &prices, &voice.zone);
+            if let Some(numbers) = &mut numbers {
+                numbers.groups(&mut answer.groups);
+                numbers.groups(std::slice::from_mut(&mut answer.all));
+                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
+                numbers.unread(&mut answer.unread);
+            }
             unread(&answer.unread);
             if answer.sessions.is_empty() {
                 nobody(answer.there, &filter, &answer.unread);
                 return Ok(());
             }
-            if let Some(numbers) = &mut numbers {
-                numbers.groups(&mut answer.groups);
-            }
             if cli.json { lines(&answer.groups) } else { words(&text::cost::doc(&answer, &voice)) }
         }
         Action::Compare { a, b } => {
-            let mut a = inside(&past, &a, &prices, &voice)?.whole;
-            let mut b = inside(&past, &b, &prices, &voice)?.whole;
+            let mut a = inside(&past, &a, &prices, &voice, &mut numbers)?.whole;
+            let mut b = inside(&past, &b, &prices, &voice, &mut numbers)?.whole;
             if a.session == b.session {
                 aside("those are the same session");
             }
@@ -226,7 +231,7 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         Action::Page { session, out } => {
             // Before reading anything, so that nobody waits for a page that has nowhere to go.
             let out = place(&out, past.folder())?;
-            let mut shown = inside(&past, &session, &prices, &voice)?;
+            let mut shown = inside(&past, &session, &prices, &voice, &mut numbers)?;
             if let Some(numbers) = &mut numbers {
                 numbers.shown(&mut shown);
             }
@@ -258,15 +263,25 @@ fn usual() -> Option<PathBuf> {
 }
 
 /// The session that somebody means, from the inside.
-fn inside(past: &Past, typed: &str, prices: &Prices, voice: &Voice) -> Result<Shown, Problem> {
+fn inside(
+    past: &Past,
+    typed: &str,
+    prices: &Prices,
+    voice: &Voice,
+    numbers: &mut Option<Numbers>,
+) -> Result<Shown, Problem> {
     let found = past.find(typed, &voice.zone)?;
     if found.folders > 1 {
         aside(format!("session {} is in {} folders, and this is the largest one", voice.id(&found.id), found.folders));
     }
     let session = past.read(found);
-    match (answer::show(&session, prices), session.unread.first()) {
+    let mut files = session.unread.clone();
+    if let Some(numbers) = numbers {
+        numbers.unread(&mut files);
+    }
+    match (answer::show(&session, prices), files.first()) {
         (Some(shown), _) => {
-            unread(&session.unread);
+            unread(&files);
             Ok(shown)
         }
         (None, Some(file)) => Err(Problem::Unread(file.clone())),

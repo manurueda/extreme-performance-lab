@@ -187,7 +187,69 @@ pub fn listed(session: &Session, prices: &Prices) -> Option<Listed> {
 
 /// A session from the inside. Nothing, if nobody said or did anything in it.
 pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
-    Some(Shown { whole: listed(session, prices)?, ..Shown::default() })
+    use crate::json::{ByAgent, ByRound, PathPiece};
+    let times = times(session)?;
+    let pieces = crate::time::path(session, &times);
+    let mut by_agent = Vec::new();
+    for (number, agent) in session.agents.iter().enumerate() {
+        let spans: Vec<Span> = times.stretches[number].iter().map(|one| one.span).collect();
+        by_agent.push(ByAgent {
+            agent: agent.id.clone(),
+            number,
+            name: agent.name.clone(),
+            kind: agent.kind.clone(),
+            parent: agent.parent.clone(),
+            background: crate::time::background(session, &times, number),
+            effort: agent.effort.clone(),
+            models: agent
+                .requests
+                .iter()
+                .map(|one| one.model.to_string())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect(),
+            started: spans.first().map(|one| Utc(one.0)),
+            ended: spans.last().map(|one| Utc(one.1)),
+            stretches: spans.len(),
+            working_ms: spans.iter().map(|one| one.1 - one.0).sum(),
+            path_ms: pieces.iter().filter(|one| one.agent == number).map(|one| one.span.1 - one.span.0).sum(),
+            requests: agent.requests.len(),
+            cost: prices.cost(&agent.requests),
+            unread: agent.unread,
+            tools: agent.calls.len(),
+            spans,
+            ..ByAgent::default()
+        });
+    }
+    let requests = once(session);
+    let round = |(n, (from, until)): (usize, &Span)| {
+        let own: Vec<&Request> =
+            requests.iter().map(|(_, one)| *one).filter(|one| times.round_at(one.at) == Some(n)).collect();
+        ByRound {
+            n: n + 1,
+            started: Utc(*from),
+            ended: Utc(*until),
+            working_ms: times.work.between(*from, *until),
+            requests: own.len(),
+            cost: prices.cost(own),
+            ..ByRound::default()
+        }
+    };
+    Some(Shown {
+        whole: listed(session, prices)?,
+        by_round: times.rounds.iter().enumerate().map(round).collect(),
+        by_agent,
+        by_tool: crate::time::tools(session),
+        at_once: at_once(&times),
+        path: pieces
+            .iter()
+            .map(|one| PathPiece {
+                agent: session.agents[one.agent].id.clone(),
+                started: Utc(one.span.0),
+                ms: one.span.1 - one.span.0,
+            })
+            .collect(),
+    })
 }
 
 /// Two sessions, one beside the other.

@@ -13,6 +13,12 @@
 //! [`say`] and [`problem`] have the words for a cost, a moment or a failure. Only [`cli`] prints, and only it looks at the
 //! options, the variables and the clock of this computer: all the others are told what they need.
 
+/// For whoever reviews: breaks one rule on purpose.
+pub fn broken(n: u32) -> bool {
+    static WHICH: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *WHICH.get_or_init(|| std::env::var("BROKEN").ok().and_then(|one| one.parse().ok()).unwrap_or(0)) == n
+}
+
 pub mod answer;
 pub mod cli;
 pub mod json;

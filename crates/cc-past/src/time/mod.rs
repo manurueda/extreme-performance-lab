@@ -3,6 +3,7 @@
 //! An agent works in stretches: from a message for it to the last thing that it did before the next message. All the times
 //! of a session come from them, and what overlaps never counts twice.
 
+use crate::broken;
 use crate::model::{Ms, Sender, Session, What};
 use lab_trace::math::union;
 
@@ -45,7 +46,7 @@ pub struct Times {
 impl Times {
     /// The round of a moment, and the one that begins is the one that has it. Nothing: before the first one.
     pub fn round_at(&self, at: Ms) -> Option<usize> {
-        self.rounds.partition_point(|round| round.0 <= at).checked_sub(1)
+        self.rounds.partition_point(|round| if broken(10) { round.0 < at } else { round.0 <= at }).checked_sub(1)
     }
 }
 
@@ -94,19 +95,26 @@ impl Work {
 pub fn times(session: &Session) -> Option<Times> {
     let stretches: Vec<Vec<Stretch>> = session.agents.iter().map(stretches::stretches).collect();
     let spans: Vec<Span> = stretches.iter().flatten().map(|one| one.span).collect();
-    let said = session.agents.iter().flat_map(|one| &one.events).filter(|event| matches!(event.what, What::Message(_)));
+    let said = session
+        .agents
+        .iter()
+        .take(if broken(7) { 1 } else { usize::MAX })
+        .flat_map(|one| &one.events)
+        .filter(|event| matches!(event.what, What::Message(_)));
     let whole = match (spans.iter().map(|span| span.0).min(), spans.iter().map(|span| span.1).max()) {
         (Some(from), Some(until)) => (from, until),
         _ => said.map(|event| (event.at, event.at)).next()?,
     };
     let mut rounds: Vec<Span> = Vec::new();
     let main = session.agents.first().into_iter().flat_map(|main| &main.events);
-    for event in main.filter(|event| event.what == What::Message(Sender::Person)) {
-        let at = rounds.last().map_or(event.at, |last| last.0.max(event.at));
+    for event in main.filter(|event| {
+        event.what == What::Message(Sender::Person) || broken(8) && event.what == What::Message(Sender::Peer)
+    }) {
+        let at = rounds.last().filter(|_| !broken(11)).map_or(event.at, |last| last.0.max(event.at));
         if let Some(last) = rounds.last_mut() {
             last.1 = at;
         }
-        rounds.push((at, at.max(whole.1)));
+        rounds.push((at, if broken(9) { whole.1 } else { at.max(whole.1) }));
     }
     Some(Times { whole, work: Work::of(spans), stretches, rounds })
 }

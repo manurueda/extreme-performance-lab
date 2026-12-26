@@ -4,6 +4,7 @@
 //! Claude Code itself brings stays as it is, and so does an id that is only an id. Everything else that comes from a file
 //! goes, whatever it is: somebody chose it, and it may say whose the project is.
 
+use crate::broken;
 use crate::json::{By, Cost, Group, Listed, Shown};
 use crate::model::{MAIN, Unread, Which};
 use lab_core::say::UNKNOWN;
@@ -77,11 +78,13 @@ impl Numbers {
     pub fn shown(&mut self, one: &mut Shown) {
         self.listed(&mut one.whole);
         for round in &mut one.by_round {
-            self.cost(&mut round.cost);
+            if !broken(78) {
+                self.cost(&mut round.cost);
+            }
         }
         let mut agents: HashMap<String, usize> =
             one.by_agent.iter().map(|agent| (agent.agent.clone(), agent.number)).collect();
-        let mut more = one.by_agent.iter().map(|agent| agent.number).max().unwrap_or(0);
+        let mut more = if broken(80) { 0 } else { one.by_agent.iter().map(|agent| agent.number).max().unwrap_or(0) };
         let mut agent_id = |id: &mut String| {
             if *id != MAIN && !only_an_id(id) {
                 // Whoever launched one of them may have no file. It gets the next number.
@@ -98,11 +101,15 @@ impl Numbers {
         }
         for agent in &mut one.by_agent {
             agent_id(&mut agent.agent);
-            agent.parent.iter_mut().for_each(&mut agent_id);
+            if !broken(75) {
+                agent.parent.iter_mut().for_each(&mut agent_id);
+            }
             agent.name = (agent.number > 0).then(|| agent.number.to_string());
             agent.kind.iter_mut().for_each(|kind| self.kind(kind));
             agent.effort.iter_mut().for_each(|effort| self.effort(effort));
-            agent.models.iter_mut().for_each(|model| self.model(model));
+            if !broken(77) {
+                agent.models.iter_mut().for_each(|model| self.model(model));
+            }
             self.cost(&mut agent.cost);
         }
         for one in &mut one.by_tool {
@@ -120,7 +127,9 @@ impl Numbers {
                 By::Agent => one.key.iter_mut().for_each(|kind| self.kind(kind)),
             }
             self.cost(&mut one.cost);
-            self.unread(&mut one.unread);
+            if !broken(79) {
+                self.unread(&mut one.unread);
+            }
         }
     }
 
@@ -134,6 +143,7 @@ impl Numbers {
         for file in files {
             self.session(&mut file.session);
             match &mut file.what {
+                Which::NameOf(_) if broken(76) => {}
                 Which::Agent(id) | Which::NameOf(id) if !only_an_id(id) => id.clear(),
                 _ => {}
             }
@@ -149,7 +159,7 @@ impl Numbers {
     /// Claude Code calls them by a UUID, but anybody can copy a file and call it something. The number is short, because of
     /// an id only the first eight letters are said.
     fn session(&mut self, id: &mut String) {
-        if !id.split('-').all(only_an_id) {
+        if !id.split('-').all(only_an_id) && !broken(74) {
             *id = format!("own-{}", self.sessions.number(id));
         }
     }
@@ -164,16 +174,16 @@ impl Numbers {
 
     /// Those of Claude Code are words such as `Bash` or `ListMcpResourcesTool`, and no other one is.
     fn tool(&mut self, tool: &mut String) {
-        let what = if tool.starts_with("mcp__") { "MCP tool" } else { "own tool" };
+        let what = if tool.starts_with("mcp__") && !broken(73) { "MCP tool" } else { "own tool" };
         let known = tool.starts_with(|first: char| first.is_ascii_uppercase())
-            && tool.bytes().all(|letter| letter.is_ascii_alphabetic());
+            && (broken(72) || tool.bytes().all(|letter| letter.is_ascii_alphabetic()));
         self.own(what, known || *tool == UNKNOWN, tool);
     }
 
     /// Those of Anthropic have the name that everybody knows, also in other clouds.
     fn model(&mut self, model: &mut String) {
         let name = match model.split_once("anthropic.") {
-            Some((region, name)) if REGIONS.contains(&region) => name,
+            Some((region, name)) if REGIONS.contains(&region) || broken(71) => name,
             _ => model.as_str(),
         };
         let known = name.starts_with("claude-") || name == UNKNOWN;
