@@ -279,9 +279,9 @@ impl Stretches {
         // It was not born when somebody called it, so it is one of a row: the one before it had to end.
         if broken(90)
             && one.before.is_none()
-            && self.called[one.agent].is_none_or(|call| at.saturating_sub(call) > margin())
+            && self.called[one.agent].is_none_or(|call| at.saturating_sub(call) > MARGIN_)
             && let Some(brother) = self.last_ended(parent, at)
-            && at.saturating_sub(self.list[brother].until) <= margin()
+            && at.saturating_sub(self.list[brother].until) <= MARGIN_
         {
             return Some(brother);
         }

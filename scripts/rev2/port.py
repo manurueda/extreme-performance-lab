@@ -136,7 +136,7 @@ def path(agents, t, person_after=False, writing=False, born=False, stats=None):
                     after = [r for r in above.requests if r > call[0]]
                     later = min(after) if after else BIG
                     since = max([f] + [c[0] for c in above.calls if call[0] <= c[0] < later])
-                if since < w:
+                if since < w or not writing:
                     waits[agents[i].launch[0]].append((since, w, place))
             if parents[i] is not None:
                 ended[parents[i]].append(place)
