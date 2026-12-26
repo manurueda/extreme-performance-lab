@@ -8,6 +8,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 
 ### Added
 
+- **A new program, [`cc-past`](crates/cc-past), says where the time and the money of the sessions that you already had went**, from the files that Claude Code leaves and without running anything again. `list` has how long each one took, worked and waited for you, `show` has one from the inside, with its rounds, its agents, its tools and for whom the end was waiting, `cost` adds up by day, project, model or type of agent, `compare` puts two next to each other, and `page` writes one as a file to look at. Nothing that was said comes out, nor any path, and with `--no-names` no name either. The prices are in a table of yours, `prices.toml`: nobody ships one.
 - [The first comparison with the real model](results/2026-12-real-model/README.md#one-line-in-place-of-a-summary): with one line at the end in place of a summary, two short tasks take 15 % less.
 - [The second one](results/2026-12-real-model/README.md#asking-for-agents): when its instructions ask for agents, a large task of parts that need nothing from each other takes 39 % less, and costs 1.7 times as much.
 

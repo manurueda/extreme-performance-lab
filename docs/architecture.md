@@ -48,6 +48,7 @@ Libraries are called `lab-*` and programs `cc-*`. Each program is also a library
 | [`cc-resources`](../crates/cc-resources) | Turns for builds, one jobserver for all, shared services | `cc-host` |
 | [`cc-mcp`](../crates/cc-mcp) | Measures, audits, compares and shares MCP servers, and is one | `cc-index` |
 | [`cc-audit`](../crates/cc-audit) | What is installed and configured, where it comes from and what wins | `cc-host`, `cc-mcp` |
+| [`cc-past`](../crates/cc-past) | Where the time and the money of past sessions of Claude Code went, from the files that it leaves, without anything that was said in them | |
 | [`cc-sim`](../crates/cc-sim) | A provider that plays a script, for tests that cost nothing and always say the same | |
 | [`cc-profiler`](../crates/cc-profiler) | Collects events from the stream, the hooks, the telemetry and the machine | `cc-host` |
 | [`cc-prompt`](../crates/cc-prompt) | Variants of instructions: ablation, stable prefixes, blind reviews | `lab-stats` |
