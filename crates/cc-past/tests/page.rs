@@ -83,7 +83,7 @@ fn all_that_the_program_says_is_in_the_page() {
         let has = |line: &str| cells.iter().all(|cell| line.contains(&format!(">{cell}</td>")));
         page.lines().any(|line| line.starts_with("<tr><td") && has(line))
     };
-    let tables = ["agents", "rounds", "spent", "tools", "at-once", "waited", "path", "stretches"];
+    let tables = ["agents", "spent", "rounds", "tools", "at-once", "waited", "path", "stretches"];
     let places =
         tables.map(|id| page.find(&format!("<table id=\"{id}\">")).unwrap_or_else(|| panic!("{id} is not there")));
     assert!(places.is_sorted(), "{places:?}");
