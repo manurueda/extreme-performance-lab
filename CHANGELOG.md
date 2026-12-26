@@ -15,6 +15,7 @@ A change that makes old numbers not comparable with new ones, such as another wa
 ### Fixed
 
 - `cc-report` said "1 blocks".
+- `cc-report` said `$-0.5000` for half a dollar less, and `$0.0000` for a cost that is little and not nothing. Now it says `-$0.5000` and `<$0.0001`.
 
 ## [0.1.0] - 2026-12-25
 
