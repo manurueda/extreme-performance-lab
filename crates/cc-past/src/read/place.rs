@@ -118,6 +118,13 @@ pub(super) fn about(lines: &Path) -> Option<PathBuf> {
     Some(lines.with_file_name(name))
 }
 
+/// Whether there are files with lines in a folder: that of a session has none, and that of a project does.
+fn has_lines(folder: &Folder) -> bool {
+    folder
+        .entries()
+        .is_ok_and(|names| names.iter().any(|(name, _)| name.as_encoded_bytes().ends_with(LINES.as_bytes())))
+}
+
 /// Whether something is written like the id of a session, or like the beginning of one.
 pub(super) fn is_id(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|one| one.is_ascii_alphanumeric() || matches!(one, b'-' | b'_'))
@@ -127,12 +134,9 @@ pub(super) fn is_id(text: &str) -> bool {
 /// a single one.
 pub(super) fn sessions(all: &Folder) -> io::Result<(Vec<Found>, Vec<String>)> {
     let mut seen = Seen::default();
-    for name in seen.folder(all, Path::new(""), all.entries()?) {
-        match all.enter(&name).and_then(|folder| Ok((folder.entries()?, folder))) {
-            Ok((names, folder)) => {
-                seen.folder(&folder, Path::new(&name), names);
-            }
-            Err(problem) => seen.miss(&problem),
+    for name in seen.folder(all, all, Path::new(""))? {
+        if let Err(problem) = all.enter(&name).and_then(|folder| seen.folder(all, &folder, Path::new(&name))) {
+            seen.miss(&problem);
         }
     }
     let notes = seen.notes();
@@ -163,10 +167,11 @@ struct Seen {
 }
 
 impl Seen {
-    /// Takes the sessions that are in a folder, and returns the folders that are of none of them.
-    fn folder(&mut self, folder: &Folder, path: &Path, names: Vec<(OsString, Kind)>) -> Vec<OsString> {
+    /// Takes the sessions that are in a folder, and returns the folders that are of none of them. `path` is where it is in
+    /// the one with all of them.
+    fn folder(&mut self, all: &Folder, folder: &Folder, path: &Path) -> io::Result<Vec<OsString>> {
         let (mut own, mut others) = (HashSet::new(), Vec::new());
-        for (name, kind) in names {
+        for (name, kind) in folder.entries()? {
             let said = name.to_string_lossy().into_owned();
             match said.strip_suffix(LINES) {
                 _ if kind == Kind::Link => self.links += 1,
@@ -185,15 +190,21 @@ impl Seen {
             if own.contains(id) {
                 return false;
             }
-            // The file of a session can be gone, and its agents still be there.
-            match folder.enter(name).and_then(|inside| inside.kind(AGENTS)) {
-                Ok(Some(Kind::Folder)) => self.found.push(Found::new(path, id)),
+            match folder.enter(name).and_then(|inside| Ok((inside.kind(AGENTS)?, inside))) {
+                // The file of a session can be gone, and its agents still be there.
+                Ok((Some(Kind::Folder), inside)) if !has_lines(&inside) => {
+                    let one = Found::new(path, id);
+                    let (agents, closed) = one.agents(all);
+                    if !agents.is_empty() || !closed.is_empty() {
+                        self.found.push(one);
+                    }
+                }
                 Ok(_) => return true,
                 Err(problem) => self.miss(&problem),
             }
             false
         });
-        others
+        Ok(others)
     }
 
     fn miss(&mut self, problem: &io::Error) {

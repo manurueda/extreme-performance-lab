@@ -316,7 +316,7 @@ fn at_once<T: Send>(count: usize, each: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let hands = thread::available_parallelism().map_or(1, NonZeroUsize::get).min(MOST_HANDS).min(count);
     let mut all: Vec<(usize, T)> = thread::scope(|scope| {
         // If the system gives us fewer, the others do it all.
-        let others = (1..hands).filter_map(|_| thread::Builder::new().spawn_scoped(scope, &work).ok());
+        let others = (1..hands).filter_map(|_| thread::Builder::new().spawn_scoped(scope, work).ok());
         let others: Vec<_> = others.collect();
         let mut all = work();
         for one in others {

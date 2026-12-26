@@ -463,7 +463,7 @@ fn a_line_that_is_too_long_is_counted_and_not_kept() {
     let place = Place::new();
     let mut file = place.session("shop", ID);
     let long = |id: &str, megabytes: usize| {
-        let text = "a \\\"b\\\" ".repeat((megabytes << 20) / 9 + 1);
+        let text = "a \\\"b\\\" ".repeat((megabytes << 20) / 8 + 1);
         let message =
             format!("{{\"id\":\"{id}\",\"model\":\"one\",\"content\":[{{\"type\":\"text\",\"text\":\"{text}\"}}]}}");
         format!("{{\"type\":\"assistant\",\"timestamp\":\"{}\",\"message\":{message}}}", at(5.0))
@@ -566,8 +566,10 @@ fn agents_say_who_launched_them() {
     of("e1", json!({"toolUseId": "of-d"})).order(50.0).calls(51.0, "s4", "Agent", "of-e");
     of("f1", json!({"toolUseId": "of-d"})).order(60.0);
     let session = read(&place);
+    // A call that launched somebody was never made by them: what is in the file of that one until then is a copy.
     let who: Vec<_> = session.agents[1..].iter().map(|one| (one.id.as_str(), one.parent.as_deref())).collect();
-    assert_eq!(who, ["a1", "b1", "c1", "d1", "e1", "f1"].map(|id| (id, Some(if id == "b1" { "gone" } else { MAIN }))));
+    assert_eq!(who, ["a1", "b1", "d1", "e1", "f1", "c1"].map(|id| (id, Some(if id == "b1" { "gone" } else { MAIN }))));
+    assert_eq!((agent(&session, "c1").events.len(), agent(&session, "c1").calls.len()), (0, 0));
     assert!(["a1", "b1", "c1"].iter().all(|id| agent(&session, id).launch.is_none()));
     // From each one you get to one that nobody launched.
     for mut at in 0..session.agents.len() {
@@ -796,9 +798,14 @@ fn a_folder_that_is_not_there_is_not_one_without_sessions() {
         assert_eq!((past.sessions().len(), past.notes().len()), (sessions, 0));
         assert!(past.sessions().iter().all(|one| past.read(one).agents.len() > 2));
     }
-    // One file that somebody left among the projects does not hide them.
+    // One file that somebody left among the projects does not hide them, nor does a folder of agents where nobody has one.
     write(place.projects().join("notes.jsonl"), "").unwrap();
-    assert_eq!(open(&place).sessions().len(), 3);
+    create_dir_all(place.project("shop").join("subagents")).unwrap();
+    create_dir_all(place.project("shop").join("7e/subagents")).unwrap();
+    create_dir_all(place.project("shop").join("7f/tool-results")).unwrap();
+    let past = open(&place);
+    let ids: Vec<&str> = past.sessions().iter().map(|one| one.id.as_str()).collect();
+    assert_eq!((ids, past.notes().len()), (vec![FOREGROUND, NESTED, "notes"], 0));
 }
 
 // What goes wrong.
