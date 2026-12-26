@@ -11,6 +11,8 @@ Two things hold in every answer:
 - **Nothing that was said comes out**: no question, no answer, no command, no result and no path, not even in an error. What does come out is the name of the project, which is the last folder of the place of work, and what each agent, type of agent, tool and model is called. With `--no-names` neither the project nor what somebody wrote about an agent does.
 - **It only reads.** It changes nothing in the folder of Claude Code, starts nothing and asks nobody. The only file that it writes is the page that you ask for, and not in that folder.
 
+It keeps nothing between one time and the next, so it reads the files again each time: `list` and `cost` those of all the sessions, also with a filter, and the other commands only those of the sessions that you name. On a machine of GitHub with four processors and Linux, built with `--release`, a session of 200 MB in one file takes 0.6 s and 17 MB of memory, one of the same size with 150 agents 0.3 s and 38 MB, and ten sessions with 1.1 GB in all 1.5 s and 70 MB.
+
 ## Commands
 
 | Command | What it answers |
