@@ -127,15 +127,31 @@ def messages(folder):
                 wrote += out.write(TASK.replace('"message"', '"isMeta":true,"message"') % (n, stamp(at + 1500)))
 
 
-SHAPES = {"tiny": tiny, "talk": talk, "50 MB lines": lines_of_50, "50 MB, quoted": lines_of_60_quoted, "one line": one_line, "2000 sessions": sessions, "1000 agents": agents, "chain": chain, "messages": messages}
+def rounds(folder):
+    """The same, in 20 MB."""
+    global SIZE
+    SIZE //= 10
+    talk(folder)
+    SIZE *= 10
+
+
+SHAPES = {"tiny": tiny, "talk, 20 MB": rounds, "talk": talk, "50 MB lines": lines_of_50, "50 MB, quoted": lines_of_60_quoted, "one line": one_line, "2000 sessions": sessions, "1000 agents": agents, "chain": chain, "messages": messages}
+
+
+ALONE = """
+import os, sys, time
+to = [(os.POSIX_SPAWN_OPEN, 1, "/dev/null", os.O_WRONLY, 0o644), (os.POSIX_SPAWN_OPEN, 2, "/dev/null", os.O_WRONLY, 0o644)]
+began = time.monotonic()
+child = os.posix_spawn(sys.argv[1], sys.argv[1:], os.environ, file_actions=to)
+_, status, used = os.wait4(child, 0)
+print(time.monotonic() - began, used.ru_maxrss, os.waitstatus_to_exitcode(status))
+"""
 
 
 def run(words):
-    to = [(os.POSIX_SPAWN_OPEN, 1, "/dev/null", os.O_WRONLY, 0o644), (os.POSIX_SPAWN_OPEN, 2, "/dev/null", os.O_WRONLY, 0o644)]
-    began = time.monotonic()
-    child = os.posix_spawn(PROGRAM, [PROGRAM, *words], os.environ, file_actions=to)
-    _, status, used = os.wait4(child, 0)
-    return time.monotonic() - began, used.ru_maxrss * (1024 if sys.platform == "linux" else 1) / 1e6, os.waitstatus_to_exitcode(status)
+    """By a small process of its own: the most memory of a child counts what whoever started it had."""
+    said = subprocess.run([sys.executable, "-I", "-c", ALONE, PROGRAM, *words], capture_output=True, text=True, check=True).stdout.split()
+    return float(said[0]), int(said[1]) * (1024 if sys.platform == "linux" else 1) / 1e6, int(said[2])
 
 
 def main():
