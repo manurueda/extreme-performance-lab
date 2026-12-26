@@ -30,7 +30,8 @@ use std::process::ExitCode;
 #[derive(Debug, Parser)]
 #[command(name = "cc-past", version)]
 struct Cli {
-    /// The folder of the lab, that can have a `prices.toml`. Without it, the nearest one above with a `lab.toml`.
+    /// The folder of the lab, that can have a `prices.toml`. Without it, the nearest one above with a `lab.toml`, or the
+    /// one that every user has.
     #[arg(long, global = true, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
     lab: Option<PathBuf>,
     /// Where the conversations are. Without it, where Claude Code has the ones of this computer.
@@ -42,7 +43,7 @@ struct Cli {
     /// Call each project and each agent by a number, to show it to somebody else.
     #[arg(long, global = true)]
     no_names: bool,
-    /// Answer in JSON, one object for each line.
+    /// Answer in JSON, one object for each line. Not for a page.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -51,7 +52,7 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Your sessions, the newest first.
+    /// Your sessions, the last to end first.
     List(Which),
     /// One session from the inside: rounds, agents, tools, and who the end was waiting for.
     Show {
@@ -66,7 +67,7 @@ enum Action {
         #[command(flatten)]
         which: Which,
     },
-    /// Two sessions next to each other, and the second one less the first.
+    /// Two sessions next to each other, and the second less the first.
     Compare {
         /// One of them, by its id or by how its id begins.
         a: String,
@@ -77,7 +78,7 @@ enum Action {
     Page {
         /// Its id, or how its id begins.
         session: String,
-        /// Where to write it.
+        /// Where to write it. If something is there already, the page takes its place.
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
@@ -90,20 +91,25 @@ struct Which {
     #[arg(long, value_name = "TEXT")]
     project: Option<String>,
     /// Only what was done on this day or later, such as 2026-12-01.
-    #[arg(long, value_name = "DATE")]
+    #[arg(long, value_name = "DATE", value_parser = which::day)]
     since: Option<Date>,
     /// Only what was done on this day or before.
-    #[arg(long, value_name = "DATE")]
+    #[arg(long, value_name = "DATE", value_parser = which::day)]
     until: Option<Date>,
-    /// Only the newest ones, this many.
+    /// Only the last sessions to end, this many. Without it, `list` shows 20 of them in a terminal.
     #[arg(long, value_name = "N")]
     limit: Option<NonZeroUsize>,
 }
 
 /// Does what the arguments say. 0: done. 2: it could not. 130: somebody pressed Ctrl-C.
 pub fn main() -> ExitCode {
+    run(|| answer(&Cli::parse()))
+}
+
+/// Runs it, and says how it ended. Also if it breaks, and then without a word of what it was reading.
+fn run(answer: impl FnOnce() -> Result<()>) -> ExitCode {
     notes::hush();
-    match answer(&Cli::parse()) {
+    match answer() {
         Ok(()) => ExitCode::SUCCESS,
         // Whoever was reading has enough.
         Err(problem) if out::closed(&problem) => ExitCode::SUCCESS,
@@ -139,15 +145,14 @@ fn tell<'a, T: Serialize>(
 fn list(cli: &Cli, which: &Which) -> Result<()> {
     let days = which.days()?;
     let mut past = Past::open(cli)?;
-    let mut rows: Vec<_> = past.choose(which, days, |_| ()).into_iter().map(|(row, ())| row).collect();
+    // The last to end is the first, and with hundreds below it nobody would see it.
+    let most = which.limit.or(NonZeroUsize::new(MOST).filter(|_| !cli.json));
+    let (chosen, all) = past.choose(which, days, most, |_| ());
+    let mut rows: Vec<_> = chosen.into_iter().map(|(row, ())| row).collect();
     if rows.is_empty() {
         past.nothing();
         return Ok(());
     }
-    let all = rows.len();
-    // The newest one is the first, and with hundreds below it nobody would see it.
-    let most = which.limit.map(NonZeroUsize::get).or((!cli.json).then_some(MOST));
-    rows.truncate(most.unwrap_or(all));
     if cli.no_names {
         Names::default().rows(&mut rows);
     }
@@ -166,12 +171,12 @@ fn show(cli: &Cli, session: &str) -> Result<()> {
 fn cost(cli: &Cli, by: By, which: &Which) -> Result<()> {
     let days = which.days()?;
     let mut past = Past::open(cli)?;
-    let mut spent: Vec<_> = past.choose(which, days, Spent::of).into_iter().map(|(_, spent)| spent).collect();
-    if spent.is_empty() {
+    let (chosen, _) = past.choose(which, days, which.limit, Spent::of);
+    if chosen.is_empty() {
         past.nothing();
         return Ok(());
     }
-    spent.truncate(which.limit.map_or(usize::MAX, NonZeroUsize::get));
+    let spent = chosen.into_iter().map(|(_, spent)| spent).collect();
     let mut groups = count::cost(by, spent, days, &past.prices, &past.zone);
     if groups.is_empty() {
         past.notes.tell([], past.priced);
@@ -207,7 +212,7 @@ fn write_page(cli: &Cli, session: &str, to: &Path) -> Result<()> {
         Names::default().shown(&mut shown);
     }
     past.notes.tell([&shown.row.cost], past.priced);
-    out::page(&to, &page::page(&shown, &past.zone))?;
+    out::page(&to, &page::page(&shown, &past.zone, past.priced))?;
     notes::say("the page is written. It asks nobody for anything: open it with a browser");
     if !cli.no_names {
         notes::say("it has the names of the project and of the agents. --no-names leaves them out");

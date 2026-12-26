@@ -10,6 +10,8 @@ use std::collections::HashMap;
 
 /// How many rows of a list are there from the beginning. For the others, somebody has to ask.
 pub const MOST: usize = 20;
+/// How many letters of an id are said, if no other session begins with the same.
+pub const SHORT: usize = 8;
 
 /// How long something took. No time at all has no unit.
 pub fn time(ms: i64) -> String {
@@ -19,6 +21,26 @@ pub fn time(ms: i64) -> String {
 /// How many there are.
 pub fn count(many: i64) -> String {
     say::count(many as f64)
+}
+
+/// So many of something.
+pub fn many(much: i64, what: &str) -> String {
+    format!("{} {what}{}", count(much), if much == 1 { "" } else { "s" })
+}
+
+/// So many things that could not be read. Nobody knows what a folder has inside, so it is one.
+pub fn unread(much: i64) -> String {
+    format!("{} {}", count(much), if much == 1 { "file or folder" } else { "files or folders" })
+}
+
+/// What so many of something are, if one is.
+pub fn are(much: i64) -> &'static str {
+    if much == 1 { "is" } else { "are" }
+}
+
+/// How so many of something are called after somebody has named them.
+pub fn it(much: i64) -> &'static str {
+    if much == 1 { "it" } else { "they" }
 }
 
 /// Which part of a whole this is. Of nothing, it is no part.
@@ -33,6 +55,21 @@ pub fn cost(cost: &Cost) -> String {
         None if cost.cost_known_usd > 0.0 => format!(">{}", say::usd(cost.cost_known_usd)),
         None => say::UNKNOWN.to_owned(),
     }
+}
+
+/// Why nobody knows what something cost, and what is known of it. Nothing if somebody does. `priced` is whether anybody
+/// has said what models cost, and `name` writes the name of one.
+pub fn why_unknown(cost: &Cost, priced: bool, name: impl Fn(&str) -> String) -> Option<String> {
+    if cost.cost_usd.is_some() {
+        return None;
+    }
+    if !priced {
+        return Some("nobody knows: there are no prices".to_owned());
+    }
+    let known = cost.cost_known_usd;
+    let more = if known > 0.0 { format!("more than {}: ", say::usd(known)) } else { String::new() };
+    let models: Vec<String> = cost.no_price.iter().map(|model| name(model)).collect();
+    Some(format!("{more}no price for {}", models.join(", ")))
 }
 
 /// The tokens that the model read, from the cache or not.
@@ -144,6 +181,13 @@ pub fn family(shown: &Shown) -> Vec<Member<'_>> {
     all
 }
 
+/// Those that the end waited for, the longest first. If two are alike, the one whose id goes first.
+pub fn awaited<'a, 'b>(family: &'b [Member<'a>]) -> Vec<&'b Member<'a>> {
+    let mut all: Vec<_> = family.iter().filter(|one| one.waited_ms > 0).collect();
+    all.sort_by_key(|one| (Reverse(one.waited_ms), &one.agent.agent));
+    all
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,6 +203,14 @@ mod tests {
         let half = example::resumed_row().cost;
         let nothing = Cost { cost_known_usd: 0.0, ..half.clone() };
         assert_eq!([cost(&example::shown().row.cost), cost(&half), cost(&nothing)], ["$0.2813", ">$0.0843", "unknown"]);
+        let whole = example::shown().row.cost;
+        let why = |cost, priced| why_unknown(cost, priced, |model| format!("`{model}`"));
+        assert_eq!(why(&whole, true), None);
+        assert_eq!(why(&half, true).unwrap(), "more than $0.0843: no price for `claude-next-1`");
+        assert_eq!(why(&nothing, true).unwrap(), "no price for `claude-next-1`");
+        assert_eq!(why(&nothing, false).unwrap(), "nobody knows: there are no prices");
+        assert_eq!([many(1, "wait"), many(1_200, "wait")], ["1 wait", "1,200 waits"]);
+        assert_eq!([unread(1), unread(1_200)], ["1 file or folder", "1,200 files or folders"]);
     }
 
     #[test]
@@ -187,10 +239,19 @@ mod tests {
             ("c3", 1, 21_000, 2, true),
         ];
         assert_eq!(all, wanted);
+
+        let ids = |shown: &Shown| -> Vec<String> {
+            awaited(&family(shown)).iter().map(|one| one.agent.agent.clone()).collect()
+        };
+        assert_eq!(ids(&shown), ["main", "c3", "d4", "b2"]);
+        // `b2` had 14 s, and `c3` 21.
+        let mut alike = shown.clone();
+        alike.path.push(Step { agent: "b2".to_owned(), started: at(0), ms: 7_000 });
+        assert_eq!(ids(&alike), ["main", "b2", "c3", "d4"]);
     }
 
     /// A main one, `c01` to `c25` each one launched by the one before, and `s01` to `s30` launched by the main one.
-    fn many() -> Shown {
+    fn crowd() -> Shown {
         let mut shown = example::shown();
         let main = shown.by_agent[0].clone();
         let agent = |id: String, parent: String| AgentRow { agent: id, parent: Some(parent), ..main.clone() };
@@ -205,18 +266,20 @@ mod tests {
 
     #[test]
     fn the_ones_that_matter_most_come_with_those_above_them() {
-        let mut shown = many();
+        let mut shown = crowd();
         let step = |agent: &str, ms| Step { agent: agent.to_owned(), started: at(0), ms };
         // There is no room for `c25` with the 24 above it. There is for `c03`, and then for 16 more.
         shown.path = vec![step("c25", 9_000), step("c03", 5_000), step("s30", 1_000), step("s30", 1_000)];
+        // Nobody waited for this one, that worked more than the others.
+        shown.by_agent[32].working_ms += 1;
         let all = family(&shown);
         assert_eq!((all.len(), all[25].agent.agent.as_str(), all[25].deep), (56, "c25", 25));
         let first: Vec<_> = all.iter().filter(|one| one.first).map(|one| one.agent.agent.as_str()).collect();
         assert_eq!(first.len(), MOST);
-        for id in ["main", "c01", "c02", "c03", "c04", "s30"] {
+        for id in ["main", "c01", "c02", "c03", "s07", "c04", "s30"] {
             assert!(first.contains(&id), "{id} is not in {first:?}");
         }
-        assert!(!first.contains(&"c25"));
+        assert!(!first.contains(&"c25") && !first.contains(&"s01"));
     }
 
     #[test]

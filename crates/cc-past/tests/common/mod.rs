@@ -132,6 +132,11 @@ pub fn wrote(ms: i64, id: &str, model: &str, tokens: [i64; 5], blocks: &[Value])
     line("assistant", ms, json!({ "effort": "medium", "message": message }))
 }
 
+/// A line of an answer with one use of a tool.
+pub fn asks(ms: i64, id: &str, call: &str) -> Value {
+    wrote(ms, id, OPUS, [1, 2, 3, 4, 5], &[uses(call, "Bash")])
+}
+
 /// The same line, that says how much was written to the cache and not for how long.
 pub fn summed(mut line: Value) -> Value {
     if let Some(usage) = line.pointer_mut("/message/usage").and_then(Value::as_object_mut) {
@@ -336,7 +341,12 @@ impl World {
 
     /// Writes the files of an agent. Without `meta`, nobody says what it is called.
     pub fn agent(&self, session: &str, id: &str, meta: Option<&Value>, text: &str) {
-        let folder = self.project().join(session).join("subagents");
+        self.agent_in("", session, id, meta, text);
+    }
+
+    /// The same in a folder that is deeper, as each workflow has one.
+    pub fn agent_in(&self, deeper: &str, session: &str, id: &str, meta: Option<&Value>, text: &str) {
+        let folder = self.project().join(session).join("subagents").join(deeper);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(format!("agent-{id}.jsonl")), text).unwrap();
         if let Some(meta) = meta {

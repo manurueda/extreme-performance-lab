@@ -6,7 +6,7 @@ mod common;
 use cc_past::answer::{By, Compared, Cost, Days, Group, Row, Shown, ToolRow};
 use cc_past::count::{self, Prices, Spent};
 use cc_past::example::{self, DAY, HAIKU, NEXT, OPUS, RESUMED, SESSION};
-use cc_past::facts::{Agent, Call, Mark, Moment, Parent, Request, Session, Span, Tokens, What};
+use cc_past::facts::{Agent, Call, Mark, Moment, Parent, Request, Session, Span, Tokens, What, union};
 use cc_past::problem::Problem;
 use common::same;
 use jiff::civil::date;
@@ -100,6 +100,7 @@ fn the_example_gives_its_numbers() {
     for (got, wanted) in shown.by_agent.iter().zip(example::shown().by_agent) {
         assert_eq!(got.spans, wanted.spans, "{}", got.agent);
     }
+    same(&count::show(&second, &prices()), &example::resumed_shown());
     let (a, b) = (count::row(&first, &prices()), count::row(&second, &prices()));
     assert_eq!(a, shown.row);
     same(&b, &example::resumed_row());
@@ -149,12 +150,16 @@ fn a_message_in_the_middle_of_the_work_cuts_it() {
         ("M0 W20 A15 W18", &[("0", "20")], 20_000),
         ("M0 W10 M-50 W-40", &[("-50", "-40"), ("0", "10")], 20_000),
         ("W5 W9", &[], 0),
-        // The clock goes back into what was already done: that time is there once.
-        ("M0 W10 M5 W12", &[("0", "10"), ("5", "12")], 12_000),
+        // The clock goes back into what was already done, and each one took what it took.
+        ("M0 W10 M5 W12", &[("0", "10"), ("5", "12")], 17_000),
     ];
     for (text, wanted, working_ms) in cases {
-        let main = &shown(vec![main_one(text)]).by_agent[0];
+        let shown = shown(vec![main_one(text)]);
+        let main = &shown.by_agent[0];
         assert_eq!((&main.spans, main.working_ms), (&spans(wanted), working_ms), "{text}");
+        // In the session, what overlaps is there once.
+        let once: i64 = union(main.spans.clone()).iter().map(|span| span.ms()).sum();
+        assert_eq!(shown.row.numbers.working_ms, once, "{text}");
     }
     let main = Agent { calls: calls("t1:Bash:10-20"), ..main_one("M0 W10 M12 A20 W25") };
     assert_eq!(shown(vec![main]).by_tool[0].total_ms, 10_000);
@@ -180,6 +185,30 @@ fn a_clock_that_goes_back_takes_nothing_away() {
         busy_ms: 4_000,
     };
     assert_eq!(shown.by_tool, [tool]);
+}
+
+#[test]
+fn what_is_alike_has_an_order_too() {
+    let mut main = main_one("P5 W30");
+    main.calls = calls("t1:B:5-15 t2:A:5-15 t3:C:5-10 t4:C:10-15 t5:D:5-25");
+    let others = [("late", "M7 W8"), ("never", ""), ("soon", "M1 W9")].map(|(id, text)| agent(id, "main", "", text));
+    let shown = shown([vec![main], others.to_vec()].concat());
+    // The main one, whenever it started. Then the others, and those that nobody saw.
+    let agents: Vec<_> = shown.by_agent.iter().map(|one| one.agent.as_str()).collect();
+    assert_eq!(agents, ["main", "soon", "late", "never"]);
+    // By their time, then by how many calls, and then by name.
+    let tools: Vec<_> = shown.by_tool.iter().map(|one| one.tool.as_str()).collect();
+    assert_eq!(tools, ["D", "C", "A", "B"]);
+
+    // By the money that is known, then by tokens, and then by name.
+    let mut one = session("s", vec![main_one("P0 W10")]);
+    let models = [("r1", "zz", 5), ("r2", NEXT, 5), ("r3", "yy", 9), ("r4", OPUS, 1)];
+    one.agents[0].requests = models.map(|(id, model, input)| asked(id, "1", model, input)).to_vec();
+    let keys: Vec<_> = groups(By::Model, &[&one], Days::default(), &TimeZone::UTC)
+        .into_iter()
+        .map(|group| group.key.unwrap())
+        .collect();
+    assert_eq!(keys, [OPUS, "yy", NEXT, "zz"]);
 }
 
 /// Who has each piece of the time, as `main:0+5`: from when, and for how long.
@@ -210,6 +239,9 @@ fn the_wait_is_of_the_last_one_to_finish() {
     // Nobody says which call launched it: it is enough that it ends in there.
     let unknown = agent("x", "", "", "M5.2 W14.8");
     path_is(vec![main("M0 W5 A15 W30", "tx:Agent:5-15"), unknown], "main:0+5 x:5+10 main:15+15");
+    // The agents of a workflow do not say their call. The one of the workflow ends after them, and is not work.
+    let one = agent("x", "main", "", "M5.2 W14.8");
+    path_is(vec![main("M0 W5 A16 W30", "t1:Workflow:5-16"), one], "main:0+5 x:5+11 main:16+14");
     // Its call is another one: nobody waited for it.
     path_is(vec![main("M0 W5 A15 W30", "tz:Agent:5-15"), x.clone()], "main:0+30");
     // The next tool is asked for, and ends, in the same moment in which the wait does: nobody waited for it before.
@@ -452,6 +484,17 @@ fn what_two_sessions_share_counts_once() {
         groups(By::Project, &[&b, &a], Days::default(), &TimeZone::UTC)[0].key.clone().unwrap()
     };
     assert_eq!([whose(["5", "9"]), whose(["9", "5"]), whose(["5", "5"])], ["of a", "of b", "of a"]);
+
+    // One that never worked ended when it began.
+    let quiet = |when: &str| {
+        let one = |id: &str, text: &str, when: &str| {
+            let main = Agent { requests: vec![asked("r1", when, OPUS, 7)], ..main_one(text) };
+            Session { project: Some(format!("of {id}")), ..session(id, vec![main]) }
+        };
+        let (a, b) = (one("a", &format!("P{when}"), when), one("b", "P0 W5", "1"));
+        groups(By::Project, &[&a, &b], Days::default(), &TimeZone::UTC)[0].key.clone().unwrap()
+    };
+    assert_eq!([quiet("8"), quiet("3")], ["of b", "of a"]);
 }
 
 #[test]

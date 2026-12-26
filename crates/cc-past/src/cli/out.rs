@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 pub fn json(lines: &[impl Serialize]) -> Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     for line in lines {
-        let mut line = serde_json::to_vec(line)?;
-        line.push(b'\n');
-        out.write_all(&line)?;
+        // Piece by piece: a line can have many millions of letters.
+        serde_json::to_writer(&mut out, line).map_err(io::Error::from)?;
+        out.write_all(b"\n")?;
     }
     Ok(out.flush()?)
 }
@@ -37,7 +37,7 @@ pub fn closed(problem: &anyhow::Error) -> bool {
 pub fn outside(page: &Path, folders: &[PathBuf]) -> Result<PathBuf, Problem> {
     let name = page.file_name().ok_or(Problem::Page(ErrorKind::IsADirectory))?;
     let folder = page.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let folder = folder.canonicalize().map_err(|problem| Problem::Page(problem.kind()))?;
+    let folder = folder.canonicalize().map_err(|problem| Problem::NoPlace(problem.kind()))?;
     if folders.iter().filter_map(|one| one.canonicalize().ok()).any(|one| folder.starts_with(one)) {
         return Err(Problem::Inside);
     }

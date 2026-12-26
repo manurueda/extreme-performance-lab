@@ -14,13 +14,12 @@ mod tables;
 
 use crate::answer::Shown;
 use crate::facts::{Moment, Span};
-use crate::tell::{self, MOST, Member};
+use crate::tell::{self, MOST, Member, are, it, many};
 use axis::{Axis, Gap, Piece};
 use html::name;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use lab_core::say;
-use std::cmp::Reverse;
 use std::collections::HashMap;
 
 const STYLE: &str = include_str!("page/page.css");
@@ -28,12 +27,12 @@ const DAY_AND_CLOCK: &str = "%a %b %d %Y, %H:%M:%S";
 const CLOCK: &str = "%H:%M:%S";
 
 /// The whole page, with the times of this zone. What it shows is in `shown` and nowhere else, so whoever wants it
-/// without names takes them away before.
-pub fn page(shown: &Shown, zone: &TimeZone) -> String {
-    let view = View::new(shown, zone);
+/// without names takes them away before. `priced` is whether anybody has said what models cost.
+pub fn page(shown: &Shown, zone: &TimeZone, priced: bool) -> String {
+    let view = View::new(shown, zone, priced);
     let row = &shown.row;
     let project = row.project.as_deref().unwrap_or("unknown project");
-    let session: String = row.session.chars().take(8).collect();
+    let session: String = row.session.chars().take(tell::SHORT).collect();
     let (title, session) = (html::text(project), html::text(&session));
     let head = [
         "<!doctype html>\n<html lang=\"en\">\n<meta charset=\"utf-8\">\n",
@@ -42,7 +41,7 @@ pub fn page(shown: &Shown, zone: &TimeZone) -> String {
         "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<link rel=\"icon\" href=\"data:,\">\n",
     ]
     .concat();
-    let mut parts = vec![
+    let mut out = [
         head,
         format!("<title>{title}, session {session}</title>\n<style>\n{STYLE}</style>\n<main>\n"),
         format!("<header><h1>{}, session {session}</h1>\n", name(project)),
@@ -50,23 +49,24 @@ pub fn page(shown: &Shown, zone: &TimeZone) -> String {
         view.tiles(),
         view.lead(),
         view.missing(),
-    ];
+    ]
+    .concat();
     if let Some(drawn) = &view.drawn {
-        parts.push(picture::section(&view, drawn));
+        picture::section(&mut out, &view, drawn);
     }
-    parts.push(tables::section(&view));
-    parts.push(
+    tables::section(&mut out, &view);
+    out.push_str(
         "<footer class=\"quiet\">Made by cc-past, from what Claude Code wrote down. It has no word of what was \
-         said.</footer>\n</main>\n</html>\n"
-            .to_owned(),
+         said.</footer>\n</main>\n</html>\n",
     );
-    parts.concat()
+    out
 }
 
 /// What the picture and the tables share.
 struct View<'a> {
     shown: &'a Shown,
     zone: &'a TimeZone,
+    priced: bool,
     /// The agents, in the order in which they are shown.
     members: Vec<Member<'a>>,
     /// Which clock shows the times. Nothing if there is none.
@@ -97,7 +97,7 @@ impl Drawn {
 }
 
 impl<'a> View<'a> {
-    fn new(shown: &'a Shown, zone: &'a TimeZone) -> Self {
+    fn new(shown: &'a Shown, zone: &'a TimeZone, priced: bool) -> Self {
         let members = tell::family(shown);
         let drawn = Axis::new(shown).map(|axis| {
             let mut waited: HashMap<&str, Vec<Span>> = HashMap::new();
@@ -121,7 +121,7 @@ impl<'a> View<'a> {
         }
         moments.sort_unstable();
         let days = moments.first().map(|one| one.day(zone)) != moments.last().map(|one| one.day(zone));
-        Self { shown, zone, members, clock: tell::clock(zone, moments), days, drawn }
+        Self { shown, zone, priced, members, clock: tell::clock(zone, moments), days, drawn }
     }
 
     /// The clock at this moment, with its day if there are several.
@@ -145,15 +145,8 @@ impl<'a> View<'a> {
 
     fn tiles(&self) -> String {
         let (numbers, cost) = (&self.shown.row.numbers, &self.shown.row.cost);
-        let no_price = cost.no_price.iter().map(|model| name(model)).collect::<Vec<_>>().join(", ");
-        let (money, why) = match cost.cost_usd {
-            Some(all) => (say::usd(all), "by the table of prices".to_owned()),
-            None if cost.cost_known_usd > 0.0 => (
-                say::UNKNOWN.to_owned(),
-                format!("more than {}: no price for {no_price}", say::usd(cost.cost_known_usd)),
-            ),
-            None => (say::UNKNOWN.to_owned(), format!("no price for {no_price}")),
-        };
+        let money = cost.cost_usd.map_or_else(|| say::UNKNOWN.to_owned(), say::usd);
+        let why = tell::why_unknown(cost, self.priced, name).unwrap_or_else(|| "by the table of prices".to_owned());
         let worked = tell::share(numbers.working_ms, numbers.elapsed_ms);
         let (tokens_in, tokens_out) = (tell::tokens_in(numbers.tokens), numbers.tokens.output);
         let waited = "no agent was at work, nearly always because it was the turn of the person";
@@ -181,9 +174,7 @@ impl<'a> View<'a> {
 
     /// The answer that people look for: who the end was waiting for.
     fn lead(&self) -> String {
-        let mut all: Vec<&Member<'_>> = self.members.iter().filter(|one| one.waited_ms > 0).collect();
-        all.sort_by_key(|one| (Reverse(one.waited_ms), &one.agent.agent));
-        let all: Vec<String> = (all.iter().take(3))
+        let all: Vec<String> = (tell::awaited(&self.members).into_iter().take(3))
             .map(|one| {
                 let share = tell::share(one.waited_ms, self.shown.row.numbers.working_ms);
                 format!("<b>{}</b>, {} ({share})", name(one.agent.called()), tell::time(one.waited_ms))
@@ -199,18 +190,17 @@ impl<'a> View<'a> {
     fn missing(&self) -> String {
         let numbers = &self.shown.row.numbers;
         let mut all = Vec::new();
-        if numbers.broken_lines > 0 {
-            let are = if numbers.broken_lines == 1 { "is" } else { "are" };
-            all.push(format!("{} of its files {are} broken, and not counted.", many(numbers.broken_lines, "line")));
+        let (broken, unread, untimed) = (numbers.broken_lines, numbers.unread_files, numbers.untimed_requests);
+        if broken > 0 {
+            all.push(format!("{} of its files {} broken, and not counted.", many(broken, "line"), are(broken)));
         }
-        if numbers.unread_files > 0 {
-            let files = many(numbers.unread_files, "file");
-            all.push(format!("{files} could not be read: what they have is missing here."));
+        if unread > 0 {
+            let (files, it) = (tell::unread(unread), it(unread));
+            all.push(format!("{files} could not be read: what {it} had is missing here."));
         }
-        if numbers.untimed_requests > 0 {
-            let they_are = if numbers.untimed_requests == 1 { "it is" } else { "they are" };
-            let requests = many(numbers.untimed_requests, "request");
-            all.push(format!("{requests} without a time: {they_are} in the cost and not in the picture."));
+        if untimed > 0 {
+            let (requests, it, are) = (many(untimed, "request"), it(untimed), are(untimed));
+            all.push(format!("{requests} without a time: {it} {are} in the cost and not in the picture."));
         }
         if all.is_empty() { String::new() } else { format!("<p class=\"quiet\">{}</p>\n", all.join(" ")) }
     }
@@ -220,24 +210,22 @@ fn say_when(moment: DateTime, form: &str) -> String {
     moment.strftime(form).to_string()
 }
 
-/// So many of something, as people write large numbers.
-fn many(count: i64, what: &str) -> String {
-    format!("{} {what}{}", tell::count(count), if count == 1 { "" } else { "s" })
-}
-
 /// The ones that are there from the beginning, and the others for whoever asks. `rest` says what those are.
 fn split<T>(
+    out: &mut String,
     rows: &[T],
     first: impl Fn(usize) -> bool,
-    make: impl Fn(&[&T]) -> String,
+    write: impl Fn(&mut String, &[&T]),
     rest: impl FnOnce(i64) -> String,
-) -> String {
-    let (shown, others): (Vec<_>, Vec<_>) = rows.iter().enumerate().partition(|&(at, _)| first(at));
-    let only = |rows: Vec<(usize, &T)>| make(&rows.into_iter().map(|(_, row)| row).collect::<Vec<_>>());
-    let many = others.len() as i64;
-    let mut out = only(shown);
-    if many > 0 {
-        out.push_str(&format!("<details><summary>{}</summary>{}</details>", rest(many), only(others)));
+) {
+    let (mut shown, mut others) = (Vec::new(), Vec::new());
+    for (at, row) in rows.iter().enumerate() {
+        if first(at) { shown.push(row) } else { others.push(row) }
     }
-    out
+    write(out, &shown);
+    if !others.is_empty() {
+        out.push_str(&format!("<details><summary>{}</summary>", rest(others.len() as i64)));
+        write(out, &others);
+        out.push_str("</details>");
+    }
 }

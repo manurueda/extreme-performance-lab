@@ -15,6 +15,7 @@ workspace = true
 anyhow = { workspace = true }
 cc-report = { workspace = true }
 clap = { workspace = true }
+icu_normalizer = { workspace = true }
 jiff = { workspace = true }
 lab-core = { workspace = true }
 serde = { workspace = true }
