@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use jiff::civil::{Date, DateTime};
 use jiff::tz::TimeZone;
 use serde::{Serialize, Serializer};
+use std::collections::HashMap;
 use std::fmt;
 use std::iter::Sum;
 use std::ops::{AddAssign, Sub};
@@ -36,7 +37,7 @@ impl Moment {
     }
 
     /// Only a number that is no date fails, and [`Moment::parse`] gives none.
-    fn timestamp(self) -> Timestamp {
+    pub(crate) fn timestamp(self) -> Timestamp {
         Timestamp::from_millisecond(self.0).unwrap_or_default()
     }
 }
@@ -80,6 +81,20 @@ impl Span {
     pub fn ms(self) -> i64 {
         self.end.0 - self.start.0
     }
+}
+
+/// The same time with nothing twice, by the clock. Those that touch are one, and what takes no time is not there.
+pub fn union(mut spans: Vec<Span>) -> Vec<Span> {
+    spans.retain(|span| span.ms() > 0);
+    spans.sort_unstable();
+    let mut all: Vec<Span> = Vec::with_capacity(spans.len());
+    for span in spans {
+        match all.last_mut() {
+            Some(last) if span.start <= last.end => last.end = last.end.max(span.end),
+            _ => all.push(span),
+        }
+    }
+    all
 }
 
 /// Tokens, by what they cost.
@@ -218,6 +233,32 @@ impl Parent {
     }
 }
 
+/// Below whom each agent goes, as places in this list. Each one comes with its id and the one of whoever launched it.
+///
+/// The first is the main one, and goes below itself. Nobody is lost: whoever does not say who launched it goes below the
+/// main one, and so does whoever says somebody that is not here, or goes up in a circle and never gets to the main one.
+pub fn above<'a>(agents: impl IntoIterator<Item = (&'a str, Option<&'a str>)>) -> Vec<usize> {
+    let agents: Vec<_> = agents.into_iter().collect();
+    let places: HashMap<&str, usize> = agents.iter().enumerate().skip(1).map(|(at, &(id, _))| (id, at)).collect();
+    let said = |parent: Option<&str>| parent.and_then(|id| places.get(id)).copied().unwrap_or(0);
+    let mut above: Vec<usize> = agents.iter().map(|&(_, parent)| said(parent)).collect();
+    // Whether each one gets to the main one. Until somebody knows it, no: whoever comes back here goes in a circle.
+    let mut gets: Vec<Option<bool>> = vec![None; above.len()];
+    gets.iter_mut().take(1).for_each(|main| *main = Some(true));
+    for start in 0..above.len() {
+        let (mut at, mut way) = (start, Vec::new());
+        while gets[at].is_none() {
+            gets[at] = Some(false);
+            way.push(at);
+            at = above[at];
+        }
+        let known = gets[at];
+        way.into_iter().for_each(|at| gets[at] = known);
+    }
+    above.iter_mut().zip(gets).filter(|(_, gets)| *gets != Some(true)).for_each(|(above, _)| *above = 0);
+    above
+}
+
 /// One agent, and the main one is one more. The default is a main one that has done nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Agent {
@@ -267,4 +308,33 @@ pub struct Session {
     pub broken_lines: i64,
     /// How many of its files could not be read. What they have is missing here.
     pub unread_files: i64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn time_that_overlaps_is_there_once() {
+        let span = |from, to| Span::new(Moment(from), Moment(to));
+        let all = union(vec![span(50, 60), span(0, 10), span(5, 8), span(10, 20), span(30, 30), span(55, 70)]);
+        assert_eq!(all, [span(0, 20), span(50, 70)]);
+    }
+
+    #[test]
+    fn whoever_is_lost_goes_below_the_main_one() {
+        let agents = [
+            ("main", None),
+            ("child", Some("main")),
+            ("grandchild", Some("child")),
+            ("nobody", None),
+            ("gone", Some("somebody")),
+            ("itself", Some("itself")),
+            ("round", Some("and round")),
+            ("and round", Some("round")),
+            ("below them", Some("round")),
+        ];
+        assert_eq!(above(agents), [0, 0, 1, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(above([]), Vec::<usize>::new());
+    }
 }

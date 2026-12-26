@@ -9,6 +9,7 @@
 //! - [`answer`]: what each command answers, as it goes to JSON.
 //! - [`cli`]: the commands, for a terminal and in JSON.
 //! - [`page`]: one session, to look at.
+//! - [`tell`]: what those two say to a person in the same way.
 //! - [`problem`]: what can go wrong, without a path and without anything that a file has inside.
 //! - [`example`]: two sessions that somebody made up, with their numbers. For tests.
 //!
@@ -22,3 +23,4 @@ pub mod facts;
 pub mod page;
 pub mod problem;
 pub mod read;
+pub mod tell;
