@@ -666,6 +666,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "cc-past"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "jiff",
+ "lab-core",
+ "lab-trace",
+ "proptest",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "cc-profiler"
 version = "0.1.0"
 dependencies = [
