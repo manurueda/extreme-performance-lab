@@ -54,6 +54,7 @@ path.you { stroke: var(--ink-2); stroke-width: 1; stroke-dasharray: 3 3; vector-
 .wide { overflow-x: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; vertical-align: top; padding: 6px 12px; white-space: nowrap; }
+#agents td:nth-child(2), #waited td:nth-child(2), #stretches td:nth-child(2) { white-space: normal; min-width: 24ch; }
 th { color: var(--ink-2); font-weight: 500; }
 tbody tr { border-top: 1px solid var(--grid); }
 .number { text-align: right; }
