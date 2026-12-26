@@ -2,13 +2,15 @@
 # Not for the repository: what a reviewer asks.
 set -uo pipefail
 export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=1 PYTHONPATH=scripts PYTHONDONTWRITEBYTECODE=1
-for one in ask5 ask3 ask4 ask2 ask; do
-  echo; echo "######## $one, after $SECONDS s"
-  python3 "scripts/$one.py"
+echo; echo "######## ask6, after $SECONDS s"
+python3 scripts/ask6.py
+echo; echo "######## and if a line with an answer of the main one is a copy, in the file of another agent, after $SECONDS s"
+git apply --stat --apply scripts/copies.patch
+cargo --config .github/cargo.toml build -p cc-past --bins --locked 2>&1 | tail -20
+cargo --config .github/cargo.toml nextest run -p cc-past --locked --no-fail-fast --status-level fail --final-status-level fail --failure-output never 2>&1 | tail -12
+for one in ask5 ask3 ask2; do
+  echo; echo "######## $one with it, after $SECONDS s"
+  python3 "scripts/$one.py" | grep -v "^  out|"
 done
-echo; echo "######## the page, next to one that is drawn apart, after $SECONDS s"
-python3 scripts/pages.py 700
-echo; echo "######## one thing broken at a time, after $SECONDS s"
-python3 scripts/mutants.py 0 $(((24 * 60 - SECONDS) / 60 - 4))
 git checkout --quiet crates
 echo "after $SECONDS s"

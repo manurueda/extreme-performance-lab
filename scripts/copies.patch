@@ -1,0 +1,94 @@
+diff --git a/crates/cc-past/src/read.rs b/crates/cc-past/src/read.rs
+index 2b7f3b0..9904569 100644
+--- a/crates/cc-past/src/read.rs
++++ b/crates/cc-past/src/read.rs
+@@ -98,9 +98,10 @@ impl Conversations {
+         let entered = place.project.as_deref().map(enter).transpose()?;
+         let project = entered.as_ref().unwrap_or(&self.0);
+         let (file, mut shared) = (format!("{}{LINES}", place.session), Shared::default());
+-        let main = project.read(&file).and_then(|file| agent::read(file, Whose::Main, &mut shared));
++        let main = project.read(&file).and_then(|file| agent::read(file, Whose::Main, &HashSet::new(), &mut shared));
+         let main = main.map_err(|problem| failed(why(project, &file, &problem)))?;
+-        let Others { agents: others, broken, problems, .. } = Others::of(&place.session, project, &mut shared);
++        let mine: HashSet<String> = main.agent.requests.iter().map(|request| request.id.clone()).collect();
++        let Others { agents: others, broken, problems, .. } = Others::of(&place.session, project, &mine, &mut shared);
+         let mut agents = vec![main.agent];
+         agents.extend(others);
+         // Several files can have the same request, with its calls. They are of the first one.
+diff --git a/crates/cc-past/src/read/agent.rs b/crates/cc-past/src/read/agent.rs
+index dcac246..26190eb 100644
+--- a/crates/cc-past/src/read/agent.rs
++++ b/crates/cc-past/src/read/agent.rs
+@@ -4,7 +4,7 @@ use super::json;
+ use super::lines::{Line, Lines};
+ use super::names::{self, Shared};
+ use crate::facts::{Agent, Call, Mark, Moment, Request, STRANGE, Tokens, What};
+-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
+ use std::collections::hash_map::Entry;
+ use std::hash::{BuildHasher, RandomState};
+ use std::io::Read;
+@@ -40,10 +40,11 @@ pub enum Whose<'a> {
+ }
+ 
+ /// Reads the file of an agent.
+-pub fn read(from: impl Read, whose: Whose<'_>, shared: &mut Shared) -> std::io::Result<Told> {
++pub fn read(from: impl Read, whose: Whose<'_>, main: &HashSet<String>, shared: &mut Shared) -> std::io::Result<Told> {
+     let mut lines = Lines::of(from, LONGEST);
+     let mut reader = Reader {
+         whose,
++        main,
+         shared,
+         told: Told::default(),
+         last: None,
+@@ -69,6 +70,7 @@ pub fn read(from: impl Read, whose: Whose<'_>, shared: &mut Shared) -> std::io::
+ 
+ struct Reader<'a> {
+     whose: Whose<'a>,
++    main: &'a HashSet<String>,
+     shared: &'a mut Shared,
+     told: Told,
+     /// When the last line was that says when it was.
+@@ -109,6 +111,9 @@ impl Reader<'_> {
+         if kind == "\"assistant\"" {
+             self.told.agent.effort = names::name(effort).or(self.told.agent.effort.take());
+             self.wrote(at, message);
++            if self.told.agent.requests.last().is_some_and(|request| self.main.contains(&request.id)) {
++                self.begin();
++            }
+         } else {
+             let [content] = json::within(message, ["content"]);
+             self.entered(at, &Entered { content, meta, summary, source, origin });
+diff --git a/crates/cc-past/src/read/others.rs b/crates/cc-past/src/read/others.rs
+index 8857f10..b9f871a 100644
+--- a/crates/cc-past/src/read/others.rs
++++ b/crates/cc-past/src/read/others.rs
+@@ -17,6 +17,7 @@ const ABOUT: &str = ".meta.json";
+ pub struct Others<'a> {
+     session: &'a str,
+     shared: &'a mut Shared,
++    main: &'a HashSet<String>,
+     /// Who has been read already. Whoever goes on with a workflow can copy its agents to another folder.
+     known: HashSet<String>,
+     /// By the time of their first mark, and then by their id. Those that did nothing are the last ones.
+@@ -29,9 +30,9 @@ pub struct Others<'a> {
+ 
+ impl<'a> Others<'a> {
+     /// Reads those of a session of this project.
+-    pub fn of(session: &'a str, project: &Folder, shared: &'a mut Shared) -> Self {
++    pub fn of(session: &'a str, project: &Folder, main: &'a HashSet<String>, shared: &'a mut Shared) -> Self {
+         let (known, agents, problems) = (HashSet::new(), Vec::new(), Vec::new());
+-        let mut others = Self { session, shared, known, agents, broken: 0, problems };
++        let mut others = Self { session, shared, main, known, agents, broken: 0, problems };
+         let folder = others.enter(project, session.as_ref());
+         if let Some(folder) = folder.and_then(|folder| others.enter(&folder, "subagents".as_ref())) {
+             others.look(&folder, DEEPEST);
+@@ -105,7 +106,7 @@ impl<'a> Others<'a> {
+             }
+         };
+         let whose = Whose::Other { launched_by: about.launched_by.as_deref() };
+-        let told = match folder.read(&lines).and_then(|file| agent::read(file, whose, self.shared)) {
++        let told = match folder.read(&lines).and_then(|file| agent::read(file, whose, self.main, self.shared)) {
+             Ok(told) => told,
+             Err(problem) => {
+                 let why = why(folder, &lines, &problem);
