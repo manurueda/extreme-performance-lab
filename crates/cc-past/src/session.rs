@@ -1,6 +1,6 @@
 //! A session put together from its files: the main agent, the ones that were launched, and what each one did.
 
-use crate::folder::{Found, called};
+use crate::folder::Found;
 use crate::line::{self, About};
 use crate::money::Spent;
 use crate::track::{Track, Whose};
@@ -8,6 +8,7 @@ use lab_trace::{Span, covered, union};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -49,6 +50,8 @@ pub struct Session {
     /// From the beginning of the first stretch to the end of the last one. If nobody worked, what there is of messages and
     /// answers, to know at least when that was.
     pub(crate) bounds: Option<Span>,
+    /// When it began, without what it copied from another one. Only [`Session::newest_first`] finds it out.
+    began: Option<u64>,
 }
 
 impl Session {
@@ -71,12 +74,14 @@ impl Session {
         };
         let folders = || agents.iter().flat_map(|agent| &agent.track.folders);
         // It can go on with a session of another folder, whose lines are copied, and it can move while it goes on.
-        let folder = folders().find(|folder| called(folder) == found.project).or_else(|| folders().next());
+        let folder =
+            folders().find(|folder| lab_core::claude::project(folder) == found.project).or_else(|| folders().next());
         Self {
             id: found.session.clone(),
             project: folder.map(|folder| last(folder).to_owned()),
             busy: union(agents.iter().flat_map(|agent| agent.track.spans.iter().copied()).collect()),
             bounds: whole(&worked).or_else(|| whole(&any)),
+            began: None,
             agents,
         }
     }
@@ -94,6 +99,11 @@ impl Session {
     /// Whether there is any stretch.
     pub(crate) fn worked(&self) -> bool {
         self.agents.iter().any(|agent| agent.track.stretches > 0)
+    }
+
+    /// Whether anybody knows how long it took. If the model answered and no line says what began that, nobody does.
+    pub(crate) fn timed(&self) -> bool {
+        self.worked() || self.adrift() == 0
     }
 
     /// From the beginning of the first stretch to the end of the last one, in milliseconds.
@@ -123,10 +133,20 @@ impl Session {
         all
     }
 
-    /// The newest first. Of two that began at once, which is what happens when one goes on with the other, the one that
-    /// went on for longer.
+    /// The newest first. One that goes on with another one begins with a copy of it, and is as new as what is behind that.
     pub(crate) fn newest_first(all: &mut [Self]) {
-        all.sort_by(|a, b| Reverse(a.bounds).cmp(&Reverse(b.bounds)).then_with(|| a.id.cmp(&b.id)));
+        // Of two that begin with the same, the one that ended first is the one that was copied.
+        all.sort_by(|a, b| a.bounds.cmp(&b.bounds).then_with(|| b.id.cmp(&a.id)));
+        let mut seen: HashSet<Box<str>> = HashSet::new();
+        for session in all.iter_mut() {
+            let requests = &session.agents[0].track.requests;
+            let copied = requests.iter().any(|request| seen.contains(&request.id));
+            let own = requests.iter().find(|request| !seen.contains(&request.id)).and_then(|request| request.at);
+            session.began = own.filter(|_| copied).or(session.bounds.map(|bounds| bounds.0));
+            seen.extend(requests.iter().map(|request| request.id.clone()));
+        }
+        all.sort_by_key(|session| session.began);
+        all.reverse();
     }
 }
 
@@ -235,6 +255,7 @@ fn about(path: &Path) -> io::Result<Agent> {
     }
     let mut text = Vec::new();
     std::fs::File::open(path)?.take(MOST_ABOUT).read_to_end(&mut text)?;
+    line::mend(&mut text);
     let about: About = line::read(&text).map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(Agent {
         id: String::new(),
@@ -288,7 +309,7 @@ fn each<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     };
     let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
-        threads.into_iter().flat_map(|thread| thread.join().expect("whoever reads does not panic")).collect()
+        threads.into_iter().flat_map(|thread| thread.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
     });
     done.sort_unstable_by_key(|(place, _)| *place);
     done.into_iter().map(|(_, answer)| answer).collect()

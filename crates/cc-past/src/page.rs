@@ -10,6 +10,7 @@ use crate::when::Moment;
 use anyhow::{Context, Result, anyhow, ensure};
 use jiff::tz::TimeZone;
 use lab_core::doc::{Table, plain};
+use lab_core::web::fingerprint;
 use lab_trace::{Span, union};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -54,11 +55,12 @@ pub fn page(one: &Detail, zone: &TimeZone) -> String {
     let title = escape(&tell::title(&one.summary));
     let mut out = format!(
         "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; \
+         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src '{}'; \
          img-src data:; base-uri 'none'; form-action 'none'\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <link rel=\"icon\" href=\"data:,\">\n<title>{title}</title>\n<style>\n{STYLE}</style>\n</head>\n<body>\n\
+         <link rel=\"icon\" href=\"data:,\">\n<title>{title}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n\
          <header>\n<h1>{title}</h1>\n<p>{}</p>\n</header>\n<main>\n<dl class=\"numbers\">\n",
+        fingerprint(STYLE),
         escape(&tell::span(&one.summary, zone)),
     );
     for (name, value) in tell::numbers(&one.summary) {
@@ -69,12 +71,12 @@ pub fn page(one: &Detail, zone: &TimeZone) -> String {
         let _ = writeln!(out, "<p class=\"note\">{}</p>", escape(&note));
     }
     timeline(&mut out, one, &clock);
-    table(&mut out, "agents", "Agents: when they worked", &tell::times(one, &clock));
-    table(&mut out, "spent", "Agents: what they cost", &tell::spent(one));
-    table(&mut out, "rounds", "Rounds", &tell::rounds(one, &clock));
-    table(&mut out, "tools", "Tools", &tell::tools(one));
-    table(&mut out, "at-once", "How many agents worked at once", &tell::at_once(one));
-    table(&mut out, "waited", "Who the end waited for", &tell::waited(one));
+    let mut tables = tell::inside(one, &clock);
+    // Right below the drawing goes what it says: the agents, and then the rounds.
+    tables[..3].rotate_left(1);
+    for (id, title, rows) in tables {
+        table(&mut out, id, title, &rows);
+    }
     table(&mut out, "path", "Who the end waited for, one after another", &tell::path(one, &clock));
     table(&mut out, "stretches", "Each time that each one worked", &tell::stretches(one, &clock));
     out.push_str("</main>\n</body>\n</html>\n");

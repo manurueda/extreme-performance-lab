@@ -102,7 +102,8 @@ fn midnight(day: Date, zone: &TimeZone) -> u64 {
     day.to_zoned_datetime(zone.clone()).map_or(0, |time| ms(time.timestamp()))
 }
 
-fn ms(at: Timestamp) -> u64 {
+/// Milliseconds since 1970. What was before is then.
+pub(crate) fn ms(at: Timestamp) -> u64 {
     u64::try_from(at.as_millisecond()).unwrap_or(0)
 }
 

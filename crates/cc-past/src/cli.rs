@@ -4,7 +4,7 @@ use crate::choose::Filter;
 use crate::cost::{By, bill};
 use crate::detail::Detail;
 use crate::folder::{Found, find, usual};
-use crate::money::{FILE, Prices};
+use crate::money::Prices;
 use crate::session::{Session, read};
 use crate::summary::{Comparison, Summary};
 use crate::{names, page, tell};
@@ -200,20 +200,31 @@ impl How {
             return Prices::read(path).context("--prices");
         }
         // Whatever is wrong with the lab, its path is of somebody.
-        let lab = Lab::find(self.lab.as_deref()).map_err(|_| anyhow!("the `lab.toml` of the lab cannot be read"))?;
-        let path = lab.root().join(FILE);
+        let lab = Lab::find(self.lab.as_deref()).map_err(|_| {
+            anyhow!(
+                "the `lab.toml` of the lab cannot be read: `cc-lab doctor` says why, or say the prices with --prices"
+            )
+        })?;
+        let path = lab.prices();
         let prices =
             if path.exists() { Prices::read(&path).context("the prices of the lab")? } else { Prices::default() };
         if prices.is_empty() {
             note(
-                "nobody says what the models cost, so no cost is known: put a `prices.toml` in the folder of the lab, \
-                 or say one with --prices",
+                "nobody says what the models cost, so no cost is known: say a file with --prices, or have a `prices.toml` \
+                 next to the `lab.toml` of your lab, where `cc-lab init FOLDER` puts one",
             );
         }
         Ok(prices)
     }
 
     fn found(&self, from: &std::path::Path) -> Result<Vec<Found>> {
+        // Whoever has not used Claude Code yet has asked nothing wrong. Whoever says a folder that is not there has.
+        if self.from.is_none() && matches!(from.try_exists(), Ok(false)) {
+            note(
+                "Claude Code has left no sessions on this computer yet. If they are in another folder, say it with --from",
+            );
+            return Ok(Vec::new());
+        }
         let (found, problems) = find(from)?;
         say_all(&problems);
         Ok(found)
@@ -227,7 +238,6 @@ impl How {
         }
         let (mut sessions, problems) = read(&found);
         say_all(&problems);
-        adrift(&sessions);
         self.hide(&mut sessions);
         sessions.try_into().map_err(|_| anyhow!("without its file there is nothing to say of a session"))
     }
@@ -250,16 +260,7 @@ fn everything(found: &[Found]) -> Vec<Session> {
         note(&format!("nobody said anything in {}, so they are not here", many(nothing, "session")));
     }
     Session::newest_first(&mut all);
-    adrift(&all);
     all
-}
-
-/// Says for how many requests there is no time.
-fn adrift(all: &[Session]) {
-    let requests = all.iter().map(Session::adrift).sum();
-    if requests > 0 {
-        note(&format!("nobody knows how long {} took: they come before any message", many(requests, "request")));
-    }
 }
 
 /// Problems that stop nothing.

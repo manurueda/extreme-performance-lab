@@ -6,6 +6,9 @@
 
 use crate::line::{self, Bad, Line, Message, Opening, Usage};
 use crate::money::Tokens;
+use crate::when;
+use lab_core::claude::LAUNCHERS;
+use lab_core::say::UNKNOWN;
 use lab_trace::{Span, union};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
@@ -18,12 +21,10 @@ const LONGEST: u64 = 32 << 20;
 const LONG: usize = 4 << 20;
 /// In how many folders a session can have worked, for us to choose its project from them.
 const MOST_FOLDERS: usize = 64;
-/// How Claude Code calls the tool that launches an agent: now, and before.
-const LAUNCHERS: [&str; 2] = ["Agent", "Task"];
 /// The model of the messages that Claude Code writes itself, such as its errors.
 const NOBODY: &str = "<synthetic>";
-/// The model of an answer that does not say it.
-const UNKNOWN: &str = "unknown";
+/// The longest name that a tool can have.
+const LONGEST_NAME: usize = 128;
 
 /// Whose file it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,8 +122,12 @@ impl Track {
             if text.iter().all(u8::is_ascii_whitespace) {
                 continue;
             }
-            match line::read::<Line>(&text) {
-                Ok(line) => reader.line(&line),
+            let mut read = line::read::<Line>(&text).map(|line| reader.line(&line));
+            if read == Err(Bad::Broken) && line::mend(&mut text) {
+                read = line::read::<Line>(&text).map(|line| reader.line(&line));
+            }
+            match read {
+                Ok(()) => {}
                 // Whoever writes it has not finished.
                 Err(Bad::Half) if !ended => {}
                 Err(_) => reader.track.broken += 1,
@@ -281,7 +286,7 @@ impl<'a> Reader<'a> {
         }
         let message = &line.message.0;
         for one in &message.content.uses {
-            self.call(one.id.text(), one.name.text().unwrap_or(UNKNOWN), at);
+            self.call(one.id.text(), proper(one.name.text().unwrap_or_default()), at);
         }
         let model = message.model.text();
         // Without a name for the answer nobody knows which lines are of the same one, so each one that says its tokens counts.
@@ -366,10 +371,15 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Milliseconds since 1970. What was before is then.
 fn moment(text: &str) -> Option<u64> {
-    let time: jiff::Timestamp = text.parse().ok()?;
-    Some(u64::try_from(time.as_millisecond()).unwrap_or(0))
+    text.parse().ok().map(when::ms)
+}
+
+/// What a tool is called, if that can be the name of one. When a model writes a call wrong, what it asked for can be
+/// where the name should be, and that is something that was said.
+fn proper(name: &str) -> &str {
+    let good = |one: u8| one.is_ascii_alphanumeric() || matches!(one, b'_' | b'-');
+    if (1..=LONGEST_NAME).contains(&name.len()) && name.bytes().all(good) { name } else { UNKNOWN }
 }
 
 #[cfg(test)]
@@ -397,6 +407,16 @@ mod tests {
         // And yet somebody can say when that was.
         let at = 1_796_119_200_000;
         assert_eq!((track.bounds, track.requests[0].at), (Some((at, at)), Some(at)));
+    }
+
+    #[test]
+    fn what_cannot_be_the_name_of_a_tool_is_not_said() {
+        for name in ["Bash", "mcp__acme__look-up_2", &"x".repeat(LONGEST_NAME)] {
+            assert_eq!(proper(name), name);
+        }
+        for said in ["", "Task\" prompt=\"look", "two words", "año", "/home/ana", &"x".repeat(LONGEST_NAME + 1)] {
+            assert_eq!(proper(said), UNKNOWN, "{said}");
+        }
     }
 
     #[test]

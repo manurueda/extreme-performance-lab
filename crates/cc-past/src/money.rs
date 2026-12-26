@@ -10,8 +10,8 @@ use std::collections::BTreeMap;
 use std::ops::AddAssign;
 use std::path::Path;
 
-/// The file of the lab with the prices.
-pub const FILE: &str = "prices.toml";
+/// Some models cost more for a request with more tokens than this in front of them. What is in the cache is there too.
+const LONG: u64 = 100_000;
 
 /// Tokens, by what they cost. They do not overlap.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -44,10 +44,20 @@ impl Tokens {
         }
     }
 
+    /// Each kind of them, in the order of its fields.
+    pub fn each(&self) -> [u64; 5] {
+        let Self { input, output, cache_read, cache_write_5m, cache_write_1h } = *self;
+        [input, output, cache_read, cache_write_5m, cache_write_1h]
+    }
+
     /// All of them.
     pub fn all(&self) -> u64 {
-        let Self { input, output, cache_read, cache_write_5m, cache_write_1h } = *self;
-        [input, output, cache_read, cache_write_5m, cache_write_1h].into_iter().fold(0, u64::saturating_add)
+        self.each().into_iter().fold(0, u64::saturating_add)
+    }
+
+    /// Whether these are of a request with so much in front of the model that some models cost more.
+    fn long(&self) -> bool {
+        self.all().saturating_sub(self.output) > LONG
     }
 }
 
@@ -63,45 +73,61 @@ impl AddAssign for Tokens {
 
 /// Requests and their tokens, by model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Spent(BTreeMap<String, (u64, Tokens)>);
+pub struct Spent(BTreeMap<String, Asked>);
+
+/// What a model was asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Asked {
+    requests: u64,
+    /// The tokens of those that are not long, and of those that are.
+    short: Tokens,
+    long: Tokens,
+}
+
+impl AddAssign for Asked {
+    fn add_assign(&mut self, more: Self) {
+        self.requests += more.requests;
+        self.short += more.short;
+        self.long += more.long;
+    }
+}
 
 impl Spent {
     /// One more request to this model.
     pub fn add(&mut self, model: &str, tokens: Tokens) {
+        let none = Tokens::default();
+        let (short, long) = if tokens.long() { (none, tokens) } else { (tokens, none) };
+        let one = Asked { requests: 1, short, long };
         match self.0.get_mut(model) {
-            Some((requests, all)) => {
-                *requests += 1;
-                *all += tokens;
-            }
-            None => _ = self.0.insert(model.to_owned(), (1, tokens)),
+            Some(all) => *all += one,
+            None => _ = self.0.insert(model.to_owned(), one),
         }
     }
 
     /// Puts these with others.
     pub fn join(&mut self, others: &Self) {
-        for (model, (requests, tokens)) in &others.0 {
-            let mine = self.0.entry(model.clone()).or_default();
-            mine.0 += requests;
-            mine.1 += *tokens;
+        for (model, asked) in &others.0 {
+            *self.0.entry(model.clone()).or_default() += *asked;
         }
     }
 
     /// How many requests there were.
     pub fn requests(&self) -> u64 {
-        self.0.values().map(|(requests, _)| requests).sum()
+        self.0.values().map(|asked| asked.requests).sum()
     }
 
     /// The tokens of all of them.
     pub fn tokens(&self) -> Tokens {
-        self.0.values().fold(Tokens::default(), |mut all, (_, tokens)| {
-            all += *tokens;
+        self.0.values().fold(Tokens::default(), |mut all, asked| {
+            all += asked.short;
+            all += asked.long;
             all
         })
     }
 }
 
 /// What a million tokens of a model cost, in dollars.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Price {
     input: f64,
@@ -109,17 +135,27 @@ struct Price {
     cache_read: f64,
     cache_write_5m: f64,
     cache_write_1h: f64,
+    /// The same for long requests, if they cost something else.
+    long: Option<Box<Price>>,
 }
 
 impl Price {
+    /// In the order of [`Tokens::each`].
     fn each(&self) -> [f64; 5] {
         [self.input, self.output, self.cache_read, self.cache_write_5m, self.cache_write_1h]
     }
 
-    fn of(&self, tokens: Tokens) -> f64 {
-        let Tokens { input, output, cache_read, cache_write_5m, cache_write_1h } = tokens;
-        let tokens = [input, output, cache_read, cache_write_5m, cache_write_1h];
-        self.each().iter().zip(tokens).map(|(price, tokens)| price * tokens as f64).sum::<f64>() / 1e6
+    fn of(&self, asked: &Asked) -> f64 {
+        let cost = |price: &Self, tokens: Tokens| {
+            price.each().iter().zip(tokens.each()).map(|(price, tokens)| price * tokens as f64).sum::<f64>() / 1e6
+        };
+        cost(self, asked.short) + cost(self.long.as_deref().unwrap_or(self), asked.long)
+    }
+
+    fn right(&self) -> bool {
+        self.each().iter().all(|price| price.is_finite() && *price >= 0.0)
+            // One that is long is not longer still.
+            && self.long.as_ref().is_none_or(|long| long.long.is_none() && long.right())
     }
 }
 
@@ -146,7 +182,7 @@ impl Prices {
             let place = line.map(|line| format!(" (line {})", line + 1)).unwrap_or_default();
             anyhow!("the prices are not right{place}: {how}")
         })?;
-        if all.values().flat_map(Price::each).any(|price| !price.is_finite() || price < 0.0) {
+        if !all.values().all(Price::right) {
             bail!("the prices are not right: one of them is less than nothing, or no number");
         }
         Ok(Self(all))
@@ -160,9 +196,9 @@ impl Prices {
     /// What these requests cost.
     pub fn cost(&self, spent: &Spent) -> Cost {
         let mut cost = Cost::default();
-        for (model, (_, tokens)) in &spent.0 {
+        for (model, asked) in &spent.0 {
             match self.0.get(model) {
-                Some(price) => cost.cost_known_usd += price.of(*tokens),
+                Some(price) => cost.cost_known_usd += price.of(asked),
                 None => cost.no_price.push(model.clone()),
             }
         }
@@ -206,6 +242,24 @@ mod tests {
         let cost = prices.cost(&spent);
         assert_eq!(cost, Cost { cost_usd: Some(0.0228), cost_known_usd: 0.0228, no_price: Vec::new() });
         assert_eq!((spent.requests(), spent.tokens().all()), (2, 23_200));
+    }
+
+    #[test]
+    fn a_long_request_can_cost_more_and_a_long_session_of_short_ones_does_not() {
+        let long = ONE.replace("[a]", "[a.long]").replace("= 4", "= 400");
+        let (one, two) = (Prices::parse(ONE).unwrap(), Prices::parse(&format!("{ONE}{long}")).unwrap());
+        let cost = |prices: &Prices, input: u64, cache_read: u64| {
+            let mut spent = Spent::default();
+            (0..3).for_each(|_| spent.add("a", Tokens { input, cache_read, output: 90_000, ..Tokens::default() }));
+            prices.cost(&spent).cost_known_usd
+        };
+        // What the model writes does not count, and what comes from the cache does.
+        assert_eq!((cost(&one, 60_000, 40_000), cost(&two, 60_000, 40_000)), (6.144, 6.144));
+        assert_eq!((cost(&one, 60_000, 40_001), cost(&two, 60_000, 40_001)), (6.144_000_6, 77.424_000_6));
+        let longer = long.replace("[a.long]", "[a.long.long]");
+        for wrong in [long.replace("400", "-1"), format!("{long}{longer}")] {
+            assert!(Prices::parse(&format!("{ONE}{wrong}")).is_err(), "{wrong}");
+        }
     }
 
     #[test]

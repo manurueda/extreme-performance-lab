@@ -1,9 +1,9 @@
 //! Who the end waited for: the time that a session worked, shared out among its agents without holes and without
 //! overlaps.
 //!
-//! While an agent does something itself, the time is its own. While it waits for others, because it called them and they
-//! have not answered or because it has nothing to do until they end, the time is of the one of them that ends last. If
-//! that one waits for others too, it is the same inside of it.
+//! While an agent does something itself, the time is its own. While it waits for others, the time is of the one of them
+//! that ends last. If that one waits for others too, it is the same inside of it. Whoever has called some and has no answer
+//! yet waits for those, and not for another one that works behind. Whoever has nothing to do waits for all.
 
 use lab_trace::{Span, union, without};
 use std::collections::VecDeque;
@@ -17,7 +17,12 @@ pub(crate) struct Lane {
     pub spans: Vec<Span>,
     /// While it worked and only waited for an agent, in the same way.
     pub waits: Vec<Span>,
+    /// From when until when whoever launched it had no answer. Nothing if it works behind, and always if nobody knows.
+    pub called: Span,
 }
+
+/// What [`Lane::called`] is if nobody knows when that was.
+pub(crate) const ALWAYS: Span = (0, u64::MAX);
 
 /// A piece of the time, and whose it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,7 +44,9 @@ pub(crate) fn path(lanes: &[Lane]) -> Vec<Piece> {
     }
 
     // Between two of these moments nothing changes.
-    let mut edges: Vec<u64> = own.iter().chain(&active).flatten().flat_map(|span| [span.0, span.1]).collect();
+    let called = lanes.iter().map(|lane| &lane.called);
+    let mut edges: Vec<u64> =
+        own.iter().chain(&active).flatten().chain(called).flat_map(|span| [span.0, span.1]).collect();
     edges.sort_unstable();
     edges.dedup();
 
@@ -49,7 +56,10 @@ pub(crate) fn path(lanes: &[Lane]) -> Vec<Piece> {
             if during(&own[one], at).is_some() {
                 return Some(one);
             }
-            let ends = |&child: &usize| during(&active[child], at).map(|span| (span.1, child));
+            let held = during(&lanes[one].spans, at).is_some();
+            let waited = |child: usize| !held || (lanes[child].called.0..lanes[child].called.1).contains(&at);
+            let ends =
+                |&child: &usize| during(&active[child], at).filter(|_| waited(child)).map(|span| (span.1, child));
             // Of two that end at once, the first one.
             match children[one].iter().filter_map(ends).max_by_key(|(end, child)| (*end, usize::MAX - child)) {
                 Some((_, child)) => one = child,
@@ -117,7 +127,7 @@ mod tests {
     use proptest::prelude::*;
 
     fn lane(parent: Option<usize>, spans: &[Span], waits: &[Span]) -> Lane {
-        Lane { parent, spans: spans.to_vec(), waits: waits.to_vec() }
+        Lane { parent, spans: spans.to_vec(), waits: waits.to_vec(), called: ALWAYS }
     }
 
     fn said(lanes: &[Lane]) -> Vec<(usize, u64, u64)> {
@@ -142,6 +152,16 @@ mod tests {
         // The second one works behind. Only when the main one has nothing to do is the time of it.
         let lanes = [lane(None, &[(0, 30), (50, 60)], &[]), lane(None, &[(10, 50)], &[])];
         assert_eq!(said(&lanes), [(0, 0, 30), (1, 30, 50), (0, 50, 60)]);
+    }
+
+    #[test]
+    fn whoever_waits_for_an_answer_does_not_wait_for_who_works_behind() {
+        let main = lane(None, &[(0, 60), (90, 100)], &[(10, 50)]);
+        let behind = Lane { called: (0, 0), ..lane(Some(0), &[(5, 90)], &[]) };
+        let called = Lane { called: (10, 50), ..lane(Some(0), &[(12, 50)], &[]) };
+        // Until the one that it called begins, nobody has it. When it has nothing to do, it waits for the other one.
+        let said = said(&[main, behind, called]);
+        assert_eq!(said, [(0, 0, 12), (2, 12, 50), (0, 50, 60), (1, 60, 90), (0, 90, 100)]);
     }
 
     #[test]
@@ -171,10 +191,12 @@ mod tests {
     proptest! {
         #[test]
         fn each_moment_of_work_is_of_one_that_works(
-            lanes in prop::collection::vec((prop::option::of(0..8_usize), spans(), spans()), 1..8)
+            lanes in prop::collection::vec((prop::option::of(0..8_usize), spans(), spans(), spans()), 1..8)
         ) {
-            let lanes: Vec<Lane> =
-                lanes.into_iter().map(|(parent, spans, waits)| Lane { parent, spans, waits }).collect();
+            let lane = |(parent, spans, waits, called): (_, _, _, Vec<Span>)| {
+                Lane { parent, spans, waits, called: called.first().copied().unwrap_or(ALWAYS) }
+            };
+            let lanes: Vec<Lane> = lanes.into_iter().map(lane).collect();
             let pieces = path(&lanes);
             for pair in pieces.windows(2) {
                 prop_assert!(pair[0].span.1 <= pair[1].span.0);

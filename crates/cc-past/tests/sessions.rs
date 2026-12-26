@@ -153,6 +153,31 @@ fn who_works_behind_the_main_one_is_waited_for_only_when_it_has_nothing_to_do() 
 }
 
 #[test]
+fn whoever_was_called_is_waited_for_and_not_who_works_behind() {
+    let world = World::new();
+    let main = [
+        person(0.0, "look at both"),
+        uses(5.0, "msg_1", "Agent", "toolu_a"),
+        result(6.0, "toolu_a"),
+        uses(10.0, "msg_2", "Agent", "toolu_b"),
+        result(50.0, "toolu_b"),
+        says(55.0, "msg_3"),
+        notice(90.0),
+        says(95.0, "msg_4"),
+    ];
+    world.session(SHOP, FIRST, &main);
+    world.agent(FIRST, "a1", Some(about("Explore", "one", "toolu_a")), &[task(5.0, "x"), says(90.0, "msg_a")]);
+    world.agent(FIRST, "b2", Some(about("Explore", "two", "toolu_b")), &[task(10.0, "x"), says(50.0, "msg_b")]);
+    let one = world.one(&["show", FIRST]);
+    let path: Vec<_> = one["path"].as_array().unwrap().iter().map(|piece| pick(piece, &["agent", "ms"])).collect();
+    let piece = |agent: &str, ms: u64| vec![json!(agent), json!(ms)];
+    assert_eq!(
+        path,
+        [piece("main", 10_000), piece("b2", 40_000), piece("main", 5000), piece("a1", 35_000), piece("main", 5000)]
+    );
+}
+
+#[test]
 fn a_message_in_the_middle_does_not_end_a_wait_and_an_answer_that_never_comes_does() {
     let world = World::new();
     let main = [
@@ -418,6 +443,23 @@ fn what_is_in_two_sessions_is_added_up_once() {
     let said: Vec<_> = days.iter().map(|day| pick(day, &["key", "sessions", "requests"])).collect();
     // What was paid on the first day was paid in the first session.
     assert_eq!(said, [vec![json!("2026-12-01"), json!(1), json!(2)], vec![json!("2026-12-02"), json!(1), json!(1)],]);
+    // If only one of them is asked for, all that is in it is there, as in the list.
+    for arguments in [["--limit", "1"], ["--since", "2026-12-02"]] {
+        let listed = world.one(&[&["list"][..], &arguments].concat());
+        assert_eq!(pick(&listed, &["session", "requests"]), [json!(SECOND), json!(3)]);
+    }
+    assert_eq!(world.one(&["cost", "--by", "model", "--limit", "1"])["requests"], 3);
+    assert_eq!(world.one(&["cost", "--by", "model", "--since", "2026-12-02"])["requests"], 1);
+}
+
+#[test]
+fn a_session_that_goes_on_with_another_one_is_as_new_as_what_is_new_in_it() {
+    let world = World::new();
+    resumed(&world);
+    // It begins after the first one and before somebody went on with that.
+    world.session(SHOP, "between", &[person(600.0, "go"), says(700.0, "msg_b")]);
+    assert_eq!(ids(&world.json(&["list"])), [SECOND, "between", FIRST]);
+    assert_eq!(ids(&world.json(&["list", "--limit", "1"])), [SECOND]);
 }
 
 #[test]
@@ -551,7 +593,7 @@ fn prices_come_from_the_lab_if_nobody_says_others() {
 fn the_prices_that_come_with_it_can_be_read() {
     let world = World::new();
     shop(&world);
-    let ours = concat!(env!("CARGO_MANIFEST_DIR"), "/prices.toml");
+    let ours = concat!(env!("CARGO_MANIFEST_DIR"), "/../../prices.toml");
     let output = world.run(&["list", "--json", "--prices", ours]);
     let one: Value = serde_json::from_str(&both(&output).0).unwrap();
     assert_eq!(one["no_price"], json!(["claude-haiku-9"]));
@@ -617,6 +659,9 @@ fn a_project_is_the_folder_where_the_session_began() {
     all.sort_by_key(|one| one[0].to_string());
     let said = [json!([FIRST, "shop"]), json!([SECOND, "ana-shop"]), json!(["odd", null])];
     assert_eq!(all.iter().map(|one| json!(one)).collect::<Vec<_>>(), said);
+    let keys: Vec<_> = world.json(&["cost", "--by", "project"]).iter().map(|one| one["key"].clone()).collect();
+    assert_eq!(keys.iter().filter(|key| key.is_null()).count(), 1, "{keys:?}");
+    assert!(world.say(&["cost", "--by", "project"]).contains("unknown"));
 }
 
 #[test]
@@ -637,9 +682,13 @@ fn sessions_are_looked_for_where_claude_code_leaves_them() {
     let mut command = world.command(&["list", "--json"]);
     command.env("HOME", "/nowhere").env("CLAUDE_CONFIG_DIR", world.path("home/.claude"));
     assert_eq!(count(&mut command), (Some(0), 1));
-    // No folder is not the same as no sessions.
-    let output = world.command(&["list"]).env("HOME", "/nowhere").output().unwrap();
-    assert!(output.status.code() == Some(2) && both(&output).1.contains("--from"), "{output:?}");
+    // Whoever has just arrived has no sessions yet, and that is no mistake. A folder that somebody says has to be there.
+    for (arguments, code) in [(&["list"][..], 0), (&["cost", "--by", "day"], 0), (&["list", "--from", "/nowhere"], 2)] {
+        let output = world.command(arguments).env("HOME", "/nowhere").output().unwrap();
+        let (out, err) = both(&output);
+        assert_eq!((output.status.code(), out.as_str()), (Some(code), ""), "{arguments:?}: {err}");
+        assert!(err.contains("--from") && !err.contains("nowhere"), "{err}");
+    }
     let empty = world.path("empty");
     std::fs::create_dir(&empty).unwrap();
     assert_eq!(count(&mut world.command(&["list", "--json", "--from", empty.to_str().unwrap()])), (Some(0), 0));
@@ -663,12 +712,44 @@ fn a_request_that_nobody_asked_for_has_a_cost_and_no_time() {
     // The lines of an older version do not say who wrote each message.
     let old = line("user", 0.0, json!({ "message": { "role": "user", "content": "go" } }));
     world.session(SHOP, FIRST, &[old, says(5.0, "msg_1"), says(9.0, "msg_2")]);
-    let output = world.run(&["list", "--json"]);
-    let (out, err) = both(&output);
-    let one: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(pick(&one, &["requests", "rounds", "working_ms", "elapsed_ms"]), [2, 0, 0, 0]);
+    let one = world.one(&["show", FIRST]);
+    assert_eq!(pick(&one, &["requests", "untimed_requests"]), [2, 2]);
+    let unknown = pick(&one, &["rounds", "elapsed_ms", "working_ms", "waiting_ms"]);
+    assert_eq!((unknown, &one["by_agent"][0]["working_ms"]), (vec![Value::Null; 4], &Value::Null));
     assert_eq!(one["started"], at(5.0));
-    assert!(err.contains("2 requests"), "{err}");
+    // What nobody knows of one of them, nobody knows of the difference.
+    world.session(SHOP, SECOND, &[person(0.0, "go"), says(5.0, "msg_3")]);
+    let difference = world.one(&["compare", FIRST, SECOND])["difference"].clone();
+    assert_eq!(pick(&difference, &["elapsed_ms", "rounds", "requests"]), [json!(null), json!(null), json!(-1)]);
+    for arguments in [&["list"][..], &["show", FIRST], &["compare", FIRST, SECOND]] {
+        let text = world.say(arguments);
+        assert!(text.contains("unknown") && text.contains("2 requests") && !text.contains(" 0 ms"), "{text}");
+    }
+}
+
+#[test]
+fn a_name_that_no_tool_can_have_is_not_said() {
+    let world = World::new();
+    let wrong = "Bash\" command=\"cat quiet-horse";
+    let lines = [person(0.0, "go"), uses(1.0, "msg_1", wrong, "toolu_1"), result(3.0, "toolu_1"), says(4.0, "msg_2")];
+    world.session(SHOP, FIRST, &lines);
+    let one = world.one(&["show", FIRST]);
+    assert_eq!(pick(&one["by_tool"][0], &["tool", "calls", "total_ms"]), [json!("unknown"), json!(1), json!(2000)]);
+    assert!(!world.say(&["show", FIRST]).contains("horse"));
+}
+
+#[test]
+fn half_an_emoji_does_not_take_a_line_away() {
+    let world = World::new();
+    let half = |line: Value| format!("{}\n", line.to_string().replace("HALF", "\\ud83d"));
+    let lines = [person(0.0, "go HALF"), says(5.0, "msg_1")].map(half).concat();
+    world.write(&format!("home/.claude/projects/{SHOP}/{FIRST}.jsonl"), lines);
+    let about = half(about("Explore", "Look HALF", "toolu_a"));
+    let agent = world.agent(FIRST, "a1", None, &[task(1.0, "x"), says(2.0, "msg_a")]);
+    std::fs::write(agent.with_extension("meta.json"), about).unwrap();
+    let one = world.one(&["show", FIRST]);
+    assert_eq!(pick(&one, &["broken_lines", "rounds", "working_ms"]), [0, 1, 5000]);
+    assert_eq!(one["by_agent"][1]["name"], "Look \u{fffd}");
 }
 
 #[test]

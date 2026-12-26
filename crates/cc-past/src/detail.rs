@@ -2,7 +2,7 @@
 //! waited for.
 
 use crate::money::{Cost, Prices, Spent, Tokens};
-use crate::path::{Lane, path};
+use crate::path::{ALWAYS, Lane, path};
 use crate::session::{Agent, MAIN, Session};
 use crate::summary::Summary;
 use crate::track::Launch;
@@ -69,8 +69,8 @@ pub struct Doer {
     pub ended: Option<Moment>,
     /// How many times it worked after a message.
     pub stretches: usize,
-    /// For how long.
-    pub working_ms: u64,
+    /// For how long. Nothing if no line says what it answered to.
+    pub working_ms: Option<u64>,
     /// Its requests to the model.
     pub requests: u64,
     /// Their tokens.
@@ -80,8 +80,8 @@ pub struct Doer {
     pub cost: Cost,
     /// How many times it used a tool.
     pub tools: usize,
-    /// For how long the end waited for it.
-    pub path_ms: u64,
+    /// For how long the end waited for it. Nothing if nobody knows when it worked.
+    pub path_ms: Option<u64>,
     /// When it worked, for whoever draws it.
     #[serde(skip)]
     pub spans: Vec<Span>,
@@ -109,8 +109,8 @@ pub struct ToolTime {
 /// How many agents worked at once.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct AtOnce {
-    /// The most that there were.
-    pub most: usize,
+    /// The most that there were. Nothing if nobody knows when they worked.
+    pub most: Option<usize>,
     /// For how long there were exactly so many. It adds up to `elapsed_ms`.
     pub ms: BTreeMap<usize, u64>,
 }
@@ -201,6 +201,7 @@ fn doer(agent: &Agent, path_ms: u64, prices: &Prices) -> Doer {
     // A model of which all the requests are copies of those of another agent was not asked by this one.
     let asked = |place: &usize| agent.track.requests.iter().any(|request| request.model == *place);
     let models = (0..agent.track.models.len()).filter(asked);
+    let known = |ms| (bounds.is_some() || agent.track.adrift == 0).then_some(ms);
     Doer {
         agent: agent.id.clone(),
         name: agent.name.clone(),
@@ -211,12 +212,12 @@ fn doer(agent: &Agent, path_ms: u64, prices: &Prices) -> Doer {
         started: bounds.map(|bounds| Moment(bounds.0)),
         ended: bounds.map(|bounds| Moment(bounds.1)),
         stretches: agent.track.stretches,
-        working_ms: covered(agent.track.spans.clone()),
+        working_ms: known(covered(agent.track.spans.clone())),
         requests: spent.requests(),
         tokens: spent.tokens(),
         cost: prices.cost(&spent),
         tools: agent.calls(),
-        path_ms,
+        path_ms: known(path_ms),
         spans: agent.track.spans.clone(),
     }
 }
@@ -252,23 +253,18 @@ fn tools(session: &Session) -> Vec<ToolTime> {
 }
 
 fn at_once(session: &Session) -> AtOnce {
-    let Some((begin, end)) = session.bounds.filter(|_| session.worked()) else { return AtOnce::default() };
-    let spans = session.agents.iter().flat_map(|agent| &agent.track.spans);
-    // Whoever ends goes before whoever begins in the same moment.
-    let mut edges: Vec<(u64, bool)> = spans.flat_map(|span| [(span.0, true), (span.1, false)]).collect();
-    edges.sort_unstable();
-    edges.push((end, false));
-    let mut all = AtOnce::default();
-    let (mut now, mut at) = (0_usize, begin);
-    for (time, begins) in edges {
-        if time > at {
-            *all.ms.entry(now).or_default() += time - at;
-            all.most = all.most.max(now);
-            at = time;
-        }
-        now = if begins { now + 1 } else { now.saturating_sub(1) };
+    let Some((begin, end)) = session.bounds.filter(|_| session.worked()) else {
+        return AtOnce { most: session.timed().then_some(0), ms: BTreeMap::new() };
+    };
+    let spans: Vec<Span> = session.agents.iter().flat_map(|agent| agent.track.spans.iter().copied()).collect();
+    let mut ms = lab_trace::at_once(&spans);
+    let most = ms.last_key_value().map_or(0, |(most, _)| *most);
+    // When nobody worked, which is what is left.
+    let nobody = (end - begin).saturating_sub(session.working());
+    if nobody > 0 {
+        ms.insert(0, nobody);
     }
-    all
+    AtOnce { most: Some(most), ms }
 }
 
 /// Who launched whom, and when each one worked and waited.
@@ -278,18 +274,23 @@ fn lanes(session: &Session) -> Vec<Lane> {
     let calls: HashMap<&str, &Agent> =
         session.agents.iter().filter_map(|agent| Some((agent.call.as_deref()?, agent))).collect();
     // A tool that answers when its agent has ended is waited for. If the agent goes on, it works behind.
-    let behind = |launch: &&Launch| {
+    let behind = |launch: &Launch| {
         let agent = calls.get(launch.call.as_str());
         let ends = agent.and_then(|agent| agent.track.spans.first()).map(|span| span.1);
         ends.zip(launch.end).is_some_and(|(ends, answered)| ends > answered)
     };
+    let waited = |launch: &Launch| {
+        if behind(launch) { (0, 0) } else { (launch.begin, launch.end.unwrap_or(u64::MAX)) }
+    };
+    let launches = session.agents.iter().flat_map(|agent| &agent.track.launches);
+    let called: HashMap<&str, Span> = launches.map(|launch| (launch.call.as_str(), waited(launch))).collect();
     let lane = |agent: &Agent| {
-        let waited = agent.track.launches.iter().filter(|launch| !behind(launch));
-        let waited = union(waited.map(|launch| (launch.begin, launch.end.unwrap_or(u64::MAX))).collect());
+        let waited = union(agent.track.launches.iter().map(waited).collect());
         // What is in both.
         let waits = without(&agent.track.held, &without(&agent.track.held, &waited));
         let parent = agent.parent.as_deref().and_then(|parent| places.get(parent)).copied();
-        Lane { parent, spans: agent.track.spans.clone(), waits }
+        let called = agent.call.as_deref().and_then(|call| called.get(call)).copied().unwrap_or(ALWAYS);
+        Lane { parent, spans: agent.track.spans.clone(), waits, called }
     };
     session.agents.iter().map(lane).collect()
 }

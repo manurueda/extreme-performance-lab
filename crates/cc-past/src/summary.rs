@@ -16,18 +16,20 @@ pub struct Summary {
     pub started: Option<Moment>,
     /// When its last stretch ended.
     pub ended: Option<Moment>,
-    /// From one to the other.
-    pub elapsed_ms: u64,
+    /// From one to the other. Like the next three, nothing if no line says what the model answered to.
+    pub elapsed_ms: Option<u64>,
     /// For how long at least one agent worked.
-    pub working_ms: u64,
+    pub working_ms: Option<u64>,
     /// The rest.
-    pub waiting_ms: u64,
+    pub waiting_ms: Option<u64>,
     /// How many messages of the person there are.
-    pub rounds: u64,
+    pub rounds: Option<u64>,
     /// How many agents were launched. The main one is not counted.
     pub agents: u64,
     /// Requests to the model.
     pub requests: u64,
+    /// How many of those come before any message, so that nobody knows how long they took.
+    pub untimed_requests: u64,
     /// Their tokens.
     pub tokens: Tokens,
     /// What they cost.
@@ -41,18 +43,20 @@ impl Summary {
     /// Of this session, with these prices.
     pub fn of(session: &Session, prices: &Prices) -> Self {
         let spent = session.spent();
-        let (elapsed_ms, working_ms) = (session.elapsed(), session.working());
+        let (elapsed, working) = (session.elapsed(), session.working());
+        let known = |number| session.timed().then_some(number);
         Self {
             session: session.id.clone(),
             project: session.project.clone(),
             started: session.bounds.map(|bounds| Moment(bounds.0)),
             ended: session.bounds.map(|bounds| Moment(bounds.1)),
-            elapsed_ms,
-            working_ms,
-            waiting_ms: elapsed_ms.saturating_sub(working_ms),
-            rounds: session.main().track.rounds.len() as u64,
+            elapsed_ms: known(elapsed),
+            working_ms: known(working),
+            waiting_ms: known(elapsed.saturating_sub(working)),
+            rounds: known(session.main().track.rounds.len() as u64),
             agents: session.agents.len() as u64 - 1,
             requests: spent.requests(),
+            untimed_requests: session.adrift() as u64,
             tokens: spent.tokens(),
             cost: prices.cost(&spent),
             broken_lines: session.broken(),
@@ -71,14 +75,15 @@ pub struct Comparison {
     pub difference: Difference,
 }
 
-/// What each number of a session has more than that of another one. It is less than nothing if it has less.
+/// What each number of a session has more than that of another one. It is less than nothing if it has less, and nothing is
+/// known if one of both is not.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[allow(missing_docs, reason = "they are the numbers of a `Summary`")]
 pub struct Difference {
-    pub elapsed_ms: i64,
-    pub working_ms: i64,
-    pub waiting_ms: i64,
-    pub rounds: i64,
+    pub elapsed_ms: Option<i64>,
+    pub working_ms: Option<i64>,
+    pub waiting_ms: Option<i64>,
+    pub rounds: Option<i64>,
     pub agents: i64,
     pub requests: i64,
     pub tokens: TokensMore,
@@ -101,12 +106,14 @@ pub struct TokensMore {
 impl Comparison {
     /// Puts them next to each other.
     pub fn of(a: Summary, b: Summary) -> Self {
-        let more = |of: fn(&Summary) -> u64| of(&b).cast_signed().saturating_sub(of(&a).cast_signed());
+        let less = |a: u64, b: u64| b.cast_signed().saturating_sub(a.cast_signed());
+        let more = |of: fn(&Summary) -> u64| less(of(&a), of(&b));
+        let maybe = |of: fn(&Summary) -> Option<u64>| Some(less(of(&a)?, of(&b)?));
         let difference = Difference {
-            elapsed_ms: more(|one| one.elapsed_ms),
-            working_ms: more(|one| one.working_ms),
-            waiting_ms: more(|one| one.waiting_ms),
-            rounds: more(|one| one.rounds),
+            elapsed_ms: maybe(|one| one.elapsed_ms),
+            working_ms: maybe(|one| one.working_ms),
+            waiting_ms: maybe(|one| one.waiting_ms),
+            rounds: maybe(|one| one.rounds),
             agents: more(|one| one.agents),
             requests: more(|one| one.requests),
             tokens: TokensMore {

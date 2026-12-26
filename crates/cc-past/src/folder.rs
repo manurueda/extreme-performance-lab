@@ -21,8 +21,7 @@ const DEEPEST: usize = 4;
 
 /// The folder of Claude Code of whoever uses this computer.
 pub fn home() -> Option<PathBuf> {
-    let set = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
-    set("CLAUDE_CONFIG_DIR").or_else(|| Some(set("HOME")?.join(".claude")))
+    lab_core::claude::folder(|name| std::env::var_os(name))
 }
 
 /// Where Claude Code leaves the sessions of whoever uses this computer.
@@ -131,9 +130,4 @@ fn look(folder: &Path) -> io::Result<Vec<PathBuf>> {
 
 fn name(path: &Path) -> String {
     path.file_name().unwrap_or(OsStr::new("")).to_string_lossy().into_owned()
-}
-
-/// What Claude Code calls the folder of the sessions that begin in this one.
-pub(crate) fn called(folder: &str) -> String {
-    folder.chars().map(|one| if one.is_ascii_alphanumeric() { one } else { '-' }).collect()
 }
