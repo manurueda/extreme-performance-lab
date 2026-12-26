@@ -220,7 +220,7 @@ A lab without results is only a lab. What costs no money is [measured on Linux](
 | A session that goes on in another one, counted once | `cc-past cost` | **works**: `a_session_that_was_taken_up_again_is_whole_in_a_list_and_counted_once` |
 | Nothing that was said in a past session, nor a path, in any answer or error | `cc-past`, and `--no-names` | **works**: `nothing_that_was_said_gets_out_of_any_command`, `no_error_says_a_secret_or_a_path`, `with_numbers_in_place_of_names_it_can_be_shown` |
 | The files of Claude Code are only read | `cc-past` | **works**: `no_command_changes_anything_in_the_folder` |
-| A page about a past session | `cc-past page` | **works**: `a_page_is_written_whole_or_not_at_all` |
+| A page about a past session | `cc-past page` | **works**: `a_page_is_written_whole_or_not_at_all`, `everything_that_the_drawing_says_is_in_a_table`, `a_long_wait_is_a_cut_that_says_how_long_it_was`, `a_name_is_only_text`, `with_numbers_in_place_of_names_nobody_reads_one`, `it_is_one_file_that_asks_for_nothing_and_always_the_same`, `it_opens_by_itself_fits_and_can_be_read` |
 | Latency of tools, p50, p95 and p99 | `tool_ms_*` | **works**: `how_long_tools_take_does_not_count_agents` |
 | The return code of a command that fails | `cc-report run`, `lab-trace` | **works**, as an estimate, because Claude Code says it only in words: `a_command_that_fails_says_its_return_code` |
 | Collector, Jaeger, Prometheus and Grafana | [`deploy/`](../deploy) | **works**: [`check.py`](../deploy/check.py) asks every panel, on GitHub. The builds of a run that has ended go to Jaeger too, under the agent that asked for them, if somebody says so: `a_run_that_has_ended_goes_to_jaeger_with_its_agents_and_what_they_did` |

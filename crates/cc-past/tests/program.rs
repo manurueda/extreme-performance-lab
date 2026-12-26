@@ -134,11 +134,11 @@ Rounds, each one until you wrote again
   2  10:01:40     3 s     3 s         1  $0.0083
 
 Agents, each one below whoever launched it
-  agent                     type                began  worked  requests  tools  tokens in  out     cost
-  main                      main             10:00:00    58 s         3      2     10,380  600  $0.0250
-    Look for the slow test  general-purpose  10:00:06    14 s         1      0      3,460  200  $0.0083
-    Read the documents      Explore          10:00:06    44 s         2      1      6,920  400  $0.0167
-      Check the links       shop-reviewer    10:00:11    29 s         1      0      3,460  200  $0.0083
+  agent                     type                began  worked  requests  tools  in + cache  out     cost
+  main                      main             10:00:00    58 s         3      2      10,380  600  $0.0250
+    Look for the slow test  general-purpose  10:00:06    14 s         1      0       3,460  200  $0.0083
+    Read the documents      Explore          10:00:06    44 s         2      1       6,920  400  $0.0167
+      Check the links       shop-reviewer    10:00:11    29 s         1      0       3,460  200  $0.0083
 
 Tools, and what ran at the same time is added up
   tool   calls  failed  unfinished  longest  in all
@@ -333,10 +333,8 @@ fn a_filter_is_understood_on_both_sides_of_the_command() {
     for words in ["list --project nothing", "cost --project nothing", "list --limit 0"] {
         let none = place.run(words);
         assert_eq!((none.code, none.out.as_str()), (Some(0), ""), "{none:?}");
-        assert!(none.err.contains(" is like that\n"), "{none:?}");
+        assert!(none.err.ends_with(" is like that\n") && none.err.lines().count() == 1, "{none:?}");
     }
-    let empty = Place::new();
-    assert!(empty.run("list").err.starts_with("cc-past: there is no session yet\n"));
     // An option that has nothing to do with the command is not passed over.
     could_not(&place.run("show aaaa --limit 3"), "--limit are for `list` and `cost`");
     could_not(&place.run("page aaaa --out @page.html --json"), "--json is not for `page`");
@@ -439,6 +437,34 @@ fn without_a_folder_it_is_that_of_claude_code() {
     }
     could_not(&without("HOME", place.at("gone")), "it is not there: say another one with --from FOLDER");
     could_not(&without("NOTHING", place.at("gone")), "nobody knows where Claude Code is on this computer");
+}
+
+#[test]
+fn an_empty_answer_says_why_and_nothing_of_prices() {
+    let place = Place::new();
+    background(&place.folder, BACK);
+    std::fs::create_dir_all(place.at("home/.claude/projects")).unwrap();
+    let project = std::fs::read_dir(place.folder.path()).unwrap().next().unwrap().unwrap().path();
+    let run = |words: &[&str], from: &[PathBuf]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_cc-past"));
+        command.env_clear().env("HOME", place.at("home")).env("CC_LAB_HOME", place.top.path());
+        said(command.env("TZ", "UTC").args(words).args(from))
+    };
+    for (command, what) in [("list", "session"), ("cost", "request")] {
+        let none = run(&[command], &[]);
+        assert_eq!((none.code, none.out.as_str()), (Some(0), ""), "{none:?}");
+        assert_eq!(none.err, format!("cc-past: there is no {what} yet\n"));
+        // The folder above the right one, and one of those in it.
+        for folder in [place.at("home/.claude"), project.clone()] {
+            let other = run(&[command, "--from"], &[folder]);
+            assert_eq!((other.code, other.out.as_str()), (Some(0), ""), "{other:?}");
+            let expected = format!(
+                "cc-past: there is no {what} in that folder: it has to be one like `projects` of Claude Code, which has a \
+                 folder for each place of work\n"
+            );
+            assert_eq!(other.err, expected);
+        }
+    }
 }
 
 #[test]

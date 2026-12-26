@@ -1,7 +1,7 @@
 //! Several sessions as a person reads them: a list, what they cost, and two of them next to each other.
 
 use super::table::{Side, Table, short};
-use super::words::{cost as dollars, count, known, many, minute, no_price, signed, signed_usd, time};
+use super::words::{count, known, many, minute, no_price, signed, signed_usd, time};
 use cc_past::answer::{By, Comparison, Cost, Money, Summary, Tokens};
 use jiff::tz::TimeZone;
 use std::collections::BTreeSet;
@@ -34,7 +34,7 @@ pub fn list(all: &[Summary], id: impl Fn(&str) -> String, zone: &TimeZone) -> St
             time(one.waiting_ms),
             count(one.rounds),
             count(one.agents),
-            dollars(&one.money),
+            one.money.said(),
         ]);
     }
     let broken: Vec<u64> = all.iter().map(|one| one.broken_lines).filter(|lines| *lines > 0).collect();
@@ -71,7 +71,7 @@ pub fn cost(all: &[Cost]) -> String {
         let numbers = [requests, tokens.input, tokens.output, tokens.cache_read];
         let writes = [tokens.cache_write_5m, tokens.cache_write_1h];
         let numbers = numbers.into_iter().chain(writes).map(count);
-        table.row([key, sessions].into_iter().chain(numbers).chain([dollars(money)]));
+        table.row([key, sessions].into_iter().chain(numbers).chain([money.said()]));
     };
     let (mut tokens, mut requests, mut money) = (Tokens::default(), 0, Money::default());
     let mut no_price_for = BTreeSet::new();
@@ -121,7 +121,7 @@ pub fn compare(both: &Comparison, id: impl Fn(&str) -> String, zone: &TimeZone) 
     ] {
         row(what, count(a), count(b), signed(more, count));
     }
-    row("cost", dollars(&a.money), dollars(&b.money), signed_usd(more.cost_usd));
+    row("cost", a.money.said(), b.money.said(), signed_usd(more.cost_usd));
     below(table.text(""), no_price([&a.money, &b.money]))
 }
 

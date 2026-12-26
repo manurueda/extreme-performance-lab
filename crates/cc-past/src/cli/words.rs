@@ -1,4 +1,5 @@
-//! How numbers, dates and money are said to a person. Those of the lab are in [`lab_core::say`].
+//! How numbers, dates and differences are said to a person. Those of the lab are in [`lab_core::say`], and a cost says
+//! itself with [`Money::said`].
 
 use cc_past::answer::Money;
 use jiff::Timestamp;
@@ -34,15 +35,6 @@ pub fn known(name: Option<&str>) -> String {
 /// The moment when something began, to the minute.
 pub fn minute(at: Timestamp, zone: &TimeZone) -> String {
     zone.to_datetime(at).strftime("%Y-%m-%d %H:%M").to_string()
-}
-
-/// A cost, whole or as far as anybody knows it. Without a price it is not known, and never a zero.
-pub fn cost(money: &Money) -> String {
-    match money.cost_usd {
-        Some(all) => say::usd(all),
-        None if money.cost_known_usd > 0.0 => format!("at least {}", say::usd(money.cost_known_usd)),
-        None => UNKNOWN.to_owned(),
-    }
 }
 
 /// What is missing in some costs, to be said below them. Nothing if they are whole.
@@ -86,14 +78,6 @@ mod tests {
 
     fn money(cost_usd: Option<f64>, cost_known_usd: f64, no_price: &[&str]) -> Money {
         Money { cost_usd, cost_known_usd, no_price: no_price.iter().map(|one| (*one).to_owned()).collect() }
-    }
-
-    #[test]
-    fn a_cost_that_is_not_whole_is_never_a_zero() {
-        assert_eq!(cost(&money(Some(1.2), 1.2, &[])), "$1.20");
-        assert_eq!(cost(&money(Some(0.0), 0.0, &[])), "$0.00");
-        assert_eq!(cost(&money(None, 1.2, &["m"])), "at least $1.20");
-        assert_eq!(cost(&money(None, 0.0, &["m"])), "unknown");
     }
 
     #[test]
