@@ -265,7 +265,7 @@ Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.0
 
 ## What it cannot know
 
-- **Whether the bill says the same.** The tokens are those that Claude Code wrote down, and nobody has compared them with a bill. The lab does not trust the tokens out of these files where it has something better, and here there is nothing else. What Claude Code asks for and does not write there is missing. At a terminal, 2.1.358 also asks for something by itself with each message of yours, so what it says that a session cost is more than this.
+- **Whether the bill says the same.** The tokens are those that Claude Code wrote down, and nobody has compared them with a bill. The lab does not trust the tokens out of these files where it has something better, and here it has to. What Claude Code asks for and does not write there is missing. At a terminal, 2.1.358 also asks for things of its own, such as a name for the session. Only the total that it writes for the whole session counts them. `cc-past` does not read it, and so says less.
 - **What was special about a request.** Fast mode, long requests and older prices are not in [the table](#prices).
 - **Whether the clock was right.** Every time is the one that the computer wrote in the file. If its clock was changed in the middle of a session, some times are wrong, and none is less than zero.
 - **Whether an agent was waiting for you in the middle of a stretch.** Until you allow a tool or answer a question, it counts as work. The files do not tell it apart.
