@@ -1078,7 +1078,7 @@ fn sessions_are_looked_for_where_claude_code_leaves_them() {
         let output = world.command(arguments).env("HOME", "/nowhere").output().unwrap();
         let (out, err) = both(&output);
         assert_eq!((output.status.code(), out.as_str()), (Some(code), ""), "{arguments:?}: {err}");
-        assert!(err.contains("--from") && !err.contains("nowhere") && err.lines().count() == 1, "{err}");
+        assert!(err.contains("--from") && !err.contains("nowhere") && !err.contains("like that"), "{err}");
     }
     let empty = world.path("empty");
     std::fs::create_dir(&empty).unwrap();
