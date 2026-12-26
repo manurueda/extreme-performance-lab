@@ -110,6 +110,9 @@ pub struct Request {
     pub id: Arc<str>,
     /// When its first line was written.
     pub at: Ms,
+    /// How many messages of the person come before it in its file, and so which round it is of, whatever the clock says. The
+    /// person writes to the main agent, and in the files of the others it is always 0.
+    pub round: usize,
     /// Who answered. `unknown` if its lines do not say it.
     pub model: Arc<str>,
     /// What its last line says that says it. Nothing: none of them does.

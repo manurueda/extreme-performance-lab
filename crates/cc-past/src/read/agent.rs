@@ -52,6 +52,8 @@ pub(super) struct Reader {
     asked: bool,
     /// A line has said how it was written. Older versions did not.
     prompted: bool,
+    /// How many messages of the person there have been.
+    rounds: usize,
     copied: Copied,
     file: InFile,
 }
@@ -177,6 +179,7 @@ impl Reader {
             (Kind::Answer(answer), Some(at)) => self.wrote(at, answer),
             (Kind::Input(input), Some(at)) => self.got(at, &input),
         };
+        self.rounds += usize::from(what == Some(What::Message(Sender::Person)));
         self.agent.events.extend(at.zip(what).map(|(at, what)| Event { at, what }));
         true
     }
@@ -218,7 +221,7 @@ impl Reader {
                 let id: Arc<str> = request.into();
                 self.requests.insert(id.clone(), self.agent.requests.len());
                 let model = self.name_or_unknown(answer.model.as_deref());
-                self.agent.requests.push(Request { id, at, model, tokens: answer.tokens });
+                self.agent.requests.push(Request { id, at, round: self.rounds, model, tokens: answer.tokens });
             }
         }
         Some(What::Work { more })

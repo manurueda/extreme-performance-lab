@@ -72,7 +72,7 @@ fn sum(some: &[Value]) -> (u64, [u64; 5], f64) {
 /// A request, as whoever reads the files gives it.
 fn request(id: &str, model: &str, [input, output, cache_read, cache_write_5m, cache_write_1h]: [u64; 5]) -> Request {
     let tokens = Some(Tokens { input, output, cache_read, cache_write_5m, cache_write_1h });
-    Request { id: id.into(), at: 0, model: model.into(), tokens }
+    Request { id: id.into(), at: 0, round: 0, model: model.into(), tokens }
 }
 
 /// Five sessions: three of an afternoon, one that goes past midnight with four models, an agent of which nobody says the type

@@ -458,6 +458,37 @@ fn each_round_and_each_agent_have_their_own_numbers() {
     assert_eq!(numbers(&shown["by_round"][0], &fields), [10_000, 0, 1]);
 }
 
+#[test]
+fn a_request_is_of_the_round_where_it_is_written_whatever_the_clock_says() {
+    let place = Place::new();
+    // Each letter is a message of the person or an answer, with its second, in the order of the file.
+    for (id, lines, expected) in [
+        // The clock goes back: an hour in the middle of the first round, half a minute between two, and a moment.
+        ("8a", "P3600 A5 A30 P600 A620 P7200 A7210", vec![2, 1, 1]),
+        ("8b", "P0 A60 P30 A50", vec![1, 1]),
+        ("8c", "P0.3 A0 A5 A10", vec![3]),
+        // The person wrote at 15, and the agent read it when it had ended.
+        ("8d", "P0 A10 A20 P15 A30", vec![2, 1]),
+    ] {
+        let mut main = place.session("shop", id);
+        for (n, line) in lines.split(' ').enumerate() {
+            let at = line[1..].parse().unwrap();
+            if line.starts_with('P') {
+                main.person(at)
+            } else {
+                main.says(at, &format!("{id}-{n}"))
+            };
+        }
+        let shown = only(place.json(&["show", id]));
+        let rounds = shown["by_round"].as_array().unwrap();
+        let requests: Vec<u64> = rounds.iter().map(|one| one["requests"].as_u64().unwrap()).collect();
+        assert_eq!(requests, expected, "{lines}");
+        for (round, many) in rounds.iter().zip(expected) {
+            assert!(same(round["cost_usd"].as_f64().unwrap(), many as f64 * USD), "{lines}: {round}");
+        }
+    }
+}
+
 /// What a field may be, as somebody asked for it.
 #[derive(Debug, Clone, Copy)]
 enum Is {

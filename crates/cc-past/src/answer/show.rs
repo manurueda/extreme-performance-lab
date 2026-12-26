@@ -15,8 +15,10 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
     let mut of_round: Vec<Vec<&Request>> = vec![Vec::new(); times.rounds.len()];
     for (agent, request) in &requests {
         of_agent[*agent].push(request);
-        if let Some(round) = times.round_at(request.at) {
-            of_round[round].push(request);
+        // The file of the main agent says which message each of its requests comes after. For the others, only the clock can.
+        let round = if *agent == 0 { request.round.checked_sub(1) } else { times.round_at(request.at) };
+        if let Some(round) = round.and_then(|round| of_round.get_mut(round)) {
+            round.push(request);
         }
     }
 
