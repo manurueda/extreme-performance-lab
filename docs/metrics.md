@@ -2,6 +2,8 @@
 
 Every number of the lab has one name and one meaning, and this is the list. In a record, each one is known, estimated with its method, or unknown with its reason. The unit is at the end of the name.
 
+[`cc-past`](../crates/cc-past) is apart: it reads sessions that are no runs, and [its README](../crates/cc-past/README.md#what-each-number-is) says what its numbers are. Its `cost_usd` is not the one that is here: it is worked out with a file of prices. And its `waiting_ms` is the time in which nobody worked, not that of a request.
+
 ## Whole task
 
 | Name | What it is |

@@ -38,6 +38,7 @@ fn world() -> World {
         with(line("user", 31.0, json!({ "isMeta": true, "message": { "content": said("reminder") } })), more.clone()),
         with(line("attachment", 32.0, json!({ "attachment": { "content": said("attachment") } })), more.clone()),
         with(says(40.0, "msg_2"), more.clone()),
+        with(uses(41.0, "msg_3", &format!("Task\" prompt=\"{}", said("tool")), "toolu_b"), more.clone()),
     ];
     let file = format!("{}{{\"broken\": \"{}\n{{\"half\": \"{}", text(&lines), said("broken"), said("half"));
     world.write(&format!("home/.claude/projects/-home-ana-quiet-horse-above-shop/{FIRST}.jsonl"), file);

@@ -1,13 +1,14 @@
 //! A session put together from its files: the main agent, the ones that were launched, and what each one did.
 
-use crate::folder::{Found, called};
+use crate::folder::Found;
 use crate::line::{self, About};
 use crate::money::Spent;
-use crate::track::{Track, Whose};
+use crate::track::{Lines, Track, Whose};
 use lab_trace::{Span, covered, union};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -33,6 +34,8 @@ pub(crate) struct Agent {
     pub effort: Option<String>,
     /// The use of the tool that launched it.
     pub call: Option<String>,
+    /// Whether its file is not there or cannot be read, so that nobody knows what it did.
+    pub unread: bool,
     pub track: Track,
 }
 
@@ -49,6 +52,8 @@ pub struct Session {
     /// From the beginning of the first stretch to the end of the last one. If nobody worked, what there is of messages and
     /// answers, to know at least when that was.
     pub(crate) bounds: Option<Span>,
+    /// When it began, without what it copied from another one. Only [`Session::newest_first`] finds it out.
+    began: Option<u64>,
 }
 
 impl Session {
@@ -71,12 +76,14 @@ impl Session {
         };
         let folders = || agents.iter().flat_map(|agent| &agent.track.folders);
         // It can go on with a session of another folder, whose lines are copied, and it can move while it goes on.
-        let folder = folders().find(|folder| called(folder) == found.project).or_else(|| folders().next());
+        let folder =
+            folders().find(|folder| lab_core::claude::project(folder) == found.project).or_else(|| folders().next());
         Self {
             id: found.session.clone(),
             project: folder.map(|folder| last(folder).to_owned()),
             busy: union(agents.iter().flat_map(|agent| agent.track.spans.iter().copied()).collect()),
             bounds: whole(&worked).or_else(|| whole(&any)),
+            began: None,
             agents,
         }
     }
@@ -96,6 +103,17 @@ impl Session {
         self.agents.iter().any(|agent| agent.track.stretches > 0)
     }
 
+    /// Whether anybody knows how long it took. Without the file of the main agent nobody does, and neither if the model
+    /// answered and no line says what began that.
+    pub(crate) fn timed(&self) -> bool {
+        !self.main().unread && (self.worked() || self.adrift() == 0)
+    }
+
+    /// Of how many of its agents nobody knows what they did.
+    pub(crate) fn unread(&self) -> usize {
+        self.agents.iter().filter(|agent| agent.unread).count()
+    }
+
     /// From the beginning of the first stretch to the end of the last one, in milliseconds.
     pub(crate) fn elapsed(&self) -> u64 {
         self.bounds.filter(|_| self.worked()).map_or(0, |(begin, end)| end - begin)
@@ -111,6 +129,11 @@ impl Session {
         self.agents.iter().map(|agent| agent.track.broken).sum()
     }
 
+    /// How often one of its agents had what was before summed up.
+    pub(crate) fn summaries(&self) -> u64 {
+        self.agents.iter().map(|agent| agent.track.summaries).sum()
+    }
+
     /// How many requests have no time, because they come before any message.
     pub(crate) fn adrift(&self) -> usize {
         self.agents.iter().map(|agent| agent.track.adrift).sum()
@@ -123,10 +146,20 @@ impl Session {
         all
     }
 
-    /// The newest first. Of two that began at once, which is what happens when one goes on with the other, the one that
-    /// went on for longer.
+    /// The newest first. One that goes on with another one begins with a copy of it, and is as new as what is behind that.
     pub(crate) fn newest_first(all: &mut [Self]) {
-        all.sort_by(|a, b| Reverse(a.bounds).cmp(&Reverse(b.bounds)).then_with(|| a.id.cmp(&b.id)));
+        // Of two that begin with the same, the one that ended first is the one that was copied.
+        all.sort_by(|a, b| a.bounds.cmp(&b.bounds).then_with(|| b.id.cmp(&a.id)));
+        let mut seen: HashSet<Box<str>> = HashSet::new();
+        for session in all.iter_mut() {
+            let requests = &session.agents[0].track.requests;
+            let copied = requests.iter().any(|request| seen.contains(&request.id));
+            let own = requests.iter().find(|request| !seen.contains(&request.id)).and_then(|request| request.at);
+            session.began = own.filter(|_| copied).or(session.bounds.map(|bounds| bounds.0));
+            seen.extend(requests.iter().map(|request| request.id.clone()));
+        }
+        all.sort_by_key(|session| session.began);
+        all.reverse();
     }
 }
 
@@ -137,6 +170,11 @@ impl Agent {
             spent.add(&self.track.models[request.model], request.tokens);
         }
         spent
+    }
+
+    /// Whether anybody knows how long it worked.
+    pub(crate) fn timed(&self) -> bool {
+        !self.unread && (self.track.stretches > 0 || self.track.adrift == 0)
     }
 
     /// When it worked, from the first moment to the last one.
@@ -173,26 +211,38 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
     }
     // The largest first, so that nobody begins with one when all the others have ended.
     files.sort_by_key(|&(_, _, size)| Reverse(size));
-    let read = each(&files, |&(session, agent, _)| {
-        let crew = &crews[session];
-        let whose = if agent == 0 { Whose::Main } else { Whose::Subagent };
-        crew.agents[agent].1.as_ref().map(|path| Track::read(path, whose, &crew.launchers))
-    });
-    let mut unread = HashSet::new();
-    for ((session, agent, _), track) in files.into_iter().zip(read) {
-        match track {
-            Some(Ok(track)) => crews[session].agents[agent].0.track = track,
-            Some(Err(problem)) => {
-                unread.insert(&all[session].session);
-                let what = if agent == 0 { "" } else { "one of the agents of " };
-                problems.push(format!("{what}session {} cannot be read: {}", all[session].session, problem.kind()));
+    // A subagent can begin with a copy of what the main one had done, so that one is first.
+    let (mains, subagents): (Vec<_>, Vec<_>) = files.into_iter().partition(|&(_, agent, _)| agent == 0);
+    let mut lines = vec![Lines::new(); all.len()];
+    for files in [mains, subagents] {
+        let read = each(&files, |&(session, agent, _)| {
+            let crew = &crews[session];
+            let whose = if agent == 0 { Whose::Main } else { Whose::Subagent };
+            let track = Track::read(crew.agents[agent].1.as_ref()?, whose, &crew.launchers, &lines[session]);
+            let others = agent == 0 && crew.agents.len() > 1;
+            Some(track.map(|(track, lines)| (track, others.then_some(lines))))
+        });
+        for ((session, agent, _), track) in files.into_iter().zip(read) {
+            let whose = &mut crews[session].agents[agent].0;
+            whose.unread = !matches!(track, Some(Ok(_)));
+            match track {
+                Some(Ok((track, main))) => {
+                    whose.track = track;
+                    if let Some(main) = main {
+                        lines[session] = main;
+                    }
+                }
+                Some(Err(problem)) => {
+                    let what = if agent == 0 { "" } else { "one of the agents of " };
+                    problems.push(format!("{what}session {} cannot be read: {}", all[session].session, problem.kind()));
+                }
+                None => problems.push(format!("of session {} only the agents are left", all[session].session)),
             }
-            None => problems.push(format!("of session {} only the agents are left", all[session].session)),
         }
     }
     let mut sessions: Vec<_> = all.iter().zip(crews).map(|(found, crew)| Session::new(found, crew.known())).collect();
     // Of a session that nobody could read there is nothing to say, and that is not that nothing happened in it.
-    sessions.retain(|session| session.happened() || !unread.contains(&session.id));
+    sessions.retain(|session| session.happened() || session.unread() == 0);
     (sessions, problems)
 }
 
@@ -235,6 +285,7 @@ fn about(path: &Path) -> io::Result<Agent> {
     }
     let mut text = Vec::new();
     std::fs::File::open(path)?.take(MOST_ABOUT).read_to_end(&mut text)?;
+    line::mend(&mut text);
     let about: About = line::read(&text).map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(Agent {
         id: String::new(),
@@ -244,6 +295,7 @@ fn about(path: &Path) -> io::Result<Agent> {
         near: about.spawn_depth.number().is_none_or(|depth| depth <= 1),
         effort: about.effort.owned(),
         call: about.tool_use_id.owned(),
+        unread: false,
         track: Track::default(),
     })
 }
@@ -288,7 +340,7 @@ fn each<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> R + Sync) -> Vec<R> {
     };
     let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
-        threads.into_iter().flat_map(|thread| thread.join().expect("whoever reads does not panic")).collect()
+        threads.into_iter().flat_map(|thread| thread.join().unwrap_or_else(|panic| resume_unwind(panic))).collect()
     });
     done.sort_unstable_by_key(|(place, _)| *place);
     done.into_iter().map(|(_, answer)| answer).collect()

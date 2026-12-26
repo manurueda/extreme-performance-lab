@@ -182,6 +182,11 @@ impl Lab {
         self.root.join("incidents.toml")
     }
 
+    /// What the models cost, for `cc-past`.
+    pub fn prices(&self) -> PathBuf {
+        self.root.join("prices.toml")
+    }
+
     /// The list of folders outside of the lab that runs have made, one on each line. Whoever makes one writes it there
     /// before anything gets in, so that somebody else can take it away if the program that made it is killed.
     pub fn scratches(&self) -> PathBuf {

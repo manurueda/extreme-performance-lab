@@ -10,6 +10,8 @@ use jiff::tz::TimeZone;
 use lab_core::doc::{Doc, Table};
 use lab_core::say::{UNKNOWN, count, many, percent, time, usd};
 
+/// How much of what an agent was launched for is said in a terminal, in letters.
+const LONGEST_NAME: usize = 60;
 /// How long the name of a session is at least, when nobody says it whole.
 const SHORT: usize = 8;
 
@@ -21,10 +23,12 @@ pub(crate) struct Clock<'a> {
 }
 
 impl<'a> Clock<'a> {
-    /// For what goes on from the beginning of a session to its end.
-    pub fn of(session: &Summary, zone: &'a TimeZone) -> Self {
-        let day = |moment: Option<Moment>| moment.map(|moment| moment.day(zone));
-        Self { zone, one_day: day(session.started) == day(session.ended) }
+    /// For what there is in a session. Somebody can write in it on another day, and nobody answer.
+    pub fn of(session: &Detail, zone: &'a TimeZone) -> Self {
+        let whole = [session.summary.started, session.summary.ended].into_iter().flatten();
+        let mut days = whole.chain(session.by_round.iter().map(|round| round.started)).map(|moment| moment.day(zone));
+        let first = days.next();
+        Self { zone, one_day: days.all(|day| Some(day) == first) }
     }
 
     pub fn say(&self, moment: Moment) -> String {
@@ -41,11 +45,28 @@ impl<'a> Clock<'a> {
     }
 }
 
-/// How each of these begins, as long as it has to be for it to be of one only.
-pub fn short(all: &[String], one: &str) -> String {
-    let shared = |other: &String| one.chars().zip(other.chars()).take_while(|(a, b)| a == b).count();
-    let longest = all.iter().filter(|other| *other != one).map(shared).max().unwrap_or(0);
-    one.chars().take(SHORT.max(longest + 1)).collect()
+/// The ids of all the sessions that there are, to say each one as short as it can be.
+pub struct Ids(Vec<String>);
+
+impl Ids {
+    /// Of all of them.
+    pub fn new(all: impl Iterator<Item = String>) -> Self {
+        let mut all: Vec<String> = all.collect();
+        all.sort_unstable();
+        all.dedup();
+        Self(all)
+    }
+
+    /// How this one begins, as long as it has to be for it to be of one only.
+    pub fn short(&self, one: &str) -> String {
+        // In order, the one that has most in common with it is next to it.
+        let place = self.0.partition_point(|other| other.as_str() < one);
+        let before = self.0[..place].last();
+        let after = self.0[place..].iter().find(|other| *other != one);
+        let shared = |other: &String| one.chars().zip(other.chars()).take_while(|(a, b)| a == b).count();
+        let longest = before.into_iter().chain(after).map(shared).max().unwrap_or(0);
+        one.chars().take(SHORT.max(longest + 1)).collect()
+    }
 }
 
 fn ms(ms: u64) -> String {
@@ -56,19 +77,16 @@ fn number(value: u64) -> String {
     count(value as f64)
 }
 
-fn dollars(value: f64) -> String {
-    if value < 0.0 {
-        return format!("-{}", dollars(-value));
-    }
-    // It would be rounded to nothing, and it is not.
-    if value > 0.0 && value < 0.000_05 { "<$0.0001".to_owned() } else { usd(value) }
+/// The same, if anybody knows it.
+fn maybe<T>(value: Option<T>, say: impl Fn(T) -> String) -> String {
+    value.map_or_else(|| UNKNOWN.to_owned(), say)
 }
 
 /// What it cost. What nobody knows is never nothing.
 pub(crate) fn cost(cost: &Cost) -> String {
     match cost.cost_usd {
-        Some(value) => dollars(value),
-        None if cost.cost_known_usd > 0.0 => format!("at least {}", dollars(cost.cost_known_usd)),
+        Some(value) => usd(value),
+        None if cost.cost_known_usd > 0.0 => format!("at least {}", usd(cost.cost_known_usd)),
         None => UNKNOWN.to_owned(),
     }
 }
@@ -91,27 +109,25 @@ fn name(name: Option<&String>) -> String {
     name.map_or_else(|| UNKNOWN.to_owned(), Clone::clone)
 }
 
-/// The sessions, one on each line. `short` says how each one begins.
-pub fn list(all: &[Summary], short: impl Fn(&str) -> String, zone: &TimeZone) -> Doc {
+/// The sessions, one on each line.
+pub fn list(all: &[Summary], ids: &Ids, zone: &TimeZone) -> Doc {
     let columns = ["session", "project", "began", ">took", ">Claude worked", ">waited for you", ">agents", ">cost"];
     let mut table = Table::new(&columns);
     for one in all {
         table.row(vec![
-            short(&one.session),
+            ids.short(&one.session),
             name(one.project.as_ref()),
             one.started.map_or_else(|| UNKNOWN.to_owned(), |moment| moment.minute(zone)),
-            ms(one.elapsed_ms),
-            ms(one.working_ms),
-            ms(one.waiting_ms),
+            maybe(one.elapsed_ms, ms),
+            maybe(one.working_ms, ms),
+            maybe(one.waiting_ms, ms),
             number(one.agents),
             cost(&one.cost),
         ]);
     }
     let mut doc = Doc::new();
     doc.table("", table);
-    doc.list(no_price(all.iter().map(|one| &one.cost)).into_iter().collect());
-    let lines = all.iter().map(|one| one.broken_lines).sum();
-    doc.list(broken(lines).into_iter().collect());
+    doc.list(known(&all.iter().collect::<Vec<_>>()));
     doc
 }
 
@@ -126,11 +142,11 @@ pub(crate) fn title(one: &Summary) -> String {
 /// The numbers of the whole session, each one with its name.
 pub(crate) fn numbers(one: &Summary) -> Vec<(&'static str, String)> {
     vec![
-        ("took", ms(one.elapsed_ms)),
-        ("Claude worked", ms(one.working_ms)),
-        ("waited for you", ms(one.waiting_ms)),
+        ("took", maybe(one.elapsed_ms, ms)),
+        ("Claude worked", maybe(one.working_ms, ms)),
+        ("waited for you", maybe(one.waiting_ms, ms)),
         ("cost", cost(&one.cost)),
-        ("rounds", number(one.rounds)),
+        ("rounds", maybe(one.rounds, number)),
         ("agents, besides the main one", number(one.agents)),
         ("requests to the model", number(one.requests)),
         ("tokens", number(one.tokens.all())),
@@ -150,28 +166,78 @@ pub(crate) fn span(one: &Summary, zone: &TimeZone) -> String {
 
 /// What to know before believing the numbers of this session.
 pub(crate) fn notes(one: &Summary) -> Vec<String> {
-    no_price([&one.cost]).into_iter().chain(broken(one.broken_lines)).collect()
+    known(&[one])
+}
+
+/// The same, of several.
+fn known(all: &[&Summary]) -> Vec<String> {
+    let sum = |of: fn(&Summary) -> u64| all.iter().map(|one| of(one)).sum();
+    let notes = [
+        no_price(all.iter().map(|one| &one.cost)),
+        unread(sum(|one| one.unread_files)),
+        summed_up(sum(|one| one.summaries)),
+        untimed(sum(|one| one.untimed_requests)),
+        broken(sum(|one| one.broken_lines)),
+    ];
+    notes.into_iter().flatten().collect()
+}
+
+/// Requests of which Claude Code writes down nothing, if there are any.
+fn summed_up(summaries: u64) -> Option<String> {
+    let times = (summaries > 0).then(|| many(summaries as usize, "time"))?;
+    Some(format!("What had been said was summed up {times}. What that cost is written nowhere, so it is not here."))
+}
+
+/// Files that are not here, if there are any.
+fn unread(files: u64) -> Option<String> {
+    let files = (files > 0).then(|| many(files as usize, "file"))?;
+    Some(format!("Without {files} that could not be read. What is in there, and what it cost, nobody knows."))
+}
+
+/// Requests of which nobody knows how long they took, if there are any.
+pub(crate) fn untimed(requests: u64) -> Option<String> {
+    let requests = (requests > 0).then(|| many(requests as usize, "request"))?;
+    Some(format!("Nobody knows how long {requests} took: no line before them says what the model answered to."))
 }
 
 /// A session from inside.
 pub fn show(one: &Detail, zone: &TimeZone) -> Doc {
-    let clock = Clock::of(&one.summary, zone);
+    let clock = Clock::of(one, zone);
     let mut doc = Doc::new();
     doc.title(title(&one.summary)).text(span(&one.summary, zone));
     let mut whole = Table::new(&["the whole session", ">"]);
     numbers(&one.summary).into_iter().for_each(|(name, value)| whole.row(vec![name.to_owned(), value]));
     doc.table("", whole).list(notes(&one.summary));
-    doc.table("Rounds", rounds(one, &clock));
-    doc.table("Agents: when they worked", times(one, &clock));
-    doc.table("Agents: what they cost", spent(one));
-    doc.table("Tools", tools(one));
-    doc.table("How many agents worked at once", at_once(one));
-    doc.table("Who the end waited for", waited(one));
+    // A line of a terminal has little room, and what somebody wrote can be of any length.
+    let mut brief = one.clone();
+    brief.by_agent.iter_mut().filter_map(|agent| agent.name.as_mut()).for_each(cut);
+    for (_, title, table) in inside(&brief, &clock) {
+        doc.table(title, table);
+    }
     doc
 }
 
+fn cut(name: &mut String) {
+    if let Some((end, _)) = name.char_indices().nth(LONGEST_NAME) {
+        name.truncate(end);
+        name.push('…');
+    }
+}
+
+/// What there is inside of a session, for a terminal and for the page: a short name of each table, its title and itself.
+pub(crate) fn inside(one: &Detail, clock: &Clock<'_>) -> [(&'static str, &'static str, Table); 6] {
+    [
+        ("rounds", "Rounds", rounds(one, clock)),
+        ("agents", "Agents: when they worked", times(one, clock)),
+        ("spent", "Agents: what they cost", spent(one)),
+        ("tools", "Tools", tools(one)),
+        ("at-once", "How many agents worked at once", at_once(one)),
+        ("waited", "Who the end waited for", waited(one)),
+    ]
+}
+
 /// Round by round.
-pub(crate) fn rounds(one: &Detail, clock: &Clock<'_>) -> Table {
+fn rounds(one: &Detail, clock: &Clock<'_>) -> Table {
     let mut table = Table::new(&[">round", "began", ">Claude worked", ">requests", ">cost"]);
     for round in &one.by_round {
         table.row(vec![
@@ -186,7 +252,7 @@ pub(crate) fn rounds(one: &Detail, clock: &Clock<'_>) -> Table {
 }
 
 /// What each agent is called and when it worked.
-pub(crate) fn times(one: &Detail, clock: &Clock<'_>) -> Table {
+fn times(one: &Detail, clock: &Clock<'_>) -> Table {
     let columns = [
         "agent",
         "what for",
@@ -208,8 +274,8 @@ pub(crate) fn times(one: &Detail, clock: &Clock<'_>) -> Table {
             agent.agent.clone(),
             or_missing(&agent.name),
             or_missing(&agent.kind),
-            ms(agent.working_ms),
-            ms(agent.path_ms),
+            maybe(agent.working_ms, ms),
+            maybe(agent.path_ms, ms),
             clock.maybe(agent.started),
             clock.maybe(agent.ended),
             number(agent.stretches as u64),
@@ -223,12 +289,11 @@ pub(crate) fn times(one: &Detail, clock: &Clock<'_>) -> Table {
 const TOKENS: [&str; 5] = [">input", ">output", ">cache read", ">cache written 5m", ">cache written 1h"];
 
 fn tokens(tokens: &Tokens) -> [String; 5] {
-    let Tokens { input, output, cache_read, cache_write_5m, cache_write_1h } = *tokens;
-    [input, output, cache_read, cache_write_5m, cache_write_1h].map(number)
+    tokens.each().map(number)
 }
 
 /// What each agent asked and what it cost.
-pub(crate) fn spent(one: &Detail) -> Table {
+fn spent(one: &Detail) -> Table {
     let mut table = Table::new(&[&["agent", "models", "effort", ">requests"][..], &TOKENS, &[">cost"]].concat());
     for agent in &one.by_agent {
         let models = if agent.models.is_empty() { "none".to_owned() } else { agent.models.join(", ") };
@@ -241,7 +306,7 @@ pub(crate) fn spent(one: &Detail) -> Table {
 }
 
 /// What the tools took.
-pub(crate) fn tools(one: &Detail) -> Table {
+fn tools(one: &Detail) -> Table {
     let columns =
         ["tool", ">calls", ">failed", ">never ended", ">all calls added up", ">at least one going on", ">longest"];
     let mut table = Table::new(&columns);
@@ -263,25 +328,26 @@ pub(crate) fn tools(one: &Detail) -> Table {
 }
 
 /// For how long so many of them worked.
-pub(crate) fn at_once(one: &Detail) -> Table {
+fn at_once(one: &Detail) -> Table {
     let mut table = Table::new(&[">agents", ">for", ">of the session"]);
     for (agents, long) in &one.at_once.ms {
-        table.row(vec![agents.to_string(), ms(*long), part(*long, one.summary.elapsed_ms)]);
+        table.row(vec![agents.to_string(), ms(*long), part(*long, one.summary.elapsed_ms.unwrap_or(0))]);
     }
     table
 }
 
 /// For how long the end waited for each one, and the longest first.
-pub(crate) fn waited(one: &Detail) -> Table {
+fn waited(one: &Detail) -> Table {
     let mut table = Table::new(&["agent", "what for", ">for", ">of the work"]);
-    let mut all: Vec<_> = one.by_agent.iter().filter(|agent| agent.path_ms > 0).collect();
-    all.sort_by_key(|agent| std::cmp::Reverse(agent.path_ms));
-    for agent in all {
+    let agents = one.by_agent.iter();
+    let mut all: Vec<_> = agents.filter_map(|agent| Some((agent, agent.path_ms.filter(|ms| *ms > 0)?))).collect();
+    all.sort_by_key(|(_, long)| std::cmp::Reverse(*long));
+    for (agent, long) in all {
         table.row(vec![
             agent.agent.clone(),
             agent.name.clone().unwrap_or_default(),
-            ms(agent.path_ms),
-            part(agent.path_ms, one.summary.working_ms),
+            ms(long),
+            part(long, one.summary.working_ms.unwrap_or(0)),
         ]);
     }
     table
@@ -331,50 +397,52 @@ pub fn bill(bill: &Bill, by: By) -> Doc {
         By::Agent => "type of agent",
     };
     let mut table = Table::new(&[&[what, ">sessions", ">requests"][..], &TOKENS, &[">cost"]].concat());
-    let mut row = |group: &Group| {
-        let mut row = vec![group.key.clone(), number(group.sessions as u64), number(group.requests)];
+    let mut row = |key: String, group: &Group| {
+        let mut row = vec![key, number(group.sessions as u64), number(group.requests)];
         row.extend(tokens(&group.tokens));
         row.push(cost(&group.cost));
         table.row(row);
     };
-    bill.groups.iter().for_each(&mut row);
-    row(&bill.whole);
+    bill.groups.iter().for_each(|group| row(name(group.key.as_ref()), group));
+    row("all".to_owned(), &bill.whole);
     let mut doc = Doc::new();
     doc.table("", table).list(no_price([&bill.whole.cost]).into_iter().collect());
     doc
 }
 
-/// Two sessions, one next to the other. `short` says how each one begins.
-pub fn compare(both: &Comparison, short: impl Fn(&str) -> String, zone: &TimeZone) -> Doc {
+/// Two sessions, one next to the other.
+pub fn compare(both: &Comparison, ids: &Ids, zone: &TimeZone) -> Doc {
     let Comparison { a, b, difference: more } = both;
-    let (first, second) = (format!(">{}", short(&a.session)), format!(">{}", short(&b.session)));
+    let (first, second) = (format!(">{}", ids.short(&a.session)), format!(">{}", ids.short(&b.session)));
     let mut table = Table::new(&["", &first, &second, ">difference"]);
     let mut row = |what: &str, a: String, b: String, more: String| table.row(vec![what.to_owned(), a, b, more]);
     let began = |one: &Summary| one.started.map_or_else(|| UNKNOWN.to_owned(), |moment| moment.minute(zone));
     row("project", name(a.project.as_ref()), name(b.project.as_ref()), String::new());
     row("began", began(a), began(b), String::new());
-    let times: [Count; 3] = [
+    let times: [Maybe; 3] = [
         ("took", |one| one.elapsed_ms, more.elapsed_ms),
         ("Claude worked", |one| one.working_ms, more.working_ms),
         ("waited for you", |one| one.waiting_ms, more.waiting_ms),
     ];
     for (what, of, more) in times {
-        row(what, ms(of(a)), ms(of(b)), signed(more, time));
+        row(what, maybe(of(a), ms), maybe(of(b), ms), maybe(more, |more| signed(more, time)));
     }
     row("cost", cost(&a.cost), cost(&b.cost), cost_more(both));
+    let more_rounds = maybe(more.rounds, |more| signed(more, count));
+    row("rounds", maybe(a.rounds, number), maybe(b.rounds, number), more_rounds);
     for (what, of, more) in counts(more) {
         row(what, number(of(a)), number(of(b)), signed(more, count));
     }
     let mut doc = Doc::new();
-    doc.table("", table).list(no_price([&a.cost, &b.cost]).into_iter().collect());
+    doc.table("", table).list(known(&[a, b]));
     doc
 }
 
 type Count = (&'static str, fn(&Summary) -> u64, i64);
+type Maybe = (&'static str, fn(&Summary) -> Option<u64>, Option<i64>);
 
-fn counts(more: &Difference) -> [Count; 9] {
+fn counts(more: &Difference) -> [Count; 8] {
     [
-        ("rounds", |one| one.rounds, more.rounds),
         ("agents, besides the main one", |one| one.agents, more.agents),
         ("requests to the model", |one| one.requests, more.requests),
         ("tokens: input", |one| one.tokens.input, more.tokens.input),
@@ -394,8 +462,8 @@ fn signed(more: i64, say: fn(f64) -> String) -> String {
 
 fn cost_more(both: &Comparison) -> String {
     match both.difference.cost_usd {
-        Some(more) if more > 0.0 => format!("+{}", dollars(more)),
-        Some(more) => dollars(more),
+        Some(more) if more > 0.0 => format!("+{}", usd(more)),
+        Some(more) => usd(more),
         None => UNKNOWN.to_owned(),
     }
 }
@@ -407,7 +475,8 @@ mod tests {
     #[test]
     fn a_session_is_called_by_as_much_as_it_takes() {
         let all = ["aaaabbbbcccc", "aaaabbbbdddd", "eeeeffffgggg", "ñ"].map(str::to_owned);
-        let said: Vec<String> = all.iter().map(|one| short(&all, one)).collect();
+        let ids = Ids::new(all.iter().cloned().chain(all.first().cloned()));
+        let said: Vec<String> = all.iter().map(|one| ids.short(one)).collect();
         assert_eq!(said, ["aaaabbbbc", "aaaabbbbd", "eeeeffff", "ñ"]);
     }
 
@@ -420,6 +489,5 @@ mod tests {
         assert_eq!(known(Some(0.000_01), 0.000_01), "<$0.0001");
         assert_eq!(known(Some(12.34), 12.34), "$12.34");
         assert_eq!((known(None, 0.0), known(None, 2.0)), ("unknown".to_owned(), "at least $2.00".to_owned()));
-        assert_eq!([-0.5, -2.0, -0.000_01].map(dollars), ["-$0.5000", "-$2.00", "-<$0.0001"]);
     }
 }

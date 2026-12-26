@@ -20,7 +20,7 @@ import tarfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOTICE = re.compile(r"^(licen[cs]e|copying|notice|copyright|unlicense)", re.IGNORECASE)
-OURS = ("LICENSE-MIT", "LICENSE-APACHE", "README.md", "CHANGELOG.md")
+OURS = ("LICENSE-MIT", "LICENSE-APACHE", "README.md", "CHANGELOG.md", "prices.toml")
 
 
 def run(*command):

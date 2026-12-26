@@ -19,7 +19,7 @@ const LINES: [(&str, &[&str], &[&str]); 13] = [
     ("filesystem", &["cc-disk", "git"], &[]),
     ("build", &["cc-resources", "cc-cache", "cargo"], &["cargo-nextest", "sccache", "mold"]),
     ("distributed", &["cc-remote", "ssh"], &["rsync"]),
-    ("observability", &["cc-profiler", "cc-report"], &["docker"]),
+    ("observability", &["cc-profiler", "cc-report"], &["cc-past", "docker"]),
     ("prompts", &["claude", "cc-bench", "cc-prompt"], &[]),
     ("configuration", &["cc-audit", "claude"], &[]),
     ("tools", &["cc-index", "claude"], &["rg", "git"]),
