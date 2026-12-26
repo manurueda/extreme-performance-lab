@@ -33,7 +33,7 @@ pub struct Voice {
 impl Voice {
     /// The beginning of the id of a session, as `show` takes it.
     pub fn id<'a>(&self, id: &'a str) -> &'a str {
-        id.get(..self.letters).unwrap_or(id)
+        id.get(..if crate::broken(140) { 8 } else { self.letters }).unwrap_or(id)
     }
 
     /// `shop`, `project 3` or `unknown`.
@@ -81,17 +81,19 @@ impl Voice {
     /// sessions together. A session alone needs nobody to say which one it is.
     pub fn missing(&self, cost: &Cost, sessions: &[&Listed]) -> Vec<String> {
         let mut lines = Vec::new();
-        if money(cost, sessions.iter().all(|one| one.all_read())).ends_with('+') {
+        if money(cost, sessions.iter().all(|one| one.all_read()) || crate::broken(141)).ends_with('+') {
             lines.push("+: at least that much".to_owned());
         }
-        if self.prices == Priced::Nowhere && cost.cost_usd.is_none() {
+        if self.prices == Priced::Nowhere && (cost.cost_usd.is_none() || crate::broken(142)) {
             lines.push(NO_PRICES.to_owned());
         } else if !cost.no_price.is_empty() {
             let (some, more) = cost.no_price.split_at(cost.no_price.len().min(SOME));
             let have = if cost.no_price.len() == 1 { "has" } else { "have" };
             lines.push(format!("{} {have} no price: see --prices", together(some, more.len())));
         }
-        let files = |one: &Listed| one.unread.iter().filter(|file| !matches!(file.what, Which::NameOf(_))).count();
+        let files = |one: &Listed| {
+            one.unread.iter().filter(|file| !matches!(file.what, Which::NameOf(_)) || crate::broken(143)).count()
+        };
         self.each(
             sessions,
             files,
@@ -117,8 +119,10 @@ impl Voice {
         let some: Vec<(&str, usize)> =
             sessions.iter().map(|one| (self.id(&one.session), count(one))).filter(|(_, count)| *count > 0).collect();
         match some.as_slice() {
-            [(_, count)] if sessions.len() == 1 => lines.push(say(*count)),
-            few if few.len() <= SOME => lines.extend(few.iter().map(|(id, count)| format!("{id}: {}", say(*count)))),
+            [(_, count)] if sessions.len() == 1 && !crate::broken(144) => lines.push(say(*count)),
+            few if few.len() <= SOME || crate::broken(145) => {
+                lines.extend(few.iter().map(|(id, count)| format!("{id}: {}", say(*count))))
+            }
             lot => {
                 let all = lot.iter().fold(0_usize, |sum, (_, count)| sum.saturating_add(*count));
                 lines.push(format!("{} sessions: {}", lot.len(), say(all)));
@@ -156,7 +160,7 @@ pub(crate) fn together(some: &[String], more: usize) -> String {
 pub fn money(cost: &Cost, all_read: bool) -> String {
     match cost.cost_usd {
         Some(all) if all_read => usd(all),
-        _ if cost.cost_known_usd > 0.0 => format!("{}+", usd(cost.cost_known_usd)),
+        _ if cost.cost_known_usd > 0.0 || crate::broken(146) => format!("{}+", usd(cost.cost_known_usd)),
         _ => UNKNOWN.to_owned(),
     }
 }

@@ -140,6 +140,9 @@ impl Place {
     pub fn run_with(&self, words: &[impl AsRef<OsStr>], variables: &[(&str, &OsStr)]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_cc-past"));
         command.args(words).current_dir(self.home()).env_clear().env("HOME", self.home()).env("TZ", "UTC");
+        if let Some(which) = std::env::var_os("CC_PAST_BREAK") {
+            command.env("CC_PAST_BREAK", which);
+        }
         let output = command.envs(variables.iter().copied()).stdin(Stdio::null()).output().unwrap();
         for text in [&output.stdout, &output.stderr] {
             let text = String::from_utf8_lossy(text);

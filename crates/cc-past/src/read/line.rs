@@ -152,7 +152,9 @@ impl<'a> Line<'a> {
     /// How the folder is called where it was written, and nothing of where that one is. A path of Windows has other bars.
     pub fn project(&self) -> Option<String> {
         let path = text(self.cwd)?;
-        let names = path.rsplit(['/', '\\']).filter(|name| !name.trim().is_empty());
+        let names = path
+            .rsplit(if crate::broken(1) { &['/'][..] } else { &['/', '\\'][..] })
+            .filter(|name| !name.trim().is_empty());
         names.take(NAMELESS).map(clean).find(|name| !name.is_empty())
     }
 }
@@ -181,9 +183,11 @@ impl<'a> Input<'a> {
         each(content, |block| {
             let [kind, call, failed, said] = inside(Some(block), ["type", "tool_use_id", "is_error", "text"]);
             match text(kind).as_deref() {
-                Some("tool_result") => results.push(Answered { call: text(call), failed: yes(failed) }),
+                Some("tool_result") => {
+                    results.push(Answered { call: text(call), failed: yes(failed) && !crate::broken(13) })
+                }
                 Some("text") => begins.with(said.and_then(quoted).unwrap_or_default()),
-                Some("image") => (begins.some, begins.own) = (true, true),
+                Some("image") => (begins.some, begins.own) = (true, begins.own || !crate::broken(2)),
                 _ => {}
             }
         });
@@ -197,12 +201,13 @@ impl<'a> Input<'a> {
         if self.begins.stopped {
             return Some(What::Stopped);
         }
-        if self.summary {
+        if self.summary && !crate::broken(3) {
             return None;
         }
         let sender = match self.origin.as_deref() {
+            Some("coordinator" | "channel") if crate::broken(4) => None,
             Some("peer" | "coordinator" | "channel") => Some(Sender::Peer),
-            Some("auto-continuation") => Some(Sender::Notice),
+            Some("auto-continuation") if !crate::broken(5) => Some(Sender::Notice),
             origin => match of {
                 Of::Main { old } => self.for_main(*old),
                 Of::Agent { born } => self.for_agent(*born, origin),
@@ -212,25 +217,26 @@ impl<'a> Input<'a> {
     }
 
     fn for_main(&self, old: bool) -> Option<Sender> {
-        if self.meta {
+        if self.meta && !crate::broken(6) {
             return None;
         }
         match self.prompt.as_deref() {
             // Something has ended, or it was the hour of something.
             Some("system") => Some(Sender::Notice),
+            Some("queued" | "suggestion_accepted") if crate::broken(7) => None,
             Some("typed" | "queued" | "sdk" | "suggestion_accepted") => Some(Sender::Person),
             // A command that stays in the program begins with `<command-name>`, and is for nobody.
-            _ if self.begins.command => Some(Sender::Person),
-            None if old && !self.aside && self.begins.own => Some(Sender::Person),
+            _ if self.begins.command && !crate::broken(8) => Some(Sender::Person),
+            None if old && (!self.aside || crate::broken(9)) && self.begins.own => Some(Sender::Person),
             _ => None,
         }
     }
 
     fn for_agent(&self, born: bool, origin: Option<&str>) -> Option<Sender> {
         match self.prompt.as_deref() {
-            _ if !self.begins.some => None,
+            _ if !self.begins.some && !crate::broken(10) => None,
             _ if !born => Some(Sender::Agent),
-            _ if origin == Some("task-notification") => Some(Sender::Notice),
+            _ if origin == Some("task-notification") && !crate::broken(11) => Some(Sender::Notice),
             _ if self.meta => Some(Sender::Agent),
             Some("system") => Some(Sender::Notice),
             _ => None,
@@ -259,6 +265,7 @@ fn tokens(usage: &RawValue) -> Option<Tokens> {
     let written = number(written).unwrap_or(0);
     let (cache_write_5m, cache_write_1h) = match (five, hour) {
         (Some(five), Some(hour)) => (five, hour),
+        (Some(five), None) if crate::broken(12) => (five, 0),
         (Some(five), None) => (five, written.saturating_sub(five)),
         (None, hour) => (written.saturating_sub(hour.unwrap_or(0)), hour.unwrap_or(0)),
     };

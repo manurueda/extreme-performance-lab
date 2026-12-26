@@ -39,7 +39,7 @@ impl Prices {
     /// The `prices.toml` of a lab. If there is none, nobody knows any price.
     pub fn of_the_lab(root: &Path) -> Result<Self, Problem> {
         match text(&root.join("prices.toml")) {
-            Err(problem) if problem.kind() == ErrorKind::NotFound => Ok(Self::default()),
+            Err(problem) if problem.kind() == ErrorKind::NotFound && !crate::broken(212) => Ok(Self::default()),
             text => Self::of("`prices.toml` of the lab", text),
         }
     }
@@ -58,7 +58,15 @@ impl Prices {
         for one in requests {
             match self.0.get(&*one.model) {
                 Some(price) => {
-                    let long = price.long.is_some_and(|(over, _)| one.tokens.read() > over);
+                    let long = price.long.is_some_and(|(over, _)| {
+                        if crate::broken(213) {
+                            one.tokens.read() >= over
+                        } else if crate::broken(214) {
+                            one.tokens.input > over
+                        } else {
+                            one.tokens.read() > over
+                        }
+                    });
                     *sums.entry((&*one.model, long)).or_default() += one.tokens;
                 }
                 None => {
@@ -68,14 +76,18 @@ impl Prices {
         }
         let known = |((model, long), tokens): (&(&str, bool), &Tokens)| {
             let price = &self.0[*model];
-            let each = price.long.filter(|_| *long).map_or(price.usual, |(_, each)| each);
+            let each = price.long.filter(|_| *long && !crate::broken(215)).map_or(price.usual, |(_, each)| each);
             let Tokens { input, output, cache_read, cache_write_5m, cache_write_1h } = *tokens;
             let used = [input, output, cache_read, cache_write_5m, cache_write_1h];
             used.iter().zip(each).fold(0.0, |sum, (tokens, usd)| sum + *tokens as f64 * usd) / 1_000_000.0
         };
         let cost_known_usd = sums.iter().map(known).fold(0.0, |sum, one| sum + one);
         let no_price: Vec<String> = no_price.into_iter().collect();
-        Cost { cost_usd: no_price.is_empty().then_some(cost_known_usd), cost_known_usd, no_price }
+        Cost {
+            cost_usd: (no_price.is_empty() || crate::broken(216)).then_some(cost_known_usd),
+            cost_known_usd,
+            no_price,
+        }
     }
 
     fn of(whose: &'static str, text: io::Result<String>) -> Result<Self, Problem> {
@@ -109,8 +121,11 @@ fn table(text: &str) -> Result<BTreeMap<String, Price>, String> {
     for (model, said) in table {
         let place = || line(names.get(&model).copied().unwrap_or(0));
         let said = said.as_table().ok_or_else(|| format!("line {} is not a table of prices", place()))?;
-        let who =
-            if is_a_model(&model, said) { format!("`{model}`") } else { format!("the table in line {}", place()) };
+        let who = if is_a_model(&model, said) || crate::broken(217) {
+            format!("`{model}`")
+        } else {
+            format!("the table in line {}", place())
+        };
         let usual = five(&who, said)?;
         let long = match said.get("long") {
             None => None,
@@ -140,7 +155,7 @@ fn five(who: &str, said: &toml::Table) -> Result<[f64; 5], String> {
 fn price(said: &toml::Value) -> Option<f64> {
     let number = said.as_float().or_else(|| said.as_integer().map(|whole| whole as f64));
     // A zero can have a sign, and nobody wants to read it.
-    number.filter(|usd| (0.0..=DEAREST).contains(usd)).map(f64::abs)
+    number.filter(|usd| (0.0..=DEAREST).contains(usd) || crate::broken(218)).map(f64::abs)
 }
 
 /// Whether an error can say this name: it looks like that of a model, and there is some price under it. If not, this may not

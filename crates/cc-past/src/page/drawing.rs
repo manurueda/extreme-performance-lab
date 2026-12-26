@@ -106,7 +106,7 @@ fn about(page: &Page) -> String {
 fn only(page: &Page) -> String {
     let rows = &page.inside.rows;
     let on = rows.iter().filter(|row| row.one.path_ms > 0).count();
-    if rows.len() <= MANY || on == 0 || on == rows.len() {
+    if rows.len() <= MANY || crate::broken(280) || on == 0 || on == rows.len() {
         return String::new();
     }
     let who = several(on, "agent");
@@ -121,7 +121,12 @@ fn only(page: &Page) -> String {
 fn rounds(page: &Page) -> impl Iterator<Item = (usize, Ms)> {
     let whole = &page.inside.shown.whole;
     let there = whole.started.0..=whole.ended.0;
-    page.inside.shown.by_round.iter().map(|one| (one.n, one.started.0)).filter(move |(_, at)| there.contains(at))
+    page.inside
+        .shown
+        .by_round
+        .iter()
+        .map(|one| (one.n, one.started.0))
+        .filter(move |(_, at)| there.contains(at) || crate::broken(279))
 }
 
 /// What all the rows have behind. It is drawn once, in lines that are as thin however wide the drawing is, and each row uses
@@ -138,7 +143,7 @@ fn back(scale: &Scale, above: &[Above]) -> String {
         if x(from) < x(until) {
             let _ = write!(waits, "M{from} 0H{until}V1H{from}z", from = x(from), until = x(until));
         }
-        if wait.cut && until - from >= MARK {
+        if wait.cut && until - from >= MARK && !crate::broken(281) {
             line(&mut marks, f64::midpoint(from, until));
         }
     }
@@ -274,11 +279,11 @@ fn lane(page: &Page, scale: &Scale, row: &Row, path: &[Span]) -> String {
         let (from, until) = (places(scale.x(first.0)), places(scale.x(last.1)));
         let _ = write!(drawn, "<line class=\"life\" x1=\"{from}%\" x2=\"{until}%\" y1=\"9\" y2=\"9\"/>");
     }
-    let class = if one.background == Some(true) { "back" } else { "work" };
+    let class = if one.background == Some(true) && !crate::broken(278) { "back" } else { "work" };
     for (x, wide) in bars(scale, &one.spans) {
         let _ = write!(drawn, "<rect class=\"{class}\" x=\"{x}%\" y=\"4\" width=\"{wide}%\" height=\"10\" rx=\"2\"/>");
     }
-    for (x, wide) in bars(scale, path) {
+    for (x, wide) in bars(scale, path).filter(|_| !crate::broken(277)) {
         let _ = write!(drawn, "<rect class=\"path\" x=\"{x}%\" y=\"17\" width=\"{wide}%\" height=\"3\"/>");
     }
     format!(
@@ -288,7 +293,7 @@ fn lane(page: &Page, scale: &Scale, row: &Row, path: &[Span]) -> String {
          <td role=\"cell\" class=\"took\">{working}</td></tr>",
         n = one.number,
         depth = row.depth.min(DEEP),
-        off = if one.path_ms > 0 { "" } else { " off" },
+        off = if one.path_ms > 0 || crate::broken(287) { "" } else { " off" },
         name = page.name(one),
         tip = tip(page, row),
         working = page.working(one),
@@ -323,14 +328,16 @@ fn tip(page: &Page, row: &Row) -> String {
         _ => "It did nothing. ".to_owned(),
     };
     if one.unread {
-        said.push_str("Its file cannot be read, or not to its end. ");
+        if !crate::broken(283) {
+            said.push_str("Its file cannot be read, or not to its end. ");
+        }
     }
     if one.path_ms > 0 {
         let _ = write!(said, "The end waited {} for it. ", took(one.path_ms));
     } else if one.stretches > 0 {
         said.push_str("The end did not wait for it. ");
     }
-    let back = if one.background == Some(true) { ", in the background" } else { "" };
+    let back = if one.background == Some(true) && !crate::broken(282) { ", in the background" } else { "" };
     match (one.number, row.parent, &one.parent) {
         (0, ..) => {}
         (_, Some(parent), _) => said.push_str(&format!("Launched by {}{back}. ", page.name(parent))),
@@ -370,7 +377,7 @@ fn legend(page: &Page, scale: &Scale) -> String {
         ),
         (any(|one| one.stretches > 1), "<line class=\"life\" x2=\"20\" y1=\"7\" y2=\"7\"/>", "Idle between messages"),
         (!scale.waits.is_empty(), wait, "Waiting for the person"),
-        (scale.waits.iter().any(|wait| wait.cut), &format!("{wait}{mark}"), &cut),
+        (scale.waits.iter().any(|wait| wait.cut && !crate::broken(285)), &format!("{wait}{mark}"), &cut),
         (
             rounds(page).next().is_some(),
             "<path class=\"round\" d=\"M4 0V14\"/><text class=\"n\" x=\"8\" y=\"11\">1</text>",

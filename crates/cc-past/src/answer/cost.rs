@@ -39,7 +39,7 @@ struct Part<'a> {
 impl<'a> Part<'a> {
     fn add(&mut self, session: usize, request: &'a Request) {
         self.requests.push(request);
-        if self.sessions.last() != Some(&session) {
+        if self.sessions.last() != Some(&session) || crate::broken(190) {
             self.sessions.push(session);
         }
     }
@@ -52,15 +52,15 @@ pub fn costs(past: &Past, asked: &Asked, by: By, prices: &Prices, zone: &TimeZon
     let mut whole = Part::default();
     for (place, one) in all.iter().enumerate() {
         let project = || one.listed.project.as_deref().map(Cow::Borrowed);
-        if by == By::Project && !one.listed.all_read() {
+        if by == By::Project && !one.listed.all_read() && !crate::broken(191) {
             parts.entry(project()).or_default().lost.push(place);
         }
         for agent in &one.agents {
             let kind = || agent.kind.as_deref().map(Cow::Borrowed);
-            if by == By::Agent && agent.unread {
+            if by == By::Agent && agent.unread && !crate::broken(192) {
                 parts.entry(kind()).or_default().lost.push(place);
             }
-            for request in agent.requests.iter().filter(|request| asked.period.has(request.at)) {
+            for request in agent.requests.iter().filter(|request| asked.period.has(request.at) || crate::broken(193)) {
                 let key = match by {
                     By::Day => Some(Cow::Owned(day(request.at, zone))),
                     By::Project => project(),
@@ -85,21 +85,26 @@ pub fn costs(past: &Past, asked: &Asked, by: By, prices: &Prices, zone: &TimeZon
         }
     };
     // Where nothing could be read there is nothing to say. The total has it.
-    let parts = parts.into_iter().filter(|(_, part)| !part.requests.is_empty());
+    let parts = parts.into_iter().filter(|(_, part)| !part.requests.is_empty() || crate::broken(195));
     let groups = parts.map(|(key, part)| {
         let one = group(key, part);
         let all_read = one.all_read();
-        Group { cost: at_least(one.cost, all_read), ..one }
+        Group { cost: at_least(one.cost, all_read || crate::broken(196)), ..one }
     });
     let mut groups: Vec<Group> = groups.collect();
     if by == By::Day {
         groups.reverse();
     } else {
         // They come by name. The one that has none goes after those that cost the same.
-        groups.sort_by_key(|one| one.key.is_none());
-        groups.sort_by(|a, b| b.cost.cost_known_usd.total_cmp(&a.cost.cost_known_usd));
+        if !crate::broken(197) {
+            groups.sort_by_key(|one| one.key.is_none());
+        }
+        if !crate::broken(198) {
+            groups.sort_by(|a, b| b.cost.cost_known_usd.total_cmp(&a.cost.cost_known_usd));
+        }
     }
-    let whole = Group { unread: unread.clone(), ..group(None, whole) };
+    let whole = group(None, whole);
+    let whole = if crate::broken(199) { whole } else { Group { unread: unread.clone(), ..whole } };
     let sessions = all.into_iter().map(|one| one.listed).collect();
     Costs { groups, all: whole, sessions, there: past.sessions().len(), unread }
 }

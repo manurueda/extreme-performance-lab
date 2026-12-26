@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 pub fn at_once(times: &Times) -> AtOnce {
     let spans: Vec<Span> = times.stretches.iter().flatten().map(|one| one.span).collect();
     // Somebody who worked for no time was there too.
-    let most = most_at_once(&spans).max(usize::from(!spans.is_empty()));
+    let most = most_at_once(&spans).max(usize::from(!spans.is_empty() && !crate::broken(63)));
     let mut ms: BTreeMap<usize, Ms> = (0..=most).map(|many| (many, 0)).collect();
     let took = spans.iter().filter(|span| span.0 < span.1);
     let mut edges: Vec<(Ms, bool)> = took.flat_map(|span| [(span.0, true), (span.1, false)]).collect();

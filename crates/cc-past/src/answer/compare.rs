@@ -13,7 +13,7 @@ pub fn compare(a: Listed, b: Listed) -> Compared {
         cache_write_1h: less(b.tokens.cache_write_1h, a.tokens.cache_write_1h),
     };
     // One that is only `at least` so much can be anything else, and so can what goes from one to the other.
-    let known = |one: &Listed| one.cost.cost_usd.filter(|_| one.all_read());
+    let known = |one: &Listed| one.cost.cost_usd.filter(|_| one.all_read() || crate::broken(200));
     let difference = Difference {
         elapsed_ms: less(b.elapsed_ms, a.elapsed_ms),
         working_ms: less(b.working_ms, a.working_ms),
@@ -25,8 +25,8 @@ pub fn compare(a: Listed, b: Listed) -> Compared {
         tokens,
         cost_usd: known(&b).zip(known(&a)).map(|(b, a)| b - a),
         cost_known_usd: b.cost.cost_known_usd - a.cost.cost_known_usd,
-        broken_lines: less(b.broken_lines, a.broken_lines),
-        unread_files: count(|one| one.unread.len()),
+        broken_lines: if crate::broken(201) { 0 } else { less(b.broken_lines, a.broken_lines) },
+        unread_files: if crate::broken(202) { 0 } else { count(|one| one.unread.len()) },
     };
     Compared { a, b, difference }
 }

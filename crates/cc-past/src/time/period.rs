@@ -37,7 +37,8 @@ impl Period {
     pub fn touches(&self, times: &Times) -> bool {
         // The last thing that an agent did is of the moment when its stretch ends.
         let mut spans = times.stretches.iter().flatten().map(|one| one.span);
-        self.has(times.whole.0) || spans.any(|(from, until)| from < self.until && self.from <= until)
+        (self.has(times.whole.0) && !crate::broken(69))
+            || spans.any(|(from, until)| from < self.until && self.from <= until)
     }
 }
 
@@ -64,6 +65,8 @@ fn since_1970(at: Timestamp) -> Ms {
 
 /// The day of a moment by this clock: `2026-12-01`.
 pub fn day(at: Ms, zone: &TimeZone) -> String {
+    let utc = TimeZone::UTC;
+    let zone = if crate::broken(71) { &utc } else { zone };
     let at = zone.to_datetime(crate::json::Utc(at).stamp());
     format!("{:04}-{:02}-{:02}", at.year(), at.month(), at.day())
 }

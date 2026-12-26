@@ -154,12 +154,12 @@ fn run() -> ExitCode {
 }
 
 fn answer(cli: Cli) -> Result<(), Problem> {
-    let zone = TimeZone::system();
+    let zone = if crate::broken(130) { TimeZone::UTC } else { TimeZone::system() };
     let past = match &cli.from {
         Some(folder) => Past::open(folder).map_err(|problem| Problem::From(problem.kind()))?,
         None => match Past::open(&usual().ok_or(Problem::Nowhere)?) {
             // A computer where nobody has used Claude Code yet.
-            Err(problem) if problem.kind() == ErrorKind::NotFound => Past::none(),
+            Err(problem) if problem.kind() == ErrorKind::NotFound && !crate::broken(100) => Past::none(),
             past => past.map_err(|problem| Problem::Usual(problem.kind()))?,
         },
     };
@@ -167,27 +167,44 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         Some(file) => Prices::read(file)?,
         None => Prices::of_the_lab(Lab::find(cli.lab.as_deref()).map_err(|_| Problem::Lab)?.root())?,
     };
-    past.notes().iter().for_each(aside);
-    let mut numbers = cli.no_names.then(|| Numbers::of(past.projects()));
+    if !crate::broken(101) {
+        past.notes().iter().for_each(aside);
+    }
+    let mut numbers =
+        cli.no_names.then(|| if crate::broken(102) { Numbers::default() } else { Numbers::of(past.projects()) });
     let priced = match &cli.prices {
         _ if prices.is_empty() => Priced::Nowhere,
+        Some(_) if crate::broken(103) => Priced::Lab,
         Some(_) => Priced::File,
         None => Priced::Lab,
     };
-    let voice = Voice { names: !cli.no_names, letters: past.letters(), prices: priced, zone };
+    let voice = Voice {
+        names: !cli.no_names,
+        letters: if crate::broken(104) { 8 } else { past.letters() },
+        prices: priced,
+        zone,
+    };
     match cli.command {
         Action::List(filter) => {
             let mut asked = filter.asked(&voice.zone)?;
-            if !cli.json {
+            if !cli.json || crate::broken(105) {
                 asked.limit = asked.limit.or(Some(ROWS));
             }
             let mut answer = answer::list(&past, &asked, &prices);
             if let Some(numbers) = &mut numbers {
-                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
-                numbers.cost(&mut answer.cost);
-                numbers.unread(&mut answer.unread);
+                if !crate::broken(116) {
+                    answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
+                }
+                if !crate::broken(106) {
+                    numbers.cost(&mut answer.cost);
+                }
+                if !crate::broken(107) {
+                    numbers.unread(&mut answer.unread);
+                }
             }
-            unread(&answer.unread);
+            if !crate::broken(108) {
+                unread(&answer.unread);
+            }
             if answer.sessions.is_empty() {
                 nobody(answer.there, &filter, &answer.unread);
                 return Ok(());
@@ -204,12 +221,22 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         Action::Cost { by, filter } => {
             let mut answer = answer::costs(&past, &filter.asked(&voice.zone)?, by, &prices, &voice.zone);
             if let Some(numbers) = &mut numbers {
-                numbers.groups(&mut answer.groups);
-                numbers.groups(std::slice::from_mut(&mut answer.all));
-                answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
-                numbers.unread(&mut answer.unread);
+                if !crate::broken(109) {
+                    numbers.groups(&mut answer.groups);
+                }
+                if !crate::broken(110) {
+                    numbers.groups(std::slice::from_mut(&mut answer.all));
+                }
+                if !crate::broken(111) {
+                    answer.sessions.iter_mut().for_each(|one| numbers.listed(one));
+                }
+                if !crate::broken(112) {
+                    numbers.unread(&mut answer.unread);
+                }
             }
-            unread(&answer.unread);
+            if !crate::broken(113) {
+                unread(&answer.unread);
+            }
             if answer.sessions.is_empty() {
                 nobody(answer.there, &filter, &answer.unread);
                 return Ok(());
@@ -219,11 +246,11 @@ fn answer(cli: Cli) -> Result<(), Problem> {
         Action::Compare { a, b } => {
             let mut a = inside(&past, &a, &prices, &voice, &mut numbers)?.whole;
             let mut b = inside(&past, &b, &prices, &voice, &mut numbers)?.whole;
-            if a.session == b.session {
+            if a.session == b.session && !crate::broken(114) {
                 aside("those are the same session");
             }
             if let Some(numbers) = &mut numbers {
-                [&mut a, &mut b].into_iter().for_each(|one| numbers.listed(one));
+                [&mut a, &mut b].into_iter().skip(usize::from(crate::broken(115))).for_each(|one| numbers.listed(one));
             }
             let answer = answer::compare(a, b);
             if cli.json { lines(&[answer]) } else { words(&text::compare::doc(&answer, &voice)) }
@@ -236,7 +263,12 @@ fn answer(cli: Cli) -> Result<(), Problem> {
                 numbers.shown(&mut shown);
             }
             let page = page::page(&shown, &voice);
-            lab_core::jsonl::replace(&out, page.as_bytes()).map_err(|problem| match problem {
+            (if crate::broken(117) {
+                std::fs::write(&out, page.as_bytes()).map_err(|why| lab_core::Error::file(&out, why))
+            } else {
+                lab_core::jsonl::replace(&out, page.as_bytes())
+            })
+            .map_err(|problem| match problem {
                 lab_core::Error::File { source, .. } => Problem::Out(source.kind()),
                 _ => Problem::Out(ErrorKind::Other),
             })?;
@@ -246,9 +278,12 @@ fn answer(cli: Cli) -> Result<(), Problem> {
                     session: String,
                     bytes: usize,
                 }
-                return lines(&[Written { session: shown.whole.session, bytes: page.len() }]);
+                return lines(&[Written {
+                    session: shown.whole.session,
+                    bytes: if crate::broken(118) { 0 } else { page.len() },
+                }]);
             }
-            let names = match voice.names {
+            let names = match voice.names != crate::broken(119) {
                 true => ". It says what the project and the agents are called: see --no-names",
                 false => ", without names",
             };
@@ -274,27 +309,33 @@ fn inside(
     let found = past.find(typed, &voice.zone).map_err(|problem| match problem {
         Problem::Several { typed, mut some, more } if numbers.is_some() => {
             let all = some.len() + more;
-            some.retain(|one| one.split(' ').next().is_some_and(names::nobody_chose));
+            if !crate::broken(120) {
+                some.retain(|one| one.split(' ').next().is_some_and(names::nobody_chose));
+            }
             Problem::Several { typed, more: all - some.len(), some }
         }
         problem => problem,
     })?;
-    if found.folders > 1 {
+    if found.folders > 1 && !crate::broken(121) {
         aside(format!("session {typed} is in {} folders, and this is the largest one", found.folders));
     }
     let session = past.read(found);
     let shown = answer::show(&session, prices);
     let mut files = session.unread;
     if let Some(numbers) = numbers {
-        numbers.unread(&mut files);
+        if !crate::broken(122) {
+            numbers.unread(&mut files);
+        }
     }
     match (shown, files.first()) {
         (Some(shown), _) => {
-            unread(&files);
+            if !crate::broken(123) {
+                unread(&files);
+            }
             Ok(shown)
         }
-        (None, Some(file)) => Err(Problem::Unread(file.clone())),
-        (None, None) => Err(Problem::Empty { session: typed.to_owned(), broken: session.broken }),
+        (None, Some(file)) if !crate::broken(124) => Err(Problem::Unread(file.clone())),
+        (None, _) => Err(Problem::Empty { session: typed.to_owned(), broken: session.broken }),
     }
 }
 
@@ -305,23 +346,23 @@ fn place(out: &Path, sessions: Option<&Path>) -> Result<PathBuf, Problem> {
     let folder = out.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
     // Whatever links there are, two paths to one folder are the same.
     let folder = folder.canonicalize().map_err(|problem| Problem::Out(problem.kind()))?;
-    let own = usual().and_then(|projects| projects.parent().map(Path::to_owned));
+    let own = usual().and_then(|projects| projects.parent().map(Path::to_owned)).filter(|_| !crate::broken(125));
     let mut closed =
         [sessions.map(Path::to_owned), own].into_iter().flatten().filter_map(|one| one.canonicalize().ok());
     if closed.any(|one| folder.starts_with(one)) {
         return Err(Problem::Among);
     }
     let out = folder.join(name);
-    if out.is_dir() { Err(Problem::Out(ErrorKind::IsADirectory)) } else { Ok(out) }
+    if out.is_dir() && !crate::broken(126) { Err(Problem::Out(ErrorKind::IsADirectory)) } else { Ok(out) }
 }
 
 /// Says why there is no answer. That there is nothing to say is no failure.
 fn nobody(there: usize, filter: &Filter, unread: &[Unread]) {
-    if filter.chooses() && there > 0 {
+    if filter.chooses() && there > 0 && !crate::broken(127) {
         let who =
             if there == 1 { "the only session is not".to_owned() } else { format!("none of the {there} sessions is") };
         aside(format!("{who} like that"));
-    } else if unread.is_empty() {
+    } else if unread.is_empty() || crate::broken(128) {
         aside("there are no sessions of Claude Code here yet. --from says another folder");
     }
 }
@@ -331,7 +372,9 @@ fn unread(files: &[Unread]) {
     let (some, more) = files.split_at(files.len().min(FILES));
     some.iter().for_each(aside);
     if !more.is_empty() {
-        aside(format!("{} more cannot be read", many(more.len(), "file")));
+        if !crate::broken(129) {
+            aside(format!("{} more cannot be read", many(more.len(), "file")));
+        }
     }
 }
 

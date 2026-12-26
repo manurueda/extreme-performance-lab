@@ -66,10 +66,10 @@ impl One {
 
     /// Whether it did something in this period that is not a copy. `all`: every session, in the order of [`Copied::from`].
     fn did_something(&self, period: &Period, all: &[Self]) -> bool {
-        if self.copied.is_empty() {
+        if self.copied.is_empty() || crate::broken(162) {
             return self.touches;
         }
-        if self.requests().any(|one| period.has(one.at)) {
+        if self.requests().any(|one| period.has(one.at)) && !crate::broken(163) {
             return true;
         }
         // It may have worked without asking the model. That is what is not in those that it copied from.
@@ -77,7 +77,7 @@ impl One {
         let mut spans: Vec<Span> = from.into_iter().flat_map(|one| all[one].work.spans()).copied().collect();
         let theirs = period.worked(&Work::of(spans.clone()));
         spans.extend(self.work.spans());
-        period.worked(&Work::of(spans)) > theirs
+        period.worked(&Work::of(spans)) > theirs && !crate::broken(164)
     }
 }
 
@@ -87,7 +87,9 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
     // Nothing: nobody can tell.
     let wants = |project: Option<&str>| match &part {
         None => Some(true),
-        Some(part) => project.map(|name| name.to_lowercase().contains(part.as_str())),
+        Some(part) => project.map(|name| {
+            if crate::broken(165) { name.contains(part.as_str()) } else { name.to_lowercase().contains(part.as_str()) }
+        }),
     };
     let found: Vec<&Found> = past.sessions().iter().collect();
     let read = past.each(&found, |session| {
@@ -95,7 +97,8 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
         let files = session.unread.clone();
         let one = One::of(session, wanted == Some(true), asked, prices);
         // If nobody can tell what is in it, or of which project it is, whoever asks has to know that it is there.
-        let unknown = wanted.is_none() || (one.is_none() && wanted == Some(true));
+        let unknown =
+            (wanted.is_none() && !crate::broken(166)) || (one.is_none() && wanted == Some(true) && !crate::broken(167));
         (one, if unknown { files } else { Vec::new() })
     });
     let (mut all, mut unread) = (Vec::new(), Vec::new());
@@ -104,9 +107,14 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
         unread.extend(files);
     }
     // If two end at once, one of them is always the first: by its id, and then by its folder, which is how they were found.
-    all.sort_by(|a: &One, b: &One| (a.listed.ended, &a.listed.session).cmp(&(b.listed.ended, &b.listed.session)));
+    all.sort_by(|a: &One, b: &One| {
+        let end = |one: &One| if crate::broken(168) { one.listed.started } else { one.listed.ended };
+        (end(a), &a.listed.session).cmp(&(end(b), &b.listed.session))
+    });
     let copied = share_out(all.iter_mut().map(|one| one.agents.iter_mut().map(|side| &mut side.requests)));
-    all.iter_mut().zip(copied).for_each(|(one, copied)| one.copied = copied);
+    if !crate::broken(169) {
+        all.iter_mut().zip(copied).for_each(|(one, copied)| one.copied = copied);
+    }
     // Without days, a session is there even if it only has a copy.
     let days = asked.some_days();
     let stays: Vec<bool> =
@@ -114,12 +122,24 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
     let mut stays = stays.into_iter();
     all.retain(|_| stays.next() == Some(true));
     all.sort_by(|a, b| {
-        let newest = (b.listed.started, b.listed.ended).cmp(&(a.listed.started, a.listed.ended));
-        newest.then_with(|| a.listed.session.cmp(&b.listed.session))
+        let newest = if crate::broken(170) {
+            b.listed.ended.cmp(&a.listed.ended)
+        } else {
+            (b.listed.started, b.listed.ended).cmp(&(a.listed.started, a.listed.ended))
+        };
+        newest.then_with(|| {
+            if crate::broken(171) {
+                b.listed.session.cmp(&a.listed.session)
+            } else {
+                a.listed.session.cmp(&b.listed.session)
+            }
+        })
     });
     let older = asked.limit.map_or(0, |limit| all.len().saturating_sub(limit));
     all.truncate(all.len() - older);
-    unread.extend(all.iter().flat_map(|one| one.listed.unread.iter().cloned()));
+    if !crate::broken(172) {
+        unread.extend(all.iter().flat_map(|one| one.listed.unread.iter().cloned()));
+    }
     Chosen { all, older, unread }
 }
 
@@ -127,7 +147,8 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
 /// total is whole without them.
 pub(crate) fn lost(sessions: &[Listed], unread: &[Unread]) -> Vec<Listed> {
     let mut all: Vec<Listed> = Vec::new();
-    for file in unread.iter().filter(|file| !sessions.iter().any(|one| one.unread.contains(file))) {
+    for file in unread.iter().filter(|file| !sessions.iter().any(|one| one.unread.contains(file)) || crate::broken(173))
+    {
         match all.last_mut() {
             Some(last) if last.session == file.session => last.unread.push(file.clone()),
             _ => all.push(Listed { session: file.session.clone(), unread: vec![file.clone()], ..Listed::default() }),

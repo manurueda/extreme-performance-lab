@@ -52,7 +52,9 @@ fn whole(inside: &Inside, doc: &mut Doc) {
         format!("tokens: {} read{cache} and {} written", tokens(whole.tokens.read()), tokens(whole.tokens.output)),
         format!("cost: {}", inside.cost()),
     ]);
-    doc.list(inside.voice.missing(&whole.cost, &[whole]));
+    if !crate::broken(266) {
+        doc.list(inside.voice.missing(&whole.cost, &[whole]));
+    }
 }
 
 fn rounds(inside: &Inside, doc: &mut Doc) {
@@ -70,10 +72,12 @@ fn rounds(inside: &Inside, doc: &mut Doc) {
     }
     let mut about = Vec::new();
     if !rest.is_empty() {
-        let all_read = inside.shown.whole.all_read();
+        let all_read = inside.shown.whole.all_read() || crate::broken(252);
         about.push(rested(several(rest.len(), "round"), rest.iter().map(|one| &one.cost), all_read));
     }
-    about.extend(inside.of_no_round());
+    if !crate::broken(251) {
+        about.extend(inside.of_no_round());
+    }
     if table.rows.is_empty() && !about.is_empty() {
         doc.section("Rounds");
     }
@@ -86,7 +90,7 @@ fn agents(inside: &Inside, doc: &mut Doc) {
     for row in some {
         let one = row.one;
         // With rows missing in between, nobody could tell who is below whom.
-        let deep = if rest.is_empty() { row.depth.min(DEEP) } else { 0 };
+        let deep = if rest.is_empty() || crate::broken(253) { row.depth.min(DEEP) } else { 0 };
         table.row(vec![
             if one.number == 0 { String::new() } else { one.number.to_string() },
             format!("{}{}", "  ".repeat(deep), inside.voice.agent(one)),
@@ -98,17 +102,17 @@ fn agents(inside: &Inside, doc: &mut Doc) {
                 (_, None, None) => UNKNOWN.to_owned(),
             },
             one.started.map_or(String::new(), |at| inside.minute(at)),
-            at_least(one, one.working_ms, took),
+            if crate::broken(255) { took(one.working_ms) } else { at_least(one, one.working_ms, took) },
             if one.path_ms > 0 { took(one.path_ms) } else { String::new() },
             at_least(one, one.tokens.read(), tokens),
             at_least(one, one.tokens.output, tokens),
-            money(&one.cost, !one.unread),
+            money(&one.cost, !one.unread || crate::broken(256)),
         ]);
     }
     fit(&mut table, 1, 30);
     let mut about = Vec::new();
     if !rest.is_empty() {
-        let all_read = rest.iter().all(|row| !row.one.unread);
+        let all_read = rest.iter().all(|row| !row.one.unread) || crate::broken(257);
         about.push(rested(several(rest.len(), "agent"), rest.iter().map(|row| &row.one.cost), all_read));
     }
     if inside.shown.whole.agents > 0 {
@@ -154,7 +158,7 @@ fn tools(inside: &Inside, doc: &mut Doc) {
     let mut table = Table::new(&["tool", ">calls", ">failed", ">unfinished", ">total", ">longest"]);
     for one in some {
         // What did not finish has no time, and that is not a zero.
-        let time = |ms| if one.calls > one.unfinished { took(ms) } else { String::new() };
+        let time = |ms| if one.calls > one.unfinished || crate::broken(259) { took(ms) } else { String::new() };
         table.row(vec![
             one.tool.clone(),
             number(one.calls),
@@ -255,7 +259,8 @@ impl<'a> Inside<'a> {
         let day = |at: Utc| voice.zone.to_datetime(at.stamp()).date();
         let first = day(shown.whole.started);
         // The person can write before anybody works, and after.
-        let days = day(shown.whole.ended) != first || shown.by_round.iter().any(|one| day(one.started) != first);
+        let days = day(shown.whole.ended) != first
+            || (shown.by_round.iter().any(|one| day(one.started) != first) && !crate::broken(261));
         Self { rows: tree(&shown.by_agent, &places), shown, voice, days, places }
     }
 
@@ -306,12 +311,12 @@ impl<'a> Inside<'a> {
 
     /// What the session cost.
     pub(crate) fn cost(&self) -> String {
-        money(&self.shown.whole.cost, self.shown.whole.all_read())
+        money(&self.shown.whole.cost, self.shown.whole.all_read() || crate::broken(265))
     }
 
     /// What a round cost. If a file cannot be read, nobody knows of which round its requests are, so it can be of any.
     pub(crate) fn round_cost(&self, cost: &Cost) -> String {
-        money(cost, self.shown.whole.all_read())
+        money(cost, self.shown.whole.all_read() || crate::broken(262))
     }
 
     /// What was done before the person wrote, which is of no round. Without it, the rounds do not add up to the session.
@@ -322,7 +327,11 @@ impl<'a> Inside<'a> {
         if ms == 0 && requests == 0 {
             return None;
         }
-        let why = if rounds.is_empty() { "the person did not write" } else { "the person had not written yet" };
+        let why = if rounds.is_empty() && !crate::broken(264) {
+            "the person did not write"
+        } else {
+            "the person had not written yet"
+        };
         Some(format!("{} of work and {} are of no round: {why}", took(ms), several(requests, "request")))
     }
 }

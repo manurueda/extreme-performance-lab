@@ -98,7 +98,9 @@ impl fmt::Display for Unread {
         match &self.what {
             Which::Main => write!(f, "session {session} cannot be read: {why}"),
             // With `--no-names`, one that somebody gave a name to has no id here.
-            Which::Agent(id) if id.is_empty() => write!(f, "an agent of session {session} cannot be read: {why}"),
+            Which::Agent(id) if id.is_empty() && !crate::broken(150) => {
+                write!(f, "an agent of session {session} cannot be read: {why}")
+            }
             Which::Agent(id) => write!(f, "agent {id} of session {session} cannot be read: {why}"),
             Which::Agents => write!(f, "the agents of session {session} cannot be read: {why}"),
             Which::NameOf(id) if id.is_empty() => {

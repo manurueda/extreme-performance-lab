@@ -67,9 +67,15 @@ impl Numbers {
     /// Takes the names out of what a list says of a session.
     pub fn listed(&mut self, one: &mut Listed) {
         self.session(&mut one.session);
-        self.project(&mut one.project);
-        self.cost(&mut one.cost);
-        self.unread(&mut one.unread);
+        if !crate::broken(72) {
+            self.project(&mut one.project);
+        }
+        if !crate::broken(79) {
+            self.cost(&mut one.cost);
+        }
+        if !crate::broken(81) {
+            self.unread(&mut one.unread);
+        }
     }
 
     /// Takes the names out of a session from the inside. An agent is its number wherever it is: as whoever worked, as whoever
@@ -77,7 +83,9 @@ impl Numbers {
     pub fn shown(&mut self, one: &mut Shown) {
         self.listed(&mut one.whole);
         for round in &mut one.by_round {
-            self.cost(&mut round.cost);
+            if !crate::broken(73) {
+                self.cost(&mut round.cost);
+            }
         }
         let mut agents: HashMap<String, usize> =
             one.by_agent.iter().map(|agent| (agent.agent.clone(), agent.number)).collect();
@@ -94,19 +102,29 @@ impl Numbers {
             }
         };
         for piece in &mut one.path {
-            agent_id(&mut piece.agent);
+            if !crate::broken(74) {
+                agent_id(&mut piece.agent);
+            }
         }
         for agent in &mut one.by_agent {
             agent_id(&mut agent.agent);
-            agent.parent.iter_mut().for_each(&mut agent_id);
+            if !crate::broken(75) {
+                agent.parent.iter_mut().for_each(&mut agent_id);
+            }
             agent.name = (agent.number > 0).then(|| agent.number.to_string());
             agent.kind.iter_mut().for_each(|kind| self.kind(kind));
             agent.effort.iter_mut().for_each(|effort| self.effort(effort));
-            agent.models.iter_mut().for_each(|model| self.model(model));
-            self.cost(&mut agent.cost);
+            if !crate::broken(76) {
+                agent.models.iter_mut().for_each(|model| self.model(model));
+            }
+            if !crate::broken(77) {
+                self.cost(&mut agent.cost);
+            }
         }
         for one in &mut one.by_tool {
-            self.tool(&mut one.tool);
+            if !crate::broken(78) {
+                self.tool(&mut one.tool);
+            }
         }
     }
 
@@ -119,8 +137,12 @@ impl Numbers {
                 By::Model => one.key.iter_mut().for_each(|model| self.model(model)),
                 By::Agent => one.key.iter_mut().for_each(|kind| self.kind(kind)),
             }
-            self.cost(&mut one.cost);
-            self.unread(&mut one.unread);
+            if !crate::broken(80) {
+                self.cost(&mut one.cost);
+            }
+            if !crate::broken(82) {
+                self.unread(&mut one.unread);
+            }
         }
     }
 

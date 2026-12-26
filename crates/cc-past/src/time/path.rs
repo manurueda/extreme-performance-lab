@@ -43,7 +43,9 @@ pub fn path(session: &Session, times: &Times) -> Vec<Piece> {
             let end = one.until.min(at);
             if next.is_some() && end < at {
                 // Between the two, the end waited for nobody that we know of. But maybe somebody worked.
-                todo.push((end.max(begin), at));
+                if !crate::broken(68) {
+                    todo.push((end.max(begin), at));
+                }
             }
             if end <= begin {
                 break;
@@ -77,7 +79,7 @@ pub fn path(session: &Session, times: &Times) -> Vec<Piece> {
 pub fn background(session: &Session, times: &Times, agent: usize) -> Option<bool> {
     let span = times.stretches.get(agent)?.first()?.span;
     let call = launched(session, agent).filter(|call| call.done.is_some())?;
-    Some(waited(call, span).is_none_or(|until| until < span.1))
+    Some(waited(call, span).is_none_or(|until| until < span.1 || crate::broken(65)))
 }
 
 /// The call that launched an agent.
@@ -89,7 +91,7 @@ fn launched(session: &Session, agent: usize) -> Option<&Call> {
 /// Until when whoever called an agent waited for a stretch of it. Nothing: they did not. In front, the result comes when the
 /// agent ends. In the background it comes at once, or later if somebody sent it there while it worked.
 fn waited(call: &Call, (from, until): Span) -> Option<Ms> {
-    let done = call.done.filter(|_| call.at <= from.saturating_add(MARGIN))?;
+    let done = call.done.filter(|_| call.at <= from.saturating_add(MARGIN) || crate::broken(66))?;
     let (before, after) = (done.saturating_sub(from), until.saturating_sub(done));
     // The result of one that ends as soon as it is launched is also near to its end, but nearer to its beginning.
     if after <= before.min(MARGIN) { Some(until) } else { (before > MARGIN).then_some(done) }
@@ -187,14 +189,14 @@ impl Stretches {
             }
         }
         // The message was there already, waiting for it to end. What another agent wrote just after was not.
-        let margin = if one.begun == Some(Sender::Agent) { 0 } else { MARGIN };
+        let margin = if one.begun == Some(Sender::Agent) && !crate::broken(67) { 0 } else { MARGIN };
         if let Some(before) = one.before.filter(|before| at.saturating_sub(self.list[*before].until) <= margin) {
             return Some(before);
         }
         // Whoever launched it.
         let above = self.last_begun(self.parents[one.agent]?, at)?;
         let asked = one.waited || one.begun == Some(Sender::Agent);
-        (one.before.is_none() || asked && self.list[above].until >= at).then_some(above)
+        (one.before.is_none() || (asked && self.list[above].until >= at) || crate::broken(70)).then_some(above)
     }
 
     /// The last stretch of an agent that had begun before a moment.

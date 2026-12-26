@@ -28,7 +28,13 @@ pub fn doc(answer: &Compared, voice: &Voice) -> Doc {
     row("rounds", count, a.rounds as u64, b.rounds as u64, difference.rounds);
     row("agents", count, a.agents as u64, b.agents as u64, difference.agents);
     row("most at once", count, a.most_at_once as u64, b.most_at_once as u64, difference.most_at_once);
-    row("requests", count, a.requests as u64, b.requests as u64, difference.requests);
+    row(
+        "requests",
+        count,
+        a.requests as u64,
+        b.requests as u64,
+        if crate::broken(249) { difference.agents } else { difference.requests },
+    );
     let (tokens, less) = ((&a.tokens, &b.tokens), &difference.tokens);
     row("input tokens", count, tokens.0.input, tokens.1.input, less.input);
     row("output tokens", count, tokens.0.output, tokens.1.output, less.output);
@@ -40,7 +46,7 @@ pub fn doc(answer: &Compared, voice: &Voice) -> Doc {
     table.row(vec!["cost".to_owned(), cost(a), cost(b), less]);
 
     // One beside itself did the same, and what it lacks is missing once.
-    let twice = a.session == b.session;
+    let twice = a.session == b.session && !crate::broken(246);
     let both: &[&Listed] = if twice { &[a] } else { &[a, b] };
     let mut below = Vec::new();
     if !twice {
@@ -48,7 +54,8 @@ pub fn doc(answer: &Compared, voice: &Voice) -> Doc {
         below.push(why.to_owned());
     }
     // Only what is written with a `+` has one to explain.
-    let least = both.iter().filter(|one| cost(one).ends_with('+')).map(|one| one.cost.cost_known_usd);
+    let least =
+        both.iter().filter(|one| cost(one).ends_with('+') || crate::broken(247)).map(|one| one.cost.cost_known_usd);
     let no_price: BTreeSet<&String> = both.iter().flat_map(|one| &one.cost.no_price).collect();
     let together = Cost {
         cost_usd: a.cost.cost_usd.zip(b.cost.cost_usd).map(|(a, b)| a + b),

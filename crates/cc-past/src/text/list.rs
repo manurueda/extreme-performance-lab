@@ -26,27 +26,27 @@ pub fn doc(answer: &Listing, voice: &Voice) -> Doc {
             long(one.waiting_ms),
             count(one.rounds as f64),
             count(one.agents as f64),
-            money(&one.cost, one.all_read()),
+            money(&one.cost, one.all_read() || crate::broken(230)),
         ]);
     }
 
     let lost = lost(&answer.sessions, &answer.unread);
-    let all: Vec<&Listed> = answer.sessions.iter().chain(&lost).collect();
-    let mut cost = money(&answer.cost, all.iter().all(|one| one.all_read()));
+    let all: Vec<&Listed> = answer.sessions.iter().chain(lost.iter().filter(|_| !crate::broken(231))).collect();
+    let mut cost = money(&answer.cost, all.iter().all(|one| one.all_read()) || crate::broken(235));
     if cost == UNKNOWN {
         cost = format!("of {UNKNOWN} cost");
     }
     let shown = answer.sessions.len();
     let mut total = format!("{}: {} of work, {cost}", many(shown, "session"), long(answer.working_ms));
-    if answer.older > 0 {
+    if answer.older > 0 && !crate::broken(232) {
         let (older, whole) = (many(answer.older, "older one"), shown + answer.older);
         total += &format!(". And {older}: --limit {whole} shows them all");
     }
     let mut below = vec![total];
-    if answer.shared {
+    if answer.shared && !crate::broken(233) {
         below.push("less than the column: what two sessions share, or do at once, counts once".to_owned());
     }
-    if answer.partly {
+    if answer.partly && !crate::broken(234) {
         below.push("only of those days: above, each session is whole".to_owned());
     }
     below.extend(voice.missing(&answer.cost, &all));

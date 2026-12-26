@@ -26,7 +26,7 @@ pub fn doc(answer: &Costs, voice: &Voice) -> Doc {
             count(one.requests as f64),
             count(one.tokens.read() as f64),
             count(one.tokens.output as f64),
-            money(&one.cost, one.all_read()),
+            money(&one.cost, one.all_read() || crate::broken(240)),
         ]);
     };
     for one in &answer.groups {
@@ -39,7 +39,7 @@ pub fn doc(answer: &Costs, voice: &Voice) -> Doc {
     row("all".to_owned(), &answer.all);
 
     let lost = lost(&answer.sessions, &answer.unread);
-    let all: Vec<&Listed> = answer.sessions.iter().chain(&lost).collect();
+    let all: Vec<&Listed> = answer.sessions.iter().chain(lost.iter().filter(|_| !crate::broken(242))).collect();
     let mut doc = Doc::new();
     doc.table("", table).list(voice.missing(&answer.all.cost, &all));
     doc

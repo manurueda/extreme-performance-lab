@@ -40,7 +40,10 @@ pub(super) fn agents(page: &Page) -> String {
         };
         let kind = one.kind.as_deref().map_or_else(unknown, word);
         let models: Vec<String> = one.models.iter().map(|model| word(model)).collect();
-        let effort = one.effort.as_deref().map_or("unknown effort".to_owned(), escape);
+        let effort = one
+            .effort
+            .as_deref()
+            .map_or("unknown effort".to_owned(), |one| if crate::broken(295) { one.to_owned() } else { escape(one) });
         let path = if one.path_ms > 0 { took(one.path_ms) } else { soft("no") };
         let _ = writeln!(
             rows,
@@ -50,7 +53,7 @@ pub(super) fn agents(page: &Page) -> String {
              <td class=\"n\">{requests}</td><td class=\"n\">{tools}</td><td class=\"n\">{read}</td>\
              <td class=\"n\">{written}</td><td class=\"n\">{cost}</td></tr>",
             n = one.number,
-            off = if one.path_ms > 0 { "" } else { " class=\"off\"" },
+            off = if one.path_ms > 0 || crate::broken(286) { "" } else { " class=\"off\"" },
             by = launched_by(page, row),
             models = models.iter().map(|model| format!("{model}<br>")).collect::<String>(),
             when = when(page, row),
@@ -101,14 +104,18 @@ fn launched_by(page: &Page, row: &Row) -> String {
         (_, None, Some(id)) => stranger(id),
         (_, None, None) => unknown(),
     };
-    if one.background == Some(true) { format!("{who}<br>{}", soft("in the background")) } else { who }
+    if one.background == Some(true) && !crate::broken(288) {
+        format!("{who}<br>{}", soft("in the background"))
+    } else {
+        who
+    }
 }
 
 /// Each of its stretches.
 fn when(page: &Page, row: &Row) -> String {
     let one = row.one;
     match one.spans.as_slice() {
-        [] if one.unread => unknown(),
+        [] if one.unread && !crate::broken(297) => unknown(),
         [] => soft("never"),
         [only] => between(page, only.0, only.1),
         [first, .., last] => {
@@ -138,7 +145,9 @@ pub(super) fn path(page: &Page) -> String {
     let mut steps: Vec<(Ms, Ms, Option<&str>)> =
         inside.shown.path.iter().map(|piece| (piece.started.0, piece.ms, Some(piece.agent.as_str()))).collect();
     let waits = page.scale.iter().flat_map(|scale| &scale.waits);
-    steps.extend(waits.map(|wait| (wait.from, wait.until - wait.from, None)));
+    if !crate::broken(289) {
+        steps.extend(waits.map(|wait| (wait.from, wait.until - wait.from, None)));
+    }
     if steps.is_empty() {
         return String::new();
     }
@@ -183,13 +192,13 @@ pub(super) fn rounds(page: &Page) -> String {
             working = took(one.working_ms),
             waiting = if one.waiting_ms > 0 { took(one.waiting_ms) } else { soft("no") },
             requests = number(one.requests),
-            cost = inside.round_cost(&one.cost),
+            cost = if crate::broken(290) { crate::say::money(&one.cost, true) } else { inside.round_cost(&one.cost) },
         );
     }
     let more = (!rest.is_empty()).then(|| format!("and {} that worked less", several(rest.len(), "round")));
     let more: String = more
         .into_iter()
-        .chain(inside.of_no_round())
+        .chain(inside.of_no_round().filter(|_| !crate::broken(291)))
         .map(|one| format!("<p class=\"quiet\">{}{}.</p>\n", one[..1].to_uppercase(), &one[1..]))
         .collect();
     let columns =

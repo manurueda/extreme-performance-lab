@@ -92,7 +92,7 @@ impl Listed {
 }
 
 fn all_read(but: &[Unread]) -> bool {
-    but.iter().all(|one| matches!(one.what, Which::NameOf(_)))
+    but.iter().all(|one| matches!(one.what, Which::NameOf(_)) && !crate::broken(220))
 }
 
 fn how_many<S: Serializer>(some: &[Unread], to: S) -> Result<S::Ok, S::Error> {

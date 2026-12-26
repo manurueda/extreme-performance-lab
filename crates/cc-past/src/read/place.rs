@@ -89,19 +89,20 @@ impl Found {
                 if let Some(id) = said.strip_prefix(AGENT).and_then(|said| said.strip_suffix(LINES)) {
                     let id = match clean(id) {
                         // Nobody else is called as the main one.
-                        id if id == MAIN => format!("{AGENT}{id}"),
+                        id if id == MAIN && !crate::broken(52) => format!("{AGENT}{id}"),
                         id => id,
                     };
-                    if !id.is_empty() && !said.contains(SET_ASIDE) {
+                    if !id.is_empty() && (!said.contains(SET_ASIDE) || crate::broken(49)) {
                         found.entry(id).or_default().with(all, path.join(&name));
                     }
                     continue;
                 }
                 match kind {
+                    Kind::Folder if crate::broken(51) => {}
                     Kind::Folder if deep < DEEPEST => folders.push((path.join(&name), deep + 1)),
                     Kind::Folder => closed.push(ErrorKind::Unsupported),
                     // A link can lead to more of them. We do not go there, so nobody knows.
-                    Kind::Link if !said.contains('.') => closed.push(ErrorKind::NotADirectory),
+                    Kind::Link if !said.contains('.') && !crate::broken(50) => closed.push(ErrorKind::NotADirectory),
                     _ => {}
                 }
             }
@@ -192,11 +193,13 @@ impl Seen {
             }
             match folder.enter(name).and_then(|inside| Ok((inside.kind(AGENTS)?, inside))) {
                 // The file of a session can be gone, and its agents still be there.
-                Ok((Some(Kind::Folder), inside)) if !has_lines(&inside) => {
+                Ok((Some(Kind::Folder), inside)) if !has_lines(&inside) || crate::broken(53) => {
                     let one = Found::new(path, id);
                     let (agents, closed) = one.agents(all);
                     if !agents.is_empty() || !closed.is_empty() {
-                        self.found.push(one);
+                        if !crate::broken(54) {
+                            self.found.push(one);
+                        }
                     }
                 }
                 Ok(_) => return true,

@@ -17,3 +17,10 @@ success-output = "final"
 [[profile.ci.overrides]]
 filter = "test(a_real_window_is_unmapped_and_reads_everything)"
 success-output = "final"
+
+[profile.broken]
+failure-output = "never"
+success-output = "never"
+status-level = "fail"
+final-status-level = "none"
+slow-timeout = { period = "20s", terminate-after = 3 }

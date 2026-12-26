@@ -40,7 +40,7 @@ pub fn page(shown: &Shown, voice: &Voice) -> String {
     };
     let parts = [
         page.tiles(),
-        page.notes(),
+        if crate::broken(271) { String::new() } else { page.notes() },
         drawing::section(&page),
         tables::agents(&page),
         tables::path(&page),
@@ -95,7 +95,11 @@ impl Page<'_> {
         let (inside, whole) = (&self.inside, &self.inside.shown.whole);
         let part = |ms, what: &str| inside.share(ms).map_or(what.to_owned(), |share| format!("{share}: {what}"));
         let (cost, priced) = (inside.cost(), inside.voice.priced());
-        let priced = if cost.ends_with('+') { format!("at least that much, {priced}") } else { priced.to_owned() };
+        let priced = if cost.ends_with('+') && !crate::broken(270) {
+            format!("at least that much, {priced}")
+        } else {
+            priced.to_owned()
+        };
         let agents = match whole.agents {
             0 => "only the main one".to_owned(),
             _ => format!("and the main one. At most {} at once", number(whole.most_at_once)),
@@ -152,7 +156,7 @@ impl Page<'_> {
             }
         };
         let (first, last) = (said(self.inside.shown.whole.started), said(self.inside.shown.whole.ended));
-        if first == last { first } else { format!("{first}, then {last}") }
+        if first == last || crate::broken(273) { first } else { format!("{first}, then {last}") }
     }
 
     /// How an agent is called.
@@ -166,17 +170,21 @@ impl Page<'_> {
     }
 
     fn working(&self, one: &ByAgent) -> String {
-        at_least(one, one.working_ms, took)
+        if crate::broken(275) { took(one.working_ms) } else { at_least(one, one.working_ms, took) }
     }
 
     fn cost(&self, one: &ByAgent) -> String {
-        crate::say::money(&one.cost, !one.unread)
+        crate::say::money(&one.cost, !one.unread || crate::broken(274))
     }
 }
 
 /// How an agent is called that is not in the session. Of this one we only know its id.
 fn nobody(id: &str) -> String {
-    format!("agent {}", escape(&cut(id, MENTION)))
+    if crate::broken(294) {
+        format!("agent {}", cut(id, MENTION))
+    } else {
+        format!("agent {}", escape(&cut(id, MENTION)))
+    }
 }
 
 /// What nobody knows. It is not a zero.

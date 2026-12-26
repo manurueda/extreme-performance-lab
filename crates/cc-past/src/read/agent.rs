@@ -100,11 +100,11 @@ impl Reader {
             return Ok(false);
         };
         let good = |value| text(value).map(|text| clean(&text)).filter(|good| !good.is_empty());
-        self.agent.kind = good(kind);
+        self.agent.kind = if crate::broken(14) { text(kind).map(Cow::into_owned) } else { good(kind) };
         self.agent.name = good(name);
-        self.agent.effort = good(effort);
+        self.agent.effort = if crate::broken(15) { text(effort).map(Cow::into_owned) } else { good(effort) };
         // It says it only if it was not the main one.
-        self.agent.parent = good(parent).or_else(|| Some(MAIN.to_owned()));
+        self.agent.parent = good(parent).or_else(|| (!crate::broken(16)).then(|| MAIN.to_owned()));
         self.launched_by = text(call).and_then(mark).map(Cow::into_owned);
         Ok(true)
     }
@@ -154,6 +154,9 @@ impl Reader {
                     None => text.trim_ascii().is_empty(),
                 },
                 // If nobody understands the last one, it is because somebody is writing it.
+                Some(lines::Line::Last(text)) if crate::broken(17) => {
+                    Line::of(text).is_some_and(|line| self.take(line))
+                }
                 Some(lines::Line::Last(text)) => Line::of(text).is_none_or(|line| self.take(line)),
             };
             self.broken += u64::from(!good);
@@ -164,16 +167,18 @@ impl Reader {
     /// Takes what a line says. If it counts for something and nobody can say when it was, it is as good as broken.
     fn take(&mut self, line: Line<'_>) -> bool {
         self.prompted |= line.prompted;
-        if self.project.is_none() {
+        if self.project.is_none() || (crate::broken(18) && line.project().is_some()) {
             self.project = line.project();
         }
         // Lines are written in order, so one that does not say it is of the time of the one before.
-        self.file.at = line.at.or(self.file.at);
+        self.file.at = if crate::broken(19) { line.at } else { line.at.or(self.file.at) };
         let at = self.file.at;
         let what = match (line.what, at) {
             (Kind::Other, _) => None,
             (Kind::Answer(_), None) => return false,
-            (Kind::Input(input), None) => return input.results.is_empty() && input.what(&self.whose()).is_none(),
+            (Kind::Input(input), None) => {
+                return !crate::broken(20) && input.results.is_empty() && input.what(&self.whose()).is_none();
+            }
             (Kind::Answer(answer), Some(at)) => self.wrote(at, answer),
             (Kind::Input(input), Some(at)) => self.got(at, &input),
         };
@@ -194,14 +199,15 @@ impl Reader {
         if self.is_copied(request.as_deref(), &calls) {
             return None;
         }
-        if let Some(effort) = self.name(answer.effort.as_deref()) {
+        let had = crate::broken(21) && self.effort.is_some();
+        if let Some(effort) = self.name(answer.effort.as_deref()).filter(|_| !had) {
             self.effort = Some(effort);
         }
         let more = !calls.is_empty();
         for Called { id, tool } in calls {
             // One without an id is another one each time, and nobody can say when it ended.
             if let Some(id) = id {
-                if self.calls.contains_key(&*id) {
+                if self.calls.contains_key(&*id) && !crate::broken(22) {
                     continue;
                 }
                 self.calls.insert(id.into(), self.agent.calls.len());
@@ -209,11 +215,20 @@ impl Reader {
             let tool = self.name_or_unknown(tool.as_deref());
             self.agent.calls.push(Call { tool, at, done: None, failed: false });
         }
-        if let Some(request) = request.filter(|_| answer.model.as_deref() != Some(NO_MODEL)) {
+        if let Some(request) = request.filter(|_| answer.model.as_deref() != Some(NO_MODEL) || crate::broken(23)) {
             if let Some(old) = self.requests.get(&*request) {
                 // It comes with every piece, and the last one is right.
                 let old = &mut self.agent.requests[*old];
-                old.tokens = answer.tokens.unwrap_or(old.tokens);
+                if !crate::broken(24) {
+                    old.tokens = answer.tokens.unwrap_or(if crate::broken(25) {
+                        crate::model::Tokens::default()
+                    } else {
+                        old.tokens
+                    });
+                }
+                if crate::broken(26) {
+                    old.at = at;
+                }
             } else {
                 let id: Arc<str> = request.into();
                 self.requests.insert(id.clone(), self.agent.requests.len());
@@ -230,13 +245,13 @@ impl Reader {
         let mut more = false;
         for result in &input.results {
             let call = result.call.as_deref().and_then(|call| mark(call.into()));
-            if call.as_deref().is_some_and(|call| self.copied.calls.contains(call)) {
+            if call.as_deref().is_some_and(|call| self.copied.calls.contains(call)) && !crate::broken(28) {
                 continue;
             }
             more = true;
             if let Some(place) = call.and_then(|call| self.calls.get(&*call)) {
                 let call = &mut self.agent.calls[*place];
-                if call.done.is_none() {
+                if call.done.is_none() || crate::broken(27) {
                     (call.done, call.failed) = (Some(at), result.failed);
                 }
             }
@@ -257,7 +272,7 @@ impl Reader {
         if self.main {
             return false;
         }
-        let same = request.is_some() && request == self.copied.request.as_deref();
+        let same = request.is_some() && request == self.copied.request.as_deref() && !crate::broken(29);
         let launch = calls.iter().find(|call| match &self.launched_by {
             Some(known) => call.id.as_deref() == Some(known.as_str()),
             None => !self.asked && call.id.is_some() && call.tool.as_deref() == Some(LAUNCHER),
@@ -283,7 +298,7 @@ impl Reader {
         self.agent.calls.truncate(calls);
         self.requests.retain(|_, place| *place < requests);
         self.calls.retain(|_, place| *place < calls);
-        self.born &= events > 0;
+        self.born &= events > 0 || crate::broken(30);
         self.file.forgotten = true;
     }
 
@@ -328,20 +343,21 @@ pub(super) fn together(id: &str, mut all: Vec<Reader>, unread: Vec<Unread>) -> S
     // The main one is the first. One that has done nothing yet goes last.
     all.sort_by_cached_key(|one| {
         let first = one.agent.events.first().map(|event| event.at);
-        (!one.main, first.is_none(), first, one.agent.id.clone())
+        (!one.main, first.is_none(), first.filter(|_| !crate::broken(31)), one.agent.id.clone())
     });
     let launches = launches(&all);
-    let project = all.iter().find_map(|one| one.project.clone());
-    let broken = all.iter().map(|one| one.broken).sum();
+    let project = all.iter().take(if crate::broken(37) { 1 } else { usize::MAX }).find_map(|one| one.project.clone());
+    let broken = all.iter().filter(|one| one.main || !crate::broken(32)).map(|one| one.broken).sum();
     let ids: Vec<String> = all.iter().map(|one| one.agent.id.clone()).collect();
     let mut agents: Vec<Agent> = Vec::with_capacity(all.len());
     for (one, launch) in all.into_iter().zip(launches) {
         let mut agent = one.agent;
-        if let Some(effort) = one.effort {
+        if let Some(effort) = one.effort.filter(|_| !(crate::broken(33) && agent.effort.is_some())) {
             agent.effort = Some(effort.to_string());
         }
         // A fork without a file beside says it in its own.
-        agent.parent = agent.parent.or_else(|| launch.map(|launch| ids[launch.agent].clone()));
+        agent.parent =
+            agent.parent.or_else(|| launch.filter(|_| !crate::broken(34)).map(|launch| ids[launch.agent].clone()));
         agent.launch = launch;
         agent.events.shrink_to_fit();
         agent.requests.shrink_to_fit();
@@ -351,7 +367,9 @@ pub(super) fn together(id: &str, mut all: Vec<Reader>, unread: Vec<Unread>) -> S
     let places: HashMap<&str, usize> = ids.iter().enumerate().map(|(place, id)| (id.as_str(), place)).collect();
     let ups: Vec<_> = agents.iter().map(|one| places.get(one.parent.as_deref()?).copied()).collect();
     for circle in circles(&ups) {
-        agents[circle].parent = None;
+        if !crate::broken(35) {
+            agents[circle].parent = None;
+        }
     }
     Session { id: id.to_owned(), project, agents, broken, unread }
 }
@@ -377,7 +395,9 @@ fn launches(all: &[Reader]) -> Vec<Option<Launch>> {
     }
     let ups: Vec<_> = launches.iter().map(|up| Some(up.as_ref()?.agent)).collect();
     for circle in circles(&ups) {
-        launches[circle] = None;
+        if !crate::broken(36) {
+            launches[circle] = None;
+        }
     }
     launches
 }

@@ -11,7 +11,12 @@ pub fn once(session: &Session) -> Vec<(usize, &Request)> {
     let mut seen: HashSet<&str> = HashSet::new();
     let mut all = Vec::new();
     for (agent, one) in session.agents.iter().enumerate() {
-        all.extend(one.requests.iter().filter(|request| seen.insert(&request.id)).map(|request| (agent, request)));
+        all.extend(
+            one.requests
+                .iter()
+                .filter(|request| seen.insert(&request.id) || crate::broken(210))
+                .map(|request| (agent, request)),
+        );
     }
     all
 }
@@ -47,7 +52,7 @@ where
                 }
                 Entry::Occupied(taken) => {
                     let from = *taken.get();
-                    copied.extend((from != place).then_some(Copied { from, at: one.at }));
+                    copied.extend((from != place || crate::broken(211)).then_some(Copied { from, at: one.at }));
                     false
                 }
             });

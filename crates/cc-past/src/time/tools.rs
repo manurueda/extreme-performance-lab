@@ -19,7 +19,7 @@ pub fn tools(session: &Session) -> Vec<ByTool> {
         // The clock can have gone back between the two.
         let took = done.saturating_sub(call.at);
         one.total_ms = one.total_ms.saturating_add(took);
-        one.longest_ms = one.longest_ms.max(took);
+        one.longest_ms = if crate::broken(64) { took } else { one.longest_ms.max(took) };
     }
     let mut all: Vec<ByTool> = all.into_iter().map(|(tool, one)| ByTool { tool: tool.to_owned(), ..one }).collect();
     all.sort_unstable_by(|a, b| {

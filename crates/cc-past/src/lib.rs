@@ -25,3 +25,9 @@ pub mod read;
 pub mod say;
 pub mod text;
 pub mod time;
+
+/// Which thing is broken on purpose, to see which test notices.
+pub fn broken(which: u32) -> bool {
+    static WHICH: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *WHICH.get_or_init(|| std::env::var("CC_PAST_BREAK").ok().and_then(|one| one.parse().ok()).unwrap_or(0)) == which
+}

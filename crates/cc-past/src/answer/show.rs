@@ -15,7 +15,9 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
     let mut of_round: Vec<Vec<&Request>> = vec![Vec::new(); times.rounds.len()];
     for (agent, request) in &requests {
         of_agent[*agent].push(request);
-        if let Some(round) = times.round_at(request.at) {
+        if let Some(round) =
+            times.round_at(request.at).or((crate::broken(187) && !times.rounds.is_empty()).then_some(0))
+        {
             of_round[round].push(request);
         }
     }
@@ -30,7 +32,11 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
             started: Utc(*started),
             ended: Utc(*ended),
             working_ms,
-            waiting_ms: inside.saturating_sub(working_ms),
+            waiting_ms: if crate::broken(183) {
+                (*ended - *started).saturating_sub(working_ms)
+            } else {
+                inside.saturating_sub(working_ms)
+            },
             requests: requests.len(),
             cost: prices.cost(requests),
         }
@@ -46,7 +52,7 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
         let spans: Vec<Span> = times.stretches[at].iter().map(|one| one.span).collect();
         let mut models: Vec<String> = Vec::new();
         for request in &requests {
-            if !models.iter().any(|one| **one == *request.model) {
+            if !models.iter().any(|one| **one == *request.model) || crate::broken(185) {
                 models.push(request.model.to_string());
             }
         }
@@ -56,7 +62,7 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
             name: agent.name.clone(),
             kind: agent.kind.clone(),
             parent: agent.parent.clone(),
-            background: background(session, &times, at),
+            background: background(session, &times, at).filter(|_| !crate::broken(186)),
             effort: agent.effort.clone(),
             models,
             started: spans.first().map(|span| Utc(span.0)),
@@ -68,10 +74,14 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
             tokens: requests.iter().map(|request| request.tokens).sum(),
             cost: prices.cost(requests),
             unread: agent.unread,
-            tools: agent.calls.len(),
+            tools: if crate::broken(189) {
+                agent.calls.iter().filter(|one| one.done.is_some()).count()
+            } else {
+                agent.calls.len()
+            },
             spans,
         };
-        if one.unread {
+        if one.unread && !crate::broken(188) {
             // It may have asked for more, and what that cost nobody knows.
             one.cost.cost_usd = None;
         }

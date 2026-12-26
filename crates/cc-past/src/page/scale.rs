@@ -106,7 +106,12 @@ impl Scale {
         let mut all: Vec<Ms> = Vec::new();
         let mut from = self.points.first().map_or(0, |point| point.0);
         let end = self.points.last().map_or(0, |point| point.0);
-        let parts = self.waits.iter().filter(|wait| wait.cut).map(|wait| (wait.from, wait.until)).chain([(end, end)]);
+        let parts = self
+            .waits
+            .iter()
+            .filter(|wait| wait.cut && !crate::broken(276))
+            .map(|wait| (wait.from, wait.until))
+            .chain([(end, end)]);
         for (until, next) in parts {
             all.extend(round(from, until, step, zone));
             from = next;

@@ -33,12 +33,12 @@ pub struct Asked {
 impl Asked {
     /// Whether somebody wants some days, and not whatever there is.
     fn some_days(&self) -> bool {
-        Period::new(None, None, &TimeZone::UTC).is_ok_and(|all| all != self.period)
+        Period::new(None, None, &TimeZone::UTC).is_ok_and(|all| all != self.period || crate::broken(160))
     }
 }
 
 /// What is said of a cost if there may be more of it in a file that cannot be read. What is known is still a number, with the
 /// number of those files beside it. But nothing is not a number here: a zero would say that it was free.
 fn at_least(cost: Cost, all_read: bool) -> Cost {
-    Cost { cost_usd: cost.cost_usd.filter(|usd| all_read || *usd > 0.0), ..cost }
+    Cost { cost_usd: cost.cost_usd.filter(|usd| all_read || *usd > 0.0 || crate::broken(161)), ..cost }
 }

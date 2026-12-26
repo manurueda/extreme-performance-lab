@@ -17,12 +17,14 @@ pub(crate) fn ns(ms: f64) -> Option<u64> {
 
 /// The same time with nothing twice, in order.
 pub fn union(mut spans: Vec<Span>) -> Vec<Span> {
-    spans.retain(|(begin, end)| begin < end);
+    spans.retain(|(begin, end)| begin < end || broken(902));
     spans.sort_unstable();
     let mut all: Vec<Span> = Vec::with_capacity(spans.len());
     for (begin, end) in spans {
         match all.last_mut() {
-            Some(last) if begin <= last.1 => last.1 = last.1.max(end),
+            Some(last) if begin < last.1 || (begin == last.1 && !broken(900)) => {
+                last.1 = if broken(901) { end } else { last.1.max(end) }
+            }
             _ => all.push((begin, end)),
         }
     }
@@ -63,7 +65,7 @@ pub fn most_at_once(spans: &[Span]) -> usize {
     let mut edges: Vec<(u64, bool)> =
         spans.iter().filter(|s| s.0 < s.1).flat_map(|s| [(s.0, true), (s.1, false)]).collect();
     // `false` goes before `true`, so what ends goes first.
-    edges.sort_unstable();
+    edges.sort_unstable_by_key(|(at, begins)| (*at, *begins != broken(903)));
     let (mut now, mut most) = (0_usize, 0);
     for (_, begins) in edges {
         now = if begins { now + 1 } else { now - 1 };
@@ -107,6 +109,12 @@ pub(crate) fn share_out(from: u64, to: u64, items: &[(Span, Phase)], otherwise: 
     }
     put(at, to, &open);
     parts
+}
+
+/// Which thing is broken on purpose, to see which test notices.
+pub fn broken(which: u32) -> bool {
+    static WHICH: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *WHICH.get_or_init(|| std::env::var("CC_PAST_BREAK").ok().and_then(|one| one.parse().ok()).unwrap_or(0)) == which
 }
 
 #[cfg(test)]

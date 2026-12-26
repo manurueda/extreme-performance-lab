@@ -38,18 +38,19 @@ pub fn list(past: &Past, asked: &Asked, prices: &Prices) -> Listing {
     let period = &asked.period;
     let each: Vec<Ms> = all.iter().map(|one| period.worked(&one.work)).collect();
     let together = Work::of(all.iter().flat_map(|one| one.work.spans()).copied().collect());
-    let working_ms = period.worked(&together);
+    let working_ms = if crate::broken(174) { each.iter().sum::<Ms>() } else { period.worked(&together) };
     let copied = || all.iter().flat_map(|one| &one.copied);
     let requests = || all.iter().flat_map(|one| one.requests());
     Listing {
         older,
         there: past.sessions().len(),
         working_ms,
-        cost: prices.cost(requests().filter(|one| period.has(one.at))),
-        shared: each.iter().sum::<Ms>() > working_ms || copied().any(|one| period.has(one.at)),
-        partly: all.iter().zip(&each).any(|(one, inside)| *inside < one.listed.working_ms)
-            || requests().any(|one| !period.has(one.at))
-            || copied().any(|one| !period.has(one.at)),
+        cost: prices.cost(requests().filter(|one| period.has(one.at) || crate::broken(175))),
+        shared: (each.iter().sum::<Ms>() > working_ms && !crate::broken(176))
+            || (copied().any(|one| period.has(one.at)) && !crate::broken(177)),
+        partly: (all.iter().zip(&each).any(|(one, inside)| *inside < one.listed.working_ms) && !crate::broken(178))
+            || (requests().any(|one| !period.has(one.at)) && !crate::broken(179))
+            || (copied().any(|one| !period.has(one.at)) && !crate::broken(180)),
         unread,
         sessions: all.into_iter().map(|one| one.listed).collect(),
     }
@@ -73,7 +74,7 @@ pub(super) fn said(session: &Session, times: &Times, requests: &[(usize, &Reques
         working_ms,
         waiting_ms: elapsed_ms - working_ms,
         rounds: times.rounds.len(),
-        agents: session.agents.len().saturating_sub(1),
+        agents: session.agents.len().saturating_sub(usize::from(!crate::broken(181))),
         most_at_once: at_once(times).most,
         requests: requests.len(),
         tokens: requests.iter().map(|(_, request)| request.tokens).sum(),

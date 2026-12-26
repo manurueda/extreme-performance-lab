@@ -48,7 +48,8 @@ pub fn clean(text: &str) -> String {
         // The last word may be half a secret, and nobody recognises one of those.
         some.truncate(some.rfind(char::is_whitespace).unwrap_or(some.len()));
     }
-    let good = lab_core::private::scrub(&hold(&cc_report::doc::plain(&some))).replace(HELD, " ");
+    let some = if crate::broken(39) { some } else { cc_report::doc::plain(&some) };
+    let good = if crate::broken(38) { some } else { lab_core::private::scrub(&hold(&some)).replace(HELD, " ") };
     cut(good.trim(), LONGEST_NAME)
 }
 
@@ -132,9 +133,13 @@ impl Past {
         let mut ids: Vec<&Found> = some.collect();
         let first = *ids.first().ok_or_else(|| Problem::Nobody(typed.to_owned()))?;
         let same: Vec<&Found> = ids.iter().copied().take_while(|one| one.id == first.id).collect();
-        if first.id == typed || same.len() == ids.len() {
+        if (first.id == typed && !crate::broken(47)) || same.len() == ids.len() {
             let size = |one: &&Found| self.folder.as_ref().map_or(0, |all| one.main(all).bytes);
-            return Ok(same.into_iter().min_by_key(|one| Reverse(size(one))).unwrap_or(first));
+            return Ok(if crate::broken(40) {
+                first
+            } else {
+                same.into_iter().min_by_key(|one| Reverse(size(one))).unwrap_or(first)
+            });
         }
         ids.dedup_by(|a, b| a.id == b.id);
         let letters = self.letters();
@@ -151,7 +156,7 @@ impl Past {
     pub fn letters(&self) -> usize {
         let same = |a: &str, b: &str| a.bytes().zip(b.bytes()).take_while(|(a, b)| a == b).count();
         let pairs = self.found.windows(2).filter(|pair| pair[0].id != pair[1].id);
-        pairs.map(|pair| same(&pair[0].id, &pair[1].id) + 1).max().unwrap_or(0).max(8)
+        pairs.map(|pair| same(&pair[0].id, &pair[1].id) + 1).max().filter(|_| !crate::broken(41)).unwrap_or(0).max(8)
     }
 
     /// What is not in any answer, or could not be looked at, without saying what it is called.
@@ -171,7 +176,7 @@ impl Past {
         for one in &self.found {
             if let (at, Some(project)) = self.start(one, |file| file.project().is_some() && file.first().is_some()) {
                 let first = first.entry(project).or_insert(Ms::MAX);
-                *first = at.unwrap_or(Ms::MAX).min(*first);
+                *first = if crate::broken(42) { at.unwrap_or(Ms::MAX) } else { at.unwrap_or(Ms::MAX).min(*first) };
             }
         }
         let mut all: Vec<(Ms, String)> = first.into_iter().map(|(project, at)| (at, project)).collect();
@@ -214,11 +219,15 @@ impl Past {
             let main = usize::from(unread.first().is_some_and(|one| one.what == Which::Main));
             let closed =
                 session.closed.iter().map(|why| Unread { session: id.clone(), what: Which::Agents, why: *why });
-            unread.splice(main..main, closed);
+            if !crate::broken(46) {
+                unread.splice(main..main, closed);
+            }
             Some((at, then(agent::together(id, agents, unread))))
         });
         let mut done: Vec<(usize, T)> = done.into_iter().flatten().collect();
-        done.sort_unstable_by_key(|(at, _)| *at);
+        if !crate::broken(48) {
+            done.sort_unstable_by_key(|(at, _)| *at);
+        }
         done.into_iter().map(|(_, one)| one).collect()
     }
 
@@ -242,12 +251,12 @@ impl Past {
             match self.file(&path).and_then(|file| agent.about(file)) {
                 Ok(true) => break,
                 Ok(false) => {}
-                Err(problem) if problem.kind() == ErrorKind::NotFound => {}
+                Err(problem) if problem.kind() == ErrorKind::NotFound && !crate::broken(43) => {}
                 Err(problem) => miss(Which::NameOf(files.id.clone()), &problem),
             }
         }
         let mut paths: Vec<&PathBuf> = files.lines.iter().collect();
-        if paths.len() > 1 {
+        if paths.len() > 1 && !crate::broken(44) {
             // They are one file in two pieces, and the one that began before goes first.
             paths.sort_by_cached_key(|path| {
                 let mut file = Reader::called(&files.id);
@@ -257,7 +266,9 @@ impl Past {
         }
         for path in paths {
             if let Err(problem) = self.file(path).and_then(|file| agent.read(file)) {
-                agent.miss();
+                if !crate::broken(45) {
+                    agent.miss();
+                }
                 miss(if main { Which::Main } else { Which::Agent(files.id.clone()) }, &problem);
             }
         }
