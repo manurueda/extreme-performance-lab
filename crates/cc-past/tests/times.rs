@@ -6,7 +6,7 @@ mod events;
 use cc_past::json::ByTool;
 use cc_past::model::{MAIN, Ms, Sender, Session};
 use cc_past::read::Past;
-use cc_past::time::{Span, Times, Work, at_once, day, times, tools};
+use cc_past::time::{Period, Span, Times, Work, at_once, day, times, tools};
 use common::{Place, START};
 use events::{S, agent, anything, call, calling, lead, ms, session};
 use jiff::Timestamp;
@@ -221,6 +221,86 @@ fn how_many_worked_at_once_adds_up_to_the_whole_time() {
 }
 
 #[test]
+fn until_has_its_whole_day_inside() {
+    let new_york = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+    // Here the clock goes from midnight to one, and in autumn from one to midnight, so the day begins twice.
+    let havana = TimeZone::posix("CST5CDT,M3.2.0/0,M11.1.0/1").unwrap();
+    // And here from half past eleven to half past twelve, so there is a day without its first half hour.
+    let late = TimeZone::posix("TST0TDT,M3.2.0/23:30,M11.1.0/2").unwrap();
+    let moment = |text: &str| text.parse::<Timestamp>().unwrap().as_millisecond() as Ms;
+    for (zone, day, begins, next) in [
+        (&TimeZone::UTC, "2026-12-01", "2026-12-01T00:00Z", "2026-12-02T00:00Z"),
+        (&new_york, "2026-12-01", "2026-12-01T05:00Z", "2026-12-02T05:00Z"),
+        // 23 hours, and 25.
+        (&new_york, "2026-03-08", "2026-03-08T05:00Z", "2026-03-09T04:00Z"),
+        (&new_york, "2026-11-01", "2026-11-01T04:00Z", "2026-11-02T05:00Z"),
+        (&havana, "2026-03-08", "2026-03-08T05:00Z", "2026-03-09T04:00Z"),
+        (&havana, "2026-11-01", "2026-11-01T04:00Z", "2026-11-02T05:00Z"),
+        (&late, "2026-03-09", "2026-03-08T23:30Z", "2026-03-09T23:00Z"),
+    ] {
+        let period = Period::new(Some(day), Some(day), zone).unwrap();
+        let (begins, next) = (moment(begins), moment(next));
+        assert_eq!(
+            [begins - 1, begins, next - 1, next].map(|at| period.has(at)),
+            [false, true, true, false],
+            "{day} in {zone:?}"
+        );
+        assert_eq!(period.worked(&Work::of(vec![(begins - 500, next + 500)])), next - begins);
+    }
+
+    // A moment is that moment, on this clock or on the one that it says.
+    for typed in ["2026-12-01T10:00", "2026-12-01 10:00", "2026-12-01T15:00Z", "2026-12-01T10:00:00-05:00"] {
+        let at = moment("2026-12-01T15:00Z");
+        let until = Period::new(None, Some(typed), &new_york).unwrap();
+        assert_eq!([0, at - 1, at].map(|at| until.has(at)), [true, true, false], "{typed}");
+        let since = Period::new(Some(typed), None, &new_york).unwrap();
+        assert_eq!([0, at - 1, at].map(|at| since.has(at)), [false, false, true], "{typed}");
+    }
+    // The first day of the calendar and the last one are days too, and one after the other is no failure.
+    for (since, until, inside) in
+        [("0001-01-01", "9999-12-31", true), ("9999-12-31", "9999-12-31", false), ("2026-12-02", "2026-12-01", false)]
+    {
+        let period = Period::new(Some(since), Some(until), &new_york).unwrap();
+        assert_eq!(period.has(moment("2026-12-01T15:00Z")), inside, "{since} {until}");
+    }
+    for typed in ["", "today", "2026-13-01", "2026-02-30", "01/12/2026", "2026-12-01T25:00", " "] {
+        for (since, until, option) in [(Some(typed), None, "--since"), (None, Some(typed), "--until")] {
+            let problem = Period::new(since, until, &TimeZone::UTC).unwrap_err().to_string();
+            assert_eq!(problem, format!("{option} wants a day, such as 2026-12-01"), "{typed}");
+        }
+    }
+}
+
+#[test]
+fn a_session_is_of_every_day_in_which_somebody_did_something() {
+    let period = |since: u64, until: u64| {
+        let typed = |at: u64| Timestamp::from_millisecond(i64::try_from(at * S).unwrap()).unwrap().to_string();
+        Period::new(Some(&typed(since)), Some(&typed(until)), &TimeZone::UTC).unwrap()
+    };
+    // From 0 to 100, from 500 to 600, and one thing at 800 that took no time.
+    let times = of(&session(vec![lead("P0 A100 P500 A600 P800 A800")]));
+    for (since, until, touches) in [
+        (0, 1000, true),
+        (50, 60, true),
+        // The last line of the first one is of 100, and nobody did anything between that and 500.
+        (100, 200, true),
+        (101, 500, false),
+        (101, 501, true),
+        (601, 800, false),
+        (700, 900, true),
+        (801, 900, false),
+    ] {
+        assert_eq!(period(since, until).touches(&times), touches, "from {since} until {until}");
+    }
+    // Nobody answered: it is of when the person wrote.
+    let nobody = of(&session(vec![lead("P5")]));
+    assert_eq!(
+        [(0, 6), (5, 6), (6, 9)].map(|(since, until)| period(since, until).touches(&nobody)),
+        [true, true, false]
+    );
+}
+
+#[test]
 fn a_day_is_that_of_the_clock_of_this_computer() {
     let at = "2026-12-01T03:30:00Z".parse::<Timestamp>().unwrap().as_millisecond() as Ms;
     for (zone, expected) in [("UTC0", "2026-12-01"), ("EST5", "2026-11-30"), ("<+14>-14", "2026-12-01")] {
@@ -266,5 +346,23 @@ proptest! {
         for tool in tools(&session) {
             prop_assert!(tool.failed + tool.unfinished <= tool.calls && tool.longest_ms <= tool.total_ms);
         }
+    }
+
+    #[test]
+    fn a_period_has_a_moment_when_it_has_its_day(
+        at in 1_760_000_000_000..1_800_000_000_000_u64,
+        zone in prop::sample::select(vec![
+            "UTC0",
+            "EST5EDT,M3.2.0,M11.1.0",
+            "CST5CDT,M3.2.0/0,M11.1.0/1",
+            "TST0TDT,M3.2.0/23:30,M11.1.0/2",
+            "<+0545>-5:45",
+        ]),
+    ) {
+        let zone = TimeZone::posix(zone).unwrap();
+        let today = day(at, &zone);
+        prop_assert!(Period::new(Some(&today), Some(&today), &zone).unwrap().has(at));
+        let other = day(at + 26 * 3_600 * S, &zone);
+        prop_assert!(!Period::new(Some(&other), None, &zone).unwrap().has(at));
     }
 }
