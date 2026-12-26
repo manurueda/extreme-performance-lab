@@ -38,7 +38,7 @@ It ends with 0, or with 2 if it could not. A session in which nobody said anythi
 
 ## What each number is
 
-- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch. A command that you run yourself with `!` is a message only if Claude answers it.
+- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch. A command with a slash is a message if it is one for Claude, such as a skill, and not if Claude Code does it itself, such as `/model`. One that you run yourself with `!` is a message only if Claude answers it.
 - **`working_ms`** of an agent is the time of its stretches. That of a session is the time in which at least one of its agents worked, so what overlaps counts once.
 - **`elapsed_ms`** goes from the beginning of the first stretch to the end of the last one, and **`waiting_ms`** is the rest: `elapsed_ms - working_ms`. A tool that waited for your permission was a part of a stretch, so that is time of work.
 - **A round** goes from a message of yours until the next one. A round of which nothing came is also one.

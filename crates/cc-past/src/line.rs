@@ -154,8 +154,10 @@ pub(crate) enum Opening {
     Nothing,
     /// Whatever somebody may say.
     Words,
-    /// A command with a slash, or what it prints.
+    /// A command with a slash that Claude Code does itself, or what it prints.
     Command,
+    /// A command with a slash that is a message for Claude, of the person or of a skill.
+    Asked,
     /// A command that the person runs by hand, with `!`.
     ByHand,
     /// The person has pressed Escape.
@@ -167,6 +169,8 @@ impl Opening {
         let commands = ["<command-name>", "<local-command-stdout>", "<local-command-caveat>"];
         if commands.iter().any(|one| text.starts_with(one)) {
             Self::Command
+        } else if text.starts_with("<command-message>") {
+            Self::Asked
         } else if text.starts_with("<bash-input>") {
             Self::ByHand
         } else if text.starts_with("[Request interrupted") {

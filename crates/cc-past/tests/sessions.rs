@@ -249,6 +249,12 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
         ("what is typed", 2, json!({ "promptSource": "typed", "message": words("more") })),
         ("what waited in the queue", 2, json!({ "promptSource": "queued", "message": listed("more") })),
         ("what a program asks", 2, json!({ "promptSource": "sdk", "message": words("more") })),
+        ("what was proposed", 2, json!({ "promptSource": "suggestion_accepted", "message": words("more") })),
+        (
+            "a command for Claude",
+            2,
+            json!({ "origin": { "kind": "human" }, "message": words("<command-message>tidy</command-message>") }),
+        ),
         ("another session", 1, json!({ "isMeta": true, "origin": { "kind": "peer" }, "message": words("hello") })),
         (
             "what somebody typed in another session",

@@ -252,7 +252,8 @@ impl<'a> Reader<'a> {
             return;
         }
         let source = line.prompt_source.text();
-        let typed = matches!(source, Some("typed" | "queued" | "sdk"));
+        let asked = self.whose == Whose::Main && source.is_none() && content.opening == Opening::Asked;
+        let typed = asked || matches!(source, Some("typed" | "queued" | "sdk" | "suggestion_accepted"));
         let notice = source == Some("system") && origin.is("task-notification");
         let person = self.whose == Whose::Main && typed && !peer && !line.is_meta.yes();
         if self.whose == Whose::Main && source.is_none() && content.opening == Opening::ByHand {
