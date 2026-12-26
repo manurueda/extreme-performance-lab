@@ -52,7 +52,7 @@ fn many_answers_do_not_fill_the_memory_with_their_names() {
     let path = world.session(SHOP, FIRST, &[person(0.0, "go")]);
     let mut file = std::io::BufWriter::new(std::fs::File::options().append(true).open(path).unwrap());
     // Each one as short as it can be, with a name as long as they are.
-    let (time, answers) = (at(1.0), 200_000);
+    let (time, answers) = (at(1.0), 450_000);
     for number in 0..answers {
         writeln!(
             file,
@@ -63,6 +63,5 @@ fn many_answers_do_not_fill_the_memory_with_their_names() {
     file.into_inner().unwrap().sync_all().unwrap();
     let (one, most) = listed(&world);
     assert_eq!(one["requests"], answers);
-    // Each one takes 88 bytes, besides a fingerprint or two.
-    assert!((1..50).contains(&most), "{most} MB");
+    assert_eq!(most, 0, "MB");
 }
