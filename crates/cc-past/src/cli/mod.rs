@@ -159,6 +159,8 @@ fn without_paths(mut problem: clap::Error) -> clap::Error {
     for kind in [ContextKind::InvalidArg, ContextKind::InvalidValue, ContextKind::InvalidSubcommand] {
         if matches!(problem.get(kind), Some(ContextValue::String(said)) if said.contains('/')) {
             problem.insert(kind, ContextValue::String("…".to_owned()));
+            // These tips say it again. One about an option that exists is of another kind, and stays.
+            problem.remove(ContextKind::Suggested);
         }
     }
     problem
@@ -197,10 +199,9 @@ fn answer(cli: &Cli) -> Result<()> {
         Some(_) => anyhow!(trouble),
         None => anyhow!("{trouble}: say another one with --from FOLDER"),
     })?;
-    let prices = prices(cli)?.unwrap_or_else(|| {
-        remarks.push(NO_PRICES.to_owned());
-        Prices::default()
-    });
+    let table = prices(cli)?;
+    let mut without_prices = table.is_none();
+    let prices = table.unwrap_or_default();
 
     let short = |id: &str| short(&past, id);
     let mut numbers = Numbers::default();
@@ -208,8 +209,8 @@ fn answer(cli: &Cli) -> Result<()> {
         Action::List => {
             let mut told = past.list(&filter, &prices)?;
             if told.answer.is_empty() {
-                let like = if cli.which.any() { "no session is like that" } else { "there is no session yet" };
-                told.remarks.push(like.to_owned());
+                told.remarks.push(nothing(cli, "session"));
+                without_prices = false;
             }
             if cli.no_names {
                 numbers.list(&mut told.answer);
@@ -226,8 +227,8 @@ fn answer(cli: &Cli) -> Result<()> {
         Action::Cost => {
             let mut told = past.cost(cli.by.map_or(By::Day, By::from), &filter, &prices, &zone)?;
             if told.answer.is_empty() {
-                let like = if cli.which.any() { "no request is like that" } else { "there is no request yet" };
-                told.remarks.push(like.to_owned());
+                told.remarks.push(nothing(cli, "request"));
+                without_prices = false;
             }
             if cli.no_names {
                 numbers.cost(&mut told.answer);
@@ -255,10 +256,27 @@ fn answer(cli: &Cli) -> Result<()> {
             })?
         }
     };
+    if without_prices {
+        remarks.push(NO_PRICES.to_owned());
+    }
     say(&answer)?;
     // After the answer, so that a long one does not take them out of sight.
     more.iter().chain(&remarks).for_each(|remark| tell(remark));
     Ok(())
+}
+
+/// Why an answer is empty. The folder that somebody said can be another one than they think.
+fn nothing(cli: &Cli, what: &str) -> String {
+    if cli.which.any() {
+        format!("no {what} is like that")
+    } else if cli.from.is_some() {
+        format!(
+            "there is no {what} in that folder: it has to be one like `projects` of Claude Code, which has a folder for \
+             each place of work"
+        )
+    } else {
+        format!("there is no {what} yet")
+    }
 }
 
 /// The prices that somebody says, or those of the lab. Nothing if there are none.
@@ -321,14 +339,25 @@ mod tests {
 
     #[test]
     fn what_is_wrong_with_the_arguments_does_not_repeat_a_path() {
-        for typed in [&["show", "s1", "/home/ana/x"][..], &["list", "--limit", "/home/ana/x"], &["/home/ana/x"]] {
+        for typed in [
+            &["show", "s1", "/home/ana/x"][..],
+            &["list", "--limit", "/home/ana/x"],
+            &["/home/ana/x"],
+            &["show", "--zzz/home/ana/x.html", "s1"],
+            &["page", "s1", "--out/home/ana"],
+        ] {
             let problem = Cli::try_parse_from(["cc-past"].iter().chain(typed)).unwrap_err();
             assert!(problem.to_string().contains("ana"), "{problem}");
             let problem = without_paths(problem).to_string();
             assert!(problem.contains('…') && !problem.contains("ana"), "{problem}");
+            // A tip that says no path is good.
+            let similar = problem.contains("a similar argument exists: '--out'");
+            assert_eq!(similar, typed.contains(&"--out/home/ana"), "{problem}");
         }
-        let other = without_paths(Cli::try_parse_from(["cc-past", "lst"]).unwrap_err()).to_string();
-        assert!(other.contains("'lst'"), "{other}");
+        for (typed, said) in [("cc-past lst", "'lst'"), ("cc-past show --zzz", "'-- --zzz'")] {
+            let other = without_paths(Cli::try_parse_from(typed.split(' ')).unwrap_err()).to_string();
+            assert!(other.contains(said), "{other}");
+        }
     }
 
     #[test]

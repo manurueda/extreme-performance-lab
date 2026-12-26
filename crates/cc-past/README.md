@@ -77,12 +77,12 @@ Rounds, each one until you wrote again
   2  10:44:10   2m 40s   2m 40s         3           $0.2567
 
 Agents, each one below whoever launched it
-  agent                          type                began   worked  requests  tools  tokens in     out     cost
-  main                           main             10:00:00  16m 50s         7      7    253,284   7,700  $0.4891
-    Read how the cart adds up    Explore          10:01:31   3m 37s         2      1     42,124   4,800  $0.1530
-    Mend the discount            general-purpose  10:01:31  10m 09s         4      3     99,948   8,900  $0.2707
-      Look for who else uses it  shop-reviewer    10:02:31   6m 04s         2      1     44,024   5,600  $0.1785
-    Write the tests of the cart  general-purpose  10:01:32   5m 23s         2      0     45,324  12,100  unknown
+  agent                          type                began   worked  requests  tools  in + cache     out     cost
+  main                           main             10:00:00  16m 50s         7      7     253,284   7,700  $0.4891
+    Read how the cart adds up    Explore          10:01:31   3m 37s         2      1      42,124   4,800  $0.1530
+    Mend the discount            general-purpose  10:01:31  10m 09s         4      3      99,948   8,900  $0.2707
+      Look for who else uses it  shop-reviewer    10:02:31   6m 04s         2      1      44,024   5,600  $0.1785
+    Write the tests of the cart  general-purpose  10:01:32   5m 23s         2      0      45,324  12,100  unknown
 
 Tools, and what ran at the same time is added up
   tool   calls  failed  unfinished  longest   in all
@@ -117,14 +117,14 @@ day         sessions  requests  input  output  cache read  5m write  1h write   
 2026-12-01         1        17    204  39,100     374,800   109,700         0  at least $1.09
 total                       24    288  50,200     539,800   143,800         0  at least $1.52
 without a price: claude-haiku-5-5
-cc-past: 1 line is broken, and nobody knows what they cost
+cc-past: 1 line is broken, and nobody knows what it cost
 $ cc-past cost --by model
 model             sessions  requests  input  output  cache read  5m write  1h write            cost
 claude-opus-5-6          4        22    264  38,100     507,800   130,500         0           $1.52
 claude-haiku-5-5         1         2     24  12,100      32,000    13,300         0         unknown
 total                             24    288  50,200     539,800   143,800         0  at least $1.52
 without a price: claude-haiku-5-5
-cc-past: 1 line is broken, and nobody knows what they cost
+cc-past: 1 line is broken, and nobody knows what it cost
 ```
 
 A request that several sessions have, because one of them was taken up again in another one, counts once, in the one that ended first. With `--since` and `--until` only the requests of that time count, also those of a session that began before it. A session can be in several days, or use several models. Then nobody can add up the column `sessions`, and the total has nothing there.
@@ -161,7 +161,7 @@ The difference is what the second one has more. If the cost of one of them is no
 
 ```console
 $ cc-past page 5f3c --out page.html
-the page of the session 5f3c0a1e is written: 40 KiB
+the page of the session 5f3c0a1e is written: 22.3 KiB
 ```
 
 It has the numbers on top, then a line of time with a row for each agent, and below the same in tables. It asks the network for nothing. The file is written whole or not at all, and what was there with that name is replaced.
@@ -172,7 +172,7 @@ It has the numbers on top, then a line of time with a row for each agent, and be
 - **What overlaps counts once.** If four agents work for a minute, the session worked for a minute, and each one of them too. So `worked` of the agents adds up to more than that of the session.
 - **A round** goes from a message of yours to the next one.
 - **A request** is one time that a model was asked, though its answer takes several lines of the file. The errors that Claude Code writes itself are none.
-- **`tokens in`** are those of the input, those that were read from the cache and those that were put in it. They have different prices, and `--json` has them apart.
+- **`in + cache`** are the tokens of the input, those that were read from the cache and those that were put in it. They have different prices, and `--json` has them apart.
 - **A tool** takes from its call to its result. A call without a result is `unfinished`, and has no time.
 - **How many worked at once** has the main agent in it. With 0, Claude waited for you.
 - **For whom the end was waiting** gives each moment of work to one agent, so it adds up to `worked`. While the main agent waits for several, the moment is of the one that ends last, and so on inside of that one. To make that session shorter, begin with the first of that list. With `--json`, `path` has each piece with its hour.

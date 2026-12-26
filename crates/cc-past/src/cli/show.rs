@@ -1,7 +1,7 @@
 //! One session as a person reads it: its numbers, and then what is behind them.
 
 use super::table::{Side, Table, short};
-use super::words::{cost, count, known, many, no_price, share, time};
+use super::words::{count, known, many, no_price, share, time};
 use cc_past::answer::{Agent, Show, Summary, Tokens, Tool};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -72,7 +72,7 @@ fn numbers(all: &Show, zone: &TimeZone) -> String {
     row("agents", agents);
     row("requests", count(one.requests));
     row("tokens", tokens(&one.tokens));
-    row("cost", cost(&one.money));
+    row("cost", one.money.said());
     let left_out = left_out(one);
     if !left_out.is_empty() {
         row("left out", left_out.join(", "));
@@ -118,7 +118,7 @@ fn rounds(all: &Show, clock: &Clock<'_>) -> String {
             time(u64::try_from(took).unwrap_or_default()),
             time(one.working_ms),
             count(one.requests),
-            cost(&one.money),
+            one.money.said(),
         ]);
     }
     format!("Rounds, each one until you wrote again\n{}", table.text("  "))
@@ -146,7 +146,8 @@ fn agents(all: &Show, names: &HashMap<&str, String>, clock: &Clock<'_>) -> Strin
         ("worked", Right),
         ("requests", Right),
         ("tools", Right),
-        ("tokens in", Right),
+        // Not the `in` of the numbers above, that is without the cache.
+        ("in + cache", Right),
         ("out", Right),
         ("cost", Right),
     ]);
@@ -164,7 +165,7 @@ fn agents(all: &Show, names: &HashMap<&str, String>, clock: &Clock<'_>) -> Strin
             count(one.tools),
             count(one.tokens.total() - one.tokens.output),
             count(one.tokens.output),
-            cost(&one.money),
+            one.money.said(),
         ]);
     }
     let note = match lost {

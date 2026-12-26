@@ -242,6 +242,7 @@ fn no_error_says_a_secret_or_a_path() {
         &["list", "--from", &from, "--limit", &at("gone")],
         &["cost", "--from", &from, "--by", &at("gone")],
         &[&at("gone")],
+        &["show", &format!("--zzz{}", at("gone")), SESSION, "--from", &from],
         &["page", "5f3c", "--from", &from, "--out", &at("lab")],
         &["page", "5f3c", "--from", &from, "--out", &at("file/page.html")],
         &["page", "5f3c", "--from", &from, "--out", &inside],
