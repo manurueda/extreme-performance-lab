@@ -9,10 +9,10 @@ use crate::model::Ms;
 use jiff::tz::TimeZone;
 use lab_trace::math::union;
 
-const SECOND: Ms = 1000;
-const MINUTE: Ms = 60 * SECOND;
+pub(super) const SECOND: Ms = 1000;
+pub(super) const MINUTE: Ms = 60 * SECOND;
 const HOUR: Ms = 60 * MINUTE;
-const DAY: Ms = 24 * HOUR;
+pub(super) const DAY: Ms = 24 * HOUR;
 /// How far one time can be from the next, so that all of them are round.
 const STEPS: [Ms; 18] = [
     SECOND,
@@ -35,6 +35,9 @@ const STEPS: [Ms; 18] = [
     DAY,
 ];
 
+/// So many more times than those that fit are too many to try whether they fit.
+const LOT: f64 = 4.0;
+
 /// When nobody worked.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Wait {
@@ -50,6 +53,8 @@ pub(super) struct Scale {
     /// Where the clock changes its pace: the moment, and how much of the drawing there is before.
     points: Vec<(Ms, f64)>,
     whole: f64,
+    /// How much of it is on the clock as it was: all but the waits that were cut.
+    runs: Ms,
     /// All of them, in order.
     pub(super) waits: Vec<Wait>,
 }
@@ -77,7 +82,13 @@ impl Scale {
         }
         whole += (until - last) as f64;
         points.push((until, whole));
-        Some(Self { points, whole, waits: all })
+        let cut = all.iter().filter(|wait| wait.cut).map(|wait| wait.until - wait.from).sum::<Ms>();
+        Some(Self { points, whole, runs: until - from - cut, waits: all })
+    }
+
+    /// When it begins.
+    pub(super) fn first(&self) -> Ms {
+        self.points.first().map_or(0, |point| point.0)
     }
 
     /// Where a moment is, from 0 to 100.
@@ -92,19 +103,21 @@ impl Scale {
     }
 
     /// How far one time can be from the next. First what leaves room for so many in the whole drawing, and then closer and
-    /// closer: where most of it are waits that were cut, there is room for more.
+    /// closer: where most of it are waits that were cut, there is room for more. None of them gives many more times than
+    /// that: with a line of a broken clock, one a day would be millions.
     pub(super) fn steps(&self, most: f64) -> impl Iterator<Item = Ms> {
         let far = (self.whole / most / DAY as f64).ceil() as Ms * DAY;
         let fits = STEPS.iter().position(|step| self.whole / *step as f64 <= most);
         let (first, closer) = fits.map_or((far, &STEPS[..]), |at| (STEPS[at], &STEPS[..at]));
-        std::iter::once(first).chain(closer.iter().rev().copied())
+        let lot = self.runs as f64 / (LOT * most);
+        std::iter::once(first).chain(closer.iter().rev().copied()).take_while(move |step| *step as f64 >= lot)
     }
 
     /// Round times on the clock of whoever reads, so far one from the next. None is inside of a wait that was cut, because
     /// there the clock runs.
     pub(super) fn times(&self, zone: &TimeZone, step: Ms) -> Vec<Ms> {
         let mut all: Vec<Ms> = Vec::new();
-        let mut from = self.points.first().map_or(0, |point| point.0);
+        let mut from = self.first();
         let end = self.points.last().map_or(0, |point| point.0);
         let parts = self.waits.iter().filter(|wait| wait.cut).map(|wait| (wait.from, wait.until)).chain([(end, end)]);
         for (until, next) in parts {
@@ -151,28 +164,25 @@ fn fair(mut waits: Vec<Ms>, work: Ms) -> Option<f64> {
     None
 }
 
-/// The round times from one moment to another.
+/// The round times from one moment to another. If the clocks go back in between, the hour that they say twice is there
+/// twice, and if they go forward, the one that they never say is not there.
 fn round(from: Ms, until: Ms, step: Ms, zone: &TimeZone) -> Vec<Ms> {
     let whole = |ms: Ms| i64::try_from(ms).unwrap_or(i64::MAX / 4);
-    let ahead = |at: i64| {
-        let at = Utc(u64::try_from(at).unwrap_or(0));
-        i64::from(zone.to_offset(at.stamp()).seconds()) * 1000
-    };
-    let (from, until, step) = (whole(from), whole(until), whole(step).max(1));
-    let first = ahead(from);
-    let mut there = (from + first).div_euclid(step) * step;
+    let stamp = |ms: i64| Utc(u64::try_from(ms).unwrap_or(0)).stamp();
+    let (mut from, until, step) = (whole(from), whole(until), whole(step).max(1));
     let mut all = Vec::new();
-    loop {
-        // The clocks can change in between, so each one is worked out with the hour that there is then.
-        let at = there - ahead(there - first);
-        if at > until {
-            return all;
-        }
-        if at >= from {
+    let changes = zone.following(stamp(from)).map(|change| change.timestamp().as_millisecond());
+    // From one change to the next, the clock is always as far from the real one.
+    for change in changes.take_while(|at| *at <= until).chain([until + 1]) {
+        let ahead = i64::from(zone.to_offset(stamp(from)).seconds()) * 1000;
+        let mut at = (from + ahead + step - 1).div_euclid(step) * step - ahead;
+        while at < change {
             all.extend(u64::try_from(at));
+            at += step;
         }
-        there += step;
+        from = change;
     }
+    all
 }
 
 #[cfg(test)]
@@ -254,6 +264,11 @@ mod tests {
         // Ten days in three times: one every four days.
         assert_eq!(steps(&[(0, 864_000)], 3.0), [4 * DAY, DAY]);
         assert_eq!(steps(&[(0, 1)], 5.0), [SECOND]);
+        // Eight thousand years have millions of days, and nobody tries them one by one.
+        let day = DAY / SECOND;
+        assert_eq!(steps(&[(0, 8000 * 365 * day)], 10.0), [292_000 * DAY]);
+        // A wait that was cut is not on the clock, however long it is: the hours of the two days at its sides fit.
+        assert_eq!(steps(&[(0, day), (9000 * day, 9001 * day)], 10.0), [12 * HOUR, 6 * HOUR]);
     }
 
     #[test]
@@ -267,5 +282,17 @@ mod tests {
             let there = zone.to_datetime(Utc(at).stamp());
             assert_eq!((there.hour() % 2, there.minute()), (0, 0), "{there}");
         }
+
+        let said = |zone: &str, step| {
+            let zone = TimeZone::posix(zone).unwrap();
+            let all = Scale::of(&session(&[(0, 3 * 3600)])).unwrap().times(&zone, step);
+            all.iter().map(|at| crate::say::minute(Utc(*at), &zone)[11..].to_owned()).collect::<Vec<_>>()
+        };
+        // Here at noon it is eleven again, and that hour has all of its times twice.
+        let twice = ["11:00", "11:20", "11:40", "11:00", "11:20", "11:40", "12:00", "12:20", "12:40", "13:00"];
+        assert_eq!(said("AAA0BBB,M6.1.0,J335/12", 20 * MINUTE), twice);
+        // And here at noon it is one, so nobody has a clock that says ten past twelve.
+        let never = ["10:00", "10:30", "11:00", "11:30", "13:00", "13:30", "14:00"];
+        assert_eq!(said("AAA0BBB,J335/12,M6.1.0", 30 * MINUTE), never);
     }
 }

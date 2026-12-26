@@ -4,7 +4,7 @@
 //! Nothing in it is said only with a colour, and nothing is only in it: [`super::tables`] have each stretch, each wait, each
 //! piece of the path and each round.
 
-use super::scale::{Scale, Wait};
+use super::scale::{DAY, MINUTE, SECOND, Scale, Wait};
 use super::{Page, escape, nobody};
 use crate::json::{ByAgent, Utc};
 use crate::model::Ms;
@@ -237,30 +237,45 @@ impl Above {
 /// As many times as fit, and where they are. Where the waits were cut the clock runs, so they are not all as far one from
 /// the next: they can be closer, as long as few of them would go over another.
 fn times(page: &Page, scale: &Scale, size: &Size) -> (String, Vec<f64>) {
-    let mut best = (String::new(), Vec::new());
-    for step in scale.steps(size.times) {
-        let all = scale.times(&page.inside.voice.zone, step);
+    let (voice, whole) = (page.inside.voice, &page.inside.shown.whole);
+    let year = |at: Utc| voice.minute(at)[..5].to_owned();
+    let years = year(whole.started) != year(whole.ended);
+    // Those that fit, and their places.
+    let write = |step: Ms, all: &[Ms]| {
         let mut words = Words::new(size.letter);
         let mut before = None;
         let mut fit = Vec::new();
-        for at in &all {
-            let clock = page.inside.voice.clock(Utc(*at), true);
+        for at in all {
+            let clock = voice.clock(Utc(*at), true);
             let (day, time) = clock.split_once(' ').unwrap_or(("", &clock));
-            let time = if step < 60_000 { time } else { time.get(..5).unwrap_or(time) };
+            let time = if step < MINUTE { time } else { time.get(..5).unwrap_or(time) };
             // The day goes only where it changes: beside each time it would leave room for few.
-            let new = page.inside.days && before.as_deref() != Some(day);
-            let what = if new { format!("{day} {time}") } else { time.to_owned() };
+            let what = if years && step >= DAY {
+                // All of them are at midnight, and nobody would know of which year.
+                format!("{}{day}", year(Utc(*at)))
+            } else if page.inside.days && before.as_deref() != Some(day) {
+                format!("{day} {time}")
+            } else {
+                time.to_owned()
+            };
             if words.put(scale.x(*at), 30, "", &what) {
                 before = Some(day.to_owned());
                 fit.push(scale.x(*at));
             }
         }
-        if !best.1.is_empty() && fit.len() * 4 < all.len() * 3 {
+        (words.text, fit)
+    };
+    let mut best = (String::new(), Vec::new());
+    for step in scale.steps(size.times) {
+        let all = scale.times(&voice.zone, step);
+        let some = write(step, &all);
+        if !best.1.is_empty() && some.1.len() * 4 < all.len() * 3 {
             break;
         }
-        best = (words.text, fit);
+        best = some;
     }
-    best
+    // In less than a second there may be no round time, and then it says when it began.
+    if best.1.is_empty() { write(SECOND, &[scale.first()]) } else { best }
 }
 
 /// What is above the rows, for each size.
