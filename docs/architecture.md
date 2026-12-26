@@ -22,7 +22,7 @@ flowchart LR
 2. **Unknown is an answer.** What cannot be seen from outside is [`Observed::Unknown`](../crates/lab-core/src/observed.rs) with its reason. It is never a zero.
 3. **Fast mode is always off**, and model and effort are the same in every arm. A run where something else was seen stays in the records and out of the statistics.
 4. **A failure is never a fast run.** Runs that fail, or that do not end in time, are counted and shown next to every time.
-5. **Durations come from the monotonic clock.** UTC is for putting things next to each other. Spans that overlap are never added up.
+5. **Durations come from the monotonic clock.** UTC is for putting things next to each other. Spans that overlap are never added up. [`cc-past`](../crates/cc-past#what-each-number-is) is the exception: the files that it reads only have UTC, and next to the time of a tool by the clock it says what all its calls add up to.
 6. **Prompts, arguments and results do not outlive their run.** Of each one we keep a size and a fingerprint. While Claude Code runs, the folder of the run has what it prints, and when there is a record that goes, or is encrypted for whoever `lab.toml` says. Three things stay: the work that was delivered, because somebody reviews it; the last line of an error, without what looks like a secret; and what somebody asks to keep, to look for a problem. [What stays of a run](../crates/cc-bench/README.md#what-stays-of-a-run) is the whole list, and where it ends. [`cc-past`](../crates/cc-past#what-comes-out-and-what-does-not) reads the conversations that Claude Code itself keeps, when somebody asks: it takes names, numbers and times from them, keeps nothing and never writes there. Nobody looks inside of traffic that somebody has authenticated, and no program of ours reads a credential.
 7. **Nothing of yours changes unless you say so.** The programs measure and propose. What changes a configuration goes through [`cc-lab`](../crates/cc-lab), which wants the approval of a person and can go back.
 8. **The queue is for the machine.** `cc-resources` gives turns to builds, memory and shared services. It knows nothing about agents.
@@ -53,7 +53,7 @@ Libraries are called `lab-*` and programs `cc-*`. Each program is also a library
 | [`cc-prompt`](../crates/cc-prompt) | Variants of instructions: ablation, stable prefixes, blind reviews | `lab-stats` |
 | [`cc-bench`](../crates/cc-bench) | Prepares tasks, runs experiments and checks the work | nearly all, and `cc-net` for the distance to the provider around each run |
 | [`cc-report`](../crates/cc-report) | Answers, comparisons, regressions, scoreboard and dashboard | `lab-*`, and `cc-prompt` for the reviews that were done |
-| [`cc-past`](../crates/cc-past) | Where the time and the money of the sessions that somebody already had went, from what Claude Code leaves on the disk | `cc-report`, to write for a terminal |
+| [`cc-past`](../crates/cc-past) | Where the time and the money of the sessions that somebody already had went, from what Claude Code leaves on the disk | `cc-report`, to write tables and names |
 | [`cc-lab`](../crates/cc-lab) | The register of experiments, approvals, adopting and going back | `lab-*`, `cc-report`, and `cc-prompt` for the same |
 
 Nobody uses what is not in the last column, apart from `lab-core`, which everybody uses. If a part needs another one, it changes here first.
