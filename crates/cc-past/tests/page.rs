@@ -154,7 +154,7 @@ fn made(agents: usize, rounds: usize, wait: impl Fn(u64) -> u64) -> Shown {
         one.cost.cost_usd = Some(one.cost.cost_known_usd);
         if some.is_multiple_of(13) {
             one.models = vec!["claude-mystery-1".to_owned()];
-            one.cost = Cost { cost_usd: None, cost_known_usd: 0.0, no_price: one.models.clone() };
+            one.cost = Cost { no_price: one.models.clone(), ..Cost::default() };
         }
     }
     let by_round = by_round
@@ -290,7 +290,7 @@ fn odd() -> Shown {
     // As many tokens as anybody can use, and as much money.
     one.by_agent[0].tokens.cache_read = 12_345_678_901;
     one.by_agent[0].tokens.output = 123_456_789;
-    one.by_agent[0].cost = Cost { cost_usd: Some(12_345.67), cost_known_usd: 12_345.67, no_price: Vec::new() };
+    one.by_agent[0].cost = Cost { cost_usd: Some(12_345.67), cost_known_usd: 12_345.67, ..Cost::default() };
     one.whole.tokens = one.by_agent.iter().map(|one| one.tokens).sum();
     one.whole.cost.cost_known_usd += 12_345.67;
     one

@@ -91,6 +91,14 @@ impl Voice {
             let have = if cost.no_price.len() == 1 { "has" } else { "have" };
             lines.push(format!("{} {have} no price: see --prices", together(some, more.len())));
         }
+        match cost.no_tokens {
+            0 => {}
+            1 => lines.push("1 request does not say its tokens, and nobody knows what it cost".to_owned()),
+            some => {
+                let some = many(some, "request");
+                lines.push(format!("{some} do not say their tokens, and nobody knows what they cost"));
+            }
+        }
         let of = |one: &Listed, folder: bool| {
             let some = one.unread.iter().filter(|file| file.what.has_work());
             some.filter(|file| (file.what == Which::Agents) == folder).count()
@@ -191,6 +199,7 @@ mod tests {
             cost_usd,
             cost_known_usd,
             no_price: no_price.iter().map(|name| (*name).to_owned()).collect(),
+            no_tokens: 0,
         };
         let whole = cost(Some(24.321), 24.321, &[]);
         let part = cost(None, 115.27, &["claude-haiku-5-5"]);
@@ -233,6 +242,13 @@ mod tests {
         );
         assert!(voice.missing(&whole, &[&lost(vec![file(Which::NameOf(of("c3")))])]).is_empty());
         assert_eq!(voice.missing(&whole, &[&broken; 6]), ["6 sessions: 18 broken lines, not counted"]);
+        for (no_tokens, said) in [
+            (1, "1 request does not say its tokens, and nobody knows what it cost"),
+            (2, "2 requests do not say their tokens, and nobody knows what they cost"),
+        ] {
+            let some = Cost { no_tokens, ..cost(None, 1.5, &[]) };
+            assert_eq!(voice.missing(&some, &[&all]), ["+: at least that much", said]);
+        }
         voice.prices = Priced::Nowhere;
         let nobody = "there are no prices, so nobody knows what it cost: --prices says a file with them, --lab a lab";
         assert_eq!(voice.missing(&nothing, &[&all]), [nobody]);

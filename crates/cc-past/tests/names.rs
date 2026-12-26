@@ -14,7 +14,7 @@ fn secret(what: &str) -> String {
 }
 
 fn cost(model: &str) -> Cost {
-    Cost { cost_usd: None, cost_known_usd: 1.5, no_price: vec![model.to_owned()] }
+    Cost { cost_usd: None, cost_known_usd: 1.5, no_price: vec![model.to_owned()], no_tokens: 0 }
 }
 
 fn files() -> Vec<Unread> {

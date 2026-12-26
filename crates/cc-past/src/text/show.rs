@@ -204,7 +204,7 @@ fn rested<'a>(who: String, costs: impl Iterator<Item = &'a Cost>, all_read: bool
     let all = costs.fold(nothing, |sum, one| Cost {
         cost_usd: sum.cost_usd.zip(one.cost_usd).map(|(sum, one)| sum + one),
         cost_known_usd: sum.cost_known_usd + one.cost_known_usd,
-        no_price: Vec::new(),
+        ..Cost::default()
     });
     let cost = match money(&all, all_read) {
         nobody if nobody == UNKNOWN => "of unknown cost".to_owned(),

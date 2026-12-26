@@ -25,6 +25,7 @@ pub fn compare(a: Listed, b: Listed) -> Compared {
         tokens,
         cost_usd: known(&b).zip(known(&a)).map(|(b, a)| b - a),
         cost_known_usd: b.cost.cost_known_usd - a.cost.cost_known_usd,
+        no_tokens: count(|one| one.cost.no_tokens),
         broken_lines: less(b.broken_lines, a.broken_lines),
         unread_files: count(|one| one.unread.len()),
     };

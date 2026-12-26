@@ -203,8 +203,9 @@ fn what_the_program_writes_itself_is_work_and_no_request() {
     let session = read(&place);
     let main = &session.agents[0];
     assert_eq!(events(main)[1..], [5.0, 6.0, 7.0, 8.0, 9.0].map(|second| (second, WORK)));
-    let requests: Vec<_> = main.requests.iter().map(|one| (&*one.model, one.at, one.tokens.output)).collect();
-    assert_eq!(requests, [("claude-opus-5-6", at(6.0).0, 100), ("unknown", at(9.0).0, 0)]);
+    let said = |tokens: Option<Tokens>| tokens.map(|tokens| tokens.output);
+    let requests: Vec<_> = main.requests.iter().map(|one| (&*one.model, one.at, said(one.tokens))).collect();
+    assert_eq!(requests, [("claude-opus-5-6", at(6.0).0, Some(100)), ("unknown", at(9.0).0, None)]);
 }
 
 #[test]
@@ -217,11 +218,46 @@ fn the_last_usage_of_an_answer_is_the_good_one() {
     file.put(8.0, "assistant", json!({"message": {"id": "m1", "model": "claude-opus-5-6", "content": []}}));
     let session = read(&place);
     let requests = &session.agents[0].requests;
-    let said: Vec<_> = requests.iter().map(|one| (one.at, one.tokens.output)).collect();
+    let said: Vec<_> = requests.iter().map(|one| (one.at, one.tokens.unwrap().output)).collect();
     assert_eq!(said, [(at(5.0).0, 340), (at(6.0).0, 1)]);
     let last = Tokens { input: 11, output: 340, cache_read: 1_001, cache_write_5m: 201, cache_write_1h: 51 };
-    assert_eq!(requests[0].tokens, last);
+    assert_eq!(requests[0].tokens, Some(last));
     assert_ne!(requests[0].id, requests[1].id);
+    assert_eq!(session.broken, 0);
+}
+
+#[test]
+fn a_request_that_does_not_say_its_tokens_does_not_say_that_there_were_none() {
+    let place = Place::new();
+    let mut file = place.session("shop", ID);
+    file.person(0.0);
+    let nothing = [
+        Value::Null,
+        json!("many"),
+        json!({}),
+        json!({"input_tokens": 5}),
+        json!({"output_tokens": 5}),
+        json!({"input_tokens": "5", "output_tokens": 5}),
+        json!({"input_tokens": 5, "output_tokens": 1.5}),
+        // The program can call them in another way some day.
+        json!({"tokens_in": 5, "tokens_out": 5, "cache_read_input_tokens": 5}),
+    ];
+    let mut say = |row: usize, usage: &Value| {
+        let message = json!({"id": format!("m{row}"), "model": "claude-opus-5-6", "content": [], "usage": usage});
+        // Twice, as if it had two blocks.
+        for _ in 0..2 {
+            file.put(row as f64, "assistant", json!({"message": message}));
+        }
+    };
+    nothing.iter().enumerate().for_each(|(row, usage)| say(row, usage));
+    // One that says that there are none says it.
+    say(nothing.len(), &json!({"input_tokens": 0, "output_tokens": 0}));
+    let session = read(&place);
+    let requests = &session.agents[0].requests;
+    let said: Vec<_> = requests.iter().map(|one| one.tokens).collect();
+    assert_eq!(said, [vec![None; nothing.len()], vec![Some(Tokens::default())]].concat());
+    // It worked all the same, and nothing is broken.
+    assert_eq!((events(&session.agents[0]).len(), session.broken), (1 + 2 * requests.len(), 0));
 }
 
 #[test]
@@ -241,10 +277,11 @@ fn a_cache_that_does_not_say_its_age_is_of_five_minutes() {
         (json!({"cache_creation": {five: 400, hour: 500}}), (400, 500)),
         // What makes no sense is not there, and nothing is ever less than nothing.
         (json!({"cache_creation_input_tokens": 100, "cache_creation": {hour: 500}}), (0, 500)),
-        (json!({"cache_creation_input_tokens": -900, "input_tokens": "many", "output_tokens": 1.5}), (0, 0)),
-        (json!("many"), (0, 0)),
+        (json!({"cache_creation_input_tokens": -900, "cache_read_input_tokens": "many"}), (0, 0)),
     ];
     for (row, (usage, _)) in rows.iter().enumerate() {
+        let mut usage = usage.clone();
+        (usage["input_tokens"], usage["output_tokens"]) = (json!(0), json!(0));
         let message = json!({"id": format!("m{row}"), "model": "claude-opus-5-6", "content": [], "usage": usage});
         file.put(row as f64, "assistant", json!({"message": message}));
     }
@@ -253,7 +290,7 @@ fn a_cache_that_does_not_say_its_age_is_of_five_minutes() {
     assert_eq!(requests.len(), rows.len());
     for (request, (usage, (five, hour))) in requests.iter().zip(rows) {
         let expected = Tokens { cache_write_5m: five, cache_write_1h: hour, ..Tokens::default() };
-        assert_eq!(request.tokens, expected, "{usage}");
+        assert_eq!(request.tokens, Some(expected), "{usage}");
     }
 }
 

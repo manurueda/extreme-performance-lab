@@ -382,8 +382,8 @@ pub fn shown() -> Shown {
         cache_write_1h,
     };
     let mystery = "claude-mystery-1";
-    let known = |usd: f64| Cost { cost_usd: Some(usd), cost_known_usd: usd, no_price: Vec::new() };
-    let part = |usd: f64| Cost { cost_usd: None, cost_known_usd: usd, no_price: vec![mystery.to_owned()] };
+    let known = |usd: f64| Cost { cost_usd: Some(usd), cost_known_usd: usd, ..Cost::default() };
+    let part = |usd: f64| Cost { cost_known_usd: usd, no_price: vec![mystery.to_owned()], ..Cost::default() };
     let agent = |number: usize, agent: &str, spans: &[(f64, f64)]| {
         let spans: Vec<(u64, u64)> = spans.iter().map(|(from, until)| (at(*from).0, at(*until).0)).collect();
         ByAgent {

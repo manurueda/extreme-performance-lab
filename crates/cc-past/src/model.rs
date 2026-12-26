@@ -112,8 +112,8 @@ pub struct Request {
     pub at: Ms,
     /// Who answered. `unknown` if its lines do not say it.
     pub model: Arc<str>,
-    /// What its last line says.
-    pub tokens: Tokens,
+    /// What its last line says that says it. Nothing: none of them does.
+    pub tokens: Option<Tokens>,
 }
 
 /// A tool that an agent called.

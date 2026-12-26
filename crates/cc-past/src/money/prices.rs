@@ -54,12 +54,14 @@ impl Prices {
     pub fn cost<'a>(&self, requests: impl IntoIterator<Item = &'a Request>) -> Cost {
         // The tokens of each price go together before anybody multiplies, so the order of the requests changes nothing.
         let mut sums: BTreeMap<(&str, bool), Tokens> = BTreeMap::new();
-        let mut no_price = BTreeSet::new();
+        let (mut no_price, mut no_tokens) = (BTreeSet::new(), 0);
         for one in requests {
+            no_tokens += usize::from(one.tokens.is_none());
             match self.0.get(&*one.model) {
                 Some(price) => {
-                    let long = price.long.is_some_and(|(over, _)| one.tokens.read() > over);
-                    *sums.entry((&*one.model, long)).or_default() += one.tokens;
+                    let tokens = one.tokens.unwrap_or_default();
+                    let long = price.long.is_some_and(|(over, _)| tokens.read() > over);
+                    *sums.entry((&*one.model, long)).or_default() += tokens;
                 }
                 None => {
                     no_price.insert(one.model.to_string());
@@ -75,7 +77,8 @@ impl Prices {
         };
         let cost_known_usd = sums.iter().map(known).fold(0.0, |sum, one| sum + one);
         let no_price: Vec<String> = no_price.into_iter().collect();
-        Cost { cost_usd: no_price.is_empty().then_some(cost_known_usd), cost_known_usd, no_price }
+        let whole = no_price.is_empty() && no_tokens == 0;
+        Cost { cost_usd: whole.then_some(cost_known_usd), cost_known_usd, no_price, no_tokens }
     }
 
     fn of(whose: &'static str, text: io::Result<String>) -> Result<Self, Problem> {
