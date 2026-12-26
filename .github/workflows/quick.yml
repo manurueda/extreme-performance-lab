@@ -59,6 +59,7 @@ jobs:
       fail-fast: false
       matrix:
         who: ${{ fromJSON('["w3e"]') }}
+        part: [0, 1]
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -78,4 +79,5 @@ jobs:
       - name: Probe
         env:
           WHO: ${{ matrix.who }}
-        run: bash scripts/eval/mutants.sh "$WHO"
+          PART: ${{ matrix.part }}
+        run: bash scripts/eval/mutants.sh "$WHO" "$PART"
