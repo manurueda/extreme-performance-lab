@@ -3,6 +3,9 @@
 //! It is read line by line, and only times, sizes and names stay. An agent works from a message for it until its last
 //! line before the next one. If the clock goes back between two lines, what was before and what comes after are two
 //! pieces of time, so nothing lasts less than nothing and what was worked on both sides counts.
+//!
+//! It makes no events of `lab-core`, though there is a source for transcripts: those are of a run of the lab, with a
+//! machine and a clock that does not go back, and a session that somebody has had has neither.
 
 use crate::line::{self, Bad, Line, Message, Opening, Usage};
 use crate::money::Tokens;
