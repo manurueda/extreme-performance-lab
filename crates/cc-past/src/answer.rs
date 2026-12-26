@@ -3,6 +3,7 @@
 //! Lengths are whole milliseconds and dates are in UTC, always with three decimals. What is not known is `null`.
 
 use jiff::Timestamp;
+use lab_core::say;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -49,6 +50,17 @@ pub struct Money {
     /// The models without a price, in order. If the cost is not known and there is none here, some request did not say
     /// its model.
     pub no_price: Vec<String>,
+}
+
+impl Money {
+    /// What it cost, in words: all of it, the part that is known, or that nobody knows. Never a zero for what is not known.
+    pub fn said(&self) -> String {
+        match self.cost_usd {
+            Some(all) => say::usd(all),
+            None if self.cost_known_usd > 0.0 => format!("at least {}", say::usd(self.cost_known_usd)),
+            None => say::UNKNOWN.to_owned(),
+        }
+    }
 }
 
 /// A session, from the outside.
@@ -341,6 +353,19 @@ mod date {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cost_is_said_as_far_as_anybody_knows_it_and_never_as_a_zero() {
+        for (cost_usd, cost_known_usd, said) in [
+            (Some(1.2), 1.2, "$1.20"),
+            // Nothing was asked, and that costs nothing.
+            (Some(0.0), 0.0, "$0.00"),
+            (None, 1.2, "at least $1.20"),
+            (None, 0.0, "unknown"),
+        ] {
+            assert_eq!(Money { cost_usd, cost_known_usd, no_price: Vec::new() }.said(), said);
+        }
+    }
 
     #[test]
     fn a_difference_has_a_sign_and_does_not_overflow() {

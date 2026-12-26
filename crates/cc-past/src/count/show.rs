@@ -8,7 +8,7 @@ use crate::answer::{self, Piece, Round, Show, Tool};
 use crate::prices::Prices;
 use crate::read::transcript::{Call, Span};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 impl Session {
     /// From the inside.
@@ -25,16 +25,25 @@ impl Session {
             summary: self.summary(prices),
             by_round: self.rounds(prices),
             by_agent: agents.map(|(agent, calls)| agent.show(calls.len(), prices)).collect(),
-            by_tool: tools(calls.iter().flatten().copied()),
+            by_tool: tools(calls.iter().flatten()),
             at_once: at_once(each.iter().map(Vec::as_slice), self.whole),
             path: path(&self.agents).into_iter().map(piece).collect(),
         }
     }
 
-    /// The calls of each agent. What two of them have belongs to the first one, like a request.
-    fn calls(&self) -> Vec<Vec<&Call>> {
+    /// The calls of each agent. What two of them have belongs to the first one, like a request, and ended as the first
+    /// copy with a result says.
+    fn calls(&self) -> Vec<Vec<Call>> {
+        let mut ended = HashMap::new();
+        for call in self.agents.iter().flat_map(|agent| &agent.calls).filter(|call| call.to.is_some()) {
+            ended.entry(call.key).or_insert((call.to, call.failed));
+        }
         let mut seen = HashSet::new();
-        self.agents.iter().map(|agent| agent.calls.iter().filter(|call| seen.insert(call.key)).collect()).collect()
+        let mut first = |call: &Call| {
+            let (to, failed) = ended.get(&call.key).copied().unwrap_or_default();
+            seen.insert(call.key).then(|| Call { to, failed, ..call.clone() })
+        };
+        self.agents.iter().map(|agent| agent.calls.iter().filter_map(&mut first).collect()).collect()
     }
 
     /// One for each message of the person. They are in the order of the clock, so none of them overlaps another one.
