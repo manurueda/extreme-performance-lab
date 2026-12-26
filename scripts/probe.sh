@@ -1,26 +1,34 @@
 #!/usr/bin/env bash
 set -uo pipefail
-python3 scripts/probe_more.py 2>&1
-python3 - <<'PY'
-import runpy, sys, io, contextlib
-sys.argv = ["probe_people.py"]
-said = io.StringIO()
-with contextlib.redirect_stdout(said):
-    runpy.run_path("scripts/probe_people.py")
-import base64, gzip, pathlib
-for line in said.getvalue().splitlines():
-    if line.startswith("PAGE"):
-        name, data = line.split(" ", 1)
-        pathlib.Path(f"/tmp/{name}.html").write_bytes(gzip.decompress(base64.b64decode(data)))
-PY
-python3 scripts/probe_look.py twelve /tmp/PAGE12.html 1500
-python3 scripts/probe_look.py many /tmp/PAGE130.html 1500
-echo "#### BIG"
-cargo --config .github/cargo.toml build --release -p cc-past --locked 2>&1 | tail -1
-python3 scripts/probe_big.py 2>&1
-echo "#### THE FIRST FIVE MINUTES"
-cargo --config .github/cargo.toml build --workspace --bins --locked 2>&1 | tail -1
-PATH="$PWD/target/debug:$PATH" python3 scripts/first_minutes.py > /tmp/minutes.txt 2>&1; echo "first_minutes.py ends with $?"
-grep -E '^(\$|--|WRONG|cc-past|[0-9]+ commands)' /tmp/minutes.txt
-PATH="$PWD/target/debug:$PATH" python3 scripts/check_commands.py | tail -5
-python3 scripts/check_docs.py | tail -3
+python3 scripts/probe_last.py 2>&1
+
+echo
+echo "#### WHAT THE TESTS DO NOT NOTICE"
+tools="${RUNNER_TEMP:?}/mutants"
+mkdir -p "$tools"
+curl -sSfL -o "$tools/tool.tar.gz" https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $tools/tool.tar.gz" | sha256sum -c || exit 0
+tar xzf "$tools/tool.tar.gz" -C "$tools"
+bin="$(dirname "$(find "$tools" -type f -name cargo-mutants | head -1)")"
+export PATH="$bin:$PATH" CARGO_INCREMENTAL=1 CARGO_PROFILE_DEV_DEBUG=0 CARGO_TERM_COLOR=never
+cargo mutants --version
+for it in path detail cost choose session track line folder money names when summary page tell cli; do
+  echo "$it $(cargo mutants -p cc-past --list -f "crates/cc-past/src/$it.rs" | wc -l)"
+done
+end=$((SECONDS + 1300))
+try() {
+  local out="$tools/$1"; shift
+  local left=$((end - SECONDS))
+  [ "$left" -gt 60 ] || { echo "no time left for: $*"; return; }
+  local files=(); for it in "$@"; do files+=(-f "crates/cc-past/src/$it.rs"); done
+  mkdir -p "$out"
+  timeout "$left" cargo mutants -p cc-past --test-tool nextest --baseline skip --timeout 40 -j 2 --no-shuffle --colors never -o "$out" "${files[@]}" > "$out/said.txt" 2>&1
+  echo "== $*: $(tail -1 "$out/said.txt" | cut -c1-300)"
+  for kind in caught missed timeout unviable; do echo "$kind $(wc -l < "$out/mutants.out/$kind.txt")"; done
+  sed 's/^/MISSED /' "$out/mutants.out/missed.txt"
+  sed 's/^/TIMEOUT /' "$out/mutants.out/timeout.txt"
+}
+try one path detail cost choose
+try two session track folder
+try three line money names when summary
+try four page tell cli
