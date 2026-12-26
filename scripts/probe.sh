@@ -7,6 +7,8 @@ if [ -f scripts/asks ]; then
   echo "== strange sessions"
   timeout 300 python3 -B scripts/strange.py check "$folder/strange" 2>&1
   timeout 120 python3 -B scripts/strange.py say "$folder/strange" 2>&1
+  echo "== by chance"
+  for seed in 1 2 3; do timeout 200 python3 -B scripts/chance.py "$folder/chance$seed" 120 "$seed" 2>&1; done
 fi
 [ -d "$folder/strange" ] || python3 -B scripts/strange.py check "$folder/strange" > /dev/null 2>&1
 python3 -B scripts/strange.py dump "$folder/strange" > "$folder/good" 2>&1

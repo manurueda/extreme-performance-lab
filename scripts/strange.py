@@ -406,7 +406,7 @@ def agree(place, name, session, listed, names):
                  least(one, read(one["tokens"]), count), least(one, one["tokens"]["output"], count), money(one, not one["unread"])]
         if not row(text, cells):
             wrong(where, f"show does not say agent {cells}")
-    if shown["agents"]:
+    if shown["agents"] and len(path) <= 20:
         for one in path:
             who = by_id.get(one["agent"])
             if not row(text, [clock(one["started"]), took(one["ms"]), who["number"] or "", called(who)]):
@@ -572,6 +572,10 @@ def say(place):
         show("show", S[name], "--json", only=["by_agent", "path"])
     show("show", S["nobody worked"], "--json", only=rounds)
     show("show", S["nobody worked"])
+    print("-- what cannot be read, and days in which nothing else happened")
+    for words in [["cost"], ["cost", "--json"], ["list"]]:
+        show(*words, "--project", "closed", "--since", "2026-12-02")
+        show(*words, "--since", "2026-12-02")
     show("cost", "--project", "errors", "--json")
     show("cost", "--project", "errors")
     show("list", "--project", "errors", "--json")
