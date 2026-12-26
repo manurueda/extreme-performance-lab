@@ -35,6 +35,7 @@ And where the time goes, agent by agent, with the path that the end was waiting 
 | [`cc-bench`](crates/cc-bench) | Runs experiments: tasks with hidden checks, commands, load. Real or simulated |
 | [`cc-profiler`](crates/cc-profiler) | What happens inside of a run: the stream, hooks, OpenTelemetry and the machine, in one file |
 | [`cc-report`](crates/cc-report) | Answers, comparisons, regressions and the dashboard |
+| [`cc-past`](crates/cc-past) | Where the time and the money went of the sessions that you already had, from what Claude Code leaves on your disk |
 | [`cc-lab`](crates/cc-lab) | The register: who approved what, adopting a change and going back |
 | [`cc-resources`](crates/cc-resources) | Turns for builds, so that many agents do not start 200 compilers |
 | [`cc-audit`](crates/cc-audit) | What Claude Code has configured, where it comes from and what wins |
