@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ValueEnum)]
 #[serde(rename_all = "lowercase")]
 pub enum By {
-    /// The day of each request, here.
+    /// The day of each request, by the clock of this computer.
     Day,
     /// The project of the session.
     Project,
@@ -67,7 +67,7 @@ pub struct Numbers {
     pub tokens: Tokens,
     /// How many lines are broken.
     pub broken_lines: i64,
-    /// How many of its files could not be read. What they have is missing in all of these.
+    /// How many of its files and folders could not be read. What they have is missing in all of these.
     pub unread_files: i64,
     /// How many of the requests are in no stretch, because nobody knows which message they come from. They cost, and
     /// they have no time.
@@ -79,7 +79,7 @@ pub struct Numbers {
 pub struct Row {
     /// Its id.
     pub session: String,
-    /// The last folder of the place where it worked.
+    /// The last folder of the place where it began.
     pub project: Option<String>,
     /// When its first stretch starts.
     pub started: Option<Moment>,
@@ -134,7 +134,7 @@ pub struct AgentRow {
     /// When it worked, by the clock. In JSON, how many there are.
     #[serde(rename = "stretches", serialize_with = "how_many")]
     pub spans: Vec<Span>,
-    /// How long it worked.
+    /// How long it worked: its stretches added up. Two of them overlap only if the clock went back, and count both.
     pub working_ms: i64,
     /// How often it asked the model.
     pub requests: i64,

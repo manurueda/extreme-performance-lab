@@ -94,7 +94,7 @@ pub fn on(session: &Session, days: Days, zone: &TimeZone) -> bool {
     nothing && first_known(&session.agents).is_some_and(|started| days.has(started.day(zone)))
 }
 
-/// Two sessions and the second one less the first.
+/// Two sessions and the second less the first.
 pub fn compare(a: Row, b: Row) -> Compared {
     let (x, y) = (&a.numbers, &b.numbers);
     let numbers = Numbers {

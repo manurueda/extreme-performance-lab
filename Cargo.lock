@@ -673,6 +673,7 @@ dependencies = [
  "cc-host",
  "cc-report",
  "clap",
+ "icu_normalizer",
  "jiff",
  "lab-core",
  "proptest",

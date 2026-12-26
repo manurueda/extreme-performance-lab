@@ -238,10 +238,13 @@ A probe can have others, and its own documentation says what they are. They foll
 
 ## Sessions that you already had
 
-[`cc-past`](../crates/cc-past/README.md#what-each-number-is) reads what Claude Code left on the disk, and its README says what each of its numbers is. They are not of a run, and are never in a table with the ones above. Two of them have a name that is also here and come from another place:
+[`cc-past`](../crates/cc-past/README.md#what-each-number-is) reads what Claude Code left on the disk, and its README says what each of its numbers is. They are not of a run, and are never in a table with the ones above. Three of them have a name that is also here, and come from another place:
 
-- Its `cost_usd` is worked out from the tokens and [a table of prices](../crates/cc-past/README.md#prices) that somebody wrote. It is not what Claude Code estimates.
-- Its time is by the clock of the lines in those files, which has a day and an hour and can go back. There is no monotonic one.
+- `cost_usd` is worked out from the tokens and [a table of prices](../crates/cc-past/README.md#prices) that somebody wrote. It is not what Claude Code estimates.
+- `requests` are the answers that are in those files. One that failed for good is not there.
+- `agents` are those that have a file of their own in the session.
+
+Its times are by the clock of the lines in those files, which has a day and an hour and can go back. There is no monotonic one.
 
 ## In Prometheus
 

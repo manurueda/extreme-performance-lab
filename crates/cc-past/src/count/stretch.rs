@@ -2,7 +2,7 @@
 
 use super::prices::{Bill, Prices};
 use crate::answer::{AtOnce, Round};
-use crate::facts::{Agent, Mark, Moment, Session, Span, What, union};
+use crate::facts::{Agent, Mark, Moment, Request, Session, Span, What, union};
 
 /// The stretches of an agent, by the clock: from each message until the latest of its lines before the next one. A
 /// message without any line after it is none. Two of them only overlap if the clock went back.
@@ -29,9 +29,9 @@ pub(super) fn stretches(marks: &[Mark]) -> Vec<Span> {
     all
 }
 
-/// How long all of these are, if none of them overlaps another.
+/// How long all of these are, each one from its start until its end. A file can say that thousands of them took centuries.
 pub(super) fn long(spans: &[Span]) -> i64 {
-    spans.iter().map(|span| span.ms()).sum()
+    spans.iter().fold(0, |sum, span| sum.saturating_add(span.ms()))
 }
 
 /// The first moment that these agents know of, whatever happened in it.
@@ -136,22 +136,25 @@ pub(super) fn person(session: &Session) -> impl Iterator<Item = Moment> {
 pub(super) fn by_round(session: &Session, clock: &Clock, prices: &Prices) -> Vec<Round> {
     let mut starts: Vec<Moment> = person(session).collect();
     starts.sort_unstable();
-    let mut bills: Vec<Bill> = starts.iter().map(|_| Bill::default()).collect();
-    for request in session.agents.iter().flat_map(|agent| &agent.requests) {
-        let started = starts.partition_point(|&start| start <= request.at);
-        if started > 0 {
-            bills[started - 1].add(request);
-        }
-    }
+    let mut requests: Vec<&Request> = session.agents.iter().flat_map(|agent| &agent.requests).collect();
+    requests.sort_unstable_by_key(|request| request.at);
+    let mut requests = requests.into_iter().peekable();
     let mut busy = clock.busy.as_slice();
-    let round = |(at, bill): (usize, Bill)| {
-        let started = starts[at];
-        let ended = starts.get(at + 1).copied().or(clock.ended).map_or(started, |ended| ended.max(started));
+    let round = |(at, &started): (usize, &Moment)| {
+        let next = starts.get(at + 1).copied();
+        // One round after the other, because there can be hundreds of thousands.
+        let mut bill = Bill::default();
+        while let Some(request) = requests.next_if(|request| next.is_none_or(|next| request.at < next)) {
+            if started <= request.at {
+                bill.add(request);
+            }
+        }
+        let ended = next.or(clock.ended).map_or(started, |ended| ended.max(started));
         // What ended before this one is of no other either.
         busy = &busy[busy.partition_point(|span| span.end() <= started)..];
         let within = busy.iter().take_while(|span| span.start() < ended);
         let working_ms = within.map(|span| Span::new(span.start().max(started), span.end().min(ended)).ms()).sum();
         Round { n: at + 1, started, ended, working_ms, requests: bill.requests(), cost: bill.cost(prices) }
     };
-    bills.into_iter().enumerate().map(round).collect()
+    starts.iter().enumerate().map(round).collect()
 }

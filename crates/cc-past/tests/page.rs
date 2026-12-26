@@ -1,9 +1,13 @@
 //! The page of a session: that it asks nobody for anything, that its tables have all that its picture has, that no name
 //! breaks it, and that it can be read. With `CC_REPORT_PICTURES=FOLDER` it leaves pictures there for a person to look at.
+//!
+//! `tests/pages` has three pages as they were when somebody looked at them, without their style. Whoever changes the page
+//! writes them again with `CC_PAST_PAGES=write`, and what changed is in the commit.
 
 use cc_past::answer::{AgentRow, AtOnce, Round, Shown, Step};
-use cc_past::example::{self, DAY, at};
-use cc_past::facts::{Moment, Span};
+use cc_past::count::{self, Prices};
+use cc_past::example::{self, DAY, at, resumed_shown};
+use cc_past::facts::{Agent, Mark, Moment, Parent, Span, What};
 use cc_past::page::page;
 use cc_past::tell;
 use jiff::tz::TimeZone;
@@ -123,38 +127,19 @@ fn words(text: &str) -> String {
     known.iter().fold(text.to_owned(), |text, (from, to)| text.replace(from, to))
 }
 
-/// The session of the example that goes on a day later.
-fn resumed() -> Shown {
-    let mut shown = example::shown();
-    shown.row = example::resumed_row();
-    let main = &mut shown.by_agent[0];
-    main.spans.push(Span::new(at(DAY), at(DAY + 5_000)));
-    main.ended = Some(at(DAY + 5_000));
-    main.models.push(example::NEXT.to_owned());
-    (main.working_ms, main.requests) = (60_000, 7);
-    (main.tokens, main.cost) = (shown.row.numbers.tokens, shown.row.cost.clone());
-    shown.by_agent.truncate(1);
-    let known = |usd| cc_past::answer::Cost { cost_usd: Some(usd), cost_known_usd: usd, no_price: Vec::new() };
-    let round = |n, from, to, working_ms, requests, cost| Round {
-        n,
-        started: at(from),
-        ended: at(to),
-        working_ms,
-        requests,
-        cost,
-    };
-    let nothing = cc_past::answer::Cost { cost_known_usd: 0.0, ..example::resumed_row().cost };
-    shown.by_round = vec![
-        round(1, 0, 100_000, 45_000, 3, known(0.048728)),
-        round(2, 100_000, 140_000, 10_000, 3, known(0.03562)),
-        round(3, 140_000, DAY, 0, 0, known(0.0)),
-        round(4, DAY, DAY + 5_000, 5_000, 1, nothing),
-    ];
-    shown.at_once = AtOnce { most: 1, ms: BTreeMap::from([(0, 86_345_000), (1, 60_000)]) };
-    let spans = &shown.by_agent[0].spans;
-    let step = |span: &Span| Step { agent: "main".to_owned(), started: span.start(), ms: span.ms() };
-    shown.path = spans.iter().map(step).collect();
-    shown
+/// The example with what neither of the two has: waits that are too short for the picture, a message long after the end,
+/// an agent that nobody saw work, a request without a time and files that nobody could read.
+fn strange() -> Shown {
+    let mut session = example::session();
+    let person = What::Message { person: true };
+    let marks = [(45_050, person), (45_100, What::Wrote), (45_160, person), (46_000, What::Wrote), (DAY, person)];
+    let main = &mut session.agents[0];
+    main.marks.extend(marks.map(|(ms, what)| Mark { at: at(ms), what }));
+    main.marks.sort_by_key(|mark| mark.at);
+    main.requests[0].at = at(-1_000);
+    session.agents.push(Agent { id: Some("e5".to_owned()), parent: Parent::Nobody, ..Agent::default() });
+    (session.broken_lines, session.unread_files) = (1, 2);
+    count::show(&session, &Prices::parse(example::PRICES).unwrap())
 }
 
 /// 320 rounds, 75 agents of the main one, one more inside of each of those, and 15 000 pieces of `path`.
@@ -244,13 +229,13 @@ fn called(names: &[&str], first: usize) -> Shown {
 }
 
 fn utc(shown: &Shown) -> String {
-    page(shown, &TimeZone::UTC)
+    page(shown, &TimeZone::UTC, true)
 }
 
 #[test]
 fn it_is_one_file_that_asks_nobody_and_has_no_script() {
     let odd = (0..ODD.len()).map(|first| called(&ODD, first));
-    for shown in [example::shown(), resumed(), large()].into_iter().chain(odd) {
+    for shown in [example::shown(), resumed_shown(), large()].into_iter().chain(odd) {
         let text = utc(&shown);
         assert!(!text.contains("://") && !text.to_lowercase().contains("<script"));
         let page = Tag::read(&text);
@@ -266,6 +251,28 @@ fn it_is_one_file_that_asks_nobody_and_has_no_script() {
         let policy = page.find("meta").into_iter().find(|meta| meta.get("http-equiv") == "Content-Security-Policy");
         let wanted = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
         assert_eq!(policy.expect("there is a policy").get("content"), wanted);
+    }
+}
+
+#[test]
+fn it_is_letter_by_letter_what_somebody_looked_at() {
+    for (name, shown) in [("example", example::shown()), ("resumed", resumed_shown()), ("strange", strange())] {
+        let page = utc(&shown);
+        let got = page.split_once("</style>\n").expect("it has a style").1;
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("tests/pages/{name}.html"));
+        if std::env::var_os("CC_PAST_PAGES").is_some_and(|what| what == "write") {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, got).unwrap();
+        }
+        let wanted = std::fs::read_to_string(&file).unwrap_or_default();
+        let alike = got.bytes().zip(wanted.bytes()).take_while(|(a, b)| a == b).count();
+        let near = |text: &str| {
+            String::from_utf8_lossy(&text.as_bytes()[alike.saturating_sub(80).min(text.len())..])
+                .chars()
+                .take(240)
+                .collect::<String>()
+        };
+        assert!(got == wanted, "{name} is another page from here on:\n{}\nand it was:\n{}", near(got), near(&wanted));
     }
 }
 
@@ -287,14 +294,14 @@ fn it_says_the_numbers_of_the_session_and_what_they_do_not_have() {
     ] {
         assert!(text.contains(words), "`{words}` is not in {text}");
     }
-    let mut shown = resumed();
+    let mut shown = resumed_shown();
     let numbers = &mut shown.row.numbers;
     (numbers.broken_lines, numbers.unread_files, numbers.untimed_requests) = (1, 1, 1);
     let text = Tag::read(&utc(&shown)).text();
     for words in [
         "Tue Dec 01 2026, 10:00:00 to Wed Dec 02 2026, 10:00:05. Every time is UTC.",
         "Costunknownmore than $0.0843: no price for claude-next-1",
-        "1 line of its files is broken, and not counted. 1 file could not be read: what they have is missing here. \
+        "1 line of its files is broken, and not counted. 1 file or folder could not be read: what it had is missing here. \
          1 request without a time: it is in the cost and not in the picture.",
         "1 long wait of 23h 58m is cut short, so 2m 20s fill the rest.",
     ] {
@@ -393,7 +400,7 @@ fn the_tables_have_it_all(shown: &Shown) {
 #[test]
 fn what_the_drawing_says_is_in_the_table() {
     the_tables_have_it_all(&example::shown());
-    the_tables_have_it_all(&resumed());
+    the_tables_have_it_all(&resumed_shown());
     the_tables_have_it_all(&large());
 
     // And each bar is where its time is: the picture goes from 0 to 140 s.
@@ -477,6 +484,9 @@ fn what_nobody_knows_is_said_and_the_rest_is_there() {
         assert!(text.contains(words), "`{words}` is not in {text}");
     }
     assert!(page.find("figure").is_empty() && !text.contains("Who the end was waiting for, the most"));
+    // Without a table of prices, the names of the models say nothing.
+    let unpriced = Tag::read(&self::page(&shown, &TimeZone::UTC, false)).text();
+    assert!(unpriced.contains("Costunknownnobody knows: there are no prices"), "{unpriced}");
     assert_eq!(page.find(".stack")[0].rows().len(), 1);
 
     // With a time and with messages, but nothing came of them.
@@ -500,12 +510,12 @@ fn what_nobody_knows_is_said_and_the_rest_is_there() {
 #[test]
 fn a_wait_of_months_is_said_with_both_clocks() {
     let (from, to) = (Moment::parse("2026-03-01T10:00:00Z").unwrap(), Moment::parse("2026-09-01T10:00:00Z").unwrap());
-    let mut shown = resumed();
+    let mut shown = resumed_shown();
     shown.by_agent[0].spans = vec![Span::new(from, Moment(from.0 + 60_000)), Span::new(to, Moment(to.0 + 60_000))];
     (shown.row.started, shown.row.ended) = (Some(from), Some(Moment(to.0 + 60_000)));
     shown.by_round = vec![Round { started: from, ended: to, ..shown.by_round[0].clone() }];
     shown.path = vec![Step { agent: "main".to_owned(), started: from, ms: 60_000 }];
-    let page = Tag::read(&page(&shown, &TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap()));
+    let page = Tag::read(&page(&shown, &TimeZone::posix("CET-1CEST,M3.5.0,M10.5.0/3").unwrap(), true));
     let text = page.text();
     for words in [
         "Sun Mar 01 2026, 11:00:00 to Tue Sep 01 2026, 12:01:00. Every time is UTC+01:00 and UTC+02:00.",
@@ -603,7 +613,7 @@ fn it_can_be_read_on_a_telephone_in_light_and_in_dark() {
     let file = folder.path().join("page.html");
     let mut views = Vec::new();
     for (name, shown) in
-        [("example", example::shown()), ("resumed", resumed()), ("large", large()), ("odd", called(&ODD, 4))]
+        [("example", example::shown()), ("resumed", resumed_shown()), ("large", large()), ("odd", called(&ODD, 4))]
     {
         let page = utc(&shown);
         assert!(page.contains("(prefers-color-scheme: dark)"));
@@ -677,6 +687,8 @@ fn contrast(one: Colour, other: Colour) -> f64 {
 #[test]
 fn its_colours_can_be_told_apart() {
     assert!((contrast([0.0; 3], [1.0; 3]) - 21.0).abs() < 1e-9);
+    // On paper too: there a browser only draws the text and the lines, unless a page asks for more.
+    assert!(utc(&example::shown()).contains("print-color-adjust: exact"));
     for (side, all) in ["light", "dark"].into_iter().zip(colours()) {
         // Behind the bars there can be a wait of everybody, that is `--grid` with this opacity.
         let calm = [0, 1, 2].map(|part| all["grid"][part] * 0.55 + all["surface"][part] * 0.45);

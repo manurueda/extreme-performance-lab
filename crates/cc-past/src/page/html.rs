@@ -39,12 +39,13 @@ pub(super) fn part(units: f64) -> String {
 }
 
 /// A table, whose cells are HTML. A name that begins with `>` has numbers. The first cell of a row says what it is about.
+/// The rows come one at a time and go to their place in the page, because there can be hundreds of thousands.
 ///
 /// The one with the class `stack` is a card for each row on a telephone, so there each cell says its name too.
-pub(super) fn table(class: &str, names: &[&str], rows: &[Vec<String>]) -> String {
+pub(super) fn table(out: &mut String, class: &str, names: &[&str], rows: impl IntoIterator<Item = Vec<String>>) {
     let names: Vec<(&str, &str)> =
         names.iter().map(|name| name.strip_prefix('>').map_or((*name, ""), |name| (name, " class=\"n\""))).collect();
-    let mut out = format!("<div class=\"scroll\"><table class=\"{class}\"><thead><tr>");
+    let _ = write!(out, "<div class=\"scroll\"><table class=\"{class}\"><thead><tr>");
     for (name, right) in &names {
         let _ = write!(out, "<th scope=\"col\"{right}>{name}</th>");
     }
@@ -59,7 +60,6 @@ pub(super) fn table(class: &str, names: &[&str], rows: &[Vec<String>]) -> String
         out.push_str("</tr>");
     }
     out.push_str("</tbody></table></div>");
-    out
 }
 
 #[cfg(test)]

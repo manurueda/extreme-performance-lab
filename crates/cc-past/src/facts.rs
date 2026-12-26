@@ -16,6 +16,9 @@ use std::sync::Arc;
 /// What the main agent is called wherever an agent is named.
 pub const MAIN: &str = "main";
 
+/// What a model or a tool is called if what is there does not look like a name.
+pub const STRANGE: &str = "?";
+
 /// A moment, in milliseconds since 1970 by UTC. In JSON, `2026-12-01T10:00:00.000Z`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Moment(pub i64);
@@ -155,11 +158,12 @@ impl Sub for Tokens {
 /// Something that was asked of the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
-    /// The `message.id`. A session that was taken up again has a copy of the old ones, with the same id.
+    /// The `message.id`, or a print of one that does not look like an id. A session that goes on from another one has a
+    /// copy of its lines, with the same ids.
     pub id: String,
     /// When its first line was written.
     pub at: Moment,
-    /// The exact name of the model, or `?` if what is there does not look like a name.
+    /// The exact name of the model, or [`STRANGE`].
     pub model: Arc<str>,
     /// What its last line says.
     pub tokens: Tokens,
@@ -191,7 +195,7 @@ pub enum What {
 /// One use of a tool.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
-    /// The id of the `tool_use`.
+    /// The id of the `tool_use`, or a print of one that does not look like an id.
     pub id: String,
     /// The name of the tool, or `?` if what is there does not look like a name.
     pub tool: Arc<str>,
@@ -299,14 +303,14 @@ impl Agent {
 pub struct Session {
     /// Its id, which is the name of its file.
     pub id: String,
-    /// The last folder of the place where it worked. Nothing if no line says it.
+    /// The last folder of the place where it began. Nothing if no line says it.
     pub project: Option<String>,
     /// The main one is always there, and is the first. The others go by the time of their first mark, and then by their
     /// id. A request is only in one of them: the first that has it.
     pub agents: Vec<Agent>,
     /// How many lines of all of its files are broken.
     pub broken_lines: i64,
-    /// How many of its files could not be read. What they have is missing here.
+    /// How many of its files and folders could not be read. What they have is missing here.
     pub unread_files: i64,
 }
 

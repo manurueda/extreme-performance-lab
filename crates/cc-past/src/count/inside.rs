@@ -36,7 +36,7 @@ fn of_agent(agent: &Agent, stretches: &[Span], prices: &Prices) -> AgentRow {
         started,
         ended,
         spans: stretches.to_vec(),
-        working_ms: long(&union(stretches.to_vec())),
+        working_ms: long(stretches),
         requests: bill.requests(),
         tokens: bill.tokens(),
         cost: bill.cost(prices),
@@ -62,8 +62,8 @@ fn of_tool(tool: &str, calls: &[&Call]) -> ToolRow {
         calls: calls.len() as i64,
         failed: calls.iter().filter(|call| call.failed).count() as i64,
         unfinished: (calls.len() - spans.len()) as i64,
-        // Calls at the same time count each one, and a file can say that thousands of them took centuries.
-        total_ms: spans.iter().fold(0, |sum, span| sum.saturating_add(span.ms())),
+        // Calls at the same time count each one.
+        total_ms: long(&spans),
         longest_ms: spans.iter().map(|span| span.ms()).max().unwrap_or(0),
         busy_ms: long(&union(spans)),
     }
