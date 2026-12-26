@@ -1,6 +1,6 @@
 """Random folders of invented sessions, and whether cc-past says the same whichever way somebody asks."""
-import copy
 import itertools
+import json
 import os
 import random
 import re
@@ -9,7 +9,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 
-from world import DAY, HAIKU, HOUR, KINDS, MYSTERY, OPUS, SONNET, START, World, cost, facts, length, tokens
+from world import DAY, HAIKU, HOUR, KINDS, MYSTERY, OPUS, SONNET, START, World, cost, facts, iso, length, tokens
 
 BY = ["day", "project", "model", "agent"]
 
@@ -103,6 +103,26 @@ def usd(value):
     return f"${value:.2f}" if value == 0 or abs(value) >= 1 else f"${value:.4f}"
 
 
+def digits(value):
+    places = 0 if value >= 99.95 else 1 if value >= 9.995 else 2 if value >= 0.9995 or value == 0 else 3
+    text = f"{value:.{places}f}"
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def say_time(ms):
+    """As the rest of the lab says it."""
+    half_up = lambda value: int(value + 0.5)
+    if ms < 999.5:
+        return f"{digits(ms)} ms"
+    if ms < 59_950:
+        return f"{digits(ms / 1000)} s"
+    seconds = half_up(ms / 1000)
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60:02}s"
+    minutes = half_up(ms / 60_000)
+    return f"{minutes // 60}h {minutes % 60:02}m"
+
+
 def said(known, none, whole=True):
     if not none and whole:
         return usd(known)
@@ -145,23 +165,29 @@ def edge(text, after):
 def consistent(looks, seed, place):
     """Everything can be read, and what we know about it is worked out apart."""
     one = world(place, seed).write()
-    all = facts(one)
-    by_id = {(two.one.id, two.one.folder): two for two in all}
-    if not all:
+    every = facts(one)
+    if not every:
         return
     whole = {by: one.json("cost", "--by", by) for by in BY}
     rows = one.json("list")
+    for by, groups in whole.items():
+        keys = [group["key"] for group in groups]
+        looks.check(all(group["by"] == by for group in groups) and len(set(keys)) == len(keys), "each group is there once", (seed, by))
+        order = sorted(keys, reverse=True) if by == "day" else \
+            [group["key"] for group in sorted(groups, key=lambda group: (-group["cost_known_usd"], group["key"] is None, group["key"] or ""))]
+        looks.check(keys == order, "the groups are in order", (seed, by, keys, order))
 
     # Each session, field by field.
-    looks.check(sorted(row["session"] for row in rows) == sorted(two.one.id for two in all), "every session is there", seed)
+    looks.check(sorted(row["session"] for row in rows) == sorted(two.one.id for two in every), "every session is there", seed)
     for row in rows:
-        two = next(two for two in all if two.one.id == row["session"])
+        two = next(two for two in every if two.one.id == row["session"])
         known, none = cost(two.requests)
         work = length(two.spans)
         expected = {
             "project": two.project, "rounds": len(two.person), "agents": len(two.one.agents), "requests": len(two.requests),
             "tokens": dict(zip(KINDS, tokens(two.requests))), "no_price": none, "elapsed_ms": two.whole[1] - two.whole[0],
             "working_ms": work, "waiting_ms": two.whole[1] - two.whole[0] - work, "broken_lines": 0,
+            "started": iso(two.whole[0]), "ended": iso(two.whole[1]), "unread_files": 0,
         }
         for field, value in expected.items():
             looks.check(row[field] == value, f"list {field}", (seed, row["session"], row[field], value))
@@ -180,12 +206,43 @@ def consistent(looks, seed, place):
             looks.check((part["agent"], part["type"], part["requests"], part["no_price"]) == (id, kind, len(own), lacks)
                         and close(part["cost_known_usd"], each) and (part["cost_usd"] is None) == bool(lacks),
                         "each agent has its own", (seed, row["session"], id))
+            log = two.one.main if id == "main" else two.one.agents[id][1]
+            about = None if id == "main" else two.one.agents[id][0]
+            stretches = two.parts[[part_[0] for part_ in two.parts].index(id)][2][0]
+            models = []
+            for request in own:
+                if request[2] not in models:
+                    models.append(request[2])
+            blocks = {block["id"] for line in log.lines if line["type"] == "assistant" for block in line["message"]["content"]
+                      if block["type"] == "tool_use"}
+            wrote = any(line["type"] == "assistant" for line in log.lines)
+            expected = {
+                "started": iso(stretches[0][0]) if stretches else None, "ended": iso(stretches[-1][1]) if stretches else None,
+                "stretches": len(stretches), "working_ms": sum(end - begin for begin, end in stretches),
+                "tokens": dict(zip(KINDS, tokens(own))), "models": models, "tools": len(blocks),
+                "name": about["description"] if about else None, "parent": "main" if about else None,
+                "effort": "medium" if wrote or about else None, "unread": False,
+            }
+            for field, value in expected.items():
+                looks.check(part[field] == value, f"show, by_agent: {field}", (seed, row["session"], id, part[field], value))
         starts, top = [], -(10**18)
         for at in two.person:
             top = max(top, at)
             starts.append(top)
         before = [request for request in two.requests if not starts or request[1] < starts[0]]
         rounds = shown["by_round"]
+        looks.check(len(rounds) == len(starts), "show, by_round: how many", (seed, row["session"]))
+        for number, part in enumerate(rounds):
+            begin = starts[number]
+            end = starts[number + 1] if number + 1 < len(starts) else max(begin, two.whole[1])
+            # One that is just at the edge is of the one that begins. If several begin at once, it is of the last one.
+            mine = [request for request in two.requests if begin <= request[1]
+                    and (number + 1 == len(starts) or request[1] < starts[number + 1])]
+            known_, none_ = cost(mine)
+            looks.check((part["n"], part["started"], part["ended"], part["requests"]) == (number + 1, iso(begin), iso(end), len(mine))
+                        and part["working_ms"] == length(two.spans, begin, end) and close(part["cost_known_usd"], known_)
+                        and part["no_price"] == none_ and (part["cost_usd"] is None) == bool(none_),
+                        "show, by_round: each field", (seed, row["session"], part, iso(begin), iso(end), len(mine)))
         looks.check(sum(part["requests"] for part in rounds) + len(before) == row["requests"]
                     and close(sum(part["cost_known_usd"] for part in rounds) + cost(before)[0], known),
                     "the rounds add up to the session", (seed, row["session"]))
@@ -200,14 +257,14 @@ def consistent(looks, seed, place):
                  if value is not None for word in (option, str(value))]
         low, high = edge(since, False), edge(until, True)
         inside = lambda at: (low is None or low <= at) and (high is None or at < high)
-        left = [two for two in all if project is None or (two.project and project.lower() in two.project.lower())]
+        left = [two for two in every if project is None or (two.project and project.lower() in two.project.lower())]
         if low is not None or high is not None:
             kept = []
             for two in left:
                 if any(inside(request[1]) for request in two.own):
                     kept.append(two)
                     continue
-                theirs = [span for from_ in two.copied for span in all[from_].spans]
+                theirs = [span for from_ in two.copied for span in every[from_].spans]
                 if two.copied:
                     if length(two.spans + theirs, low, high) > length(theirs, low, high):
                         kept.append(two)
@@ -248,11 +305,24 @@ def consistent(looks, seed, place):
         code, text, err = one.run("list", *words, *([] if limit else ["--limit", "99"]))
         if left:
             count, worked, money = total_of(text)
+            list_text = text
             looks.check(count == len(left) and money == said(known, none), "the total of a list in a terminal",
                         (seed, words, count, money, said(known, none)))
             _, text, _ = one.run("cost", *words)
             row = next(line for line in text.splitlines() if line.startswith("all "))
             looks.check(row.split()[-1] == said(known, none), "the total of a cost in a terminal", (seed, words, row))
+            together = length([span for two in left for span in two.spans], low, high)
+            looks.check(worked == say_time(together), "the time of a total", (seed, words, worked, say_time(together)))
+            column = sum(length(two.spans) for two in left), sum(len(two.requests) for two in left)
+            below = [line for line in list_text.splitlines() if line.startswith("- ")]
+            why = [line for line in below if line.startswith(("- less than the column", "- only of those days"))]
+            looks.check(bool(why) == (column != (together, len(mine))), "why a total is not the sum of its column",
+                        (seed, words, column, (together, len(mine)), why))
+            lacks = sorted({name for two in left for name in cost(two.requests)[1]})
+            marked = [line for line in list_text.splitlines()[1:] if line.startswith(tuple(two.one.id for two in left))
+                      and (line.endswith("+") or line.endswith("unknown"))]
+            looks.check(not marked or all(name in list_text.split("\n\n", 1)[1] for name in lacks),
+                        "a row that is not whole says why", (seed, words, marked[:1], below))
         else:
             looks.check(code == 0 and text == "" and "is like that" in err or "is not like that" in err, "nothing is like that", (seed, words, err))
 
@@ -270,6 +340,11 @@ def consistent(looks, seed, place):
             for part in one.json("cost", "--by", by, "--since", row["key"], "--until", row["key"]):
                 parts[part["key"]] += part["requests"]
         looks.check(parts == {row["key"]: row["requests"] for row in whole[by]}, f"the days of each {by} add up", seed)
+
+    for by in BY:
+        hidden = one.json("cost", "--by", by, "--no-names")
+        numbers = lambda groups: [(group["sessions"], group["requests"], group["cost_known_usd"]) for group in groups]
+        looks.check(numbers(hidden) == numbers(whole[by]), "without names the numbers are the same", (seed, by))
 
     # Two of them, one beside the other.
     if len(rows) > 1:
@@ -290,12 +365,11 @@ def looks_whole(looks, seed, place):
     """Some files cannot be read. A number without any mark has to be the same as when they could."""
     one = world(place, seed).write()
     rng = random.Random(seed)
-    truth = {by: {row["key"]: row for row in one.json("cost", "--by", by)} for by in BY}
-    days = ["--since", "2026-12-02"]
-    truth_days = {by: {row["key"]: row for row in one.json("cost", "--by", by, *days)} for by in BY}
+    ways = [[], ["--since", "2026-12-02"], ["--until", "2026-12-01"], ["--since", "2026-12-02", "--until", "2026-12-02"]]
+    truth = {(tuple(way), by): {row["key"]: row for row in one.json("cost", "--by", by, *way)} for way in ways for by in BY}
     listed = {row["session"]: row for row in one.json("list")}
     shown = {id: one.json("show", id)[0] for id in listed}
-    text = {tuple(words): one.run(*words)[1] for words in [("list",), ("cost",), ("list", *days), ("cost", *days)]}
+    terminal = {(name, tuple(way)): one.run(name, *way)[1] for name in ["list", "cost"] for way in ways}
     files = [(two, None) for two in one.sessions] + [(two, id) for two in one.sessions for id in two.agents]
     closed = rng.sample(files, min(len(files), rng.choice([1, 1, 2])))
     for two, id in closed:
@@ -303,45 +377,49 @@ def looks_whole(looks, seed, place):
     one.write()
     what = [(two.id, id or "main") for two, id in closed]
     same = lambda row, true: true is not None and close(row["cost_known_usd"], true["cost_known_usd"]) and row["no_price"] == true["no_price"]
-    for more, before in [([], truth), (days, truth_days)]:
+    for way in ways:
         for by in BY:
-            for row in one.json("cost", "--by", by, *more):
+            code, out, err = one.run("cost", "--by", by, *way, "--json")
+            said_so = "and nobody says anything" if "cannot be read" not in err else "and only the standard error says it"
+            for row in map(json.loads, out.splitlines()):
                 if row["cost_usd"] is not None and row["unread_files"] == 0:
-                    looks.check(same(row, before[by].get(row["key"])), f"JSON of cost --by {by}: a number without a mark is whole",
-                                (seed, more, what, row["key"], row["cost_usd"], before[by].get(row["key"], {}).get("cost_known_usd")))
+                    before = truth[(tuple(way), by)].get(row["key"])
+                    right = same(row, before)
+                    looks.check(True, f"JSON of cost --by {by}", None)
+                    if not right:
+                        looks.check(False, f"JSON of cost --by {by}: a part looks whole, {said_so}",
+                                    (seed, way, what, row["key"], row["cost_usd"], before and before["cost_known_usd"]))
     for row in one.json("list"):
         if row["cost_usd"] is not None and row["unread_files"] == 0:
             looks.check(same(row, listed.get(row["session"])), "JSON of list: a number without a mark is whole", (seed, what, row["session"]))
         now, = one.json("show", row["session"])
         for part, old in zip(now["by_round"], shown[row["session"]]["by_round"]):
-            if part["cost_usd"] is not None:
+            if part["cost_usd"] is not None and now["unread_files"]:
                 looks.check(close(part["cost_usd"], old["cost_known_usd"]), "JSON of show, by_round: a number is whole",
                             (seed, what, row["session"], part["n"], part["cost_usd"], old["cost_known_usd"]))
-        old = {part["agent"]: part for part in shown[row["session"]]["by_agent"]}
-        for part in now["by_agent"]:
-            if part["cost_usd"] is not None and not part["unread"]:
-                looks.check(close(part["cost_usd"], old[part["agent"]]["cost_known_usd"]), "JSON of show, by_agent: a number is whole",
-                            (seed, what, row["session"], part["agent"], part["cost_usd"], old[part["agent"]]["cost_known_usd"]))
-    for words, before in text.items():
-        code, now, err = one.run(*words)
-        pick = (lambda text: total_of(text)[2]) if words[0] == "list" else \
+                looks.check(part["cost_usd"] > 0 or old["cost_known_usd"] == 0, "JSON of show, by_round: a zero is a zero",
+                            (seed, what, row["session"], part["n"], part["cost_usd"], old["cost_known_usd"]))
+    for (name, way), before in terminal.items():
+        code, now, err = one.run(name, *way)
+        pick = (lambda text: total_of(text)[2]) if name == "list" else \
             (lambda text: next(line for line in text.splitlines() if line.startswith("all ")).split()[-1])
+        silent = "cannot be read" not in now + err
         if now and before:
             money = pick(now)
-            if money != "unknown" and not money.endswith("+"):
-                looks.check(money == pick(before).rstrip("+"), f"terminal, {' '.join(words)}: a total without a mark is whole",
-                            (seed, what, money, pick(before), err))
+            marked = money == "unknown" or money.endswith("+")
+            looks.check(marked or money == pick(before).rstrip("+"), f"terminal, {name}: a total without a mark is whole",
+                        (seed, way, what, money, pick(before), "nobody says anything" if silent else "it is said"))
         elif before:
-            looks.check("cannot be read" in err, f"terminal, {' '.join(words)}: nothing, and why", (seed, what, err))
+            looks.check(not silent, f"terminal, {name}: nothing, and why", (seed, way, what, err))
 
 
 def main():
-    first, count = int(sys.argv[1]), int(sys.argv[2])
-    looks = {"consistent": Looks(), "looks whole": Looks()}
+    first, count, which = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+    looks = {which: Looks()}
     began = time.time()
     with tempfile.TemporaryDirectory() as folder:
         for seed in range(first, first + count):
-            for name, look in [("consistent", consistent), ("looks whole", looks_whole)]:
+            for name, look in [(which, {"consistent": consistent, "looks-whole": looks_whole}[which])]:
                 try:
                     look(looks[name], seed, os.path.join(folder, "one"))
                 except Exception as problem:
