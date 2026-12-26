@@ -269,14 +269,16 @@ mod tests {
         let step = |agent: &str, ms| Step { agent: agent.to_owned(), started: at(0), ms };
         // There is no room for `c25` with the 24 above it. There is for `c03`, and then for 16 more.
         shown.path = vec![step("c25", 9_000), step("c03", 5_000), step("s30", 1_000), step("s30", 1_000)];
+        // Nobody waited for this one, that worked more than the others.
+        shown.by_agent[32].working_ms += 1;
         let all = family(&shown);
         assert_eq!((all.len(), all[25].agent.agent.as_str(), all[25].deep), (56, "c25", 25));
         let first: Vec<_> = all.iter().filter(|one| one.first).map(|one| one.agent.agent.as_str()).collect();
         assert_eq!(first.len(), MOST);
-        for id in ["main", "c01", "c02", "c03", "c04", "s30"] {
+        for id in ["main", "c01", "c02", "c03", "s07", "c04", "s30"] {
             assert!(first.contains(&id), "{id} is not in {first:?}");
         }
-        assert!(!first.contains(&"c25"));
+        assert!(!first.contains(&"c25") && !first.contains(&"s01"));
     }
 
     #[test]
