@@ -35,52 +35,37 @@ pub fn usual(config: Option<OsString>, home: Option<OsString>) -> Option<PathBuf
 
 /// The conversations that Claude Code has left in a folder. It is opened once, and no link inside of it is followed.
 #[derive(Debug)]
-pub struct Conversations {
-    folder: Folder,
-    /// Whether it is the folder of a single project, with the sessions.
-    single: bool,
-}
+pub struct Conversations(Folder);
 
 impl Conversations {
     /// Those of this folder: the one of Claude Code, that has `projects` inside, or `projects` itself, or the one of a
     /// single project, with its sessions.
     pub fn open(from: &Path) -> Result<Self, Problem> {
-        let failed = |problem: std::io::Error| Problem::Folder(problem.kind());
-        let folder = Folder::open(from).map_err(failed)?;
-        if folder.kind(PROJECTS).map_err(failed)?.is_some() {
+        let open = || {
+            let folder = Folder::open(from)?;
             // Whoever has them on another disk has a link here, and it is as much theirs as the path.
-            let folder = Folder::open(from.join(PROJECTS)).map_err(failed)?;
-            return Ok(Self { folder, single: false });
-        }
-        let is_session = |(name, _): &(OsString, Kind)| session_of(name).is_some();
-        let single = folder.entries().map_err(failed)?.iter().any(is_session);
-        Ok(Self { folder, single })
+            if folder.kind(PROJECTS)?.is_some() { Folder::open(from.join(PROJECTS)) } else { Ok(folder) }
+        };
+        open().map(Self).map_err(|problem: std::io::Error| Problem::Folder(problem.kind()))
     }
 
     /// Where each session is, by the name of its folder and then by its id. Nothing of them has been read yet. What
     /// cannot be looked at is said next to them.
     pub fn places(&self) -> (Vec<Place>, Vec<Problem>) {
-        let (mut places, mut problems) = (Vec::new(), Vec::new());
-        let failed = |problem: std::io::Error| Problem::Project(problem.kind());
-        if self.single {
-            match sessions(&self.folder, None) {
-                Ok(found) => places = found,
-                Err(problem) => problems.push(failed(problem)),
-            }
-            return (places, problems);
-        }
-        let projects = self.folder.entries().unwrap_or_else(|problem| {
-            problems.push(Problem::Folder(problem.kind()));
-            Vec::new()
-        });
-        for (name, kind) in projects {
-            // A link is asked for too, so that the system says why not. A file is not of a project.
-            if !matches!(kind, Kind::Folder | Kind::Link) {
+        let inside = match self.0.entries() {
+            Ok(inside) => inside,
+            Err(problem) => return (Vec::new(), vec![Problem::Folder(problem.kind())]),
+        };
+        // Those that are here come first: this can be the folder of a single project.
+        let (mut places, mut problems) = (sessions(&inside, None), Vec::new());
+        for (name, kind) in &inside {
+            // A link is asked for too, so that the system says why not.
+            if !matches!(kind, Kind::Folder | Kind::Link) || session_of(name).is_some() {
                 continue;
             }
-            match self.folder.enter(&name).and_then(|folder| sessions(&folder, Some(&name))) {
-                Ok(found) => places.extend(found),
-                Err(problem) => problems.push(failed(problem)),
+            match self.0.enter(name).and_then(|folder| folder.entries()) {
+                Ok(inside) => places.extend(sessions(&inside, Some(name))),
+                Err(problem) => problems.push(Problem::Project(problem.kind())),
             }
         }
         (places, problems)
@@ -89,10 +74,10 @@ impl Conversations {
     /// What a session did, with all of its agents. It fails if the file of the main one cannot be read. What else could
     /// not be read is said next to it.
     pub fn read(&self, place: &Place) -> Result<(Session, Vec<Problem>), Problem> {
-        let entered = place.project.as_ref().map(|name| self.folder.enter(name)).transpose();
+        let entered = place.project.as_ref().map(|name| self.0.enter(name)).transpose();
         let mut shared = Shared::default();
         let main = entered.and_then(|entered| {
-            let project = entered.as_ref().unwrap_or(&self.folder);
+            let project = entered.as_ref().unwrap_or(&self.0);
             let file = project.read(format!("{}{LINES}", place.session))?;
             let told = agent::read(file, true, &mut shared)?;
             Ok((told, others(project, place, &mut shared)))
@@ -118,12 +103,12 @@ impl Conversations {
     }
 }
 
-/// The sessions that are in the folder of a project.
-fn sessions(folder: &Folder, project: Option<&OsStr>) -> std::io::Result<Vec<Place>> {
+/// The sessions among what a folder has inside.
+fn sessions(inside: &[(OsString, Kind)], project: Option<&OsStr>) -> Vec<Place> {
     let place = |session: &str| Place { project: project.map(OsStr::to_owned), session: session.to_owned() };
-    let mut places: Vec<_> = folder.entries()?.iter().filter_map(|(name, _)| session_of(name).map(place)).collect();
+    let mut places: Vec<_> = inside.iter().filter_map(|(name, _)| session_of(name).map(place)).collect();
     places.sort_by(|a, b| a.session.cmp(&b.session));
-    Ok(places)
+    places
 }
 
 /// The id of the session that a file has. Other names are not of Claude Code, or are of an agent.

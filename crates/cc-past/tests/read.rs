@@ -437,7 +437,9 @@ fn a_session_is_found_by_how_its_id_begins() {
     let (places, problems) = all.places();
     assert_eq!(problems, []);
     let ids: Vec<_> = places.iter().map(|place| place.session()).collect();
-    assert_eq!(ids, ["xyz", "abc", "abcd", "abce", "xyz"]);
+    // One that is next to the projects does not hide them.
+    assert_eq!(ids, ["notes", "xyz", "abc", "abcd", "abce", "xyz"]);
+    assert_eq!(Conversations::open(&world.claude().join("projects")).unwrap().places().0, places);
 
     let found = |said: &str| read::find(&places, said).map(|place| place.session());
     assert_eq!(found("abc"), Ok("abc"));
