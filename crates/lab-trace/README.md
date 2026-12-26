@@ -21,6 +21,7 @@ trace.view(5_000);                         // for a dashboard: milliseconds from
 | `metrics` | The numbers of [`docs/metrics.md`](../../docs/metrics.md) that come from one run. Each is known, estimated with its method, or unknown with its reason |
 | `series` | Agents alive, tokens per second and the machine, in at most 600 steps |
 | `notes` | What whoever reads it should know: pieces without an end, sources that do not agree |
+| `math` | Spans that overlap: what they cover together, with nothing twice, and the most that there are at once. For whoever has spans that come from somewhere else |
 
 ## How it works
 

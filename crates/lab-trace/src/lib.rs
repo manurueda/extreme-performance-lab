@@ -24,7 +24,7 @@
 mod agents;
 mod gather;
 mod join;
-mod math;
+pub mod math;
 mod metrics;
 mod path;
 mod programs;
