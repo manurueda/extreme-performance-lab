@@ -366,6 +366,31 @@ pub(crate) fn read<'a, T: Deserialize<'a>>(line: &'a [u8]) -> Result<T, Bad> {
     serde_json::from_slice(line).map_err(|problem| if problem.is_eof() { Bad::Half } else { Bad::Broken })
 }
 
+/// Puts a mark in the place of each half of a pair of UTF-16. It is good JSON and no text, and whoever cuts a text leaves
+/// one there if it cuts an emoji. Whether there was any.
+pub(crate) fn mend(line: &mut [u8]) -> bool {
+    let (mut at, mut mended) = (0, false);
+    while let Some(next) = line.get(at..).and_then(|rest| rest.iter().position(|byte| *byte == b'\\')) {
+        at += next;
+        at += match unit(line, at) {
+            Some(0xD800..=0xDBFF) if matches!(unit(line, at + 6), Some(0xDC00..=0xDFFF)) => 12,
+            Some(0xD800..=0xDFFF) => {
+                line[at + 2..at + 6].copy_from_slice(b"fffd");
+                mended = true;
+                6
+            }
+            _ => 2,
+        };
+    }
+    mended
+}
+
+/// The number of the `\uXXXX` that begins here, if one does.
+fn unit(line: &[u8], at: usize) -> Option<u16> {
+    let digits = line.get(at..at + 6)?.strip_prefix(b"\\u")?;
+    u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

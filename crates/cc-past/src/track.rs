@@ -22,6 +22,8 @@ const MOST_FOLDERS: usize = 64;
 const LAUNCHERS: [&str; 2] = ["Agent", "Task"];
 /// The model of the messages that Claude Code writes itself, such as its errors.
 const NOBODY: &str = "<synthetic>";
+/// What a tool is called when what is there cannot be the name of one.
+const ODD: &str = "another tool";
 /// The model of an answer that does not say it.
 const UNKNOWN: &str = "unknown";
 
@@ -89,20 +91,28 @@ pub(crate) struct Track {
     pub broken: u64,
     /// Requests that came before any message, so nobody knows how long they took.
     pub adrift: usize,
+    /// The names of its lines, as numbers, to know which ones of another file are a copy of them. Only in the main file.
+    pub lines: HashSet<u64>,
 }
 
 impl Track {
-    /// Reads a file. `launchers` are the calls that are known to have launched an agent.
-    pub fn read(path: &Path, whose: Whose, launchers: &HashSet<String>) -> io::Result<Self> {
+    /// Reads a file. `launchers` are the calls that are known to have launched an agent, and `copied` the lines that are of
+    /// somebody else: an agent can be born with a copy of the conversation until then.
+    pub fn read(path: &Path, whose: Whose, launchers: &HashSet<String>, copied: &HashSet<u64>) -> io::Result<Self> {
         // Opening a pipe would wait for ever.
         if !path.metadata()?.is_file() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "it is not a file"));
         }
-        Self::of(BufReader::with_capacity(1 << 18, File::open(path)?), whose, launchers)
+        Self::of(BufReader::with_capacity(1 << 18, File::open(path)?), whose, launchers, copied)
     }
 
-    fn of(mut from: impl BufRead, whose: Whose, launchers: &HashSet<String>) -> io::Result<Self> {
-        let mut reader = Reader::new(whose, launchers);
+    fn of(
+        mut from: impl BufRead,
+        whose: Whose,
+        launchers: &HashSet<String>,
+        copied: &HashSet<u64>,
+    ) -> io::Result<Self> {
+        let mut reader = Reader::new(whose, launchers, copied);
         let mut text = Vec::new();
         loop {
             text.clear();
@@ -121,12 +131,22 @@ impl Track {
             if text.iter().all(u8::is_ascii_whitespace) {
                 continue;
             }
-            match line::read::<Line>(&text) {
-                Ok(line) => reader.line(&line),
-                // Whoever writes it has not finished.
-                Err(Bad::Half) if !ended => {}
-                Err(_) => reader.track.broken += 1,
+            let bad = match line::read::<Line>(&text) {
+                Ok(line) => {
+                    reader.line(&line);
+                    continue;
+                }
+                Err(bad) => bad,
+            };
+            if bad == Bad::Broken
+                && line::mend(&mut text)
+                && let Ok(line) = line::read::<Line>(&text)
+            {
+                reader.line(&line);
+                continue;
             }
+            // Whoever writes the last one has not finished.
+            reader.track.broken += u64::from(ended || bad != Bad::Half);
         }
         Ok(reader.finish())
     }
@@ -154,6 +174,7 @@ struct Open {
 struct Reader<'a> {
     whose: Whose,
     launchers: &'a HashSet<String>,
+    copied: &'a HashSet<u64>,
     track: Track,
     now: Now,
     /// The first and the last moment of all, with stretches or without.
@@ -166,10 +187,11 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn new(whose: Whose, launchers: &'a HashSet<String>) -> Self {
+    fn new(whose: Whose, launchers: &'a HashSet<String>, copied: &'a HashSet<u64>) -> Self {
         Self {
             whose,
             launchers,
+            copied,
             track: Track::default(),
             now: Now::Nothing,
             seen: None,
@@ -180,6 +202,11 @@ impl<'a> Reader<'a> {
     }
 
     fn line(&mut self, line: &Line<'_>) {
+        if let Some(name) = line.uuid.text().map(mark)
+            && (self.copied.contains(&name) || !self.track.lines.insert(name))
+        {
+            return;
+        }
         if let Some(folder) = line.cwd.text()
             && self.track.folders.len() < MOST_FOLDERS
             && self.track.folders.last().is_none_or(|last| last != folder)
@@ -281,7 +308,7 @@ impl<'a> Reader<'a> {
         }
         let message = &line.message.0;
         for one in &message.content.uses {
-            self.call(one.id.text(), one.name.text().unwrap_or(UNKNOWN), at);
+            self.call(one.id.text(), one.name.text().map_or(UNKNOWN, tool), at);
         }
         let model = message.model.text();
         // Without a name for the answer nobody knows which lines are of the same one, so each one that says its tokens counts.
@@ -362,8 +389,24 @@ impl<'a> Reader<'a> {
         self.track.spans = union(self.track.spans);
         self.track.held = union(self.track.held);
         self.track.bounds = self.track.bounds.or(self.seen);
+        if self.whose == Whose::Subagent {
+            self.track.lines = HashSet::new();
+        }
         self.track
     }
+}
+
+/// The name of a tool, if it can be one. Sometimes a model writes the whole call there, with what it asks for.
+fn tool(name: &str) -> &str {
+    let good = name.len() <= 200 && name.bytes().all(|one| one.is_ascii_alphanumeric() || matches!(one, b'_' | b'-'));
+    if good { name } else { ODD }
+}
+
+/// A number for a name, always the same one.
+fn mark(name: &str) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(name, &mut hasher);
+    std::hash::Hasher::finish(&hasher)
 }
 
 /// Milliseconds since 1970. What was before is then.
@@ -377,7 +420,7 @@ mod tests {
     use super::*;
 
     fn read(text: &[u8]) -> Track {
-        Track::of(text, Whose::Main, &HashSet::new()).unwrap()
+        Track::of(text, Whose::Main, &HashSet::new(), &HashSet::new()).unwrap()
     }
 
     #[test]

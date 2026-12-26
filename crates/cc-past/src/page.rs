@@ -32,6 +32,8 @@ pub fn place(out: &Path, from: &Path) -> Result<PathBuf> {
     let folder = folder.canonicalize().map_err(|problem| anyhow!("{WHERE}: its folder: {}", problem.kind()))?;
     let out = folder.join(name);
     ensure!(!out.is_dir(), "{WHERE}: there is a folder with that name");
+    let other = out.symlink_metadata().is_ok_and(|about| !about.is_file() && !about.is_symlink());
+    ensure!(!other, "{WHERE}: what has that name is no file");
     for closed in [Some(from.to_owned()), home()].into_iter().flatten() {
         let Ok(closed) = closed.canonicalize() else { continue };
         let closed = closed.ancestors().find(|folder| folder.ends_with(".claude")).unwrap_or(&closed);

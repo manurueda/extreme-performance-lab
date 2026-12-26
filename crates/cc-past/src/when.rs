@@ -99,7 +99,8 @@ impl When {
 }
 
 fn midnight(day: Date, zone: &TimeZone) -> u64 {
-    day.to_zoned_datetime(zone.clone()).map_or(0, |time| ms(time.timestamp()))
+    let beyond = if day.year() < 1970 { 0 } else { u64::MAX };
+    day.to_zoned_datetime(zone.clone()).map_or(beyond, |time| ms(time.timestamp()))
 }
 
 fn ms(at: Timestamp) -> u64 {

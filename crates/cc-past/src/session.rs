@@ -173,13 +173,27 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
     }
     // The largest first, so that nobody begins with one when all the others have ended.
     files.sort_by_key(|&(_, _, size)| Reverse(size));
-    let read = each(&files, |&(session, agent, _)| {
+    // The main ones before, to know what the others have copied of them.
+    let (mains, others): (Vec<_>, Vec<_>) = files.into_iter().partition(|&(_, agent, _)| agent == 0);
+    let nothing = HashSet::new();
+    let mut read = each(&mains, |&(session, agent, _)| {
         let crew = &crews[session];
-        let whose = if agent == 0 { Whose::Main } else { Whose::Subagent };
-        crew.agents[agent].1.as_ref().map(|path| Track::read(path, whose, &crew.launchers))
+        crew.agents[agent].1.as_ref().map(|path| Track::read(path, Whose::Main, &crew.launchers, &nothing))
     });
+    let mut copied = vec![HashSet::new(); crews.len()];
+    for (&(session, ..), track) in mains.iter().zip(&mut read) {
+        if let Some(Ok(track)) = track {
+            copied[session] = std::mem::take(&mut track.lines);
+        }
+    }
+    read.extend(each(&others, |&(session, agent, _)| {
+        let crew = &crews[session];
+        let path = crew.agents[agent].1.as_ref()?;
+        Some(Track::read(path, Whose::Subagent, &crew.launchers, &copied[session]))
+    }));
+    drop(copied);
     let mut unread = HashSet::new();
-    for ((session, agent, _), track) in files.into_iter().zip(read) {
+    for ((session, agent, _), track) in mains.into_iter().chain(others).zip(read) {
         match track {
             Some(Ok(track)) => crews[session].agents[agent].0.track = track,
             Some(Err(problem)) => {
@@ -235,6 +249,7 @@ fn about(path: &Path) -> io::Result<Agent> {
     }
     let mut text = Vec::new();
     std::fs::File::open(path)?.take(MOST_ABOUT).read_to_end(&mut text)?;
+    line::mend(&mut text);
     let about: About = line::read(&text).map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(Agent {
         id: String::new(),

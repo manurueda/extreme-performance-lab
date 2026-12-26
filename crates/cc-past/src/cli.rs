@@ -111,7 +111,7 @@ fn closed(problem: &anyhow::Error) -> bool {
 
 /// Says something to whoever watches. It is no part of the answer.
 fn note(text: &str) {
-    eprintln!("cc-past: {}", lab_core::doc::plain(text));
+    let _ = writeln!(io::stderr(), "cc-past: {}", lab_core::doc::plain(text));
 }
 
 impl How {
@@ -272,15 +272,15 @@ fn say_all(problems: &[String]) {
 
 /// The one with this name, or the only one whose name begins like that.
 fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
-    let mut whole: Vec<&Found> = all.iter().filter(|one| one.session == name).collect();
-    if whole.len() > 1 {
+    let mut begin: Vec<&Found> = all.iter().filter(|one| one.session == name).collect();
+    if begin.is_empty() {
+        begin.extend(all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)));
+    }
+    if begin.len() > 1 && begin.iter().all(|one| one.session == begin[0].session) {
         note("that session is in several folders, and this is the one that changed last");
-        whole.sort_by_key(|one| std::cmp::Reverse(one.changed()));
+        begin.sort_by_key(|one| std::cmp::Reverse(one.changed()));
+        begin.truncate(1);
     }
-    if let Some(one) = whole.first() {
-        return Ok(one);
-    }
-    let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
     match begin[..] {
         [one] => Ok(one),
         [] => bail!("no session is called like that, and none begins like that: `cc-past list` says which there are"),

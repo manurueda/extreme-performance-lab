@@ -66,5 +66,7 @@ fn worked(session: &Session, (since, until): Span) -> bool {
     let inside = |span: &Span| span.0 < until && span.1 > since;
     // A stretch can begin and end in the same moment, and then it takes no time and yet it is there.
     let moment = |bounds: Span| bounds.0 < until && bounds.1 >= since && session.busy.is_empty();
-    session.busy.iter().any(inside) || session.bounds.is_some_and(moment)
+    let asked = |at: u64| since <= at && at < until;
+    let mut requests = session.agents.iter().flat_map(|agent| &agent.track.requests).filter_map(|request| request.at);
+    session.busy.iter().any(inside) || requests.any(asked) || session.bounds.is_some_and(moment)
 }

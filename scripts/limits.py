@@ -288,6 +288,8 @@ def cases():
     w.session(B, [])
     code, out, _ = w.shell(f"(sleep 0.4; exec cc-past list) 2>&1 | true; echo ${{PIPESTATUS[0]}}")
     check("list 2>&1, and the reader has gone before the first note", out.strip(), "0")
+    code, out, _ = w.shell("cc-past list 2>&1 | head -1; echo ${PIPESTATUS[0]}")
+    show("list 2>&1 | head -1", out)
     code, out, _ = w.shell(f"cc-past list 2> /dev/full; echo $?")
     show("list 2> /dev/full: what it ends with", out.strip().splitlines()[-1])
     code, out, _ = w.shell(f"cc-past show {A} --json --prices ../prices.toml | head -c 1 > /dev/null; echo ${{PIPESTATUS[0]}}")
@@ -484,6 +486,39 @@ def cases():
         subprocess.run(["sudo", "-n", "chown", "-R", str(os.getuid()), w.root], capture_output=True)
     w.gone()
 
+    print("== a page that does not fit, and one where nobody may write")
+    w = World()
+    w.session(A, [person(0), says(10, "m1")])
+    small = f"{w.root}/small"
+    os.makedirs(small)
+    if subprocess.run(["sudo", "-n", "mount", "-t", "tmpfs", "-o", f"size=8k,uid={os.getuid()}", "tmpfs", small], capture_output=True).returncode == 0:
+        w.write("small/page.html", "the old one")
+        code, out, err, _ = w.run("page", A, "--out", f"{small}/page.html")
+        check("a full disk: the old page is there, and nothing else", [code, open(f"{small}/page.html").read(), os.listdir(small)], [2, "the old one", ["page.html"]])
+        show("what it says", err)
+        subprocess.run(["sudo", "-n", "umount", small], capture_output=True)
+    os.chmod(small, 0o500)
+    code, out, err, _ = w.run("page", A, "--out", f"{small}/page.html")
+    show("a folder where nobody may write", [code, err.strip()])
+    w.gone()
+
+    print("== an hour of work, and then an agent of one minute that is born with a copy of it")
+    w = World()
+    main = [person(0)]
+    for n in range(36):
+        main += [uses(n * 100 + 5, f"m{n}", "Bash", f"t{n}"), result(n * 100 + 95, f"t{n}")]
+    main += [uses(3600, "m-fork", "Agent", "t-fork")]
+    copy = [{**one, "isSidechain": True, "agentId": "f1"} for one in main[:-1]]
+    w.session(A, main + [result(3661, "t-fork"), says(3665, "m-end")])
+    w.agent(A, "f1", about("fork", "Say how it goes", "t-fork"), copy + [task(3600.1), says(3660, "s1")])
+    one = w.one("show", A)
+    fork = one["by_agent"][1]
+    check("when it began, and for how long it worked", pick(fork, "started", "working_ms", "tools"), [at(3600.1), 59_900, 0])
+    bash = next(tool for tool in one["by_tool"] if tool["tool"] == "Bash")
+    check("the calls of Bash and their time", pick(bash, "calls", "total_ms"), [36, 3_240_000])
+    check("how many worked at once", one["at_once"], {"most": 2, "ms": {"1": 3_605_100, "2": 59_900}})
+    w.gone()
+
     print("== the help")
     w = World()
     code, out, err, _ = w.run("list", "--help", prices=False)
@@ -676,7 +711,7 @@ class File:
     """What one file says, as formato.md tells it."""
 
     def __init__(self, lines, main):
-        self.rounds, self.stretches, self.requests, self.tools, self.asked = [], [], {}, {}, []
+        self.rounds, self.stretches, self.requests, self.tools, self.seen = [], [], {}, {}, []
         now, last, open_calls, born = None, None, {}, False
         for one in lines:
             when, message = moment(one["timestamp"]), one["message"]
@@ -685,6 +720,7 @@ class File:
             results = [block for block in blocks if block["type"] == "tool_result"]
             if one["type"] == "assistant":
                 last = when
+                self.seen.append(when)
                 if message["model"] != "<synthetic>":
                     known = self.requests.setdefault(message["id"], {"at": when, "round": len(self.rounds)})
                     known.update(model=message["model"], tokens=self.tokens(message["usage"]))
@@ -694,6 +730,7 @@ class File:
                         self.tools.setdefault(block["name"], []).append([block["id"], None, False])
             elif results:
                 last = when
+                self.seen.append(when)
                 for block in results:
                     tool, begin = open_calls.pop(block["tool_use_id"])
                     call = next(call for call in self.tools[tool] if call[0] == block["tool_use_id"])
@@ -708,6 +745,7 @@ class File:
                 if stopped or one.get("isCompactSummary") or not for_it:
                     continue
                 born = True
+                self.seen.append(when)
                 if person_wrote:
                     self.rounds.append(when)
                 if now is not None and last is not None:
@@ -761,7 +799,8 @@ def expected(files):
     rounds = read["main"].rounds
     by_round = []
     for n, start in enumerate(rounds):
-        stop = rounds[n + 1] if n + 1 < len(rounds) else max(end if end is not None else 0, start)
+        last = end if end is not None else max(when for one in read.values() for when in one.seen)
+        stop = rounds[n + 1] if n + 1 < len(rounds) else max(last, start)
         inside = sum(max(0, min(stop, b) - max(start, a)) for a, b in busy)
         mine = [one for one in own["main"] if one["round"] == n + 1]
         for name in read:
@@ -842,13 +881,39 @@ def put(world, name, maker, main, project=SHOP):
         world.agent(name, agent, about_it, lines, project)
 
 
-def model(many):
+def go_on(seed, main):
+    """Another session that goes on with this one: a copy of its lines, and more. The answer is who invented what is new, too."""
+    maker = Maker(seed + 1_000_000)
+    maker.answers = maker.calls = 100_000
+    more = maker.main(moment(main[-1]["timestamp"]) - T0 + maker.random.choice([1000, 3_600_000, 30 * 3_600_000]))
+    return maker, [{**one, "sessionId": B} for one in main + more]
+
+
+def model(first_seed, last_seed):
     differ, wrong, first = {}, {}, {}
-    for seed in range(many):
+    many = last_seed - first_seed
+    for seed in range(first_seed, last_seed):
         maker = Maker(seed)
         main = maker.main(maker.random.randrange(10 * DAY * 1000))
         w = World()
         put(w, A, maker, main)
+        if seed % 2:
+            # What is in both is paid once, on its day.
+            other, lines = go_on(seed, main)
+            put(w, B, other, lines, "-srv-tea")
+            files = [main, *(lines for _, lines in maker.agents.values()), lines, *(lines for _, lines in other.agents.values())]
+            days, seen = {}, set()
+            for number, one in enumerate(files):
+                for key, request in File(one, number in (0, len(maker.agents) + 1)).requests.items():
+                    if key not in seen:
+                        seen.add(key)
+                        day = days.setdefault(stamp(request["at"])[:10], [0] * 6)
+                        for place, value in enumerate([1, *request["tokens"]]):
+                            day[place] += value
+            got = {row["key"]: [row["requests"], *(row["tokens"][kind] for kind in KINDS)] for row in w.json("cost", "--by", "day")}
+            if got != days:
+                differ["cost of two sessions"] = differ.get("cost of two sessions", 0) + 1
+                first.setdefault("cost of two sessions", (seed, got, days))
         one = w.one("show", A)
         got, want = said(one), expected({"main": main, **{name: lines for name, (_, lines) in maker.agents.items()}})
         for name in want:
@@ -878,7 +943,7 @@ def model(many):
 def damage(rng, data):
     """The same file with something wrong in it."""
     lines = data.splitlines(keepends=True)
-    kind = rng.choice(["cut", "lose", "twice", "swap", "bytes", "clock", "clocks", "stamp", "join", "shuffle", "null"])
+    kind = rng.choice(["cut", "lose", "twice", "swap", "bytes", "clock", "clocks", "stamp", "join", "shuffle", "null", "emoji"])
     if not lines:
         return kind, data
     at_line = rng.randrange(len(lines))
@@ -916,6 +981,8 @@ def damage(rng, data):
         lines[at_line] = json.dumps(whole).encode() + b"\n"
     if kind == "join":
         lines[at_line] = lines[at_line].rstrip(b"\n")
+    if kind == "emoji":
+        return kind, data.replace(SECRET.encode(), SECRET.encode() + b"\\ud83d")
     if kind == "null":
         whole = json.loads(lines[at_line])
         name = rng.choice(list(whole))
@@ -924,8 +991,19 @@ def damage(rng, data):
     return kind, b"".join(lines)
 
 
-def broken(many):
+def damage_about(rng, about_it, others):
+    """What the file next to that of an agent says, with something wrong in it."""
+    about_it = dict(about_it)
+    name = rng.choice(["parentAgentId", "parentAgentId", "toolUseId", "spawnDepth", "agentType", "description", "all"])
+    if name == "all":
+        return rng.choice([b"", b"{", b"[]", b"null", json.dumps(about_it).encode()[:-20], b"\xff\xfe"])
+    about_it[name] = rng.choice([None, 3, "", [], rng.choice(others), "main", "nobody", 99])
+    return about_it
+
+
+def broken(first_seed, last_seed):
     seen, first, kinds = {}, {}, {}
+    many = last_seed - first_seed
 
     def wrong(name, seed, kind, more=""):
         seen[name] = seen.get(name, 0) + 1
@@ -933,14 +1011,29 @@ def broken(many):
         kinds[name][kind] += 1
         first.setdefault(name, (seed, kind, more))
 
-    for seed in range(many):
+    for seed in range(first_seed, last_seed):
         rng = random.Random(seed)
         w = World()
         zone = rng.choice(["UTC", "America/New_York", "Pacific/Kiritimati"])
-        done = []
+        done, before = [], None
         for name, project in [(A, SHOP), (B, "-srv-tea")]:
             maker = Maker(seed * 10 + len(done))
-            put(w, name, maker, maker.main(rng.randrange(5 * DAY * 1000)), project)
+            main = maker.main(rng.randrange(5 * DAY * 1000))
+            if before and rng.random() < 0.4:
+                maker, main = go_on(seed, before)
+                done.append("goes on")
+            before = main
+            for agent, (about_it, lines) in list(maker.agents.items()):
+                if rng.random() < 0.15:
+                    # It is born with a copy of the conversation until then.
+                    born = moment(lines[0]["timestamp"])
+                    copy = [{**one, "isSidechain": True} for one in main if moment(one["timestamp"]) < born]
+                    maker.agents[agent] = (about_it, copy + lines)
+                    done.append("copy")
+                if rng.random() < 0.15:
+                    maker.agents[agent] = (damage_about(rng, about_it, [*maker.agents, "toolu_1", "toolu_2"]), maker.agents[agent][1])
+                    done.append("about")
+            put(w, name, maker, main, project)
             files = [f"{w.projects}/{project}/{name}.jsonl"] + [f"{w.projects}/{project}/{name}/subagents/agent-{agent}.jsonl" for agent in maker.agents]
             for _ in range(rng.choice([1, 1, 2, 5])):
                 path = rng.choice(files)
@@ -1082,7 +1175,7 @@ def measure(w, name, *arguments, prices=True, times=3):
     print(f"      {name:<64} {best[0]:6.2f} s {best[1]:7.0f} MB   processor {best[2]:6.2f} s   ends {best[3]}, says {best[4]} bytes{mark}", flush=True)
 
 
-def speed():
+def speed(brief=False):
     print(f"{os.cpu_count()} processors")
     MB = 1_000_000
 
@@ -1119,6 +1212,8 @@ def speed():
             turns(out, f"s{number}x", T0 + number * 1000, 1.6 * MB, MB, 60)
     all_commands(w, "300 MB, with 150 agents")
     w.gone()
+    if brief:
+        return
 
     w = World()
     w.session(A, [person(0), says(10, "m1")])
@@ -1181,10 +1276,11 @@ if __name__ == "__main__":
     if what == "cases":
         cases()
     elif what == "model":
-        model(int(sys.argv[2]))
+        model(int(sys.argv[2]), int(sys.argv[3]))
     elif what == "broken":
+        broken(int(sys.argv[2]), int(sys.argv[3]))
+    elif what == "halves":
         halves()
-        broken(int(sys.argv[2]))
     elif what == "speed":
-        speed()
+        speed(sys.argv[2:] == ["brief"])
     print(f"-- {what}: {len(BAD)} bad: {BAD}")

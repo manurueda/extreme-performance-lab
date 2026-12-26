@@ -132,8 +132,10 @@ pub fn at(seconds: f64) -> String {
 
 /// A line with what all of them have, and with this besides.
 pub fn line(kind: &str, seconds: f64, more: Value) -> Value {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut line = json!({
-        "type": kind, "uuid": format!("u-{kind}-{seconds}"), "timestamp": at(seconds), "sessionId": FIRST,
+        "type": kind, "uuid": format!("u-{next}"), "timestamp": at(seconds), "sessionId": FIRST,
         "cwd": SHOP_IS, "isSidechain": false, "version": "2.1.358",
     });
     merge(&mut line, more);

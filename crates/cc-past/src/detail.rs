@@ -281,7 +281,9 @@ fn lanes(session: &Session) -> Vec<Lane> {
     let behind = |launch: &&Launch| {
         let agent = calls.get(launch.call.as_str());
         let ends = agent.and_then(|agent| agent.track.spans.first()).map(|span| span.1);
-        ends.zip(launch.end).is_some_and(|(ends, answered)| ends > answered)
+        // Each file has its own order, and what they say of one moment can differ a little.
+        ends.zip(launch.end)
+            .is_some_and(|(ends, answered)| ends.saturating_sub(answered) > answered - launch.begin.min(answered))
     };
     let lane = |agent: &Agent| {
         let waited = agent.track.launches.iter().filter(|launch| !behind(launch));
