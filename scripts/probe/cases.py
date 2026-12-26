@@ -193,6 +193,15 @@ def copies():
     tell(w, "cost", "--by", "project", "--json", only=keys)
     tell(w, "list", "--json", "--until", "2026-12-01", only=keys)
 
+    print("--- an agent of the old one goes on in the background after the new one has ended")
+    w = new()
+    a = w.session("shop", "ee00000f")
+    a.main.person(0).calls(10 * SEC, "r1", "Agent", "call-a").result(11 * SEC, "call-a").says(12 * SEC, "r2")
+    w.resumed([a], "garden", "ee00000e").main.person(100 * SEC).says(110 * SEC, "r4")
+    a.agent("a1", "Explore", call="call-a").order(10 * SEC).says(5_000 * SEC, "r3")
+    w.write()
+    tell(w, "cost", "--by", "project", "--json", only=keys)
+
     print("--- the time and the money of a total")
     w = new()
     a = w.session("shop", "ee000008")
@@ -278,7 +287,8 @@ def tables():
     look("a table with a lot of points", "[a" + ".a" * 400_000 + "]\n")
     look("a model with a lot of points inside", f"[claude-opus-5-6]\n{good}b" + ".a" * 400_000 + " = 1\n")
     look("tables inside of tables", "a = " + "{ a = " * 100_000)
-    look("a second price that is called another way", f"[{HAIKU}]\n{good}[{HAIKU}.Long]\n{long}")
+    look("a second price that is called another way", f"[claude-opus-5-6]\n{good}[claude-opus-5-6.large]\n{long}".replace("over = 100\ninput = 4", "over = 100\ninput = 40"))
+    look("the same, as it is called", f"[claude-opus-5-6]\n{good}[claude-opus-5-6.long]\n{long}".replace("over = 100\ninput = 4", "over = 100\ninput = 40"))
     for what, path in [("a folder", w.place), ("nothing there", w.place + "/nothing"), ("zeros without end", "/dev/zero")]:
         code, out, err = w.run("list", "--prices", path, prices=False)
         print(f"{what}\n     -> {code} {err.strip()}")

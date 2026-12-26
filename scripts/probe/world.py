@@ -11,6 +11,8 @@ from collections import OrderedDict, defaultdict
 from fractions import Fraction
 
 START = 1_796_119_200_000  # 2026-12-01T10:00:00.000Z
+# With the changes that the review proposes, some answers are others.
+CHANGED = os.environ.get("CHANGED") == "1"
 HOUR = 3_600_000
 DAY = 24 * HOUR
 KINDS = ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"]
@@ -306,7 +308,9 @@ def facts(world):
     order = sorted(world.sessions, key=lambda one: (one.id, one.folder))
     all = [Facts(one, place) for place, one in enumerate(order)]
     all = [one for one in all if not one.empty]
-    all.sort(key=lambda one: (one.whole[1], one.one.id, one.place))
+    # What is copied is only of the main agent, so with the changes it is of the one whose main agent ended first.
+    main = lambda one: max([span[1] for span in one.parts[0][2][0]], default=one.whole[1]) if CHANGED else 0
+    all.sort(key=lambda one: (main(one), one.whole[1], one.one.id, one.place))
     owner = {}
     for place, one in enumerate(all):
         one.own, one.copied = [], set()

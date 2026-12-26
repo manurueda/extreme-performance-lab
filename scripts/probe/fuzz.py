@@ -9,7 +9,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 
-from world import DAY, HAIKU, HOUR, KINDS, MYSTERY, OPUS, SONNET, START, World, cost, facts, iso, length, tokens
+from world import CHANGED, DAY, HAIKU, HOUR, KINDS, MYSTERY, OPUS, SONNET, START, World, cost, facts, iso, length, tokens
 
 BY = ["day", "project", "model", "agent"]
 
@@ -314,7 +314,7 @@ def consistent(looks, seed, place):
                 for request in two.own:
                     if inside(request[1]):
                         part = parts.setdefault(which(two, request), (set(), []))
-                        part[0].add(id(two))
+                        part[0].add(two.place)
                         part[1].append(request)
             right = sorted(parts, key=str) == sorted((group["key"] for group in groups), key=str)
             for group in groups if right else []:
@@ -335,6 +335,12 @@ def consistent(looks, seed, place):
             row = next(line for line in text.splitlines() if line.startswith("all "))
             looks.check(row.split()[-1] == said(known, none), "the total of a cost in a terminal", (seed, words, row))
             together = length([span for two in left for span in two.spans], low, high)
+            if CHANGED:
+                # What they copied from one that is not here is of that one, as its money is.
+                here = {two.place for two in left}
+                others = {place for two in left for place in two.copied if every[place].place not in here}
+                others = [span for place in others for span in every[place].spans]
+                together = length([span for two in left for span in two.spans] + others, low, high) - length(others, low, high)
             looks.check(worked == say_time(together), "the time of a total", (seed, words, worked, say_time(together)))
             column = sum(length(two.spans) for two in left), sum(len(two.requests) for two in left)
             below = [line for line in list_text.splitlines() if line.startswith("- ")]
