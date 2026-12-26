@@ -63,9 +63,9 @@ impl Session {
             (when(a), &a.id).cmp(&(when(b), &b.id))
         });
         // What is in several files counts for the first of them.
-        let mut seen: HashSet<Box<str>> = HashSet::new();
+        let mut seen: HashSet<u64> = HashSet::new();
         for agent in &mut agents {
-            agent.track.requests.retain(|request| seen.insert(request.id.clone()));
+            agent.track.requests.retain(|request| seen.insert(request.id));
         }
         let worked = agents.iter().filter(|agent| agent.track.stretches > 0);
         let worked: Vec<Span> = worked.filter_map(|agent| agent.track.bounds).collect();
@@ -149,13 +149,13 @@ impl Session {
     pub(crate) fn newest_first(all: &mut [Self]) {
         // Of two that begin with the same, the one that ended first is the one that was copied.
         all.sort_by(|a, b| a.bounds.cmp(&b.bounds).then_with(|| b.id.cmp(&a.id)));
-        let mut seen: HashSet<Box<str>> = HashSet::new();
+        let mut seen: HashSet<u64> = HashSet::new();
         for session in all.iter_mut() {
             let requests = &session.agents[0].track.requests;
             let copied = requests.iter().any(|request| seen.contains(&request.id));
             let own = requests.iter().find(|request| !seen.contains(&request.id)).and_then(|request| request.at);
             session.began = own.filter(|_| copied).or(session.bounds.map(|bounds| bounds.0));
-            seen.extend(requests.iter().map(|request| request.id.clone()));
+            seen.extend(requests.iter().map(|request| request.id));
         }
         all.sort_by_key(|session| session.began);
         all.reverse();
@@ -245,6 +245,7 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
             }
         }
     }
+    crews.iter_mut().zip(&lines).for_each(|(crew, main)| crew.apart(main));
     let mut sessions: Vec<_> = all.iter().zip(crews).map(|(found, crew)| Session::new(found, crew.known())).collect();
     // Of a session that nobody could read there is nothing to say, and that is not that nothing happened in it.
     sessions.retain(|session| session.happened() || session.unread() == 0);
@@ -306,6 +307,37 @@ fn about(path: &Path) -> io::Result<Agent> {
 }
 
 impl Crew {
+    /// A subagent can also begin with a copy of what another one had done, and then both begin with the same line. Those are
+    /// read once more, one after another, and what is in several is of the one that was launched first.
+    fn apart(&mut self, main: &Lines) {
+        let mut alike: HashMap<u64, Vec<usize>> = HashMap::new();
+        for (place, (agent, _)) in self.agents.iter().enumerate().skip(1) {
+            if let Some(first) = agent.track.first {
+                alike.entry(first).or_default().push(place);
+            }
+        }
+        alike.retain(|_, places| places.len() > 1);
+        if alike.is_empty() {
+            return;
+        }
+        let launches = self.agents.iter().flat_map(|(agent, _)| &agent.track.launches);
+        let launched: HashMap<String, u64> = launches.map(|launch| (launch.call.clone(), launch.begin)).collect();
+        for mut places in alike.into_values() {
+            let when = |agent: &Agent| agent.call.as_ref().and_then(|call| launched.get(call)).copied();
+            places.sort_by_key(|&place| when(&self.agents[place].0).unwrap_or(u64::MAX));
+            let mut known = main.clone();
+            for place in places {
+                let (agent, path) = &mut self.agents[place];
+                let read = path.as_ref().map(|path| Track::read(path, Whose::Subagent, &self.launchers, &known));
+                // It could be read a moment ago. If it cannot be read any more, what it said then is what there is.
+                if let Some(Ok((track, lines))) = read {
+                    agent.track = track;
+                    known.extend(lines);
+                }
+            }
+        }
+    }
+
     /// The agents, with what the files of the others say of each one.
     fn known(self) -> Vec<Agent> {
         let mut agents: Vec<Agent> = self.agents.into_iter().map(|(agent, _)| agent).collect();

@@ -396,6 +396,16 @@ async fn a_session_is_what_happened_in_it() {
     assert_eq!((cost.len(), &cost[0]["key"], &cost[0]["sessions"]), (1, &json!("shop"), &json!(2)));
     same(&cost[0], &asked);
 
+    // What it says of an agent that has to go on behind: that it has to, and soon after that an answer in a line of its own.
+    let blocks = |line: &Value| line["message"]["content"].as_array().cloned().unwrap_or_default();
+    let find = |good: &dyn Fn(&Value) -> bool| lines.iter().find(|line| blocks(line).iter().any(good)).unwrap();
+    let behind = |block: &Value| block["input"]["run_in_background"] == true;
+    let launch = find(&behind);
+    let call = blocks(launch).into_iter().find(behind).unwrap()["id"].clone();
+    let answer = find(&|block| block["tool_use_id"] == call);
+    assert_eq!(blocks(answer).len(), 1, "{answer:#}");
+    assert!(moment(&answer["timestamp"]) - moment(&launch["timestamp"]) < 1000, "{launch:#}\n{answer:#}");
+
     // What anybody said is in the files, and nowhere else.
     let there = |kind: &str| lines.iter().any(|line| line["type"] == kind && line.to_string().contains(SAID));
     assert!(there("user") && there("assistant"));

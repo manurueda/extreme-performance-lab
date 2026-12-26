@@ -15,6 +15,17 @@ fn peak(id: u32) -> Option<u64> {
     Some(line.trim().trim_end_matches(" kB").parse::<u64>().unwrap() / 1024)
 }
 
+/// What `list` says of the only session, and the most memory that it has needed.
+fn listed(world: &World) -> (serde_json::Value, u64) {
+    let mut child = world.command(&["list", "--json"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+    let mut most = 0;
+    while child.try_wait().unwrap().is_none() {
+        most = most.max(peak(child.id()).unwrap_or(0));
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    (serde_json::from_slice(&child.wait_with_output().unwrap().stdout).unwrap(), most)
+}
+
 #[test]
 fn a_large_session_does_not_fill_the_memory() {
     let world = World::new();
@@ -29,15 +40,29 @@ fn a_large_session_does_not_fill_the_memory() {
         writeln!(file, "{}\n{answer}", uses(at, &format!("msg_{round}"), "Bash", &call)).unwrap();
     }
     file.into_inner().unwrap().sync_all().unwrap();
-    let mut child = world.command(&["list", "--json"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
-    let mut most = 0;
-    while child.try_wait().unwrap().is_none() {
-        most = most.max(peak(child.id()).unwrap_or(0));
-        std::thread::sleep(std::time::Duration::from_millis(1));
-    }
-    let output = child.wait_with_output().unwrap();
-    let one: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let (one, most) = listed(&world);
     assert_eq!((&one["requests"], &one["working_ms"]), (&json!(rounds), &json!(1_999_500)));
     // The file has a hundred.
+    assert!((1..50).contains(&most), "{most} MB");
+}
+
+#[test]
+fn many_answers_do_not_fill_the_memory_with_their_names() {
+    let world = World::new();
+    let path = world.session(SHOP, FIRST, &[person(0.0, "go")]);
+    let mut file = std::io::BufWriter::new(std::fs::File::options().append(true).open(path).unwrap());
+    // Each one as short as it can be, with a name as long as they are.
+    let (time, answers) = (at(1.0), 200_000);
+    for number in 0..answers {
+        writeln!(
+            file,
+            r#"{{"type":"assistant","uuid":"{number}","timestamp":"{time}","message":{{"id":"msg_{number:024}","model":"claude-opus-5-6","usage":{{"input_tokens":1,"output_tokens":1}}}}}}"#
+        )
+        .unwrap();
+    }
+    file.into_inner().unwrap().sync_all().unwrap();
+    let (one, most) = listed(&world);
+    assert_eq!(one["requests"], answers);
+    // Each one takes 88 bytes, besides a fingerprint or two.
     assert!((1..50).contains(&most), "{most} MB");
 }

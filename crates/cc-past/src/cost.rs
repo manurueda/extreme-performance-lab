@@ -64,14 +64,14 @@ struct Sum {
 
 /// Adds up the sessions in these places, and of them only what is in this time. The newest are the first.
 pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, prices: &Prices, zone: &TimeZone) -> Bill {
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: HashSet<u64> = HashSet::new();
     let mut groups: HashMap<Option<String>, Sum> = HashMap::new();
     let mut whole = Sum::default();
     for &place in chosen.iter().rev() {
         let session = &all[place];
         for agent in &session.agents {
             for request in &agent.track.requests {
-                if !seen.insert(&request.id) {
+                if !seen.insert(request.id) {
                     continue;
                 }
                 let at = request.at.or(session.bounds.map(|bounds| bounds.0));

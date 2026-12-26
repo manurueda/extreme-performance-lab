@@ -174,6 +174,45 @@ fn of_all_those_who_work_for_the_main_one_the_last_to_end_has_the_wait() {
 }
 
 #[test]
+fn an_agent_is_waited_for_if_whoever_launched_it_does_not_let_it_go_on_behind() {
+    // The main one launches it at 10, and a slow tool too if there is `another`. It has the answers at once, and works 5
+    // seconds more. This is who the end waited for, and for how many seconds.
+    let path = |behind: Value, another: bool, answered: f64, ended: f64| {
+        let world = World::new();
+        let mut launch = uses(10.0, "msg_1", "Agent", "toolu_a");
+        launch["message"]["content"][0]["input"] = json!({ "prompt": "look", "run_in_background": behind });
+        let mut answers = result(answered, "toolu_a");
+        let mut lines = vec![person(0.0, "go"), launch];
+        if another {
+            lines.push(uses(10.0, "msg_1", "WebFetch", "toolu_x"));
+            let more = result(answered, "toolu_x")["message"]["content"][0].clone();
+            answers["message"]["content"].as_array_mut().unwrap().push(more);
+        }
+        lines.extend([answers, says(answered + 5.0, "msg_2")]);
+        world.session(SHOP, FIRST, &lines);
+        world.agent(FIRST, "a1", Some(about("Explore", "x", "toolu_a")), &[task(10.0, "x"), says(ended, "msg_a")]);
+        let one = world.one(&["show", FIRST]);
+        let piece = |piece: &Value| (piece["agent"].as_str().unwrap().to_owned(), piece["ms"].as_u64().unwrap());
+        one["path"].as_array().unwrap().iter().map(piece).collect::<Vec<_>>()
+    };
+    let all = |pieces: &[(&str, u64)]| pieces.iter().map(|&(who, ms)| (who.to_owned(), ms)).collect::<Vec<_>>();
+    // It goes on behind and ends before the slow tool, for which the main one waits.
+    assert_eq!(path(json!(true), true, 46.0, 26.0), all(&[("main", 51_000)]));
+    assert_eq!(path(json!(true), false, 10.1, 60.0), all(&[("main", 15_100), ("a1", 44_900)]));
+    // The person sent it behind when the main one had waited for a minute. Whether anybody says that it waits or not, it did.
+    let later = [("main", 10_000), ("a1", 60_000), ("main", 5000), ("a1", 234_000)];
+    assert_eq!(path(json!(false), false, 70.0, 309.0), all(&later));
+    assert_eq!(path(json!(null), false, 70.0, 309.0), all(&later));
+    assert_eq!(
+        path(json!(false), true, 20.0, 100.0),
+        all(&[("main", 10_000), ("a1", 10_000), ("main", 5000), ("a1", 75_000)])
+    );
+    // Nobody says it, and it goes on for longer after an answer that came at once, or that a slow tool may have held back.
+    assert_eq!(path(json!(null), false, 10.1, 60.0), all(&[("main", 15_100), ("a1", 44_900)]));
+    assert_eq!(path(json!(null), true, 20.0, 100.0), all(&[("main", 25_000), ("a1", 75_000)]));
+}
+
+#[test]
 fn a_message_in_the_middle_does_not_end_a_wait_and_an_answer_that_never_comes_does() {
     let world = World::new();
     let main = [
@@ -563,6 +602,32 @@ fn an_agent_that_is_a_copy_of_whoever_launched_it_is_born_with_the_answer_to_tha
     assert_eq!(whole, [6, 0, 40_000, 0]);
     let tools: Vec<_> = one["by_tool"].as_array().unwrap().iter().map(|tool| pick(tool, &["tool", "calls"])).collect();
     assert_eq!(tools, [[json!("Read"), json!(1)], [json!("Agent"), json!(2)]]);
+}
+
+#[test]
+fn a_subagent_that_begins_with_a_copy_of_another_one_has_not_done_that() {
+    let world = World::new();
+    let main = [
+        person(0.0, "go"),
+        uses(1.0, "msg_1", "Agent", "toolu_b"),
+        result(13.0, "toolu_b"),
+        uses(14.0, "msg_2", "Agent", "toolu_a"),
+        result(41.0, "toolu_a"),
+        says(42.0, "msg_3"),
+    ];
+    world.session(SHOP, FIRST, &main);
+    let one = [task(2.0, "x"), uses(6.0, "msg_b", "Bash", "toolu_1"), result(10.0, "toolu_1"), says(12.0, "msg_c")];
+    let more = [task(20.0, "y"), uses(22.0, "msg_d", "Bash", "toolu_2"), result(32.0, "toolu_2"), says(40.0, "msg_e")];
+    // The one that was launched first is the last one by its name.
+    world.agent(FIRST, "b2", Some(about("Explore", "one", "toolu_b")), &one);
+    world.agent(FIRST, "a1", Some(about("Explore", "two", "toolu_a")), &[&one[..], &more].concat());
+    let show = world.one(&["show", FIRST]);
+    let names = ["agent", "started", "stretches", "working_ms", "requests", "tools"];
+    let agents: Vec<_> =
+        show["by_agent"].as_array().unwrap()[1..].iter().map(|agent| json!(pick(agent, &names))).collect();
+    assert_eq!(agents, [json!(["b2", at(2.0), 1, 10_000, 2, 1]), json!(["a1", at(20.0), 1, 20_000, 2, 1])]);
+    let bash = show["by_tool"].as_array().unwrap().iter().find(|tool| tool["tool"] == "Bash").unwrap();
+    assert_eq!(pick(bash, &["calls", "unfinished", "total_ms"]), [2, 0, 14_000]);
 }
 
 #[test]
@@ -1042,6 +1107,29 @@ fn a_session_is_found_by_how_its_name_begins() {
         let (code, _, err) = show(none);
         assert!(code == Some(2) && err.contains("cc-past list"), "{err}");
     }
+}
+
+#[test]
+fn a_session_that_is_in_several_folders_is_said_and_paid_once() {
+    let world = World::new();
+    let old = [person(0.0, "go"), says(5.0, "msg_1")];
+    let new = [&old[..], &[person(10.0, "more"), says(16.0, "msg_2")]].concat();
+    let old = world.session(SHOP, FIRST, &old);
+    world.session("-home-ana-tea", FIRST, &new);
+    let before = old.metadata().unwrap().modified().unwrap() - std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&old).unwrap().set_modified(before).unwrap();
+    world.session(SHOP, SECOND, &[person(0.0, "go"), says(5.0, "msg_3")]);
+    let said = |arguments: &[&str]| {
+        let err = both(&world.run(arguments)).1;
+        assert!(err.contains("1 session is in several folders"), "{err}");
+        world.json(arguments).iter().map(|one| pick(one, &["requests", "sessions"])).collect::<Vec<_>>()
+    };
+    assert_eq!(said(&["list"]), [[json!(2), json!(null)], [json!(1), json!(null)]]);
+    assert_eq!(said(&["cost", "--by", "agent"]), [[3, 2]]);
+    // What is left of its agents in a third one is no copy of it.
+    let agents = format!("home/.claude/projects/-home-ana-tree/{FIRST}/subagents/agent-a1.jsonl");
+    world.write(&agents, text(&[task(6.0, "look"), says(8.0, "msg_a")]));
+    assert_eq!(said(&["list"]).len(), 3);
 }
 
 #[test]
