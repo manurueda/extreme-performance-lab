@@ -1,0 +1,27 @@
+diff --git a/crates/cc-past/src/cost.rs b/crates/cc-past/src/cost.rs
+index 17669a8..0127d41 100644
+--- a/crates/cc-past/src/cost.rs
++++ b/crates/cc-past/src/cost.rs
+@@ -71,7 +71,7 @@ pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, price
+     for (place, session) in all.iter().enumerate().rev() {
+         for agent in &session.agents {
+             for request in &agent.track.requests {
+-                if !seen.insert(&request.id) || !chosen.contains(&place) {
++                if !chosen.contains(&place) || !seen.insert(&request.id) {
+                     continue;
+                 }
+                 let at = request.at.or(session.bounds.map(|bounds| bounds.0));
+diff --git a/crates/cc-past/src/session.rs b/crates/cc-past/src/session.rs
+index 04830f9..f630d2b 100644
+--- a/crates/cc-past/src/session.rs
++++ b/crates/cc-past/src/session.rs
+@@ -126,7 +126,8 @@ impl Session {
+     /// The newest first. Of two that began at once, which is what happens when one goes on with the other, the one that
+     /// went on for longer.
+     pub(crate) fn newest_first(all: &mut [Self]) {
+-        all.sort_by(|a, b| Reverse(a.bounds).cmp(&Reverse(b.bounds)).then_with(|| a.id.cmp(&b.id)));
++        let when = |one: &Self| Reverse(one.bounds.map(|(begin, end)| (end, begin)));
++        all.sort_by(|a, b| when(a).cmp(&when(b)).then_with(|| a.id.cmp(&b.id)));
+     }
+ }
+ 

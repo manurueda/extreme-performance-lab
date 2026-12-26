@@ -11,7 +11,7 @@ import time
 
 from world import BASE, World, about, at
 
-PROGRAM = sys.argv[1]
+PROGRAM = sys.argv[-1]
 SIZE = 200 << 20
 USAGE = '"usage":{"input_tokens":12,"output_tokens":340,"cache_read_input_tokens":18000,"cache_creation_input_tokens":900,"cache_creation":{"ephemeral_5m_input_tokens":400,"ephemeral_1h_input_tokens":500}}'
 HEAD = '"sessionId":"big","cwd":"/home/ana/shop","isSidechain":false,"version":"2.1.358","gitBranch":"main"'
@@ -85,9 +85,10 @@ def crew(agents, size, pad):
     return make
 
 
-print(f"{os.cpu_count()} processors")
-shape("One file, lines of 3 KB", one(1500))
-shape("One file, short lines", one(20))
-shape("One file, lines of 5 MB", one(2_500_000))
-shape("150 agents, lines of 3 KB", crew(150, (180 << 20) // 150, 1500))
-shape("40 agents, lines of 5 MB", crew(36, 5 << 20, 2_500_000))
+if __name__ == "__main__":
+    print(f"{os.cpu_count()} processors")
+    shape("One file, lines of 3 KB", one(1500))
+    shape("One file, short lines", one(20))
+    shape("One file, lines of 5 MB", one(2_500_000))
+    shape("150 agents, lines of 3 KB", crew(150, (180 << 20) // 150, 1500))
+    shape("40 agents, lines of 5 MB", crew(36, 5 << 20, 2_500_000))

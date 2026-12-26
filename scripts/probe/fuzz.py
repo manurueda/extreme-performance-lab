@@ -139,4 +139,5 @@ def main():
         print(f"  {what}: {seen[what] - wrong[what]} of {seen[what]} are the same" + (f"; seed {first[what][0]}: " + json.dumps(first[what][1])[:900] if what in first else ""))
 
 
-main()
+if __name__ == "__main__":
+    main()

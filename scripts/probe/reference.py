@@ -226,7 +226,7 @@ def bill(sessions, by, prices, zone="UTC", chosen=None, first="older"):
                     "day": lambda: datetime.datetime.fromtimestamp(one["at"] / 1000, where).strftime("%Y-%m-%d"),
                     "project": lambda: session.project,
                     "model": lambda: one["model"],
-                    "agent": lambda: "main" if agent.main else (agent.about or {}).get("agentType", "unknown"),
+                    "agent": lambda: "main" if agent.main else (agent.about or {}).get("agentType") or "unknown",
                 }[by]()
                 put = groups.setdefault(group, {"sessions": set(), "requests": []})
                 put["sessions"].add(session.name)
