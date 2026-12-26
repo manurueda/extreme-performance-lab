@@ -82,6 +82,9 @@ pub enum Problem {
     /// The lab cannot be opened.
     #[error("the file lab.toml of the lab: {0}")]
     Lab(ErrorKind),
+    /// The folder where the page goes is not there, or nobody can look at it.
+    #[error("the folder for the page: {0}")]
+    NoPlace(ErrorKind),
     /// The page cannot be written.
     #[error("the page: {0}")]
     Page(ErrorKind),

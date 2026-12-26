@@ -30,7 +30,8 @@ use std::process::ExitCode;
 #[derive(Debug, Parser)]
 #[command(name = "cc-past", version)]
 struct Cli {
-    /// The folder of the lab, that can have a `prices.toml`. Without it, the nearest one above with a `lab.toml`.
+    /// The folder of the lab, that can have a `prices.toml`. Without it, the nearest one above with a `lab.toml`, or the
+    /// one that every user has.
     #[arg(long, global = true, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
     lab: Option<PathBuf>,
     /// Where the conversations are. Without it, where Claude Code has the ones of this computer.
@@ -42,7 +43,7 @@ struct Cli {
     /// Call each project and each agent by a number, to show it to somebody else.
     #[arg(long, global = true)]
     no_names: bool,
-    /// Answer in JSON, one object for each line.
+    /// Answer in JSON, one object for each line. Not for a page.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -77,7 +78,7 @@ enum Action {
     Page {
         /// Its id, or how its id begins.
         session: String,
-        /// Where to write it.
+        /// Where to write it. If something is there already, the page takes its place.
         #[arg(long, value_name = "FILE")]
         out: PathBuf,
     },
@@ -90,12 +91,12 @@ struct Which {
     #[arg(long, value_name = "TEXT")]
     project: Option<String>,
     /// Only what was done on this day or later, such as 2026-12-01.
-    #[arg(long, value_name = "DATE")]
+    #[arg(long, value_name = "DATE", value_parser = which::day)]
     since: Option<Date>,
     /// Only what was done on this day or before.
-    #[arg(long, value_name = "DATE")]
+    #[arg(long, value_name = "DATE", value_parser = which::day)]
     until: Option<Date>,
-    /// Only the newest ones, this many.
+    /// Only the newest sessions, this many. Without it, `list` shows 20 of them in a terminal.
     #[arg(long, value_name = "N")]
     limit: Option<NonZeroUsize>,
 }

@@ -37,7 +37,7 @@ pub fn closed(problem: &anyhow::Error) -> bool {
 pub fn outside(page: &Path, folders: &[PathBuf]) -> Result<PathBuf, Problem> {
     let name = page.file_name().ok_or(Problem::Page(ErrorKind::IsADirectory))?;
     let folder = page.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let folder = folder.canonicalize().map_err(|problem| Problem::Page(problem.kind()))?;
+    let folder = folder.canonicalize().map_err(|problem| Problem::NoPlace(problem.kind()))?;
     if folders.iter().filter_map(|one| one.canonicalize().ok()).any(|one| folder.starts_with(one)) {
         return Err(Problem::Inside);
     }

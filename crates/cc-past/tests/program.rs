@@ -216,12 +216,14 @@ fn it_ends_with_2_if_it_could_not_and_says_why() {
     for command in ["list", "cost"] {
         let days = ["--since", "2026-12-02", "--until", "2026-12-01"];
         refuses(&world, &[&[command], &days[..]].concat(), "--since is after --until");
+        // An hour would not count, and whoever says it would not know.
+        refuses(&world, &[command, "--until", "2026-12-01T10:00"], "a day is like 2026-12-01");
     }
 
     refuses(&world, &["page", "5f3c", "--out", &page, "--json"], "a page is not JSON");
     refuses(&world, &["page", "5f3c", "--out", &path(&world.home())], "the page: is a directory");
     let deep = path(&world.home().join("nowhere/page.html"));
-    refuses(&world, &["page", "5f3c", "--out", &deep], "the page: entity not found");
+    refuses(&world, &["page", "5f3c", "--out", &deep], "the folder for the page: entity not found");
     assert!(!Path::new(&page).exists() && !Path::new(&nowhere).exists());
 
     let homeless = world.command().env_remove("HOME").arg("list").output().unwrap();

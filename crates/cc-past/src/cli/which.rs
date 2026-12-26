@@ -4,6 +4,7 @@ use super::Which;
 use crate::answer::{Days, Row};
 use crate::facts::Moment;
 use anyhow::{Result, bail};
+use jiff::civil::Date;
 use std::cmp::Reverse;
 
 /// How many letters of an id are said, if no other session begins with the same.
@@ -23,6 +24,11 @@ impl Which {
         let Some(wanted) = &self.project else { return true };
         project.unwrap_or_default().to_lowercase().contains(&wanted.to_lowercase())
     }
+}
+
+/// The day that somebody says. An hour next to it would not count, so it is not a day.
+pub fn day(text: &str) -> Result<Date, &'static str> {
+    text.parse::<Date>().ok().filter(|day| day.to_string() == text).ok_or("a day is like 2026-12-01")
 }
 
 /// What to order sessions by: the newest first, by when they started and then by when they ended. Those without a time go
