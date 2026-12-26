@@ -5,11 +5,6 @@ mod common;
 use common::*;
 use serde_json::{Value, json};
 
-/// This part of an answer, as numbers or words that are easy to compare.
-fn pick(value: &Value, names: &[&str]) -> Vec<Value> {
-    names.iter().map(|name| value[*name].clone()).collect()
-}
-
 fn ids(all: &[Value]) -> Vec<&str> {
     all.iter().map(|one| one["session"].as_str().unwrap()).collect()
 }
@@ -239,6 +234,10 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
         (
             "a command of a person",
             json!({ "origin": { "kind": "human" }, "message": words("<command-name>/model</command-name>") }),
+        ),
+        (
+            "what it warns",
+            json!({ "origin": { "kind": "human" }, "message": words("<local-command-caveat>x</local-command-caveat>") }),
         ),
         (
             "what it prints",
@@ -607,6 +606,13 @@ fn what_is_written_in_the_cache_is_for_five_minutes_if_nobody_says_more() {
     let one = world.one(&["list"]);
     let tokens = json!({ "input": 1, "output": 2, "cache_read": 0, "cache_write_5m": 700, "cache_write_1h": 0 });
     assert_eq!(one["tokens"], tokens);
+    // If the parts do not add up to the whole, what is missing is for five minutes, and nothing that a part says is lost.
+    for (whole, parts, written) in [(100, [30, 20], [80, 20]), (10, [30, 20], [30, 20])] {
+        let mut odd = answer(5.0, "msg_1", [1, 2, 0, parts[0], parts[1]], json!({ "type": "text", "text": "x" }));
+        odd["message"]["usage"]["cache_creation_input_tokens"] = json!(whole);
+        world.session(SHOP, FIRST, &[person(0.0, "go"), odd]);
+        assert_eq!(pick(&world.one(&["list"])["tokens"], &["cache_write_5m", "cache_write_1h"]), written);
+    }
 }
 
 #[test]
@@ -691,7 +697,8 @@ fn a_file_that_cannot_be_read_is_said_and_the_others_are_read() {
     assert!(err.contains(SECOND) && err.contains("denied"), "{err}");
     // The one of an agent: the rest of its session is there.
     shut(&world.projects().join(SHOP).join(FIRST).join("subagents/agent-a1.jsonl"));
-    let output = world.run(&["show", FIRST, "--json"]);
+    let prices = world.path("prices.toml");
+    let output = world.run(&["show", FIRST, "--json", "--prices", prices.to_str().unwrap()]);
     let (out, err) = both(&output);
     assert!(err.contains(FIRST) && err.contains("denied"), "{err}");
     let one: Value = serde_json::from_str(&out).unwrap();
@@ -704,6 +711,12 @@ fn a_file_that_cannot_be_read_is_said_and_the_others_are_read() {
     for text in [err, out] {
         assert!(!text.contains("home") && !text.contains(".claude"), "{text}");
     }
+    // And that of a whole project.
+    let project = world.session("-home-ana-tea", "other", &[person(0.0, "go")]).parent().unwrap().to_owned();
+    shut(&project);
+    let err = both(&world.run(&["list"])).1;
+    std::fs::set_permissions(&project, PermissionsExt::from_mode(0o700)).unwrap();
+    assert!(err.contains("the folder of a project cannot be read"), "{err}");
 }
 
 #[test]
@@ -1124,6 +1137,10 @@ fn a_request_that_nobody_asked_for_has_a_cost_and_no_time() {
     assert_eq!((unknown, &one["at_once"]), (vec![Value::Null; 4], &json!({ "most": null, "ms": {} })));
     assert_eq!(pick(&one, &["started", "ended", "untimed_requests"]), [json!(at(5.0)), json!(at(9.0)), json!(2)]);
     assert_eq!(pick(&one["by_agent"][1], &["working_ms", "path_ms"]), [json!(2000), json!(null)]);
+    // Neither are the rounds, if the first ones have no message.
+    let old = line("user", 0.0, json!({ "message": { "role": "user", "content": "go" } }));
+    world.session(SHOP, FIRST, &[old, says(5.0, "msg_1"), person(20.0, "more")]);
+    assert_eq!(pick(&world.one(&["show", FIRST]), &["rounds", "by_round"]), [json!(null), json!([])]);
 }
 
 #[test]
@@ -1138,6 +1155,9 @@ fn a_name_that_no_tool_and_no_model_can_have_is_not_said() {
     world.session(SHOP, FIRST, &[person(0.0, "go"), with_model(says(1.0, "msg_1"), "/home/ana/quiet horse")]);
     let one = world.one(&["show", FIRST]);
     assert_eq!((&one["by_agent"][0]["models"], &one["no_price"]), (&json!(["unknown"]), &json!(["unknown"])));
+    let effort = with(says(1.0, "msg_1"), json!({ "effort": "as a quiet horse" }));
+    world.session(SHOP, FIRST, &[person(0.0, "go"), effort]);
+    assert_eq!(world.one(&["show", FIRST])["by_agent"][0]["effort"], "unknown");
     assert!(!world.say(&["cost", "--by", "model"]).contains("horse"));
 }
 
@@ -1197,6 +1217,7 @@ fn what_claude_code_asks_to_sum_up_is_not_counted_and_that_is_said() {
     }
     assert!(!world.say(&["show", SECOND]).contains("summed up"));
     assert!(world.say(&["cost", "--by", "day"]).contains("In 1 session, what had been said was summed up."));
+    assert_eq!(world.one(&["compare", SECOND, FIRST])["difference"]["summaries"], 1);
 }
 
 #[test]

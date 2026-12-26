@@ -112,6 +112,9 @@ fn names_are_said_and_with_no_names_they_are_numbers() {
     world.write(&agents("agent-afixer-01.jsonl"), text(&[task(0.0, "x"), says(5.0, "msg_f")]));
     let about = json!({ "agentType": "acme-fixer", "description": "Mend the till" });
     world.write(&agents("agent-afixer-01.meta.json"), about.to_string());
+    let below = json!({ "agentType": "Explore", "description": "Mend the till", "parentAgentId": "afixer-01" });
+    world.write(&agents("agent-a2.jsonl"), text(&[task(1.0, "x"), says(2.0, "msg_g")]));
+    world.write(&agents("agent-a2.meta.json"), below.to_string());
     let names = ["shop", "teapot", "Look for the slow test", "Mend the till", "acme", "fixer"];
     let mut with: Vec<_> = answers(&world, &[]);
     let mut without = answers(&world, &["--no-names"]);
