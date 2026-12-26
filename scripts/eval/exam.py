@@ -1991,9 +1991,11 @@ def _(w):
     # Los precios son una tubería en la que nadie escribe: el programa se queda esperando a leerla, y ahí llega
     # el Ctrl-C. Morir por la señal es lo mismo: es lo que una terminal enseña como 130. Hay quien solo lo apunta
     # y lo mira cuando sigue leyendo: si no acaba enseguida, se le dan los precios para que siga. Y si el programa
-    # no quiere leer una tubería, y lo dice o contesta sin ella, esto no se puede probar.
+    # no quiere leer una tubería, y lo dice o contesta sin ella, esto no se puede probar. Antes tiene que contestar
+    # sin Ctrl-C: quien está siempre colgado también acaba así.
     f = w.folder()
     f.session(ONE).person(0).reply(10)
+    w.need(w.ask(f, "list").out.strip(), "que conteste sin Ctrl-C", "nada")
     pipe = w.tmp / "pipe.toml"
     os.mkfifo(pipe)
     process = subprocess.Popen(
