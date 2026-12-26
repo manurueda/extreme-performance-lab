@@ -153,6 +153,46 @@ fn who_works_behind_the_main_one_is_waited_for_only_when_it_has_nothing_to_do() 
 }
 
 #[test]
+fn a_message_in_the_middle_does_not_end_a_wait_and_an_answer_that_never_comes_does() {
+    let world = World::new();
+    let main = [
+        person(0.0, "look"),
+        uses(10.0, "msg_1", "Agent", "toolu_a"),
+        with(person(50.0, "and hurry"), json!({ "promptSource": "queued" })),
+        result(100.0, "toolu_a"),
+        uses(110.0, "msg_2", "Agent", "toolu_b"),
+        person(150.0, "stop that"),
+        uses(160.0, "msg_3", "Agent", "toolu_c"),
+        result(161.0, "toolu_c"),
+        uses(165.0, "msg_4", "Bash", "toolu_x"),
+        result(190.0, "toolu_x"),
+    ];
+    world.session(SHOP, FIRST, &main);
+    let agent = |id: &str, call: &str, from: f64, to: f64| {
+        let lines = [task(from, "x"), says(to, &format!("msg_{id}"))];
+        world.agent(FIRST, id, Some(about("Explore", "one", call)), &lines);
+    };
+    agent("a1", "toolu_a", 10.0, 100.0);
+    agent("b2", "toolu_b", 110.0, 150.0);
+    agent("c3", "toolu_c", 160.0, 200.0);
+    let one = world.one(&["show", FIRST]);
+    let path: Vec<_> = one["path"].as_array().unwrap().iter().map(|piece| pick(piece, &["agent", "ms"])).collect();
+    let piece = |agent: &str, ms: u64| vec![json!(agent), json!(ms)];
+    // The main one ended its first stretch when it launched the first one, and its second one when it launched the second.
+    assert_eq!(
+        path,
+        [
+            piece("main", 10_000),
+            piece("a1", 90_000),
+            piece("main", 10_000),
+            piece("b2", 40_000),
+            piece("main", 40_000),
+            piece("c3", 10_000)
+        ]
+    );
+}
+
+#[test]
 fn only_what_is_for_an_agent_begins_a_stretch() {
     let words = |text: &str| json!({ "role": "user", "content": text });
     let listed = |text: &str| json!({ "role": "user", "content": [{ "type": "text", "text": text }] });
@@ -615,6 +655,20 @@ fn a_session_where_nothing_happened_is_none() {
     let (out, err) = both(&output);
     assert_eq!(out.lines().count(), 1);
     assert!(err.contains("2 sessions"), "{err}");
+}
+
+#[test]
+fn a_request_that_nobody_asked_for_has_a_cost_and_no_time() {
+    let world = World::new();
+    // The lines of an older version do not say who wrote each message.
+    let old = line("user", 0.0, json!({ "message": { "role": "user", "content": "go" } }));
+    world.session(SHOP, FIRST, &[old, says(5.0, "msg_1"), says(9.0, "msg_2")]);
+    let output = world.run(&["list", "--json"]);
+    let (out, err) = both(&output);
+    let one: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(pick(&one, &["requests", "rounds", "working_ms", "elapsed_ms"]), [2, 0, 0, 0]);
+    assert_eq!(one["started"], at(5.0));
+    assert!(err.contains("2 requests"), "{err}");
 }
 
 #[test]
