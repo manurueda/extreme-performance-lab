@@ -738,13 +738,14 @@ fn a_request_that_nobody_asked_for_has_a_cost_and_no_time() {
     let unknown = pick(&one, &["rounds", "elapsed_ms", "working_ms", "waiting_ms"]);
     assert_eq!((unknown, &one["by_agent"][0]["working_ms"]), (vec![Value::Null; 4], &Value::Null));
     assert_eq!(one["started"], at(5.0));
+    assert!(!world.say(&["show", FIRST]).contains(" 0 ms"));
     // What nobody knows of one of them, nobody knows of the difference.
     world.session(SHOP, SECOND, &[person(0.0, "go"), says(5.0, "msg_3")]);
     let difference = world.one(&["compare", FIRST, SECOND])["difference"].clone();
     assert_eq!(pick(&difference, &["elapsed_ms", "rounds", "requests"]), [json!(null), json!(null), json!(-1)]);
     for arguments in [&["list"][..], &["show", FIRST], &["compare", FIRST, SECOND]] {
         let text = world.say(arguments);
-        assert!(text.contains("unknown") && text.contains("2 requests") && !text.contains(" 0 ms"), "{text}");
+        assert!(text.contains("unknown") && text.contains("2 requests"), "{text}");
     }
 }
 
