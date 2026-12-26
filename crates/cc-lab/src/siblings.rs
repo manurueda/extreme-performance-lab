@@ -12,7 +12,7 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 /// The names of those that there are, without `cc-`.
-pub const ALL: [&str; 15] = [
+pub const ALL: [&str; 16] = [
     "audit",
     "bench",
     "cache",
@@ -21,6 +21,7 @@ pub const ALL: [&str; 15] = [
     "index",
     "mcp",
     "net",
+    "past",
     "profiler",
     "prompt",
     "remote",
@@ -123,6 +124,20 @@ fn ask_at(path: &Path, arguments: &[&OsStr], limit: Duration) -> Result<String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_program_of_the_repository_is_one_of_ours() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let program = |folder: std::io::Result<std::fs::DirEntry>| {
+            let folder = folder.unwrap();
+            let name = folder.file_name().to_str()?.strip_prefix("cc-")?.to_owned();
+            // Whoever asks is `cc-lab`.
+            (name != "lab" && folder.path().join("src/main.rs").is_file()).then_some(name)
+        };
+        let mut there: Vec<_> = crates.read_dir().unwrap().filter_map(program).collect();
+        there.sort_unstable();
+        assert_eq!(there, ALL);
+    }
 
     #[test]
     fn an_answer_an_error_and_somebody_who_never_answers() {
