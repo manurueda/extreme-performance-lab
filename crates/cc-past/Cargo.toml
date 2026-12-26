@@ -22,5 +22,7 @@ serde_json = { workspace = true }
 toml = { workspace = true }
 
 [dev-dependencies]
+cc-sim = { workspace = true }
 proptest = { workspace = true }
 tempfile = { workspace = true }
+tokio = { workspace = true }
