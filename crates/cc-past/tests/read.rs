@@ -8,8 +8,8 @@ use cc_past::facts::{Agent, Parent, Session, Tokens};
 use cc_past::problem::{Problem, Why};
 use cc_past::read::{self, Conversations};
 use common::{
-    BROKEN, CWD, HALF, SAID, SLUG, World, answered, later, meta, nobodys, notice, others, peer, person, queued, says,
-    summed, synthetic, task, text, user, uses, with, without, wrote,
+    BROKEN, CWD, HALF, SAID, SLUG, World, answered, asks, later, meta, nobodys, notice, others, peer, person, queued,
+    says, summed, synthetic, task, text, user, uses, with, without, wrote,
 };
 use proptest::prelude::*;
 use serde_json::{Value, json};
