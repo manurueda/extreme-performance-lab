@@ -122,7 +122,7 @@ cost                             $0.2813       unknown     unknown
   what is known of it            $0.2813       $0.0843    -$0.1970
 broken lines                           2             0          -2
 
-difference: the second one less the first. Every time is UTC.
+difference: the second less the first. Every time is UTC.
 ```
 
 It does not say which one is better: to spend more can be what you wanted.
@@ -146,7 +146,7 @@ The folder where you want it has to be there. If the file is there already, the 
 | `--no-names` | all | [Numbers in place of names](#what-comes-out-and-what-does-not) |
 | `--json` | all but `page` | [One object for each line](#for-a-program) |
 
-What could not be read, what is broken and what has no price is said on standard error, and the rest goes on. A link inside of `projects` is not followed, and counts as something that could not be read.
+What could not be read, what is broken and what has no price is said on standard error, and the rest goes on. A link inside of `projects` is not followed, and counts as something that could not be read. If two projects have the same session, `show`, `compare` and `page` take the one of the first and say so: with `--from` and the folder of a project you choose.
 
 It ends with 0 if it could answer. For `list` and `cost`, to find no session like that is an answer too. It ends with 2 if it could not: there is no such folder, the session of `show`, `compare` or `page` is not there or cannot be read, the prices are wrong, or the page cannot go where you say.
 
@@ -156,11 +156,11 @@ It ends with 0 if it could answer. For `list` and `cost`, to find no session lik
 
 | Word | In JSON | What it is |
 |---|---|---|
-| worked | `working_ms` | Of an agent, the time of its *stretches*. A stretch begins with a message for it: what you write, the task that it was launched with, what another agent tells it, or the notice that something has ended. It ends with the last thing that it wrote or that a tool answered to it before the next message. Tools are inside. Of a session, the time in which at least one agent worked. What overlaps counts once |
+| worked | `working_ms` | Of an agent, the time of its *stretches*, added up. A stretch begins with a message for it: what you write, the task that it was launched with, what another agent tells it, or the notice that something has ended. It ends with the last thing that it wrote or that a tool answered to it before the next message. Tools are inside. Of a session, the time in which at least one agent worked. What overlaps counts once |
 | took | `elapsed_ms` | From the start of the first stretch to the end of the last one |
 | waited | `waiting_ms` | What is left: `elapsed_ms` less `working_ms`. Nearly always it was your turn. It can also be that an agent in the background had ended and nobody had told the main one yet |
 | round | `rounds`, `by_round` | From one message of yours to the next one, or to the end. A message that nothing came of begins a round too |
-| agents | `agents` | How many have a file of their own in the session. The main one is not counted. In a session that goes on from another one, those that the old one launched are not there |
+| agents | `agents` | How many have a file of their own in the session, those of a workflow too. The main one is not counted. The file of a fork begins with a copy of what whoever launched it did, and that is not its work. In a session that goes on from another one, the agents that the old one launched are not there |
 | at once | `at_once` | How many agents worked at the same time, and for how long. The main one counts too, also while it waits for another, unless that one is in the background |
 | requests | `requests` | How often the model was asked. Claude Code writes one answer in several lines, and sometimes in several files. It counts once. An error that it writes in the place of an answer does not count |
 | tokens in | In `tokens`: `input`, `cache_read`, `cache_write_5m`, `cache_write_1h` | What the model had in front: new, read from the cache, or written to it for 5 minutes or for an hour. They do not overlap |
@@ -213,7 +213,7 @@ cache_write_1h = 0.2
 ```
 
 - **Each model needs the five numbers**, from zero up, and nothing else. A file with a field that is missing, wrong or misspelt is refused whole, because half a table gives a cost that looks right and is not. So is a file without any model.
-- **The name is the exact one.** A model that is not in the file has no price, even if its name is nearly the same. `cc-past` says which ones it misses.
+- **The name is the exact one.** A model that is not in the file has no price, even if its name is nearly the same. `cc-past` says which ones it misses. A name with a dot or a colon goes in quotes, as in `["model-1.5"]`.
 - **There is one price for each model, and it is the one of today.** So it does not know these:
   - Haiku 5.5 costs more in requests with more than 100,000 tokens in, from the cache or not: 0.50, 2.50, 0.05, 0.625 and 1, in the order of the table. With the prices above, those requests cost more than `cc-past` says.
   - Fast mode costs twice as much.
@@ -241,7 +241,7 @@ If you have no lab, make the last one and put the file there. Then `cc-past` fin
 
 **Unless you say `--no-names`**: the name of the project, which is the last folder of the place where the session began, and the description of each agent, which are the few words that Claude gave it. What looks like a key or an address of email is taken out of them, but they are words about your work. With `--no-names` they are `project 1` and `agent 1`. Use it before you show an answer to somebody. The same project can have another number in another answer.
 
-`cc-past` only opens files to read them, and it keeps nothing. It writes one thing, the page, where you say, and refuses to put it in the folder of Claude Code or in the one of `--from`.
+`cc-past` only opens files to read them, and it keeps nothing. It writes one thing, the page, where you say, and refuses to put it among the files of Claude Code or where `--from` says.
 
 ## For a program
 
@@ -271,4 +271,6 @@ Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.0
 - **Whether an agent was waiting for you in the middle of a stretch.** Until you allow a tool or answer a question, it counts as work. The files do not tell it apart.
 - **What a new version of Claude Code writes.** The format of the files is not documented, and this was written for the one of 2.1.358. A kind of message that we do not know begins nothing, so what follows counts as if the agent had not stopped.
 - **Every way to wait for an agent.** If the main one waits for it with another tool than `Agent`, that time is of the main one in `path`.
+- **Whether forks and workflows are always like this.** How their files are comes from what people have written about them, and nobody has tried this with real ones. If a fork had another shape, what it copied would count as its own work, but never twice in what the session cost.
+- **Agents without their session.** If the file of a session is gone and those of its agents are still there, nobody reads them.
 - **Sessions that are gone.** Claude Code deletes them after the days that `cleanupPeriodDays` says in its settings, 30 if it says nothing.
