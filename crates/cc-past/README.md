@@ -14,7 +14,7 @@ To know what they cost it needs [a table of prices](#prices), that you write onc
 
 ## What each command answers
 
-All the sessions here are invented, and so are their prices.
+All the sessions here are invented, and so are their prices. Hours and days are by the clock of this computer, and each answer says which one that is: here, UTC. In a terminal a table has 20 rows at most, those that matter most, and says how many more there are. `--json` has them all.
 
 ### Which sessions there are
 
@@ -32,7 +32,7 @@ One of them from the inside: cc-past show 9a7b0000
 > before a cost: it is more than this, because a model has no price.
 ```
 
-It shows the 20 newest and says how many there are. `--limit N` shows as many as you say, and `--json` all of them. There is no total on purpose: a session that goes on from another one (`claude --resume ID --fork-session`) has a copy of it inside, and that would count twice. `cc-past cost` adds up, and counts it once.
+The newest is the one that began last, and `--limit N` shows as many as you say in place of 20. There is no total on purpose: a session that goes on from another one (`claude --resume ID --fork-session`) has a copy of it inside, and that would count twice. `cc-past cost` adds up, and counts it once.
 
 ### One session from the inside
 
@@ -97,11 +97,41 @@ total                             16    251,652       4,320  >$0.2813
 
 `--by` is `day`, `project`, `model` or `agent`, and `day` if you do not say it. A day is the one of each request, on the clock of this computer. `agent` is the type of agent, such as `Explore`, and `main` is the one that you write to.
 
-### Two sessions, and one to look at
+### Two sessions next to each other
 
-`cc-past compare 5f3c 9a7b` puts every number of both next to each other, with the second one less the first. It does not say which one is better: to spend more can be what you wanted.
+```text
+$ cc-past compare 5f3c 9a7b
+5f3c0000 and 9a7b0000
+=====================
+                                5f3c0000      9a7b0000  difference
+project                             shop          shop
+started                     Dec 01 10:00  Dec 01 10:00
+took                              2m 15s       24h 00m    +23h 58m
+worked                            1m 16s        1m 00s       -16 s
+waited                              59 s       23h 59m    +23h 58m
+rounds                                 3             4          +1
+agents                                 4             0          -4
+requests                              15             7          -8
+tokens out                         4,220         1,590      -2,630
+tokens in                        221,642       164,472     -57,170
+  new                                242            72        -170
+  from the cache                 188,000       159,000     -29,000
+  written to it, 5 minutes        22,900         4,900     -18,000
+  written to it, 1 hour           10,500           500     -10,000
+cost                             $0.2813       unknown     unknown
+  what is known of it            $0.2813       $0.0843    -$0.1970
+broken lines                           2             0          -2
 
-`cc-past page 5f3c --out session.html` writes one file. On top it has the numbers and who the end was waiting for, then a line of time with a row for each agent, and below the same in tables. A long wait is cut short in the picture, with how long it was. It has no script and asks nobody for anything, so you can open it without a network, send it to somebody or print it. It is light or dark as your computer is, and it fits on a telephone.
+difference: the second one less the first. Every time is UTC.
+```
+
+It does not say which one is better: to spend more can be what you wanted.
+
+### One session to look at
+
+`cc-past page 5f3c --out session.html` writes one file. On top it has the numbers and who the end was waiting for, then a line of time with a row for each agent, and below the same in tables. With more than 20 agents it shows those that matter most, and the others open with a click. A long wait is cut short in the picture, with how long it was. It has no script and asks nobody for anything, so you can open it without a network, send it to somebody or print it. It is light or dark as your computer is, and it fits on a telephone.
+
+The folder where you want it has to be there. If the file is there already, the new page takes its place. On this computer only you can open it, until you change that.
 
 ## Which sessions, and where they are
 
@@ -120,6 +150,8 @@ What could not be read, what is broken and what has no price is said on standard
 
 It ends with 0 if it could answer. For `list` and `cost`, to find no session like that is an answer too. It ends with 2 if it could not: there is no such folder, the session of `show`, `compare` or `page` is not there or cannot be read, the prices are wrong, or the page cannot go where you say.
 
+`list` and `cost` read all the sessions each time, also with `--limit 1`: until then nobody knows which one is the newest. On a machine of GitHub a gigabyte of them takes about three seconds, once the system has it in memory.
+
 ## What each number is
 
 | Word | In JSON | What it is |
@@ -129,6 +161,7 @@ It ends with 0 if it could answer. For `list` and `cost`, to find no session lik
 | waited | `waiting_ms` | What is left: `elapsed_ms` less `working_ms`. Nearly always it was your turn. It can also be that an agent in the background had ended and nobody had told the main one yet |
 | round | `rounds`, `by_round` | From one message of yours to the next one, or to the end. A message that nothing came of begins a round too |
 | agents | `agents` | How many have a file of their own in the session. The main one is not counted. In a session that goes on from another one, those that the old one launched are not there |
+| at once | `at_once` | How many agents worked at the same time, and for how long. The main one counts too, also while it waits for another, unless that one is in the background |
 | requests | `requests` | How often the model was asked. Claude Code writes one answer in several lines, and sometimes in several files. It counts once. An error that it writes in the place of an answer does not count |
 | tokens in | In `tokens`: `input`, `cache_read`, `cache_write_5m`, `cache_write_1h` | What the model had in front: new, read from the cache, or written to it for 5 minutes or for an hour. They do not overlap |
 | tokens out | In `tokens`: `output` | What the model wrote |
@@ -212,7 +245,14 @@ If you have no lab, make the last one and put the file there. Then `cc-past` fin
 
 ## For a program
 
-With `--json` each answer is one object for each line. Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.000Z`. What nobody knows is `null`. No list is cut there, and names have up to 200 letters. Fields can be added, and none goes or changes its name.
+With `--json` each answer is one object for each line:
+
+```console
+$ cc-past cost --by project --json
+{"by":"project","key":"shop","sessions":2,"requests":16,"tokens":{"input":252,"output":4320,"cache_read":218000,"cache_write_5m":22900,"cache_write_1h":10500},"cost_usd":null,"cost_known_usd":0.281338,"no_price":["claude-next-1"]}
+```
+
+Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.000Z`. What nobody knows is `null`. No list is cut there, and names have up to 200 letters. Fields can be added, and none goes or changes its name.
 
 | Command | What a line is |
 |---|---|
@@ -227,6 +267,7 @@ With `--json` each answer is one object for each line. Times are whole milliseco
 
 - **Whether the bill says the same.** The tokens are those that Claude Code wrote down, and nobody has compared them with a bill. The lab does not trust the tokens out of these files where it has something better, and here there is nothing else. What Claude Code asks for and does not write there is missing.
 - **What was special about a request.** Fast mode, long requests and older prices are not in [the table](#prices).
+- **Whether the clock was right.** Every time is the one that the computer wrote in the file. If its clock was changed in the middle of a session, some times are wrong, and none is less than zero.
 - **Whether an agent was waiting for you in the middle of a stretch.** Until you allow a tool or answer a question, it counts as work. The files do not tell it apart.
 - **What a new version of Claude Code writes.** The format of the files is not documented, and this was written for the one of 2.1.358. A kind of message that we do not know begins nothing, so what follows counts as if the agent had not stopped.
 - **Every way to wait for an agent.** If the main one waits for it with another tool than `Agent`, that time is of the main one in `path`.
