@@ -136,20 +136,10 @@ struct Block<'a> {
     #[serde(borrow)]
     name: Value<'a>,
     #[serde(borrow)]
-    input: Object<Input<'a>>,
-    #[serde(borrow)]
     tool_use_id: Value<'a>,
     #[serde(borrow)]
     is_error: Value<'a>,
     text: Opening,
-}
-
-/// What a tool is asked. Of that we only want to know whether somebody waits for it.
-#[derive(Debug, Default, serde::Deserialize)]
-#[serde(default)]
-struct Input<'a> {
-    #[serde(borrow)]
-    run_in_background: Value<'a>,
 }
 
 /// What a message has.
@@ -170,8 +160,6 @@ pub(crate) struct Content<'a> {
 pub(crate) struct Use<'a> {
     pub id: Value<'a>,
     pub name: Value<'a>,
-    /// Whether it has to go on behind, if whoever uses it says it.
-    pub behind: Option<bool>,
 }
 
 /// What a tool answered.
@@ -247,12 +235,7 @@ impl Value<'_> {
     }
 
     pub fn yes(&self) -> bool {
-        self.flag() == Some(true)
-    }
-
-    /// Yes or no, or nothing if it is something else.
-    pub fn flag(&self) -> Option<bool> {
-        if let Self::Flag(flag) = self { Some(*flag) } else { None }
+        matches!(self, Self::Flag(true))
     }
 
     /// The number, or none if it is something else.
@@ -380,10 +363,7 @@ impl<'de> Any<'de> for Content<'de> {
         while let Some(Object(block)) = list.next_element::<Object<Block<'de>>>()? {
             match block.kind.text() {
                 Some("text") if content.opening == Opening::Nothing => content.opening = block.text,
-                Some("tool_use") => {
-                    let behind = block.input.0.run_in_background.flag();
-                    content.uses.push(Use { id: block.id, name: block.name, behind });
-                }
+                Some("tool_use") => content.uses.push(Use { id: block.id, name: block.name }),
                 Some("tool_result") => {
                     content.results.push(Answer { id: block.tool_use_id, failed: block.is_error.yes() });
                 }

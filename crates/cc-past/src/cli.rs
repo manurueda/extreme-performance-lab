@@ -17,8 +17,6 @@ use lab_core::lab::Lab;
 use lab_core::say::many;
 use serde::Serialize;
 use serde_json::json;
-use std::cmp::Reverse;
-use std::collections::HashMap;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -261,12 +259,7 @@ impl How {
 
 /// All of them, with the newest first.
 fn everything(found: &[Found]) -> Vec<Session> {
-    let (found, copies) = once(found);
-    if copies > 0 {
-        let are = if copies == 1 { "is" } else { "are" };
-        note(&format!("{} {are} in several folders: only the file that changed last counts", many(copies, "session")));
-    }
-    let (mut all, problems) = read(&found);
+    let (mut all, problems) = read(found);
     say_all(&problems);
     let before = all.len();
     all.retain(Session::happened);
@@ -276,21 +269,6 @@ fn everything(found: &[Found]) -> Vec<Session> {
     }
     Session::newest_first(&mut all);
     all
-}
-
-/// A session that is in several folders is one, and the file that changed last is the one that counts. The second answer is
-/// how many are like that. Where only its agents are left there is no copy of it, but the rest of it.
-fn once(found: &[Found]) -> (Vec<Found>, usize) {
-    let mut places: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (place, one) in found.iter().enumerate().filter(|(_, one)| one.main.is_some()) {
-        places.entry(&one.session).or_default().push(place);
-    }
-    places.retain(|_, places| places.len() > 1);
-    let copy = |place: &usize| {
-        let same = places.get(found[*place].session.as_str()).filter(|_| found[*place].main.is_some());
-        same.is_some_and(|same| same.iter().min_by_key(|&&one| Reverse(found[one].changed())) != Some(place))
-    };
-    ((0..found.len()).filter(|place| !copy(place)).map(|place| found[place].clone()).collect(), places.len())
 }
 
 /// Problems that stop nothing.
@@ -311,7 +289,7 @@ fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     }
     if whole.len() > 1 {
         note("that session is in several folders, and this is the one that changed last");
-        whole.sort_by_key(|one| Reverse(one.changed()));
+        whole.sort_by_key(|one| std::cmp::Reverse(one.changed()));
     }
     if let Some(one) = whole.first() {
         return Ok(one);

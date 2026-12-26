@@ -48,9 +48,8 @@ pub(crate) type Lines = HashSet<u64>;
 /// A request to the model.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Request {
-    /// A fingerprint of the name of its answer, which is the same in each copy of it. There can be a million of them, and the
-    /// names themselves take more memory than all the rest.
-    pub id: u64,
+    /// The name of its answer, which is the same in each copy of it.
+    pub id: Box<str>,
     /// When its answer began to be written down.
     pub at: Option<u64>,
     /// Its place in [`Track::models`].
@@ -79,10 +78,6 @@ pub(crate) struct Launch {
     pub begin: u64,
     /// When it was answered. If nobody did, when the next message came, or nothing if none did either.
     pub end: Option<u64>,
-    /// Whether the agent had to work behind whoever launched it, if that is said.
-    pub behind: Option<bool>,
-    /// Whether the answers of other tools came in the same line. Then it can have been answered before.
-    pub along: bool,
 }
 
 /// What one agent did. Times are milliseconds since 1970.
@@ -105,8 +100,6 @@ pub(crate) struct Track {
     pub tools: BTreeMap<String, Tool>,
     pub effort: Option<String>,
     pub broken: u64,
-    /// The first line that is of this file. Two that begin with the same one have a copy of something.
-    pub first: Option<u64>,
     /// How often what was before was summed up, because it did not fit any more or somebody asked for it. No line of an answer
     /// is of the request for that.
     pub summaries: u64,
@@ -114,7 +107,7 @@ pub(crate) struct Track {
 
 impl Track {
     /// Reads a file, and says which lines it has. `launchers` are the calls that are known to have launched an agent, and
-    /// `copied` the lines of another agent: whoever begins with a copy of them has not done that.
+    /// `copied` the lines of the main agent: whoever begins with a copy of them has not done that.
     pub fn read(path: &Path, whose: Whose, launchers: &HashSet<String>, copied: &Lines) -> io::Result<(Self, Lines)> {
         // Opening a pipe would wait for ever.
         if !path.metadata()?.is_file() {
@@ -200,8 +193,8 @@ struct Reader<'a> {
     by_hand: Option<u64>,
     /// The first and the last moment of all, with stretches or without.
     seen: Option<Span>,
-    /// The place of each request, by the fingerprint of its name.
-    requests: HashMap<u64, usize>,
+    /// The place of each request, by its name.
+    requests: HashMap<Box<str>, usize>,
     open: HashMap<String, Open>,
     /// How many of those have launched an agent.
     launched: usize,
@@ -225,11 +218,10 @@ impl<'a> Reader<'a> {
     }
 
     fn line(&mut self, line: &Line<'_>) {
-        if let Some(name) = fingerprint(line) {
-            if self.copied.contains(&name) || !self.lines.insert(name) {
-                return;
-            }
-            self.track.first.get_or_insert(name);
+        if let Some(name) = fingerprint(line)
+            && (self.copied.contains(&name) || !self.lines.insert(name))
+        {
+            return;
         }
         if let Some(folder) = line.cwd.text()
             && self.track.folders.len() < MOST_FOLDERS
@@ -393,34 +385,30 @@ impl<'a> Reader<'a> {
         }
         let message = &line.message.0;
         for one in &message.content.uses {
-            self.call(one.id.text(), proper(one.name.text().unwrap_or_default()), one.behind, at);
+            self.call(one.id.text(), proper(one.name.text().unwrap_or_default()), at);
         }
         let model = message.model.text();
         // Without a name for the answer nobody knows which lines are of the same one, so each one that says its tokens counts.
         let id = message.id.text().or_else(|| line.uuid.text().filter(|_| message.usage.is_some()));
         if let Some(id) = id.filter(|_| model != Some(NOBODY)) {
-            let mut name = DefaultHasher::new();
-            id.hash(&mut name);
-            self.request(
-                name.finish(),
-                model.map_or(UNKNOWN, proper_model),
-                message.usage.as_ref().map(|usage| &usage.0),
-                at,
-            );
+            self.request(id, model.map_or(UNKNOWN, proper_model), message.usage.as_ref().map(|usage| &usage.0), at);
         }
     }
 
-    fn request(&mut self, id: u64, model: &str, usage: Option<&Usage<'_>>, at: Option<u64>) {
+    fn request(&mut self, id: &str, model: &str, usage: Option<&Usage<'_>>, at: Option<u64>) {
         let place = self.track.models.iter().position(|one| one == model).unwrap_or_else(|| {
             self.track.models.push(model.to_owned());
             self.track.models.len() - 1
         });
         let next = self.track.requests.len();
-        let known = *self.requests.entry(id).or_insert(next);
+        let known = self.requests.get(id).copied().unwrap_or(next);
         if known == next {
+            self.requests.insert(id.into(), next);
             let round = self.track.rounds.len();
+            // Its name goes back to it at the end, so that it is in memory only once.
             let adrift = self.now == Now::Nothing;
-            self.track.requests.push(Request { id, at, model: place, tokens: Tokens::default(), round, adrift });
+            let request = Request { id: "".into(), at, model: place, tokens: Tokens::default(), round, adrift };
+            self.track.requests.push(request);
         }
         let request = &mut self.track.requests[known];
         request.model = place;
@@ -430,7 +418,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The use of a tool begins.
-    fn call(&mut self, id: Option<&str>, name: &str, behind: Option<bool>, at: Option<u64>) {
+    fn call(&mut self, id: Option<&str>, name: &str, at: Option<u64>) {
         if id.is_some_and(|id| self.open.contains_key(id)) {
             return;
         }
@@ -440,7 +428,7 @@ impl<'a> Reader<'a> {
         let Some(id) = id else { return };
         let launches = LAUNCHERS.contains(&name) || self.launchers.contains(id);
         let launch = at.filter(|_| launches).map(|begin| {
-            self.track.launches.push(Launch { call: id.to_owned(), begin, end: None, behind, along: false });
+            self.track.launches.push(Launch { call: id.to_owned(), begin, end: None });
             self.launched += 1;
             self.track.launches.len() - 1
         });
@@ -467,14 +455,16 @@ impl<'a> Reader<'a> {
             }
             if let Some(launch) = open.launch {
                 self.launched -= 1;
-                let launch = &mut self.track.launches[launch];
-                (launch.end, launch.along) = (at, message.content.results.len() > 1);
+                self.track.launches[launch].end = at;
             }
         }
     }
 
     fn finish(mut self) -> (Track, Lines) {
         self.stop();
+        for (id, place) in self.requests {
+            self.track.requests[place].id = id;
+        }
         self.track.spans = union(self.track.spans);
         self.track.held = union(self.track.held);
         self.track.bounds = self.track.bounds.or(self.seen);

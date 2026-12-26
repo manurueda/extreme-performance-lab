@@ -11,9 +11,6 @@ use lab_trace::{Span, covered, union, without};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 
-/// Whoever launches an agent to work behind has an answer before this many milliseconds, if nothing else has to end first.
-const AT_ONCE: u64 = 1000;
-
 /// All that there is to say of a session. The names are those of `--json`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Detail {
@@ -288,18 +285,13 @@ fn lanes(session: &Session) -> Vec<Lane> {
         session.agents.iter().enumerate().map(|(place, agent)| (agent.id.as_str(), place)).collect();
     let calls: HashMap<&str, &Agent> =
         session.agents.iter().filter_map(|agent| Some((agent.call.as_deref()?, agent))).collect();
-    // Whether the agent works behind whoever launched it. If nobody says it, a tool that answers when its agent has ended is
-    // waited for. If the agent goes on, it works behind, and then the answer came at once, or together with that of another
-    // tool. One that was waited for and then went on behind was answered later, and alone. The last line of the agent can come
-    // a bit after the answer, so it has to go on for longer than somebody waited.
+    // A tool that answers when its agent has ended is waited for. If the agent goes on, it works behind. The last line of
+    // the agent can come a bit after the answer, so it has to go on for longer than somebody waited.
     let behind = |launch: &&Launch| {
         let agent = calls.get(launch.call.as_str());
         let ends = agent.and_then(|agent| agent.track.spans.first()).map(|span| span.1);
-        let guess = |(ends, answered): (u64, u64)| {
-            let waited = answered.saturating_sub(launch.begin);
-            (launch.along || waited <= AT_ONCE) && ends.saturating_sub(answered) > waited
-        };
-        launch.behind.unwrap_or_else(|| ends.zip(launch.end).is_some_and(guess))
+        let waited = |answered: u64| answered.saturating_sub(launch.begin);
+        ends.zip(launch.end).is_some_and(|(ends, answered)| ends.saturating_sub(answered) > waited(answered))
     };
     let lane = |agent: &Agent| {
         let waited = agent.track.launches.iter().filter(|launch| !behind(launch));
