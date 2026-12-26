@@ -127,6 +127,7 @@ class World:
     def __init__(self, place):
         self.place = place
         self.sessions = []
+        self.zone = "UTC"
 
     def session(self, project, id, folder=None):
         one = Session(folder or f"-home-somebody-{project}", id, project)
@@ -172,11 +173,11 @@ class World:
                         os.chmod(path, 0o000 if id in one.closed_names else 0o644)
         return self
 
-    def run(self, *words, zone="UTC", prices=True):
+    def run(self, *words, zone=None, prices=True):
         words = list(words) + ["--from", self.projects]
         if prices:
             words += ["--prices", os.path.join(self.place, "prices.toml")]
-        done = subprocess.run(["cc-past"] + words, env={"PATH": os.environ["PATH"], "HOME": self.place, "TZ": zone},
+        done = subprocess.run(["cc-past"] + words, env={"PATH": os.environ["PATH"], "HOME": self.place, "TZ": zone or self.zone},
                               capture_output=True, text=True, cwd=self.place)
         return done.returncode, done.stdout, done.stderr
 

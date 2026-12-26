@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import sys
 import tempfile
 
 from world import DAY, HAIKU, HOUR, MYSTERY, OPUS, SONNET, START, World, prices_toml
@@ -33,6 +34,43 @@ def tell(world, *words, only=None, rows=None, **how):
 
 def new():
     return World(os.path.join(tempfile.mkdtemp(), "one"))
+
+
+def fields():
+    title("Every field, for a person to work out by hand")
+    w = new()
+    one = w.session("shop", "ab000001")
+    log = one.main
+    log.person(0).calls(10 * SEC, "r1", "Agent", "call-a").result(100 * SEC, "call-a").uses(SONNET, TOKENS).says(110 * SEC, "r2")
+    log.person(200 * SEC).uses(MYSTERY, TOKENS).says(230 * SEC, "r3").uses(OPUS, TOKENS).calls(240 * SEC, "r4", "Bash", "call-b")
+    log.result(250 * SEC, "call-b").uses(HAIKU, [1, 1, 100_000, 0, 0]).says(260 * SEC, "r5")
+    log = one.agent("a1", "Explore", call="call-a").order(10 * SEC).uses(HAIKU, [0, 10, 100_000, 0, 0]).says(60 * SEC, "r6")
+    log.uses(OPUS, TOKENS).says(90 * SEC, "r7")
+    w.resumed([one], "garden", "ab000002").main.person(DAY).uses(OPUS, TOKENS).says(DAY + 10 * SEC, "r8")
+    w.write()
+    for words in [["list"], ["show", "ab000001"], ["cost", "--by", "day"], ["cost", "--by", "project"], ["cost", "--by", "model"],
+                  ["cost", "--by", "agent"], ["compare", "ab000001", "ab000002"]]:
+        tell(w, *words, "--json")
+    tell(w, "list")
+    tell(w, "cost", "--by", "agent")
+
+
+def broken():
+    title("A line that is broken, and it was an answer")
+    w = new()
+    log = w.session("shop", "ac000001").main
+    log.person(0).says(10 * SEC, "r1").uses(OPUS, [0, 1_000_000, 0, 0, 0]).says(20 * SEC, "r2").uses(OPUS, TOKENS).says(30 * SEC, "r3")
+    w.write()
+    path = os.path.join(w.projects, "-home-somebody-shop", "ac000001.jsonl")
+    with open(path) as file:
+        lines = file.readlines()
+    lines[2] = lines[2][: len(lines[2]) // 2] + "\n"
+    with open(path, "w") as file:
+        file.writelines(lines)
+    keys = ["session", "key", "requests", "cost_usd", "cost_known_usd", "no_price", "broken_lines", "unread_files"]
+    for words in [["list"], ["cost"]]:
+        tell(w, *words)
+        tell(w, *words, "--json", only=keys)
 
 
 def clock():
@@ -165,6 +203,25 @@ def copies():
     tell(w, "list", "--project", "garden")
     tell(w, "list", "--project", "shop")
 
+    print("--- it goes on from another folder, and the lines that were copied still say the old one")
+    w = new()
+    a = w.session("shop", "ee00000b")
+    a.main.person(0).says(10 * SEC, "r1")
+    b = w.resumed([a], "garden", "ee00000c", same_cwd=True)
+    b.main.person(DAY).uses(OPUS, [0, 1_000_000, 0, 0, 0]).says(DAY + 10 * SEC, "r2")
+    w.write()
+    tell(w, "cost", "--by", "project", "--json", only=keys)
+    tell(w, "list", "--json", only=keys)
+    tell(w, "list", "--project", "garden")
+
+    print("--- the last line of a day is just at midnight")
+    w = new()
+    w.session("shop", "ee00000d").main.person(MIDNIGHT - 60 * SEC).says(MIDNIGHT, "r1")
+    w.write()
+    tell(w, "cost", "--json", only=keys)
+    tell(w, "cost", "--json", "--since", "2026-12-02", only=keys)
+    tell(w, "cost", "--json", "--until", "2026-12-01", only=keys)
+
     print("--- the same file in two folders")
     w = new()
     a = w.session("shop", "ee00000a")
@@ -216,6 +273,12 @@ def tables():
     look("a file of JSON", '{"token": "hunter2hunter2"}\n')
     look("the variables of somebody", 'API_KEY="hunter2hunter2"\n')
     look("more than a million of bytes, that ends in the middle of a letter", ("\u00f1" * ((1 << 19) + 4)).encode()[1:])
+    look("lists inside of lists", "a = " + "[" * 400_000)
+    look("a name with a lot of points", "a" + ".a" * 400_000 + " = 1\n")
+    look("a table with a lot of points", "[a" + ".a" * 400_000 + "]\n")
+    look("a model with a lot of points inside", f"[claude-opus-5-6]\n{good}b" + ".a" * 400_000 + " = 1\n")
+    look("tables inside of tables", "a = " + "{ a = " * 100_000)
+    look("a second price that is called another way", f"[{HAIKU}]\n{good}[{HAIKU}.Long]\n{long}")
     for what, path in [("a folder", w.place), ("nothing there", w.place + "/nothing"), ("zeros without end", "/dev/zero")]:
         code, out, err = w.run("list", "--prices", path, prices=False)
         print(f"{what}\n     -> {code} {err.strip()}")
@@ -267,7 +330,8 @@ def odd():
 
 
 def main():
-    for case in [clock, unread, days_of_the_unread, without_a_reason, copies, tables, odd]:
+    every = [fields, broken, clock, unread, days_of_the_unread, without_a_reason, copies, tables, odd]
+    for case in [case for case in every if len(sys.argv) == 1 or case.__name__ in sys.argv]:
         try:
             case()
         except Exception as problem:

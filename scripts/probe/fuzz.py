@@ -152,11 +152,15 @@ PERIODS = [
 ]
 
 
-def edge(text, after):
+# As the variable TZ says them, and how far they are from UTC.
+ZONES = [("UTC", 0), ("IST-5:30", 11 * HOUR // 2), ("COT5", -5 * HOUR)]
+
+
+def edge(text, after, shift=0):
     if text is None:
         return None
     day = (int(text[8:10]) if text.startswith("2026-12") else int(text[8:10]) - 30) - 1
-    at = START - 10 * HOUR + day * DAY
+    at = START - 10 * HOUR + day * DAY - shift
     if "T" in text:
         return at + int(text[11:13]) * HOUR
     return at + DAY if after else at
@@ -168,6 +172,7 @@ def consistent(looks, seed, place):
     every = facts(one)
     if not every:
         return
+    one.zone, shift = ZONES[seed % len(ZONES)]
     whole = {by: one.json("cost", "--by", by) for by in BY}
     rows = one.json("list")
     for by, groups in whole.items():
@@ -255,7 +260,7 @@ def consistent(looks, seed, place):
     for project, since, until, limit in [filters[0]] + rng.sample(filters, 14):
         words = [word for option, value in [("--project", project), ("--since", since), ("--until", until), ("--limit", limit)]
                  if value is not None for word in (option, str(value))]
-        low, high = edge(since, False), edge(until, True)
+        low, high = edge(since, False, shift), edge(until, True, shift)
         inside = lambda at: (low is None or low <= at) and (high is None or at < high)
         left = [two for two in every if project is None or (two.project and project.lower() in two.project.lower())]
         if low is not None or high is not None:
@@ -301,6 +306,24 @@ def consistent(looks, seed, place):
                 sessions = Counter(two.project for two in left if any(inside(request[1]) for request in two.own))
                 looks.check({group["key"]: (group["requests"], group["sessions"]) for group in groups}
                             == {key: (many[key], sessions[key]) for key in many}, "each project has its own", (seed, words))
+            # All that a group says, whatever it is a group of.
+            which = {"day": lambda two, request: iso(request[1] + shift)[:10], "project": lambda two, request: two.project,
+                     "model": lambda two, request: request[2], "agent": lambda two, request: request[4]}[by]
+            parts = {}
+            for two in left:
+                for request in two.own:
+                    if inside(request[1]):
+                        part = parts.setdefault(which(two, request), (set(), []))
+                        part[0].add(id(two))
+                        part[1].append(request)
+            right = sorted(parts, key=str) == sorted((group["key"] for group in groups), key=str)
+            for group in groups if right else []:
+                many, some = parts[group["key"]]
+                known_, none_ = cost(some)
+                right = right and (group["sessions"], group["requests"], group["tokens"], group["no_price"], group["unread_files"]) \
+                    == (len(many), len(some), dict(zip(KINDS, tokens(some))), none_, 0) and close(group["cost_known_usd"], known_) \
+                    and group["cost_usd"] == (None if none_ else group["cost_known_usd"])
+            looks.check(right, f"cost --by {by}: every field of every group", (seed, one.zone, words, groups[:2]))
         # The same in a terminal.
         code, text, err = one.run("list", *words, *([] if limit else ["--limit", "99"]))
         if left:
@@ -318,6 +341,12 @@ def consistent(looks, seed, place):
             why = [line for line in below if line.startswith(("- less than the column", "- only of those days"))]
             looks.check(bool(why) == (column != (together, len(mine))), "why a total is not the sum of its column",
                         (seed, words, column, (together, len(mine)), why))
+            gone = [request for two in left for request in two.requests if request not in two.own]
+            shared = sum(length(two.spans, low, high) for two in left) > together or any(inside(request[1]) for request in gone)
+            partly = any(length(two.spans, low, high) < length(two.spans) for two in left) \
+                or any(not inside(request[1]) for two in left for request in two.requests)
+            looks.check((any(line.startswith("- less than") for line in why), any(line.startswith("- only of") for line in why))
+                        == (shared, partly), "each reason is said when it is one", (seed, words, why, shared, partly))
             lacks = sorted({name for two in left for name in cost(two.requests)[1]})
             marked = [line for line in list_text.splitlines()[1:] if line.startswith(tuple(two.one.id for two in left))
                       and (line.endswith("+") or line.endswith("unknown"))]
@@ -345,6 +374,13 @@ def consistent(looks, seed, place):
         hidden = one.json("cost", "--by", by, "--no-names")
         numbers = lambda groups: [(group["sessions"], group["requests"], group["cost_known_usd"]) for group in groups]
         looks.check(numbers(hidden) == numbers(whole[by]), "without names the numbers are the same", (seed, by))
+
+    names = ["shop", "garden", "Weather", "Look", "tester"]
+    for words in [["list"], ["cost", "--by", "project"], ["cost", "--by", "agent"], ["show", rows[0]["session"]],
+                  ["compare", rows[0]["session"], rows[-1]["session"]]]:
+        for how in [[], ["--json"]]:
+            _, out, err = one.run(*words, "--no-names", *how)
+            looks.check(not any(name in out + err for name in names), "without names there is none", (seed, words, how, out[:300]))
 
     # Two of them, one beside the other.
     if len(rows) > 1:

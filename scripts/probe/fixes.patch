@@ -1,0 +1,155 @@
+diff --git a/crates/cc-past/src/answer/cost.rs b/crates/cc-past/src/answer/cost.rs
+index 5556f38..2f10118 100644
+--- a/crates/cc-past/src/answer/cost.rs
++++ b/crates/cc-past/src/answer/cost.rs
+@@ -72,6 +72,17 @@ pub fn costs(past: &Past, asked: &Asked, by: By, prices: &Prices, zone: &TimeZon
+             }
+         }
+     }
++    // Those of the sessions that are not here: nobody knows anything of them.
++    let apart: Vec<Unread> =
++        unread.iter().filter(|file| !all.iter().any(|one| one.listed.unread.contains(file))).cloned().collect();
++    let missing = |files: BTreeSet<usize>| match by {
++        // What cannot be read can be of any day and of any model.
++        By::Day | By::Model => unread.clone(),
++        By::Project | By::Agent => {
++            let own = files.into_iter().flat_map(|place| all[place].listed.unread.iter());
++            own.chain(&apart).cloned().collect()
++        }
++    };
+     let group = |key: Option<Cow<'_, str>>, part: Part<'_>| {
+         let files: BTreeSet<usize> = part.sessions.iter().chain(&part.lost).copied().collect();
+         Group {
+@@ -81,7 +92,7 @@ pub fn costs(past: &Past, asked: &Asked, by: By, prices: &Prices, zone: &TimeZon
+             requests: part.requests.len(),
+             tokens: part.requests.iter().map(|one| one.tokens).sum(),
+             cost: prices.cost(part.requests),
+-            unread: files.into_iter().flat_map(|place| all[place].listed.unread.iter().cloned()).collect(),
++            unread: missing(files),
+         }
+     };
+     // Where nothing could be read there is nothing to say. The total has it.
+diff --git a/crates/cc-past/src/answer/show.rs b/crates/cc-past/src/answer/show.rs
+index 36203c2..f1477a4 100644
+--- a/crates/cc-past/src/answer/show.rs
++++ b/crates/cc-past/src/answer/show.rs
+@@ -10,6 +10,7 @@ use crate::time::{Span, at_once, background, path, times, tools};
+ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
+     let times = times(session)?;
+     let requests = once(session);
++    let whole = said(session, &times, &requests, prices);
+     // Each request is of one agent, and of one round if the person had already written something.
+     let mut of_agent: Vec<Vec<&Request>> = vec![Vec::new(); session.agents.len()];
+     let mut of_round: Vec<Vec<&Request>> = vec![Vec::new(); times.rounds.len()];
+@@ -25,14 +26,19 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
+         let working_ms = times.work.between(*started, *ended);
+         // Before the first work and after the last one nobody waits: that is not the session any more.
+         let inside = (*ended).min(times.whole.1).saturating_sub((*started).max(times.whole.0));
++        let (many, mut cost) = (requests.len(), prices.cost(requests));
++        if !whole.all_read() {
++            // Nobody knows of which round it is what cannot be read.
++            cost.cost_usd = None;
++        }
+         ByRound {
+             n: at + 1,
+             started: Utc(*started),
+             ended: Utc(*ended),
+             working_ms,
+             waiting_ms: inside.saturating_sub(working_ms),
+-            requests: requests.len(),
+-            cost: prices.cost(requests),
++            requests: many,
++            cost,
+         }
+     });
+ 
+@@ -91,6 +97,6 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
+                 ms: piece.span.1 - piece.span.0,
+             })
+             .collect(),
+-        whole: said(session, &times, &requests, prices),
++        whole,
+     })
+ }
+diff --git a/crates/cc-past/src/answer/some.rs b/crates/cc-past/src/answer/some.rs
+index 536ff2f..4c4091a 100644
+--- a/crates/cc-past/src/answer/some.rs
++++ b/crates/cc-past/src/answer/some.rs
+@@ -66,12 +66,13 @@ impl One {
+ 
+     /// Whether it did something in this period that is not a copy. `all`: every session, in the order of [`Copied::from`].
+     fn did_something(&self, period: &Period, all: &[Self]) -> bool {
+-        if self.copied.is_empty() {
+-            return self.touches;
+-        }
++        // A clock that went back can leave a request out of the time that its agent worked.
+         if self.requests().any(|one| period.has(one.at)) {
+             return true;
+         }
++        if self.copied.is_empty() {
++            return self.touches;
++        }
+         // It may have worked without asking the model. That is what is not in those that it copied from.
+         let from: BTreeSet<usize> = self.copied.iter().map(|one| one.from).collect();
+         let mut spans: Vec<Span> = from.into_iter().flat_map(|one| all[one].work.spans()).copied().collect();
+@@ -111,6 +112,12 @@ pub(super) fn some(past: &Past, asked: &Asked, prices: &Prices) -> Chosen {
+     let days = asked.some_days();
+     let stays: Vec<bool> =
+         all.iter().map(|one| one.wanted && (!days || one.did_something(&asked.period, &all))).collect();
++    // Nobody knows in which days somebody worked in a file that cannot be read.
++    for (one, stays) in all.iter().zip(&stays) {
++        if one.wanted && !stays && !one.listed.all_read() {
++            unread.extend(one.listed.unread.iter().cloned());
++        }
++    }
+     let mut stays = stays.into_iter();
+     all.retain(|_| stays.next() == Some(true));
+     all.sort_by(|a, b| {
+diff --git a/crates/cc-past/src/money/prices.rs b/crates/cc-past/src/money/prices.rs
+index b97132e..414fa18 100644
+--- a/crates/cc-past/src/money/prices.rs
++++ b/crates/cc-past/src/money/prices.rs
+@@ -148,5 +148,5 @@ fn price(said: &toml::Value) -> Option<f64> {
+ fn is_a_model(name: &str, said: &toml::Table) -> bool {
+     let letter = |one: char| one.is_ascii_alphanumeric() || matches!(one, '-' | '_' | '.' | ':' | '@' | '[' | ']');
+     let priced = FIELDS.iter().any(|field| said.get(*field).and_then(price).is_some());
+-    priced && name.len() <= LONGEST && name.chars().all(letter)
++    priced && name.starts_with("claude-") && name.len() <= LONGEST && name.chars().all(letter)
+ }
+diff --git a/crates/cc-past/src/text/list.rs b/crates/cc-past/src/text/list.rs
+index 714bc8c..911500d 100644
+--- a/crates/cc-past/src/text/list.rs
++++ b/crates/cc-past/src/text/list.rs
+@@ -1,12 +1,13 @@
+ //! What `cc-past list` says in a terminal.
+ 
+ use crate::answer::{Listing, lost};
+-use crate::json::Listed;
++use crate::json::{Cost, Listed};
+ use crate::model::Ms;
+ use crate::say::{Voice, cut, money};
+ use cc_report::Doc;
+ use cc_report::doc::Table;
+ use lab_core::say::{UNKNOWN, count, many, time};
++use std::collections::BTreeSet;
+ 
+ /// A name longer than this would push the numbers out of the terminal.
+ const WIDEST: usize = 30;
+@@ -49,7 +50,16 @@ pub fn doc(answer: &Listing, voice: &Voice) -> Doc {
+     if answer.partly {
+         below.push("only of those days: above, each session is whole".to_owned());
+     }
+-    below.extend(voice.missing(&answer.cost, &all));
++    // A row can lack something that the total does not have.
++    let least = all.iter().filter(|one| money(&one.cost, one.all_read()).ends_with('+'));
++    let no_price: BTreeSet<&String> = all.iter().flat_map(|one| &one.cost.no_price).collect();
++    let any = Cost {
++        cost_usd: all.iter().map(|one| one.cost.cost_usd).sum(),
++        cost_known_usd: least.map(|one| one.cost.cost_known_usd).fold(answer.cost.cost_known_usd, |sum, one| sum + one),
++        no_price: no_price.into_iter().cloned().collect(),
++    };
++    let any = if any.cost_usd.is_some() { &answer.cost } else { &any };
++    below.extend(voice.missing(any, &all));
+     let mut doc = Doc::new();
+     doc.table("", table).list(below);
+     doc
