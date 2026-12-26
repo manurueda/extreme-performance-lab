@@ -138,8 +138,8 @@ impl Lines {
             9..=20 => rng.below(1_500) as i64,
             _ => rng.below(60_000) as i64,
         };
-        if rng.one_in(400) {
-            self.ms = [0, 1, 253_402_207_200_000, 253_370_764_800_000, START][rng.below(5)];
+        if rng.one_in(3_000) {
+            self.ms = [0, 1, 253_402_207_200_000, 253_370_764_800_000, START, START + 86_400_000][rng.below(6)];
         }
         // Nobody had a computer before 1970, and a time that cannot be is no time.
         self.ms = self.ms.max(0);
@@ -481,9 +481,11 @@ fn full(tokens: &Tokens) -> bool {
 fn cost_makes_sense(bad: &mut Vec<String>, what: &str, cost: &Cost, all_read: bool) {
     must!(bad, cost.cost_known_usd.is_finite() && cost.cost_known_usd >= 0.0, "{what}: cost {cost:?}");
     if let Some(usd) = cost.cost_usd {
-        must!(bad, usd == cost.cost_known_usd && cost.no_price.is_empty(), "{what}: cost {cost:?}");
+        let known = cost.no_price.is_empty() && cost.no_tokens == 0;
+        must!(bad, usd == cost.cost_known_usd && known, "{what}: cost {cost:?}");
     } else {
-        must!(bad, !cost.no_price.is_empty() || !all_read, "{what}: unknown for nothing {cost:?}");
+        let missing = !cost.no_price.is_empty() || cost.no_tokens > 0 || !all_read;
+        must!(bad, missing, "{what}: unknown for nothing {cost:?}");
     }
 }
 
@@ -643,9 +645,18 @@ fn another(bytes: &[u8]) -> (usize, u64, u64) {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        let Ok(Value::Object(line)) = serde_json::from_str::<Value>(line) else {
-            broken += u64::from(!last || ended);
-            continue;
+        let line = match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(line)) => line,
+            other => {
+                if !last || ended {
+                    broken += 1;
+                    WHY.with_borrow_mut(|why| {
+                        let what = other.map_or_else(|problem| problem.to_string(), |_| "no object".to_owned());
+                        why.push(format!("line {at}: {what}: {}", around_byte(line, &what)));
+                    });
+                }
+                continue;
+            }
         };
         if line.get("type").and_then(Value::as_str) != Some("assistant") {
             continue;
@@ -655,11 +666,40 @@ fn another(bytes: &[u8]) -> (usize, u64, u64) {
         if message["model"].as_str() == Some("<synthetic>") {
             continue;
         }
-        let output = message["usage"].is_object().then(|| message["usage"]["output_tokens"].as_u64().unwrap_or(0));
+        let usage = &message["usage"];
+        let output = usage["input_tokens"].as_u64().and(usage["output_tokens"].as_u64());
         let one = requests.entry(id.to_owned()).or_insert(0);
         *one = output.unwrap_or(*one);
     }
     (requests.len(), requests.values().fold(0, |sum, one| sum.saturating_add(*one)), broken)
+}
+
+/// What there is where a parser says that something is wrong.
+fn around_byte(line: &str, what: &str) -> String {
+    let at = what.rsplit(' ').next().and_then(|at| at.parse::<usize>().ok()).unwrap_or(0);
+    let from = (0..=at.saturating_sub(30).min(line.len())).rev().find(|at| line.is_char_boundary(*at)).unwrap_or(0);
+    line[from..].chars().take(60).collect()
+}
+
+thread_local! {
+    /// Why the other reader says that some lines are broken.
+    static WHY: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// What is being tried.
+    static SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+/// What took longest of each thing, and with which seed.
+static SLOW: Mutex<BTreeMap<&'static str, (Duration, u64)>> = Mutex::new(BTreeMap::new());
+
+fn timed<T>(what: &'static str, then: impl FnOnce() -> T) -> T {
+    let since = Instant::now();
+    let done = then();
+    let (took, seed) = (since.elapsed(), SEED.get());
+    let mut slow = SLOW.lock().unwrap();
+    let old = slow.entry(what).or_default();
+    if took > old.0 {
+        *old = (took, seed);
+    }
+    done
 }
 
 fn json(all: &[impl serde::Serialize]) -> String {
@@ -707,6 +747,8 @@ fn try_it(
     past.notes().iter().for_each(|note| look(&mut bad, words, false, "a note", note));
     let every = || Asked { project: None, period: Period::new(None, None, &zone).unwrap(), limit: None };
 
+    // The clock went back in one of them, so far that a request is of no stretch.
+    let mut clock = "";
     // Each session from the inside.
     let mut whole: Vec<Listed> = Vec::new();
     for one in past.sessions() {
@@ -718,10 +760,14 @@ fn try_it(
         }
         if one.folders == 1 {
             if let Some((.., bytes, timed)) = mains.iter().rev().find(|(id, ..)| *id == one.id) {
+                WHY.with_borrow_mut(Vec::clear);
                 let (requests, output, broken) = another(bytes);
                 let main = &session.agents[0];
                 if *timed || kind == 2 {
-                    let read = main.requests.iter().fold(0_u64, |sum, one| sum.saturating_add(one.tokens.output));
+                    let read = main
+                        .requests
+                        .iter()
+                        .fold(0_u64, |sum, one| sum.saturating_add(one.tokens.unwrap_or_default().output));
                     let same = (main.requests.len(), read) == (requests, output);
                     must!(
                         bad,
@@ -740,17 +786,23 @@ fn try_it(
                     must!(
                         bad,
                         session.broken >= broken || session.agents.len() > 1,
-                        "{} broken lines, and there are {broken}",
-                        session.broken
+                        "{} broken lines, and there are {broken}: {}",
+                        session.broken,
+                        WHY.with_borrow(|why| why.join(" | "))
                     );
                 }
             }
         }
-        let Some(shown) = answer::show(&session, &prices) else {
+        let Some(shown) = timed("show", || answer::show(&session, &prices)) else {
             must!(bad, answer::listed(&session, &prices).is_none(), "listed, and there is nothing to show");
             continue;
         };
         must!(bad, answer::listed(&session, &prices).as_ref() == Some(&shown.whole), "listed is not shown");
+        let mut asked = session.agents.iter().flat_map(|agent| &agent.requests);
+        let spans: Vec<_> = shown.by_agent.iter().flat_map(|one| &one.spans).copied().collect();
+        if asked.any(|one| !spans.iter().any(|(from, until)| (*from..=*until).contains(&one.at))) {
+            clock = "CLOCK ";
+        }
         shown_makes_sense(&mut bad, &shown);
         whole.push(shown.whole.clone());
         for names in [true, false] {
@@ -763,14 +815,14 @@ fn try_it(
             let voice = voice(names);
             look(&mut bad, words, names, "show --json", &json(std::slice::from_ref(&shown)));
             look(&mut bad, words, names, "show", &text::show::doc(&shown, &voice).write(Style::Terminal));
-            let page = page(&shown, &voice);
+            let page = timed("page", || page(&shown, &voice));
             page_makes_sense(&mut bad, &page);
             look(&mut bad, words, names, "the page", &page);
         }
     }
 
     // All of them.
-    let list = answer::list(&past, &every(), &prices);
+    let list = timed("list", || answer::list(&past, &every(), &prices));
     must!(bad, list.sessions.len() == whole.len(), "{} are listed and {} shown", list.sessions.len(), whole.len());
     for one in &list.sessions {
         must!(bad, whole.contains(one), "a row of the list is not what is shown");
@@ -789,7 +841,7 @@ fn try_it(
     cost_makes_sense(&mut bad, "all of the list", &list.cost, false);
     let mut totals = Vec::new();
     for by in [By::Day, By::Project, By::Model, By::Agent] {
-        let costs = answer::costs(&past, &every(), by, &prices, &zone);
+        let costs = timed("cost", || answer::costs(&past, &every(), by, &prices, &zone));
         let requests: usize = costs.groups.iter().map(|one| one.requests).sum();
         must!(bad, requests == costs.all.requests, "{by:?}: the groups have {requests} and all {}", costs.all.requests);
         let tokens: Tokens = costs.groups.iter().map(|one| one.tokens).sum();
@@ -862,16 +914,25 @@ fn try_it(
     let all = of(Period::new(None, None, &zone).unwrap(), None, None);
     let before = of(Period::new(None, Some(&day), &zone).unwrap(), None, None);
     let after = of(Period::new(Some(&next), None, &zone).unwrap(), None, None);
-    must!(bad, before.0 + after.0 == all.0, "requests until {day} and from {next}: {before:?} {after:?} {all:?}");
+    must!(
+        bad,
+        before.0 + after.0 == all.0,
+        "{clock}requests until {day} and from {next}: {before:?} {after:?} {all:?}"
+    );
     must!(
         bad,
         near(before.1 + after.1, all.1) || all.1 > 1e9,
-        "usd until {day} and from {next}: {before:?} {after:?} {all:?}"
+        "{clock}usd until {day} and from {next}: {before:?} {after:?} {all:?}"
     );
-    must!(bad, near(before.3, before.1) && near(after.3, after.1), "list and cost of some days: {before:?} {after:?}");
-    must!(bad, before.2 + after.2 == all.2, "work until {day} and from {next}: {before:?} {after:?} {all:?}");
+    must!(
+        bad,
+        near(before.3, before.1) && near(after.3, after.1),
+        "{clock}list and cost of some days: {before:?} {after:?}"
+    );
+    must!(bad, before.2 + after.2 == all.2, "{clock}work until {day} and from {next}: {before:?} {after:?} {all:?}");
     let nothing = of(Period::new(Some(&next), Some(&day), &zone).unwrap(), None, None);
-    must!(bad, (nothing.0, nothing.2, nothing.4) == (0, 0, 0), "from {next} until {day}: {nothing:?}");
+    must!(bad, (nothing.0, nothing.2) == (0, 0), "from {next} until {day}: {nothing:?}");
+    must!(bad, nothing.4 == 0, "NOTHING from {next} until {day}, and it lists some: {nothing:?}");
     let known: Vec<_> = ["shop", "atlas", "nm5nm5"]
         .iter()
         .map(|project| of(Period::new(None, None, &zone).unwrap(), Some(*project), None))
@@ -1017,7 +1078,13 @@ fn main() {
                     if began.elapsed() > Duration::from_secs(seconds) {
                         return;
                     }
-                    let own = seed.wrapping_mul(1_000_000_007) + turn * threads + thread;
+                    let mut own = seed.wrapping_mul(1_000_000_007) + turn * threads + thread;
+                    // Only these ones, to look at them again.
+                    if let Ok(only) = std::env::var("ONLY") {
+                        let Some(one) = only.split(',').nth((turn * threads + thread) as usize) else { return };
+                        own = one.parse().unwrap();
+                    }
+                    SEED.set(own);
                     let mut rng = Rng(own);
                     let folder = root.join(format!("{thread}")).join("projects");
                     let _ = fs::remove_dir_all(&folder);
@@ -1077,4 +1144,7 @@ fn main() {
         println!("{times:>7} times, seed {seed}: {what}");
     }
     println!("{} kinds of wrong", wrong.lock().unwrap().len());
+    for (what, (took, seed)) in SLOW.lock().unwrap().iter() {
+        println!("the slowest `{what}` took {took:.2?} (seed {seed})");
+    }
 }

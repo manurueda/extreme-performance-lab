@@ -134,8 +134,7 @@ def grows():
                 while at < len(line):
                     file.write(line[at : at + step])
                     at += step
-                if turn % 500 == 0:
-                    time.sleep(0.02)
+                time.sleep(0.001)
         counts[name] = turn
 
     def born():
@@ -150,7 +149,7 @@ def grows():
                 file.flush()
                 time.sleep(0.002)
                 file.write(f'"description":"born {number}"}}')
-            time.sleep(0.02)
+            time.sleep(0.1)
 
     writers = [
         threading.Thread(target=write, args=(f"{own}/{ID}.jsonl", "m", 7_001)),
@@ -222,8 +221,9 @@ def shrinks():
                         file.seek(rng.randrange(len(good[path])))
                         file.write(os.urandom(rng.randrange(1, 5_000)))
                 elif what == "long":
-                    with open(path, "ab") as file:
-                        file.write(b"x" * rng.randrange(1, 40_000_000))
+                    if os.path.getsize(path) < 40_000_000:
+                        with open(path, "ab") as file:
+                            file.write(b"x" * rng.randrange(1, 40_000_000))
                 elif what == "folder closed":
                     os.chmod(f"{own}/{ID}/subagents", 0)
                     time.sleep(0.003)
@@ -252,6 +252,8 @@ def shrinks():
             since = time.monotonic()
             code, out, err = run(words)
             slowest = max(slowest, time.monotonic() - since)
+            if code == 124:
+                said[f"IT DOES NOT END: {words[0]}"] += 1
             runs[code] += 1
             for line in err.splitlines():
                 said["".join("0" if one.isdigit() else one for one in line).replace("a000000", "AGENT")[:120]] += 1
@@ -571,13 +573,72 @@ def days():
     print()
 
 
+def shown(words, folder, env=None):
+    code, out, err = run([*words, "--from", folder, "--prices", f"{FOLDER}/prices.toml"], env)
+    print(f"  $ cc-past {' '.join(words)}\n    ends with {code}")
+    for line in (out + err).replace(FOLDER, "FOLDER").splitlines()[:14]:
+        print(f"    {line[:230]}")
+
+
+def write(folder, session, lines):
+    own = f"{folder}/projects/-srv-x-shop"
+    os.makedirs(own, exist_ok=True)
+    with open(f"{own}/{session}.jsonl", "w") as file:
+        file.writelines(lines)
+
+
+def repeat():
+    """The smallest files with which each thing goes wrong."""
+    day = 86_400_000
+    folder = f"{FOLDER}/clock"
+    print(" the clock was two days ahead when somebody wrote the first message, and then it was right")
+    write(folder, ID, [person(2 * day), answer(5_000, "msg_1"), person(60_000), answer(65_000, "msg_2")])
+    for words in (["cost", "--by", "day"], ["cost", "--since", "2026-12-01", "--until", "2026-12-01"], ["cost", "--until", "2026-12-02"], ["cost", "--since", "2026-12-02"], ["list"], ["list", "--until", "2026-12-02"], ["show", ID]):
+        shown(words, folder)
+    print(" two sessions: the clock of one of them went back an hour at midnight")
+    folder = f"{FOLDER}/clock2"
+    write(folder, ID, [person(14 * 3_600_000 - 3_000_000), answer(14 * 3_600_000 - 2_900_000, "msg_1"), person(14 * 3_600_000 + 60_000), answer(14 * 3_600_000 + 70_000, "msg_2")])
+    write(folder, OTHER, [person(14 * 3_600_000 + 1_000), answer(13 * 3_600_000, "msg_3", output=100_000), answer(13 * 3_600_000 + 5_000, "msg_4", output=100_000)])
+    for words in (["cost", "--by", "day"], ["cost", "--until", "2026-12-01"], ["cost", "--since", "2026-12-02"]):
+        shown(words, folder, {"TZ": "UTC"})
+    print(" from a day until the one before, with a session that worked at midnight")
+    folder = f"{FOLDER}/midnight"
+    write(folder, ID, [person(14 * 3_600_000 - 600_000), answer(14 * 3_600_000 - 300_000, "msg_1"), answer(14 * 3_600_000 + 300_000, "msg_2")])
+    for words in (["list", "--since", "2026-12-02", "--until", "2026-12-01"], ["cost", "--since", "2026-12-02", "--until", "2026-12-01"], ["cost", "--since", "2026-12-02", "--until", "2026-12-01", "--json"]):
+        shown(words, folder, {"TZ": "UTC"})
+    print(" the computer did not know what time it was when it was turned on")
+    folder = f"{FOLDER}/epoch"
+    write(folder, ID, [person(0).replace(moment(0), "1970-01-01T00:00:09.000Z"), answer(5_000, "msg_1"), person(60_000), answer(65_000, "msg_2")])
+    for words in (["list"], ["show", ID]):
+        shown(words, folder)
+    print(" names of somebody, without names")
+    folder = f"{FOLDER}/named"
+    own = make(folder, agents=0, session="ada")
+    os.makedirs(f"{own}/ada/subagents", exist_ok=True)
+    with open(f"{own}/ada/subagents/agent-decade.jsonl", "w") as file:
+        file.write(answer(7_000, "msg_x", [("toolu_x", "AcmeDeploy")], "claude-acme-merger"))
+    shown(["list", "--no-names"], folder)
+    shown(["show", "ada", "--no-names", "--json"], folder)
+
+
+def root():
+    """As root in a container, as many people have Claude Code: where the page goes is a device."""
+    folder = f"{FOLDER}/root"
+    make(folder)
+    script = "ls -l /dev/null /dev/stdout; cc-past page 5f3c --from /from --out /dev/null; echo ends with $?; ls -l /dev/null; echo x > /dev/null; ls -l /dev/null"
+    words = ["docker", "run", "--rm", "-v", f"{PROGRAM}:/usr/bin/cc-past:ro", "-v", f"{folder}:/from:ro", "ubuntu:24.04", "sh", "-c", script]
+    done = subprocess.run(words, capture_output=True, text=True, timeout=120)
+    for line in (done.stdout + done.stderr).splitlines()[-12:]:
+        print(f"    {line[:200]}")
+
+
 def main():
     subprocess.run(["chmod", "-R", "u+rwX", FOLDER], capture_output=True)
     shutil.rmtree(FOLDER, ignore_errors=True)
     os.makedirs(HOME)
     with open(f"{FOLDER}/prices.toml", "w") as file:
         file.write(PRICES)
-    parts = (dates, places, full, pipes, closed, few, stops, empty, days, grows, shrinks)
+    parts = (repeat, root, dates, places, full, pipes, closed, few, stops, empty, days, grows, shrinks)
     for part in parts:
         if len(sys.argv) > 3 and part.__name__ not in sys.argv[3:]:
             continue

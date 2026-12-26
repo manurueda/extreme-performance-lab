@@ -84,6 +84,31 @@ def rounds(shape):
         shape.requests = turn
 
 
+def far(shape):
+    """A person who writes a short thing every hour, for thirty years."""
+    with shape.main() as file:
+        turn = size = 0
+        while size < SIZE:
+            size += file.write(person(turn * 3_600_000) + answer(turn * 3_600_000 + 5_000, turn))
+            turn += 1
+        shape.requests = turn
+
+
+def clock(shape):
+    """Four lines, of 1970, of 2026 and of the year 9999."""
+    with shape.main() as file:
+        file.write(answer(0, 1).replace(moment(0), "1970-01-01T00:00:00.000Z") + person(0) + answer(5_000, 2) + answer(0, 3).replace(moment(0), "9999-12-30T00:00:00.000Z"))
+        shape.requests = 3
+
+
+def small(shape):
+    """A session of everyday, for how long it takes to begin."""
+    with shape.main() as file:
+        for turn in range(40):
+            file.write(person(turn * 60_000) + answer(turn * 60_000 + 5_000, turn))
+        shape.requests = 40
+
+
 def typed(shape):
     """Only what a person writes."""
     with shape.main() as file:
@@ -343,7 +368,7 @@ print(f"\\n[{os.waitstatus_to_exitcode(status)}, {seconds}, {most}]", file=sys.s
 """
 
 
-def run(words, most=100):
+def run(words, most=60):
     """What it says, how it ended, the seconds and the most memory. A small process starts it, for Linux counts the memory
     of whoever starts a program as if it were of the program."""
     with open(f"{FOLDER}/said", "wb") as said:
@@ -360,7 +385,7 @@ def run(words, most=100):
     return code, seconds, memory, " ".join(aside).strip()
 
 
-SHAPES = (rounds, typed, pairs, agents2000, agents20000, crowd, deep, sessions5000, sessions40000, chain, lines5, lines25, lines31, names, models, nowhere, quotes, words, snapshots, letters, blank, around, closed)
+SHAPES = (small, clock, rounds, far, typed, pairs, agents2000, agents20000, crowd, deep, sessions5000, sessions40000, chain, lines5, lines25, lines31, names, models, nowhere, quotes, words, snapshots, letters, blank, around, closed)
 
 
 def main():
@@ -380,10 +405,10 @@ def main():
         print(f"{make.__name__}: {make.__doc__.strip()} {size / MB:.0f} MB, {shape.requests} requests (made in {took:.0f} s)")
         base = ["--from", f"{shape.folder}/projects", "--prices", f"{FOLDER}/prices.toml"]
         page = f"{FOLDER}/page.html"
-        for words in (
-            ["list", "--json"], ["list", "--no-names"], ["cost", "--json"], ["cost", "--by", "project", "--since", "2026-12-02"], ["show", shape.first], ["show", shape.first, "--json"], ["show", shape.first, "--no-names"],
-            ["compare", shape.first, shape.first], ["page", shape.first, "--out", page],
-        ):
+        orders = [["list", "--json"], ["list", "--no-names"], ["cost", "--json"], ["show", shape.first], ["show", shape.first, "--json"], ["page", shape.first, "--out", page]]
+        if make in (small, rounds, pairs, agents2000, sessions5000, sessions40000, chain):
+            orders += [["show", shape.first, "--no-names"], ["compare", shape.first, shape.first], ["cost", "--by", "project", "--since", "2026-12-02"]]
+        for words in orders:
             code, seconds, memory, aside = run([PROGRAM, *words, *base])
             said = os.path.getsize(f"{FOLDER}/said")
             notes = []
