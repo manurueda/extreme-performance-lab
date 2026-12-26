@@ -1,0 +1,25 @@
+Session 0a1b2c3d-old of shop
+============================
+From 2026-11-30 09:00:00 to 09:16:40.
+
+the whole session
+took                          unknown
+Claude worked                 unknown
+waited for you                unknown
+cost                          $0.0001
+rounds                        unknown
+agents, besides the main one        0
+requests to the model               2
+tokens                             22
+
+- 2 requests come before any message: nobody knows how long they took.
+
+Agents: when they worked
+------------------------
+agent  what for  type   worked  the end waited for it  began    ended    stretches  tools  launched by
+main             main  unknown                unknown  unknown  unknown          0      0
+
+Agents: what they cost
+----------------------
+agent  models           effort  requests  input  output  cache read  cache written 5m  cache written 1h     cost
+main   claude-opus-5-6  medium         2     20       2           0                 0                 0  $0.0001

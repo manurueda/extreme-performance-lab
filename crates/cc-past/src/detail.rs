@@ -83,6 +83,8 @@ pub struct Doer {
     pub cost: Cost,
     /// How many times it used a tool.
     pub tools: usize,
+    /// Those of its requests that came before any message, so nobody knows how long they took.
+    pub untimed_requests: u64,
     /// For how long the end waited for it.
     pub path_ms: u64,
     /// When it worked, for whoever draws it.
@@ -219,6 +221,7 @@ fn doer(agent: &Agent, path_ms: u64, prices: &Prices) -> Doer {
         tokens: spent.tokens(),
         cost: prices.cost(&spent),
         tools: agent.calls(),
+        untimed_requests: agent.untimed() as u64,
         path_ms,
         spans: agent.track.spans.clone(),
     }

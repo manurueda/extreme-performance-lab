@@ -30,6 +30,9 @@ pub(crate) struct Line<'a> {
     pub is_compact_summary: Value<'a>,
     #[serde(borrow)]
     pub prompt_source: Value<'a>,
+    /// What made a turn begin that no person began.
+    #[serde(borrow)]
+    pub turn_origin: Value<'a>,
     #[serde(borrow)]
     pub origin: Object<Origin<'a>>,
     #[serde(borrow)]
@@ -366,6 +369,36 @@ pub(crate) fn read<'a, T: Deserialize<'a>>(line: &'a [u8]) -> Result<T, Bad> {
     serde_json::from_slice(line).map_err(|problem| if problem.is_eof() { Bad::Half } else { Bad::Broken })
 }
 
+/// The same line without halves of characters, if it has any.
+///
+/// JSON writes an emoji as two halves, and whoever cuts a text in between leaves only one. That is good JSON and no text,
+/// and nobody loses a line for it.
+pub(crate) fn mend(line: &[u8]) -> Option<Vec<u8>> {
+    let half = |at: usize| {
+        let digits = line.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        let code = u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()?;
+        (0xd800..0xe000).contains(&code).then_some(code)
+    };
+    let mut whole: Option<Vec<u8>> = None;
+    let mut at = 0;
+    while at < line.len() {
+        if line[at] != b'\\' {
+            at += 1;
+            continue;
+        }
+        at += match (half(at), half(at + 6)) {
+            (Some(..0xdc00), Some(0xdc00..)) => 12,
+            (Some(_), _) => {
+                whole.get_or_insert_with(|| line.to_vec())[at..at + 6].copy_from_slice(b"\\ufffd");
+                6
+            }
+            // Whatever comes behind the bar is of it, also another bar.
+            (None, _) => 2,
+        };
+    }
+    whole
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +440,24 @@ mod tests {
         for broken in ["[]", "3", "", "  ", "{\"a\" 1}", "{} {}", "nul", "\"{}\""] {
             assert_eq!(read::<Line>(broken.as_bytes()).unwrap_err(), Bad::Broken, "{broken}");
         }
+    }
+
+    #[test]
+    fn half_an_emoji_breaks_no_line() {
+        let mended = |text: &str| mend(text.as_bytes()).map(|text| String::from_utf8(text).unwrap());
+        let (first, second) = ("\\ud83d", "\\ude00");
+        assert_eq!(mended(&format!("a{first}b")).unwrap(), "a\\ufffdb");
+        assert_eq!(
+            mended(&format!("{second}{first}{second}{first}")).unwrap(),
+            format!("\\ufffd{first}{second}\\ufffd")
+        );
+        // These are good: a whole one, one behind a bar, and something else. And the last ones are cut.
+        for good in [&format!("{first}{second}"), "\\\\ud83d", "\\u00e9", "\\n", "\\", "\\ud8"] {
+            assert_eq!(mended(good), None, "{good}");
+        }
+        let line = format!(r#"{{"cwd":"{first}","message":{{"content":"{second}"}}}}"#);
+        assert_eq!(read::<Line>(line.as_bytes()).unwrap_err(), Bad::Broken);
+        assert!(read::<Line>(&mend(line.as_bytes()).unwrap()).is_ok());
     }
 
     fn json() -> impl Strategy<Value = serde_json::Value> {

@@ -87,12 +87,16 @@ fn the_time_of_the_tools_goes_from_the_use_to_the_result() {
     shop(&world);
     world.agent(FIRST, "d4", None, &[task(20.0, "more"), uses(21.0, "msg_d1", "Bash", "toolu_never")]);
     let one = world.one(&["show", FIRST]);
-    let names = ["tool", "calls", "failed", "unfinished", "total_ms", "longest_ms"];
+    let names = ["tool", "calls", "failed", "unfinished", "total_ms", "busy_ms", "longest_ms"];
     let tools: Vec<_> = one["by_tool"].as_array().unwrap().iter().map(|tool| pick(tool, &names)).collect();
     let said = |values: Value| values.as_array().unwrap().clone();
     assert_eq!(
         tools,
-        [said(json!(["Agent", 3, 0, 0, 125_000, 60_000])), said(json!(["Bash", 3, 1, 1, 18_000, 10_000]))]
+        [
+            // Two of them went on at once, and the third one inside of the second one.
+            said(json!(["Agent", 3, 0, 0, 125_000, 60_000, 60_000])),
+            said(json!(["Bash", 3, 1, 1, 18_000, 18_000, 10_000]))
+        ]
     );
 }
 
@@ -199,6 +203,7 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
     // Each one comes at second 100, with an answer at 110. If it begins nothing, the stretch goes on from 0 to 110.
     let nothing = [
         ("what the program writes", json!({ "isMeta": true, "message": words("a reminder") })),
+        ("what the program says to itself", json!({ "promptSource": "system", "message": words("a reminder") })),
         ("a summary", json!({ "isCompactSummary": true, "promptSource": "typed", "message": words("before") })),
         ("a command", json!({ "message": words("<command-name>/model</command-name>") })),
         ("what a command prints", json!({ "message": words("<local-command-stdout>ok</local-command-stdout>") })),
@@ -215,6 +220,24 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
     }
     let something = [
         ("what is typed", 2, json!({ "promptSource": "typed", "message": words("more") })),
+        (
+            "what is suggested and accepted",
+            2,
+            json!({ "promptSource": "suggestion_accepted", "message": words("more") }),
+        ),
+        (
+            "what it was asked to do again after a while",
+            1,
+            json!({ "isMeta": true, "promptSource": "system", "turnOrigin": "scheduled", "message": words("again") }),
+        ),
+        (
+            "what it goes on with when a limit has gone",
+            1,
+            json!({
+                "isMeta": true, "promptSource": "system", "origin": { "kind": "auto-continuation" },
+                "message": words("go on"),
+            }),
+        ),
         ("what waited in the queue", 2, json!({ "promptSource": "queued", "message": listed("more") })),
         ("what a program asks", 2, json!({ "promptSource": "sdk", "message": words("more") })),
         ("another session", 1, json!({ "isMeta": true, "origin": { "kind": "peer" }, "message": words("hello") })),
@@ -469,6 +492,10 @@ fn sessions_are_chosen_by_project_by_day_and_by_how_many() {
     assert_eq!(list(&["--limit", "2"]), ["new", "long"]);
     assert_eq!(list(&["--project", "SHO"]), ["new", "old"]);
     assert_eq!(list(&["--project", "shop", "--limit", "1"]), ["new"]);
+    // It worked in the first minute of the day, and not in the one before nor in the one after.
+    assert_eq!(list(&["--since", &at(0.0), "--until", &at(0.0)]), ["old"]);
+    assert_eq!(list(&["--since", &at(60.001), "--until", &at(599.0)]), [""; 0]);
+    assert_eq!(list(&["--since", &at(-60.0), "--until", &at(-0.001)]), [""; 0]);
     // The first and the last day are inside.
     assert_eq!(list(&["--since", "2026-12-05"]), ["new"]);
     assert_eq!(list(&["--until", "2026-12-01"]), ["old"]);
@@ -485,6 +512,21 @@ fn sessions_are_chosen_by_project_by_day_and_by_how_many() {
     assert_eq!(cost(&["--since", "2026-12-04"]), [("2026-12-04".to_owned(), 1), ("2026-12-05".to_owned(), 2)]);
     assert_eq!(cost(&["--project", "tea", "--until", "2026-12-02"]), [("2026-12-02".to_owned(), 1)]);
     assert_eq!(cost(&["--limit", "1"]), [("2026-12-05".to_owned(), 2)]);
+}
+
+#[test]
+fn the_one_that_somebody_used_last_goes_first() {
+    let world = World::new();
+    let day = 86_400.0;
+    // It began before the other one, and somebody has gone on with it today.
+    let lines = [person(0.0, "go"), says(10.0, "msg_1"), person(30.0 * day, "go on"), says(30.0 * day + 5.0, "msg_2")];
+    world.session(SHOP, "of-before", &lines);
+    world.session(SHOP, "of-a-week", &[person(7.0 * day, "go"), says(7.0 * day + 5.0, "msg_3")]);
+    assert_eq!(ids(&world.json(&["list"])), ["of-before", "of-a-week"]);
+    assert_eq!(ids(&world.json(&["list", "--limit", "1"])), ["of-before"]);
+    let list = world.say(&["list"]);
+    let ended = ["2026-12-01 10:00  2026-12-31 10:00", "2026-12-08 10:00  10:00"];
+    assert!(ended.iter().all(|ended| list.contains(ended)), "{list}");
 }
 
 #[test]
@@ -637,9 +679,19 @@ fn sessions_are_looked_for_where_claude_code_leaves_them() {
     let mut command = world.command(&["list", "--json"]);
     command.env("HOME", "/nowhere").env("CLAUDE_CONFIG_DIR", world.path("home/.claude"));
     assert_eq!(count(&mut command), (Some(0), 1));
-    // No folder is not the same as no sessions.
-    let output = world.command(&["list"]).env("HOME", "/nowhere").output().unwrap();
-    assert!(output.status.code() == Some(2) && both(&output).1.contains("--from"), "{output:?}");
+    // Whoever has never used Claude Code here has no sessions, and that is no mistake.
+    for arguments in [&["list"][..], &["list", "--json"], &["cost", "--by", "day"]] {
+        let output = world.command(arguments).env("HOME", "/nowhere").output().unwrap();
+        let (out, err) = both(&output);
+        assert_eq!((output.status.code(), out.as_str()), (Some(0), ""), "{err}");
+        assert!(err.contains("no sessions") && err.contains("--from"), "{err}");
+    }
+    assert_eq!(world.command(&["show", FIRST]).env("HOME", "/nowhere").output().unwrap().status.code(), Some(2));
+    // A folder that somebody says and is not there is one.
+    let output = world.run(&["list", "--from", "/nowhere/private"]);
+    let (out, err) = both(&output);
+    assert_eq!((output.status.code(), out.as_str()), (Some(2), ""));
+    assert!(err.contains("--from") && !err.contains("private"), "{err}");
     let empty = world.path("empty");
     std::fs::create_dir(&empty).unwrap();
     assert_eq!(count(&mut world.command(&["list", "--json", "--from", empty.to_str().unwrap()])), (Some(0), 0));
@@ -663,12 +715,30 @@ fn a_request_that_nobody_asked_for_has_a_cost_and_no_time() {
     // The lines of an older version do not say who wrote each message.
     let old = line("user", 0.0, json!({ "message": { "role": "user", "content": "go" } }));
     world.session(SHOP, FIRST, &[old, says(5.0, "msg_1"), says(9.0, "msg_2")]);
-    let output = world.run(&["list", "--json"]);
-    let (out, err) = both(&output);
-    let one: Value = serde_json::from_str(&out).unwrap();
-    assert_eq!(pick(&one, &["requests", "rounds", "working_ms", "elapsed_ms"]), [2, 0, 0, 0]);
-    assert_eq!(one["started"], at(5.0));
-    assert!(err.contains("2 requests"), "{err}");
+    let one = world.one(&["list"]);
+    assert_eq!(pick(&one, &["requests", "untimed_requests", "working_ms", "elapsed_ms"]), [2, 2, 0, 0]);
+    assert_eq!(pick(&one, &["started", "ended"]), [at(5.0), at(9.0)]);
+    // For a person that is not a zero.
+    let list = world.say(&["list"]);
+    let row = list.lines().find(|line| line.starts_with("5f3c")).unwrap();
+    assert_eq!(row.matches("unknown").count(), 3, "{list}");
+    assert!(list.contains("2 requests come before any message") && !list.contains("0 ms"), "{list}");
+    let compare = world.say(&["compare", FIRST, FIRST]);
+    assert!(compare.contains("2 requests") || compare.contains("4 requests"), "{compare}");
+    for what in ["took", "Claude worked", "waited for you"] {
+        let row = compare.lines().find(|line| line.starts_with(what)).unwrap();
+        assert_eq!(row.matches("unknown").count(), 3, "{compare}");
+    }
+    // It is on the day when it was asked, also if somebody only wants that day.
+    let day = ["--since", "2026-12-01", "--until", "2026-12-01"];
+    assert_eq!(world.one(&[&["cost", "--by", "day"], &day[..]].concat())["requests"], 2);
+    // With a message after them, there are times, and they are of what comes behind it.
+    world.session(SHOP, FIRST, &[says(5.0, "msg_1"), person(20.0, "go"), says(30.0, "msg_2")]);
+    let one = world.one(&["list"]);
+    assert_eq!(pick(&one, &["requests", "untimed_requests", "working_ms", "elapsed_ms"]), [2, 1, 10_000, 10_000]);
+    let list = world.say(&["list"]);
+    assert!(list.contains("1 request comes before") && list.contains("10 s") && !list.contains("unknown"), "{list}");
+    assert_eq!(world.one(&["cost", "--by", "day", "--until", &at(6.0)])["requests"], 1);
 }
 
 #[test]

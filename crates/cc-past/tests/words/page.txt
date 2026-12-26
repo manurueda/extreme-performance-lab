@@ -1,0 +1,55 @@
+Session 77ab0000-bbbb-4bbb-8bbb-0000000000e2 of tea
+From 2026-12-01 23:30:00 to 2026-12-02 01:00:00.
+took: 1h 30m
+Claude worked: 30m 07s
+waited for you: 59m 53s
+cost: at least $0.0002
+rounds: 3
+agents, besides the main one: 1
+requests to the model: 6
+tokens: 66
+No price for: claude-new-1. What they cost is not here.
+1 request comes before any message: nobody knows how long it took.
+1 line was broken, and what it said is not here.
+When each one worked
+it worked
+it worked, and the end waited for it
+you wrote
+nobody worked, for longer than it is drawn
+12-01 23:3012-02 00:3012-02 00:4012-02 00:5012-02 01:00
+main
+a7
+Agents: when they worked
+agent | what for | type | worked | the end waited for it | began | ended | stretches | tools | launched by |
+main |  | main | 30m 07s | 30m 07s | 12-01 23:30:00 | 12-02 01:00:00 | 2 | 2 |  |
+a7 | unknown | unknown | 500 ms | 0 ms | 12-02 00:53:20 | 12-02 00:53:20 | 1 | 0 | unknown |
+Agents: what they cost
+agent | models | effort | requests | input | output | cache read | cache written 5m | cache written 1h | cost |
+main | claude-opus-5-6, claude-new-1 | medium | 5 | 50 | 5 | 0 | 0 | 0 | at least $0.0002 |
+a7 | claude-opus-5-6 | medium | 1 | 10 | 1 | 0 | 0 | 0 | $0.0001 |
+Rounds
+round | began | Claude worked | requests | cost |
+1 | 12-01 23:30:00 | 7 s | 2 | $0.0001 |
+2 | 12-02 00:30:00 | 30m 00s | 3 | at least $0.0001 |
+3 | 12-02 01:30:00 | 0 ms | 0 | $0.00 |
+Tools
+tool | calls | failed | never ended | all calls added up | at least one going on | longest |
+mcp__acme__look | 1 | 0 | 0 | 2.5 s | 2.5 s | 2.5 s |
+Bash | 1 | 0 | 1 | unknown | unknown | unknown |
+How many agents worked at once
+agents | for | of the session |
+0 | 59m 53s | 66.5% |
+1 | 30m 07s | 33.5% |
+2 | 500 ms | &lt;0.1% |
+Who the end waited for
+agent | what for | for | of the work |
+main |  | 30m 07s | 100% |
+Who the end waited for, one after another
+agent | from | for |
+main | 12-01 23:30:00 | 7 s |
+main | 12-02 00:30:00 | 30m 00s |
+Each time that each one worked
+agent | what for | from | to | worked |
+main |  | 12-01 23:30:00 | 12-01 23:30:07 | 7 s |
+main |  | 12-02 00:30:00 | 12-02 01:00:00 | 30m 00s |
+a7 |  | 12-02 00:53:20 | 12-02 00:53:20 | 500 ms |

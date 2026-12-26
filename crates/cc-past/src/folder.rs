@@ -11,6 +11,7 @@
 //! It only looks. The names of these folders have paths of somebody in them, so no problem says where it was.
 
 use anyhow::{Context, Result, anyhow, bail};
+use lab_core::say::many;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -81,6 +82,8 @@ impl Found {
 /// All the sessions in a folder: the one with the projects, the one of Claude Code above it, or that of one project. The
 /// second list is what could not be looked at.
 pub fn find(from: &Path) -> Result<(Vec<Found>, Vec<String>)> {
+    // Its own name can say of which project it is, however somebody has said it.
+    let from = &from.canonicalize().unwrap_or_else(|_| from.to_owned());
     let inside = from.join("projects");
     let from = if inside.is_dir() { &inside } else { from };
     let entries = match look(from) {
@@ -95,14 +98,28 @@ pub fn find(from: &Path) -> Result<(Vec<Found>, Vec<String>)> {
     let mut problems = Vec::new();
     // It can be the folder of one project itself, and then the folders in it are of its sessions.
     let mut all = sessions(from, &entries);
+    let mut old = agents_beside(&entries);
     let beside: Vec<PathBuf> = all.iter().map(|one| one.beside.clone()).collect();
     for folder in entries.iter().filter(|path| path.is_dir() && !beside.contains(path)) {
         match look(folder) {
-            Ok(entries) => all.extend(sessions(folder, &entries)),
+            Ok(entries) => {
+                all.extend(sessions(folder, &entries));
+                old += agents_beside(&entries);
+            }
             Err(problem) => problems.push(format!("the folder of a project cannot be read: {}", problem.kind())),
         }
     }
+    if old > 0 {
+        let files = many(old, "file");
+        problems.push(format!("nobody reads the agents of an older version ({files}), so what they cost is not here"));
+    }
     Ok((all, problems))
+}
+
+/// How many files of agents are next to the sessions. Before each session had a folder for them, all were there, and
+/// nothing in their names says of which session they are.
+fn agents_beside(entries: &[PathBuf]) -> usize {
+    entries.iter().map(|path| name(path)).filter(|name| name.starts_with("agent-") && name.ends_with(".jsonl")).count()
 }
 
 /// The sessions of a project, from what there is in its folder.
@@ -111,7 +128,6 @@ fn sessions(folder: &Path, entries: &[PathBuf]) -> Vec<Found> {
     let mut all = Vec::new();
     for path in entries {
         let name = name(path);
-        // Before they had a folder of their own, subagents were next to the sessions.
         if let Some(session) = name.strip_suffix(".jsonl").filter(|name| !name.starts_with("agent-")) {
             let (main, beside) = (Some(path.clone()), folder.join(session));
             all.push(Found { session: session.to_owned(), project: project.clone(), main, beside });

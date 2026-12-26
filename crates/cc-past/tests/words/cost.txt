@@ -1,0 +1,35 @@
+day         sessions  requests  input  output  cache read  cache written 5m  cache written 1h              cost
+2026-11-30         1         2     20       2           0                 0                 0           $0.0001
+2026-12-01         2        12    210     211       3,000                40                50           $0.0062
+2026-12-02         1         3     30       3           0                 0                 0  at least $0.0001
+all                3        17    260     216       3,000                40                50  at least $0.0063
+
+- No price for: claude-new-1. What they cost is not here.
+- 1 line was broken, and what it said is not here.
+
+project  sessions  requests  input  output  cache read  cache written 5m  cache written 1h              cost
+shop            2        11    200     210       3,000                40                50           $0.0061
+tea             1         6     60       6           0                 0                 0  at least $0.0002
+all             3        17    260     216       3,000                40                50  at least $0.0063
+
+- No price for: claude-new-1. What they cost is not here.
+- 1 line was broken, and what it said is not here.
+
+model            sessions  requests  input  output  cache read  cache written 5m  cache written 1h              cost
+claude-opus-5-6         3        13    220     212       3,000                40                50           $0.0063
+claude-haiku-9          1         2     20       2           0                 0                 0          <$0.0001
+claude-new-1            1         2     20       2           0                 0                 0           unknown
+all                     3        17    260     216       3,000                40                50  at least $0.0063
+
+- No price for: claude-new-1. What they cost is not here.
+- 1 line was broken, and what it said is not here.
+
+type of agent    sessions  requests  input  output  cache read  cache written 5m  cache written 1h              cost
+main                    3        11    200     210       3,000                40                50  at least $0.0061
+general-purpose         1         2     20       2           0                 0                 0           $0.0001
+Explore                 1         3     30       3           0                 0                 0           $0.0001
+unknown                 1         1     10       1           0                 0                 0           $0.0001
+all                     3        17    260     216       3,000                40                50  at least $0.0063
+
+- No price for: claude-new-1. What they cost is not here.
+- 1 line was broken, and what it said is not here.

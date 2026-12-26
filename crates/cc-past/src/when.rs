@@ -44,6 +44,15 @@ impl Moment {
         self.here(zone).strftime("%m-%d %H:%M").to_string()
     }
 
+    /// The day and the minute, or only the hour and the minute if it is on the same day as another moment.
+    pub fn minute_after(self, other: Self, zone: &TimeZone) -> String {
+        if self.day(zone) == other.day(zone) {
+            self.here(zone).strftime("%H:%M").to_string()
+        } else {
+            self.minute(zone)
+        }
+    }
+
     /// Only the hour, the minute and the second.
     pub fn clock(self, zone: &TimeZone) -> String {
         self.here(zone).strftime("%H:%M:%S").to_string()
