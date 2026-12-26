@@ -8,14 +8,18 @@ import argparse
 import html
 import json
 import os
+import re
 import signal
 import sys
 import time
 import tomllib
+from bisect import bisect
 from datetime import datetime, timezone
 from pathlib import Path
 
 KINDS = ("input", "output", "cache_read", "cache_write_5m", "cache_write_1h")
+# Los tipos de agente que trae Claude Code. Los demás los ha nombrado alguien.
+TYPES = {"main", "general-purpose", "Explore", "Plan", "fork", "claude", "claude-code-guide", "statusline-setup"}
 
 
 class Cannot(Exception):
@@ -34,6 +38,7 @@ class Agent:
         self.kind = "main" if id == "main" else words(meta.get("agentType"))
         self.parent = None if id == "main" else words(meta.get("parentAgentId")) or "main"
         self.effort = words(meta.get("effort"))
+        self.launched = words(meta.get("toolUseId"))
         self.stretches = []  # (de, a), en milisegundos
         self.calls = {}
 
@@ -46,12 +51,14 @@ class Call:
 class Request:
     def __init__(self, agent, at, model, tokens):
         self.agent, self.at, self.model, self.tokens = agent, at, model, tokens
+        self.last, self.project = at, None
 
 
 class Session:
     def __init__(self, id):
         self.id, self.project = id, None
         self.rounds, self.agents, self.requests, self.broken = [], [], {}, 0
+        self.lines, self.calls = set(), set()  # los `uuid` y las herramientas de los ficheros ya leídos
 
     def close(self):
         """Ya está leída: los ratos entre un cambio y el siguiente, con quién trabaja en cada uno y hasta cuándo."""
@@ -64,11 +71,20 @@ class Session:
                 if ends:
                     busy[agent.id] = max(ends)
             self.ratos.append((start, end, busy))
+        self.elapsed = cuts[-1] - cuts[0] if cuts else 0
+        cuts = cuts or sorted(request.at for request in self.requests.values())
         self.started, self.ended = (cuts[0], cuts[-1]) if cuts else (None, None)
 
 
 def words(value):
-    return value if isinstance(value, str) and value else None
+    """Un texto, si lo es. Medio emoji no se puede escribir en ningún sitio, y se cambia."""
+    if not isinstance(value, str) or not value:
+        return None
+    return value if value.isascii() else value.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
+def last_folder(cwd):
+    return cwd.rstrip("/").rsplit("/", 1)[-1] or "/"
 
 
 def number(value):
@@ -108,7 +124,9 @@ def message_for(agent, line, blocks, first):
         return "other" if first or line.get("isMeta") else None
     if line.get("isMeta") or any(str(block.get("text")).startswith("[Request interrupted") for block in blocks):
         return None
-    return "person" if line.get("promptSource") in ("typed", "queued", "sdk") else None
+    if str(line["message"].get("content")).startswith("<command-message>"):  # una skill escrita con barra
+        return "person"
+    return "person" if line.get("promptSource") in ("typed", "queued", "sdk", "suggestion_accepted") else None
 
 
 def tokens_of(usage):
@@ -124,8 +142,10 @@ def tokens_of(usage):
 
 
 def read(session, agent, path):
-    """Lee el fichero de un agente: sus tramos, sus peticiones y sus herramientas."""
-    since = until = None
+    """Lee el fichero de un agente: sus tramos, sus peticiones y sus herramientas. Lo que ya estaba en el de quien lo
+    lanzó no es suyo."""
+    since = until = cwd = project = None
+    own = set()
 
     def cut():
         if since is not None and until is not None:
@@ -135,8 +155,15 @@ def read(session, agent, path):
         message, at = line.get("message"), moment(line.get("timestamp"))
         if line.get("type") not in ("assistant", "user") or not isinstance(message, dict) or at is None:
             continue
-        if session.project is None and words(line.get("cwd")):
-            session.project = line["cwd"].rstrip("/").rsplit("/", 1)[-1]
+        uuid = hash(str(line.get("uuid")))
+        if uuid in session.lines:
+            continue
+        own.add(uuid)
+        if line.get("cwd") != cwd:
+            cwd = line.get("cwd")
+            project = last_folder(words(cwd)) if words(cwd) else None
+        if project and (agent.id == "main" or session.project is None):
+            session.project = project
         blocks = message.get("content")
         blocks = [block for block in blocks if isinstance(block, dict)] if isinstance(blocks, list) else []
         results = [block for block in blocks if block.get("type") == "tool_result"]
@@ -144,13 +171,15 @@ def read(session, agent, path):
             id, model = words(message.get("id")), words(message.get("model"))
             if id and model and model != "<synthetic>":
                 request = session.requests.setdefault(id, Request(agent, at, model, None))
-                request.tokens = tokens_of(message.get("usage"))
+                request.project = request.project or project
+                if request.agent is agent or at > request.last:
+                    request.tokens, request.last = tokens_of(message.get("usage")), at
             for block in blocks:
-                if block.get("type") == "tool_use" and words(block.get("id")):
+                if block.get("type") == "tool_use" and words(block.get("id")) and block["id"] not in session.calls:
                     agent.calls[block["id"]] = Call(words(block.get("name")) or "unknown", at)
             agent.effort = agent.effort or words(line.get("effort"))
             until = at
-        elif results:
+        elif results and not (agent.id != "main" and since is None and len(results) < len(blocks)):  # un encargo los puede llevar
             for block in results:
                 call = agent.calls.get(words(block.get("tool_use_id")))
                 if call:
@@ -164,6 +193,35 @@ def read(session, agent, path):
             if kind == "person":
                 session.rounds.append(at)
     cut()
+    session.lines |= own
+    session.calls |= agent.calls.keys()
+
+
+def inside(folder, begins="", ends=""):
+    """Lo que hay en una carpeta y se llama así. Si no se puede leer, se dice y se sigue."""
+    try:
+        return sorted(path for path in folder.iterdir() if path.name.startswith(begins) and path.name.endswith(ends))
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as error:
+        print(f"cc-past: a folder cannot be read: {error.strerror}", file=sys.stderr)
+        return []
+
+
+def files_of(path):
+    """Los agentes de una sesión, con su fichero: el principal, y cada uno después de quien lo lanzó."""
+    found, waiting = [(Agent("main", {}), path)], []
+    for file in inside(path.with_suffix("") / "subagents", "agent-", ".jsonl"):
+        try:
+            meta = json.loads(file.with_suffix(".meta.json").read_bytes())
+        except (OSError, ValueError):
+            meta = {}
+        waiting.append((Agent(file.stem[len("agent-"):], meta if isinstance(meta, dict) else {}), file))
+    while waiting:
+        known = {agent.id for agent, _file in found}
+        now = [item for item in waiting if item[0].parent in known] or waiting
+        found, waiting = found + now, [item for item in waiting if item not in now]
+    return found
 
 
 def load(folder, only=""):
@@ -171,18 +229,11 @@ def load(folder, only=""):
     if not folder.is_dir():
         raise Cannot("the folder of --from is not there")
     found = []
-    for path in sorted(folder.glob("*/*.jsonl")):
-        if not path.stem.startswith(only):
+    for path in [path for project in inside(folder) for path in inside(project, ends=".jsonl")]:
+        if not path.stem.startswith(only) or path.name.startswith("agent-"):
             continue
         session = Session(path.stem)
-        files = [("main", path), *((file.stem[len("agent-"):], file)
-                                   for file in sorted((path.with_suffix("") / "subagents").glob("agent-*.jsonl")))]
-        for id, file in files:
-            try:
-                meta = json.loads(file.with_suffix(".meta.json").read_bytes()) if id != "main" else {}
-            except (OSError, ValueError):
-                meta = {}
-            agent = Agent(id, meta if isinstance(meta, dict) else {})
+        for agent, file in files_of(path):
             try:
                 read(session, agent, file)
             except OSError as error:
@@ -205,10 +256,10 @@ def money(requests, prices):
         count += 1
         tokens = [a + b for a, b in zip(tokens, request.tokens)]
         price = prices.get(request.model)
-        if price is None:
+        if price is None or any(n and kind not in price for n, kind in zip(request.tokens, KINDS)):
             missing.add(request.model)
         else:
-            known += sum(n * price[kind] for n, kind in zip(request.tokens, KINDS)) / 1e6
+            known += sum(n * price[kind] for n, kind in zip(request.tokens, KINDS) if n) / 1e6
     return {"requests": count, "tokens": dict(zip(KINDS, tokens)), "cost_usd": None if missing else round(known, 9),
             "cost_known_usd": round(known, 9), "no_price": sorted(missing)}
 
@@ -225,7 +276,7 @@ def day_of(ms):
 def facts(session, prices):
     """Los números de una sesión: la línea de `list`."""
     working = sum(end - start for start, end, busy in session.ratos if busy)
-    elapsed = session.ended - session.started
+    elapsed = session.elapsed
     return {"session": session.id, "project": session.project, "started": written(session.started),
             "ended": written(session.ended), "elapsed_ms": elapsed, "working_ms": working,
             "waiting_ms": elapsed - working, "rounds": len(session.rounds), "agents": len(session.agents) - 1,
@@ -233,13 +284,16 @@ def facts(session, prices):
 
 
 def rounds_of(session, prices):
-    rows, starts = [], [*session.rounds, float("inf")]
+    rows, starts = [], [*sorted(session.rounds), float("inf")]
+    asked = [[] for _start in starts]  # las de antes de la primera quedan al final, con `inf`
+    for request in session.requests.values():
+        asked[bisect(starts, request.at) - 1].append(request)
     for n, (start, stop) in enumerate(zip(starts, starts[1:]), 1):
         spans = [(max(a, start), min(b, stop)) for a, b, busy in session.ratos if busy and a < stop and b > start]
-        inside = money([r for r in session.requests.values() if start <= r.at < stop], prices)
+        spent = money(asked[n - 1], prices)
         rows.append({"n": n, "started": written(start), "ended": written(max([start, *(b for _a, b in spans)])),
                      "working_ms": sum(max(0, b - a) for a, b in spans),
-                     "requests": inside["requests"], "cost_usd": inside["cost_usd"]})
+                     "requests": spent["requests"], "cost_usd": spent["cost_usd"]})
     return rows
 
 
@@ -283,13 +337,32 @@ def at_once_of(session):
 
 
 def path_of(session):
-    """A quién esperó el final. En cada rato se baja desde el principal al agente que acaba el último de los que
-    trabajan, y desde él a los suyos, hasta uno que no espera a nadie."""
-    ids = {agent.id for agent in session.agents}
-    below = {}
+    """A quién esperó el final. Cada rato se mira desde el principal. Si está trabajando es suyo o, si tiene agentes
+    llamados y sin contestar, del último en acabar de ellos. Si está parado, del último en acabar de los que trabajan. Y
+    desde ese, igual con los suyos."""
+    agents = {agent.id: agent for agent in session.agents}
+    below, calls = {}, {}
+
+    def above(agent):
+        """Quién lo lanzó. Si no está, o si se lanzaron en círculo, el principal."""
+        up, seen = agent, {agent.id}
+        while up.parent in agents and up.parent != "main":
+            up = agents[up.parent]
+            if up.id in seen:
+                return "main"
+            seen.add(up.id)
+        return agent.parent if agent.parent in agents else "main"
+
     for agent in session.agents:
-        if agent.id != "main":
-            below.setdefault(agent.parent if agent.parent in ids else "main", []).append(agent.id)
+        if agent.id == "main" or not agent.stretches:
+            continue
+        parent = above(agent)
+        below.setdefault(parent, []).append(agent.id)
+        mine = agents[parent].calls if parent in agents else {}
+        near = min((call for call in mine.values() if call.tool == "Agent"), default=None,
+                   key=lambda call: abs(call.start - agent.stretches[0][0]))
+        calls[agent.id] = mine.get(agent.launched) or near  # si no dice de qué llamada es, la que más cerca le cae
+
     pieces = []
     for start, end, busy in session.ratos:
         if not busy:
@@ -299,10 +372,15 @@ def path_of(session):
             """Hasta cuándo trabaja ahora este agente, o alguno de los que lanzó."""
             return max([busy.get(id, 0), *(until(child) for child in below.get(id, []))])
 
+        def waited(id):
+            call = calls[id]
+            return call is not None and call.start <= start and (call.end is None or start < call.end)
+
         who = "main"
         while True:
-            last = max(below.get(who, []), key=until, default=None)
-            if last is None or not until(last):
+            some = [child for child in below.get(who, []) if until(child) and (who not in busy or waited(child))]
+            last = max(some, key=lambda child: busy.get(child) or until(child), default=None)
+            if last is None:
                 break
             who = last
         if pieces and pieces[-1][0] == who and pieces[-1][2] == start:
@@ -318,19 +396,21 @@ def details(session, prices):
             "by_tool": tools_of(session), "at_once": at_once_of(session), "path": path_of(session)}
 
 
-def costs(sessions, kind, prices):
-    """El dinero por grupos. Lo que está en dos sesiones es de la primera, y se cuenta una vez."""
-    groups, seen = {}, set()
+def costs(sessions, kind, prices, wanted):
+    """El dinero por grupos. Lo que está en dos sesiones se cuenta una vez, y vale lo que dice su última línea."""
+    groups, best = {}, {}
     for session in sessions:
         for id, request in session.requests.items():
-            if id in seen:
-                continue
-            seen.add(id)
-            key = {"day": lambda: day_of(request.at), "project": lambda: session.project,
-                   "model": lambda: request.model, "agent": lambda: request.agent.kind}[kind]()
-            group = groups.setdefault(key, ([], set()))
-            group[0].append(request)
-            group[1].add(session.id)
+            if id not in best or request.last > best[id][0].last:
+                best[id] = (request, session)
+    for request, session in best.values():
+        if not wanted(request):
+            continue
+        key = {"day": lambda: day_of(request.at), "project": lambda: request.project,
+               "model": lambda: request.model, "agent": lambda: request.agent.kind}[kind]()
+        group = groups.setdefault(key, ([], set()))
+        group[0].append(request)
+        group[1].add(session.id)
     return [{"by": kind, "key": key, "sessions": len(ids), **money(requests, prices)}
             for key, (requests, ids) in sorted(groups.items(), key=lambda item: str(item[0]))]
 
@@ -368,7 +448,7 @@ def paid(row):
 
 
 def table(rows):
-    rows = [[str(cell) for cell in row] for row in rows]
+    rows = [[re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(cell)) for cell in row] for row in rows]
     widths = [max(map(len, column)) for column in zip(*rows)]
     for row in rows:
         print("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip())
@@ -381,8 +461,9 @@ def seen(ms_or_text):
 
 def show_list(rows):
     table([("session", "project", "started", "lasted", "worked", "waited", "agents", "cost")] + [
-        (row["session"][:8], row["project"], seen(row["started"]), lasted(row["elapsed_ms"]), lasted(row["working_ms"]),
-         lasted(row["waiting_ms"]), row["agents"], paid(row)) for row in rows])
+        (row["session"][:8], row["project"] or "unknown", seen(row["started"]),
+         *(lasted(row[name]) if row["working_ms"] or not row["requests"] else "unknown"
+           for name in ("elapsed_ms", "working_ms", "waiting_ms")), row["agents"], paid(row)) for row in rows])
 
 
 def show_details(row):
@@ -464,11 +545,14 @@ def prices_of(args):
             return {}
     try:
         table = tomllib.loads(path.read_text("utf-8"))
-        return {model: {kind: float(price[kind]) for kind in KINDS} for model, price in table.items()}
+        found = {model: {kind: float(price[kind]) for kind in KINDS if kind in price} for model, price in table.items()}
+        if all(found.values()):
+            return found
     except OSError as error:
         raise Cannot(f"the prices cannot be read: {error.strerror}") from None
-    except (ValueError, TypeError, KeyError):
-        raise Cannot("the prices are not a table of models with their five prices") from None
+    except (ValueError, TypeError):
+        pass
+    raise Cannot("the prices are not a table of models with their prices")
 
 
 def a_day(text):
@@ -507,10 +591,18 @@ def options():
 
 
 def without_names(sessions):
-    """Cada proyecto y cada agente se llama con un número."""
-    projects = {}
+    """Cada proyecto y cada agente se llama con un número. Y lo demás que alguien ha nombrado, igual."""
+    projects, others = {}, {}
     for session in sessions:
         session.project = "project " + str(projects.setdefault(session.project, len(projects) + 1))
+        for request in session.requests.values():
+            request.project = "project " + str(projects.setdefault(request.project, len(projects) + 1))
+        for agent in session.agents:
+            if agent.kind and agent.kind not in TYPES:
+                agent.kind = "type " + str(others.setdefault(agent.kind, len(others) + 1))
+            for call in agent.calls.values():
+                if call.tool.startswith("mcp__"):
+                    call.tool = "mcp tool " + str(others.setdefault(call.tool, len(others) + 1))
         for n, agent in enumerate(session.agents):
             agent.name = f"agent {n}" if n else None
 
@@ -526,24 +618,35 @@ def main():
             raise Cannot("no session begins like that" if not found else f"{len(found)} sessions begin like that")
         return found[0]
 
+    def of_project(name):
+        return args.project is None or args.project.lower() in (name or "").lower()
+
+    def in_days(first, last):
+        """Si algo que va de un momento a otro cae, aunque sea en parte, en los días que se piden."""
+        return (args.since is None or day_of(last) >= args.since) and (args.until is None or day_of(first) <= args.until)
+
     if args.order in ("list", "cost"):
-        sessions = [session for session in load(folder)
-                    if (args.project is None or args.project.lower() in (session.project or "").lower())
-                    and (args.since is None or day_of(session.started) >= args.since)
-                    and (args.until is None or day_of(session.started) <= args.until)]
+        sessions = [session for session in load(folder) if of_project(session.project) and (
+            any(in_days(a, b) for agent in session.agents for a, b in agent.stretches)
+            or any(in_days(request.at, request.at) for request in session.requests.values()))]
         if args.limit is not None:
             sessions = sessions[max(0, len(sessions) - args.limit):]
     elif args.order == "compare":
         sessions = [one(args.a), one(args.b)]
     else:
         sessions = [one(args.session)]
+    broken = sum(session.broken for session in sessions)
+    if broken:
+        print(f"cc-past: {broken} broken lines were left out", file=sys.stderr)
+    wanted = {id(request) for session in sessions for request in session.requests.values()
+              if args.order == "cost" and of_project(request.project) and in_days(request.at, request.at)}
     if args.no_names:
         without_names(sessions)
 
     if args.order == "list":
         rows, show = [facts(session, prices) for session in reversed(sessions)], show_list
     elif args.order == "cost":
-        rows, show = costs(sessions, args.by, prices), show_costs
+        rows, show = costs(sessions, args.by, prices, lambda request: id(request) in wanted), show_costs
     elif args.order == "show":
         rows, show = [details(sessions[0], prices)], lambda rows: show_details(rows[0])
     elif args.order == "compare":
@@ -551,6 +654,9 @@ def main():
         rows, show = [{"a": a, "b": b, "difference": difference(a, b)}], lambda rows: show_compare(rows[0])
     else:
         page = page_of(sessions[0], details(sessions[0], prices))
+        there = Path(args.out).resolve()
+        if any(there.is_relative_to(place.resolve()) for place in (folder, Path.home() / ".claude")):
+            raise Cannot("the page cannot be inside the folder of Claude Code: it is only read")
         try:
             Path(args.out).write_text(page, "utf-8")
         except OSError as error:
