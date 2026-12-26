@@ -180,7 +180,7 @@ def path(agents, t, person_after=False, writing=False, born=False, stats=None):
             if c:
                 return max(c, key=end)
         margin = 0 if one['begun'] == 'O' else MARGIN
-        if b is not None and (max(at - lst[b]['until'], 0) <= margin or person_after and one['begun'] in ('P', 'X')):
+        if b is not None and (max(at - lst[b]['until'], 0) <= margin or person_after and (one['begun'] == 'P' or one['begun'] == 'X' and not one['waited'])):
             return b
         if parents[one['agent']] is None:
             return None

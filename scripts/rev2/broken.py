@@ -44,7 +44,8 @@ def noticed(n, all, turn=0):
     said = []
     for program in all:
         try:
-            out = subprocess.run([program, '--test-threads', '2'], env=env, capture_output=True, text=True, timeout=120, cwd='crates/cc-past')
+            # One that never ends would take all the memory of the machine first.
+            out = subprocess.run(['bash', '-c', 'ulimit -v 4000000; exec "$0" "$@"', program, '--test-threads', '2'], env=env, capture_output=True, text=True, timeout=120, cwd='crates/cc-past')
         except subprocess.TimeoutExpired:
             said.append('(it does not end)')
             continue
@@ -60,7 +61,8 @@ def main():
     print(len(all), 'programs of tests', flush=True)
     print('as it is:', noticed(0, all) or 'everything passes', f'in {time.time() - begin:.0f} s', flush=True)
     # Their own simulation, with a person who takes three seconds to answer in the place of 0.3.
-    for n, what in ((0, 'as it is'), (53, 'and what the person writes comes from the last answer')):
+    print('with all that I propose:', noticed(90, all), flush=True)
+    for n, what in ((0, 'as it is'), (53, 'and what the person writes comes from the last answer'), (90, 'and all that I propose')):
         os.environ['NEXT'] = '3000'
         print(f'the person takes 3 s, {what}:', [noticed(n, [one for one in all if '/path-' in one]) for _ in range(3)], flush=True)
     del os.environ['NEXT']

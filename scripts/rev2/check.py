@@ -19,6 +19,8 @@ import port
 import sim
 
 REAL = shutil.which('rev2')
+# With what I propose, in the program and in the translation.
+MINE = {'person_after': True, 'writing': True, 'born': True} if os.environ.get('BROKEN') == '90' else {}
 LETTERS = {'Person': 'P', 'Agent': 'O', 'Notice': 'N', 'Peer': 'X'}
 
 
@@ -42,6 +44,7 @@ def ported(agents):
         one = port.Agent(agent['id'], parent, launch if launch and launch[0] != place else None)
         for at, what, more, _ in agent['events']:
             one.events.append((at, {'work': 'T' if more else 'A', 'stopped': 'S'}.get(what) or LETTERS[more]))
+        one.requests = agent['requests']
         one.calls = [[call['at'], call['done'], call['tool'], call['failed']] for call in agent['calls'].values()]
         out.append(one)
     return out, places
@@ -68,7 +71,7 @@ def answers(folder, sessions):
             'total': sum(u - f for f, u in times['work']),
             'stretches': [[[s['f'] + files.ZERO, s['until'] + files.ZERO, say.get(s['begun']), s['going']] for s in all] for all in times['st']],
             'rounds': [[f + files.ZERO, u + files.ZERO] for f, u in times['rounds']],
-            'path': [[agents[a].id, f + files.ZERO, u + files.ZERO] for a, f, u in port.path(agents, times)],
+            'path': [[agents[a].id, f + files.ZERO, u + files.ZERO] for a, f, u in port.path(agents, times, **MINE)],
             'agents': [one.id for one in agents], 'at_once': None, 'tools': None, 'background': None}
 
 
@@ -112,11 +115,13 @@ def truth(many, left):
                     continue
                 agents = []
                 for agent in played.agents:
-                    lines = []
-                    for at, letter, more in agent.lines:
+                    lines, request = [], None
+                    for n, (at, letter, more) in enumerate(agent.lines):
                         call = more.get('call')
                         id = f'toolu-{agent.id}-{call}'
-                        lines.append((at, letter, {'id': id, 'ids': [id], 'tool': agent.calls[call][2] if call is not None else None}))
+                        # Several calls of one answer are of the same request.
+                        request = request if more.get('same') or letter not in 'CA' else f'msg-{agent.id}-{n}'
+                        lines.append((at, letter, {'id': id, 'ids': [id], 'request': request, 'tool': agent.calls[call][2] if call is not None else None}))
                     launch = agent.launch
                     agents.append({'id': agent.id, 'parent': agent.parent and agent.parent.id, 'kind': agent.kind,
                                    'tool': launch and f'toolu-{launch[0].id}-{launch[1]}', 'lines': lines})
@@ -128,7 +133,7 @@ def truth(many, left):
                 pieces, bad = sound(one)
                 unsound += bool(bad)
                 agents, _ = ported(files.read(folder, session))
-                same = [(agents[a].id, f, u) for a, f, u in port.path(agents, port.times(agents))]
+                same = [(agents[a].id, f, u) for a, f, u in port.path(agents, port.times(agents), **MINE)]
                 other += same != pieces
                 missed = sum(max(0, m[3]) for m in sim.missing(need, pieces) if m[3] > 100)
                 wrong += missed > 0
@@ -198,8 +203,10 @@ def weird(many):
             if bad:
                 found['BAD path'] += 1
                 first.setdefault('path', (session, bad))
-            if pieces != [(agents[a].id, f, u) for a, f, u in port.path(agents, port.times(agents))]:
+            if pieces != [(agents[a].id, f, u) for a, f, u in port.path(agents, port.times(agents), **MINE)]:
                 found['not as in the translation'] += 1
+                if found['not as in the translation'] <= 3:
+                    print('  not as in the translation:', session, pieces, 'and there', [(agents[a].id, f, u) for a, f, u in port.path(agents, port.times(agents), **MINE)])
             theirs = {'stretches': [moved(all) for all in one['stretches']], 'whole': tuple(at - files.ZERO for at in one['whole']),
                       'total': one['total'], 'rounds': moved(one['rounds']), 'at_once': one['at_once'], 'tools': one['tools']}
             if theirs['at_once']:
@@ -221,6 +228,16 @@ def weird(many):
             print('  first', what, where)
 
 
+def money():
+    """The clock goes back over midnight: the request of the second answer is of the day before."""
+    with tempfile.TemporaryDirectory() as folder:
+        # At 00:05 the person asks, at 00:10 it answers; the clock goes back; at 23:50 the person asks, at 23:55 it answers.
+        files.write(folder, number(1), [files.of('P50700 A51000 P49800 A50100')])
+        for words in (['cost', '--by', 'day'], ['cost', '--by', 'day', '--until', '2026-12-01'], ['list', '--until', '2026-12-01']):
+            out = subprocess.run(['cc-past', *words, '--json', '--from', folder], capture_output=True, text=True, env={**os.environ, 'TZ': 'UTC'})
+            print('R3:', ' '.join(words), '->', [(one.get('key') or one.get('session'), one['requests']) for one in map(json.loads, out.stdout.splitlines())], out.stderr.strip())
+
+
 def hand():
     everything = [
         ('F1a', 'the main one works an hour, the person answers 0.9 s later, and c is in the background', 'main 0-3600, c 3600-3600.9, main 3600.9-3640.9',
@@ -229,6 +246,12 @@ def hand():
          [files.of('P0 C5=c R5.1=c A3600 P3601.1 A3641.1'), files.of('O5 A3620', 'c', 'main', 'c')]),
         ('F1c', 'the same, a minute later', 'main 0-3600, c 3600-3660, main 3660-3700',
          [files.of('P0 C5=c R5.1=c A3600 P3660 A3700'), files.of('O5 A3680', 'c', 'main', 'c')]),
+        ('F1d', 'three rounds of ten minutes, and c is there all the time', 'main 0-600, c 600-660, main 660-1260, c 1260-1320, main 1320-1950',
+         [files.of('P0 C5=c R5.1=c A600 P660 A1260 P1320 A1950'), files.of('O5 A1930', 'c', 'main', 'c')]),
+        ('F1e', 'as F1c, but it is another session that writes', 'main 0-3600, c 3600-3660, main 3660-3700',
+         [files.of('P0 C5=c R5.1=c A3600 X3660 A3700'), files.of('O5 A3680', 'c', 'main', 'c')]),
+        ('F1f', 'as F1c, but it is a notice of a command that wakes it', 'main 0-3600, c 3600-3660, main 3660-3700',
+         [files.of('P0 C5=c R5.1=c A3600 N3660 A3700'), files.of('O5 A3680', 'c', 'main', 'c')]),
         ('F2a', 'a workflow of three, and the person talks to the main one meanwhile', 'main 0-11, a1 11-30, a2 30-60, a3 60-100, main 100-110',
          [files.of('P0 C10=w R10.2=w A12 P20 A50 N100 A110'), files.of('O11 A30', 'a1', 'main'), files.of('O30 A60', 'a2', 'main'), files.of('O60 A100', 'a3', 'main')]),
         ('F2b', 'the same, and their files say that it was that call', 'main 0-11, a1 11-30, a2 30-60, a3 60-100, main 100-110',
@@ -236,9 +259,13 @@ def hand():
         ('F2c', 'the same, and the main one goes on with its own work', 'main 0-11, a1 11-30, a2 30-60, a3 60-100, main 100-110',
          [files.of('P0 C10=w R10.2=w C20=b R95=b A96 N100 A110'), files.of('O11 A30', 'a1', 'main'), files.of('O30 A60', 'a2', 'main'), files.of('O60 A100', 'a3', 'main')]),
         ('F3', 'one answer with three calls, and each agent begins when its call is written', 'main 0-40, a3 40.1-100, main 100-110',
-         [files.of('P0 C10=a C25=b C40=c R80=a R90=b R100=c A110'), files.of('O10.1 A80', 'a1', 'main', 'a'), files.of('O25.1 A90', 'a2', 'main', 'b'), files.of('O40.1 A100', 'a3', 'main', 'c')]),
+         [files.of('P0 C10=a/r1 C25=b/r1 C40=c/r1 R80=a R90=b R100=c A110'), files.of('O10.1 A80', 'a1', 'main', 'a'), files.of('O25.1 A90', 'a2', 'main', 'b'), files.of('O40.1 A100', 'a3', 'main', 'c')]),
         ('F4', 'the three calls at once, and each agent is born some milliseconds after another', 'main 0-10, a3 10.09-100, main 100-110',
-         [files.of('P0 C10=a C10=b C10=c R80=a R90=b R100=c A110'), files.of('O10.02 A80', 'a1', 'main', 'a'), files.of('O10.05 A90', 'a2', 'main', 'b'), files.of('O10.09 A100', 'a3', 'main', 'c')]),
+         [files.of('P0 C10=a/r1 C10=b/r1 C10=c/r1 R80=a R90=b R100=c A110'), files.of('O10.02 A80', 'a1', 'main', 'a'), files.of('O10.05 A90', 'a2', 'main', 'b'), files.of('O10.09 A100', 'a3', 'main', 'c')]),
+        ('F5', 'an agent ends and leaves another one at work, and it is the main one that gets the notice', 'main 0-10, a1 10-20, a2 20-100, main 100-110',
+         [files.of('P0 C10=x R40=x A45 N100 A110'), files.of('O10 C20=y R20.1=y A40', 'a1', 'main', 'x'), files.of('O20 A100', 'a2', 'a1', 'y')]),
+        ('F6', 'the main one waits for a1 (10-40) and for a2, sent to the background at 30', 'main 0-10, a1 10-40, main 40-50',
+         [files.of('P0 C10=x/r1 C10=y/r1 R30=y R40=x A50'), files.of('O10 A40', 'a1', 'main', 'x'), files.of('O10 A48', 'a2', 'main', 'y')]),
         ('R1', 'the clock goes back an hour between two answers', 'a round for each one, and the first one has the work of the first answer',
          [files.of('P36000 A36300 P32400 A32700')]),
         ('R2', 'the clock goes back and there is work after it', 'the work is of the second round', [files.of('P100 P50 A60')]),
@@ -261,7 +288,7 @@ def hand():
                           '| the session works', one['working_ms'] / 1000, 's')
             else:
                 agents, _ = ported(files.read(folder, number(n + 1)))
-                print('   ported  ', port.say(agents))
+                print('   ported  ', port.say(agents, **MINE))
 
 
 if __name__ == '__main__':
@@ -270,5 +297,7 @@ if __name__ == '__main__':
         truth(int(sys.argv[2]), int(sys.argv[3]))
     elif what == 'weird':
         weird(int(sys.argv[2]))
+    elif what == 'money':
+        money()
     else:
         hand()

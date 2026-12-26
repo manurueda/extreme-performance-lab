@@ -105,11 +105,12 @@ def main():
                 texts['the page'] = open(out).read()
             for where, text in texts.items():
                 for line in text.splitlines():
-                    if any(word in line.lower() for word in WORDS):
-                        at = min(line.lower().index(word) for word in WORDS if word in line.lower())
-                        said.setdefault((where, line[max(0, at - 60):at + 60]), []).append(' '.join(words[:3] if words[0] == 'cost' else words[:2]))
+                    for word in WORDS:
+                        if word in line.lower():
+                            at = line.lower().index(word)
+                            said.setdefault((where, word), (line[max(0, at - 45):at + 45], []))[1].append(' '.join(words[:3] if words[0] == 'cost' else words[:2]))
         print(f'{name}:', 'nothing' if not said else '')
-        for (where, line), words in list(said.items())[:6]:
+        for (where, _), (line, words) in said.items():
             print(f'   {where} of `{words[0]}`{f" and {len(words) - 1} more" if len(words) > 1 else ""}: {line}')
     for place, _, names in os.walk(folder):
         for name in names:

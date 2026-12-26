@@ -75,6 +75,20 @@ pub fn path(session: &Session, times: &Times) -> Vec<Piece> {
             } else {
                 pieces.push(Piece { agent: one.agent, span: (from, at) });
                 (at, next) = (from, if from == one.from { all.cause(place) } else { None });
+                // Whoever launched it was needed until it called, and nobody else in the milliseconds after that.
+                if broken(90)
+                    && let (Some(up), Some(call)) = (next.map(|up| all.list[up]), all.called[one.agent])
+                    && one.before.is_none()
+                    && all.parents[one.agent] == Some(up.agent)
+                    && up.from <= call
+                    && call < at
+                    && at <= up.until
+                    && at - call <= margin()
+                {
+                    let from = call.max(begin);
+                    pieces.push(Piece { agent: up.agent, span: (from, at) });
+                    at = from;
+                }
             }
         }
     }
@@ -123,6 +137,26 @@ fn waited(call: &Call, (from, until): Span) -> Option<Ms> {
     }
 }
 
+/// For each call of an agent, when the last one of the same answer was written.
+fn written(agent: &Agent) -> Vec<Ms> {
+    if agent.requests.is_empty() {
+        return agent.calls.iter().map(|call| call.at).collect();
+    }
+    let mut answers: Vec<Ms> = agent.requests.iter().map(|one| one.at).collect();
+    answers.sort_unstable();
+    let mut order: Vec<usize> = (0..agent.calls.len()).collect();
+    order.sort_by_key(|call| agent.calls[*call].at);
+    let mut all = vec![0; agent.calls.len()];
+    let mut last: Option<(usize, Ms)> = None;
+    for call in order.into_iter().rev() {
+        let at = agent.calls[call].at;
+        let answer = answers.partition_point(|one| *one <= at);
+        let until = last.filter(|(other, _)| *other == answer).map_or(at, |(_, until)| until);
+        (all[call], last) = (until, Some((answer, until)));
+    }
+    all
+}
+
 /// A stretch, with what it takes to know why it began.
 #[derive(Debug, Clone, Copy)]
 struct One {
@@ -146,6 +180,8 @@ struct Stretches {
     first: Vec<usize>,
     /// Who launched each agent.
     parents: Vec<Option<usize>>,
+    /// And when it called.
+    called: Vec<Option<Ms>>,
     everybody: Begun,
     /// For each agent, those of the agents that it waited for, and until when it did.
     waits: Vec<Begun>,
@@ -168,6 +204,8 @@ impl Stretches {
             _ => None,
         };
         let parents: Vec<Option<usize>> = session.agents.iter().map(parent).collect();
+        let called: Vec<Option<Ms>> = (0..agents).map(|agent| launched(session, agent).map(|call| call.at)).collect();
+        let written: Vec<Vec<Ms>> = session.agents.iter().map(written).collect();
 
         let mut list: Vec<One> = Vec::with_capacity(times.stretches.iter().map(Vec::len).sum());
         let mut first = Vec::with_capacity(agents + 1);
@@ -184,7 +222,11 @@ impl Stretches {
                     .and_then(|last| if list[last].from < from || broken(33) { Some(last) } else { list[last].before });
                 let waited = call.and_then(|call| waited(call, stretch.span));
                 if let (Some(until), Some(launch)) = (waited, session.agents[agent].launch) {
-                    waits[launch.agent].push((from, until, place));
+                    // While the rest of the answer was being written, nobody waited.
+                    let from = if broken(90) { from.max(written[launch.agent][launch.call]) } else { from };
+                    if from < until || !broken(90) {
+                        waits[launch.agent].push((from, until, place));
+                    }
                 }
                 if let Some(parent) = parents[agent] {
                     ended[parent].push(place);
@@ -198,7 +240,7 @@ impl Stretches {
             some.sort_unstable_by_key(|place| end(&list, *place));
         }
         let everybody = Begun::of(list.iter().enumerate().map(|(place, one)| (one.from, one.until, place)).collect());
-        Self { everybody, waits: waits.into_iter().map(Begun::of).collect(), list, first, parents, ended }
+        Self { everybody, waits: waits.into_iter().map(Begun::of).collect(), list, first, parents, called, ended }
     }
 
     /// What made a stretch begin. It is always something that began before, so nobody goes round in circles whatever the
@@ -225,15 +267,26 @@ impl Stretches {
         let margin = match one.begun {
             Some(Sender::Agent) if broken(37) => MARGIN_,
             Some(Sender::Agent) => 0,
-            Some(Sender::Person | Sender::Peer) if broken(53) => Ms::MAX,
+            Some(Sender::Person) if broken(53) || broken(90) => Ms::MAX,
+            Some(Sender::Peer) if broken(90) && !one.waited => Ms::MAX,
             _ if broken(38) => 0,
             _ => margin(),
         };
         if let Some(before) = one.before.filter(|before| at.saturating_sub(self.list[*before].until) <= margin) {
             return Some(before);
         }
+        let parent = self.parents[one.agent]?;
+        // It was not born when somebody called it, so it is one of a row: the one before it had to end.
+        if broken(90)
+            && one.before.is_none()
+            && self.called[one.agent].is_none_or(|call| at.saturating_sub(call) > margin())
+            && let Some(brother) = self.last_ended(parent, at)
+            && at.saturating_sub(self.list[brother].until) <= margin()
+        {
+            return Some(brother);
+        }
         // Whoever launched it.
-        let above = self.last_begun(self.parents[one.agent]?, at)?;
+        let above = self.last_begun(parent, at)?;
         let asked = one.waited && !broken(41) || one.begun == Some(Sender::Agent) && !broken(42);
         let on = self.list[above].until >= at;
         (one.before.is_none() && (on || !broken(39)) || asked && (on || broken(40))).then_some(above)

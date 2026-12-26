@@ -82,8 +82,10 @@ def of(text, id='main', parent=None, tool=None, **more):
     lines = []
     for word in text.split():
         word, _, call = word.partition('=')
+        # `C10=a/r1 C25=b/r1` are two calls of the same answer.
+        call, _, request = call.partition('/')
         ids = call.split('+')
-        lines.append((round(float(word[1:]) * 1000), word[0], {'id': ids[0], 'ids': ids}))
+        lines.append((round(float(word[1:]) * 1000), word[0], {'id': ids[0], 'ids': ids, 'request': request and f'msg-{id}-{request}'}))
     return {'id': id, 'parent': parent, 'tool': tool, 'lines': lines, **more}
 
 
@@ -99,13 +101,14 @@ def read(projects, session, project='-home-ana-shop'):
     agents = []
     for id, path, about in found:
         main = id == 'main'
-        events, calls, first = [], {}, True
+        events, calls, requests, first = [], {}, {}, True
         for text in open(path):
             one = json.loads(text)
             at, message = moment(one['timestamp']), one.get('message') or {}
             content = message.get('content')
             blocks = content if isinstance(content, list) else []
             if one['type'] == 'assistant':
+                requests.setdefault(message['id'], at)
                 uses = [block for block in blocks if block['type'] == 'tool_use']
                 for use in uses:
                     calls.setdefault(use['id'], {'tool': use['name'], 'at': at, 'done': None, 'failed': False})
@@ -131,7 +134,7 @@ def read(projects, session, project='-home-ana-shop'):
             elif not main and (first or one.get('isMeta')):
                 events.append((at, 'message', 'Agent', one))
                 first = False
-        agents.append({'id': id, 'about': about, 'events': events, 'calls': calls})
+        agents.append({'id': id, 'about': about, 'events': events, 'calls': calls, 'requests': sorted(requests.values())})
     # The main one is the first. The others go by when something first happened to them, and then by their id.
     agents[1:] = sorted(agents[1:], key=lambda one: (one['events'][0][0] if one['events'] else 1 << 62, one['id']))
     return agents

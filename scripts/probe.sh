@@ -22,7 +22,17 @@ case "$(cat $here/what)" in
     timeout 300 rev2 speed 2>&1 | tail -12
     ;;
   broken)
+    python3 $here/check.py hand
+    python3 $here/check.py money
+    python3 $here/leaks.py
     python3 $here/check.py weird 20000
-    python3 $here/broken.py 21
+    echo "--- with what I propose"
+    BROKEN=90 python3 $here/check.py hand
+    BROKEN=90 python3 $here/check.py truth 500 12
+    BROKEN=90 python3 $here/check.py truth 200 40
+    BROKEN=90 python3 $here/check.py weird 20000
+    BROKEN=90 timeout 300 rev2 speed 2>&1 | tail -12
+    echo "--- broken"
+    python3 $here/broken.py 18
     ;;
 esac
