@@ -16,6 +16,7 @@ use lab_core::lab::Lab;
 use lab_core::say::many;
 use serde::Serialize;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -56,7 +57,8 @@ struct How {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Your sessions, the newest first: how long each one took, for how long Claude worked and waited, and its cost.
+    /// Your sessions, the one that you used last first: how long each one took, for how long Claude worked and waited, and
+    /// its cost.
     List(Filter),
     /// A session from inside: its rounds, its agents, its tools, how many worked at once and who the end waited for.
     Show {
@@ -128,7 +130,9 @@ impl How {
                 self.hide(&mut all);
                 let all: Vec<Summary> = chosen.iter().map(|&place| Summary::of(&all[place], &prices)).collect();
                 if all.is_empty() {
-                    note("no session is like that");
+                    if !found.is_empty() {
+                        note("no session is like that");
+                    }
                     return Ok(());
                 }
                 let ids: Vec<String> = found.into_iter().map(|one| one.session).collect();
@@ -143,12 +147,19 @@ impl How {
             Action::Cost { by, filter } => {
                 let choice = filter.here(&zone)?;
                 let prices = self.prices()?;
-                let mut all = everything(&self.found(&from)?);
+                let found = self.found(&from)?;
+                let mut all = everything(&found);
                 let chosen = choice.of(&all);
                 self.hide(&mut all);
                 let bill = bill(&all, &chosen, choice.time, by, &prices, &zone);
+                if let Some(lines) = tell::broken(bill.broken_lines).filter(|_| self.json || bill.groups.is_empty()) {
+                    // They are of no group, so there is no place for them in the answer.
+                    note(&lines);
+                }
                 if bill.groups.is_empty() {
-                    note("nothing was asked to a model in the sessions that are like that");
+                    if !found.is_empty() {
+                        note("nothing was asked to a model in the sessions that are like that");
+                    }
                     return Ok(());
                 }
                 self.say(&bill.groups, || tell::bill(&bill, by))
@@ -206,16 +217,25 @@ impl How {
             if path.exists() { Prices::read(&path).context("the prices of the lab")? } else { Prices::default() };
         if prices.is_empty() {
             note(
-                "nobody says what the models cost, so no cost is known: put a `prices.toml` in the folder of the lab, \
-                 or say one with --prices",
+                "nobody says what the models cost, so no cost is known: say a file with --prices, or put it in the \
+                 folder of the lab as `prices.toml`. There is one next to this program if you downloaded it, and in \
+                 the repository in crates/cc-past",
             );
         }
         Ok(prices)
     }
 
     fn found(&self, from: &std::path::Path) -> Result<Vec<Found>> {
+        // Whoever has just arrived has none, and that is no mistake. A folder that somebody says has to be there.
+        if self.from.is_none() && !from.exists() {
+            note("there are no sessions of Claude Code on this computer: say with --from where there are others");
+            return Ok(Vec::new());
+        }
         let (found, problems) = find(from)?;
         say_all(&problems);
+        if found.is_empty() {
+            note("there are no sessions of Claude Code there");
+        }
         Ok(found)
     }
 
@@ -227,7 +247,6 @@ impl How {
         }
         let (mut sessions, problems) = read(&found);
         say_all(&problems);
-        adrift(&sessions);
         self.hide(&mut sessions);
         sessions.try_into().map_err(|_| anyhow!("without its file there is nothing to say of a session"))
     }
@@ -250,16 +269,7 @@ fn everything(found: &[Found]) -> Vec<Session> {
         note(&format!("nobody said anything in {}, so they are not here", many(nothing, "session")));
     }
     Session::newest_first(&mut all);
-    adrift(&all);
     all
-}
-
-/// Says for how many requests there is no time.
-fn adrift(all: &[Session]) {
-    let requests = all.iter().map(Session::adrift).sum();
-    if requests > 0 {
-        note(&format!("nobody knows how long {} took: they come before any message", many(requests, "request")));
-    }
 }
 
 /// Problems that stop nothing.
@@ -280,16 +290,16 @@ fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     if let Some(one) = whole.first() {
         return Ok(one);
     }
-    let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
-    match begin[..] {
-        [one] => Ok(one),
+    let begin = all.iter().map(|one| one.session.as_str()).filter(|one| !name.is_empty() && one.starts_with(name));
+    // The same one can be in several folders.
+    let names: BTreeSet<&str> = begin.collect();
+    match Vec::from_iter(&names)[..] {
+        [one] => called(all, one),
         [] => bail!("no session is called like that, and none begins like that: `cc-past list` says which there are"),
         _ => {
-            let mut names: Vec<&str> = begin.iter().map(|one| one.session.as_str()).collect();
-            names.sort_unstable();
             let rest = if names.len() > MANY { ", and more" } else { "" };
-            names.truncate(MANY);
-            bail!("{} begin like that: {}{rest}", many(begin.len(), "session"), names.join(", "))
+            let first: Vec<&str> = names.iter().copied().take(MANY).collect();
+            bail!("{} begin like that: {}{rest}", many(names.len(), "session"), first.join(", "))
         }
     }
 }

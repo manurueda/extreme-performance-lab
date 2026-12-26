@@ -21,6 +21,8 @@ import tarfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 NOTICE = re.compile(r"^(licen[cs]e|copying|notice|copyright|unlicense)", re.IGNORECASE)
 OURS = ("LICENSE-MIT", "LICENSE-APACHE", "README.md", "CHANGELOG.md")
+# What the models cost, for whoever says it to `cc-past` or copies it to their lab.
+PRICES = "crates/cc-past/prices.toml"
 
 
 def run(*command):
@@ -97,6 +99,7 @@ def main():
     built = pathlib.Path(metadata["target_directory"]) / "release"
     files = [(path, (built / path).read_bytes(), 0o755) for path in ours]
     files += [(path, (ROOT / path).read_bytes(), 0o644) for path in OURS]
+    files.append(("prices.toml", (ROOT / PRICES).read_bytes(), 0o644))
     files.append(("THIRD-PARTY.txt", notices(inside(metadata, roots)).encode(), 0o644))
 
     when = int(run("git", "log", "-1", "--format=%ct").strip())

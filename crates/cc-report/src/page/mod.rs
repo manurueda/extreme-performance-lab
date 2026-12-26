@@ -12,6 +12,7 @@ pub use serve::{Dashboard, Options, serve};
 use sha2::{Digest, Sha256};
 
 const PAGE: &str = include_str!("page.html");
+/// What is only of this page. What all of them have goes before.
 const STYLE: &str = include_str!("page.css");
 const SCRIPT: &str = include_str!("page.js");
 
@@ -21,9 +22,13 @@ pub fn html(data: &Data) -> Result<String, serde_json::Error> {
     // The data goes in last: whatever is in it, nobody looks for a place in it afterwards.
     Ok(PAGE
         .replacen("<!--POLICY-->", &policy, 1)
-        .replacen("<!--STYLE-->", STYLE, 1)
+        .replacen("<!--STYLE-->", &style(), 1)
         .replacen("<!--SCRIPT-->", SCRIPT, 1)
         .replacen("<!--DATA-->", &inside(&serde_json::to_string(data)?), 1))
+}
+
+fn style() -> String {
+    [lab_core::page::STYLE, STYLE].concat()
 }
 
 /// What the page may do: run its own script and style, and ask its own server if there is one.
@@ -33,7 +38,7 @@ pub fn policy(live: bool) -> String {
         "default-src 'none'; script-src '{}'; style-src '{}'; img-src data:; connect-src {connect}; base-uri 'none'; \
          form-action 'none'",
         fingerprint(SCRIPT),
-        fingerprint(STYLE)
+        fingerprint(&style())
     )
 }
 
@@ -82,12 +87,12 @@ mod tests {
 
     #[test]
     fn nothing_of_ours_asks_for_anything_outside() {
-        for text in [PAGE, STYLE, SCRIPT] {
+        for text in [PAGE, &style(), SCRIPT] {
             let outside = text.replace("http://www.w3.org/2000/svg", "");
             assert!(!outside.contains("http://") && !outside.contains("https://") && !outside.contains("@import"));
         }
         assert!(!SCRIPT.contains("innerHTML") && !SCRIPT.contains("eval("));
-        assert!(!SCRIPT.contains("</script") && !STYLE.contains("</style") && !SCRIPT.contains("<!--"));
+        assert!(!SCRIPT.contains("</script") && !style().contains("</style") && !SCRIPT.contains("<!--"));
     }
 
     proptest! {

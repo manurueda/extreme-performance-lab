@@ -3,7 +3,7 @@
 use crate::folder::{Found, called};
 use crate::line::{self, About};
 use crate::money::Spent;
-use crate::track::{Track, Whose};
+use crate::track::{Track, Whose, names};
 use lab_trace::{Span, covered, union};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -112,8 +112,8 @@ impl Session {
     }
 
     /// How many requests have no time, because they come before any message.
-    pub(crate) fn adrift(&self) -> usize {
-        self.agents.iter().map(|agent| agent.track.adrift).sum()
+    pub(crate) fn untimed(&self) -> usize {
+        self.agents.iter().map(Agent::untimed).sum()
     }
 
     /// What it asked the model.
@@ -123,10 +123,10 @@ impl Session {
         all
     }
 
-    /// The newest first. Of two that began at once, which is what happens when one goes on with the other, the one that
-    /// went on for longer.
+    /// The one that somebody used last goes first: whoever goes on today with one of last month looks for it at the top.
     pub(crate) fn newest_first(all: &mut [Self]) {
-        all.sort_by(|a, b| Reverse(a.bounds).cmp(&Reverse(b.bounds)).then_with(|| a.id.cmp(&b.id)));
+        let when = |one: &Self| Reverse(one.bounds.map(|(begin, end)| (end, begin)));
+        all.sort_by(|a, b| when(a).cmp(&when(b)).then_with(|| a.id.cmp(&b.id)));
     }
 }
 
@@ -142,6 +142,11 @@ impl Agent {
     /// When it worked, from the first moment to the last one.
     pub(crate) fn bounds(&self) -> Option<Span> {
         self.track.bounds.filter(|_| self.track.stretches > 0)
+    }
+
+    /// How many of its requests come before any message, so that nobody knows how long they took.
+    pub(crate) fn untimed(&self) -> usize {
+        self.track.requests.iter().filter(|request| request.untimed).count()
     }
 
     /// How many tools it used.
@@ -190,6 +195,7 @@ pub fn read(all: &[Found]) -> (Vec<Session>, Vec<String>) {
             None => problems.push(format!("of session {} only the agents are left", all[session].session)),
         }
     }
+    crews.iter_mut().for_each(Crew::forget_copies);
     let mut sessions: Vec<_> = all.iter().zip(crews).map(|(found, crew)| Session::new(found, crew.known())).collect();
     // Of a session that nobody could read there is nothing to say, and that is not that nothing happened in it.
     sessions.retain(|session| session.happened() || !unread.contains(&session.id));
@@ -235,6 +241,7 @@ fn about(path: &Path) -> io::Result<Agent> {
     }
     let mut text = Vec::new();
     std::fs::File::open(path)?.take(MOST_ABOUT).read_to_end(&mut text)?;
+    let text = line::mend(&text).unwrap_or(text);
     let about: About = line::read(&text).map_err(|_| io::ErrorKind::InvalidData)?;
     Ok(Agent {
         id: String::new(),
@@ -249,6 +256,25 @@ fn about(path: &Path) -> io::Result<Agent> {
 }
 
 impl Crew {
+    /// An agent of an older version can begin with a copy of what its session had until then. That is not what it did, so
+    /// it is read again without it. The same answer in both files is how it is known.
+    fn forget_copies(&mut self) {
+        let Some(((main, Some(path)), others)) = self.agents.split_first_mut() else { return };
+        if others.is_empty() {
+            return;
+        }
+        let of_main: HashSet<&str> = main.track.requests.iter().map(|request| &*request.id).collect();
+        let copies = |agent: &Agent| agent.track.requests.iter().any(|request| of_main.contains(&*request.id));
+        let mut lines = None;
+        for (agent, own) in others.iter_mut().filter(|(agent, _)| copies(agent)) {
+            let copied = lines.get_or_insert_with(|| names(path).unwrap_or_default()).clone();
+            // If it has gone since a moment ago, what was read stays.
+            if let Some(Ok(track)) = own.as_ref().map(|own| Track::without(own, &self.launchers, copied)) {
+                agent.track = track;
+            }
+        }
+    }
+
     /// The agents, with what the files of the others say of each one.
     fn known(self) -> Vec<Agent> {
         let mut agents: Vec<Agent> = self.agents.into_iter().map(|(agent, _)| agent).collect();

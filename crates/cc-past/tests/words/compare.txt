@@ -1,0 +1,19 @@
+                                      5f3c0000          77ab0000  difference
+project                                   shop               tea
+began                         2026-12-01 10:00  2026-12-01 23:30
+took                                    3m 30s            1h 30m     +1h 27m
+Claude worked                           1m 40s           30m 07s    +28m 27s
+waited for you                          1m 50s           59m 53s    +58m 03s
+cost                                   $0.0060  at least $0.0002     unknown
+rounds                                       2                 3          +1
+agents, besides the main one                 3                 1          -2
+requests to the model                        9                 6          -3
+tokens: input                              180                60        -120
+tokens: output                             208                 6        -202
+tokens: cache read                       3,000                 0      -3,000
+tokens: cache written 5m                    40                 0         -40
+tokens: cache written 1h                    50                 0         -50
+broken lines                                 0                 1          +1
+
+- No price for: claude-new-1. What they cost is not here.
+- 1 request comes before any message: nobody knows how long it took.

@@ -46,6 +46,38 @@ fn a_page_has_the_numbers_then_a_line_for_each_agent_and_then_the_tables() {
 }
 
 #[test]
+fn the_drawing_has_a_line_for_each_one_with_when_it_worked_and_when_the_end_waited() {
+    let world = World::new();
+    shop(&world);
+    let page = page(&world, &[]);
+    let lane = |name: &str| {
+        let lanes = page.split("<div class=\"lane\">").skip(1);
+        lanes.map(|lane| lane.split("</div>").next().unwrap()).find(|lane| lane.contains(name)).unwrap().to_owned()
+    };
+    let drawn = |lane: &str, what: &str| {
+        let path = lane.split(&format!("class=\"{what}\" d=\"")).nth(1).unwrap().split('"').next().unwrap();
+        path.matches('M').count()
+    };
+    // The name, and what kind it is when that says something more.
+    let main = lane("main");
+    assert_eq!((main.matches("main").count(), drawn(&main, "worked"), drawn(&main, "waited")), (1, 2, 3));
+    let notes = lane("Read the old notes");
+    assert!(notes.contains("<small>Explore</small>"), "{notes}");
+    assert_eq!((drawn(&notes, "worked"), drawn(&notes, "waited")), (1, 2));
+    let slow = lane("Look for the slow test");
+    assert_eq!((drawn(&slow, "worked"), drawn(&slow, "waited")), (1, 0));
+    // Nearly two minutes without anybody are drawn shorter than they were, and that is said.
+    assert!(page.contains("nobody worked, for longer than it is drawn"));
+    world.session(SHOP, FIRST, &[person(0.0, "go"), says(90.0, "msg_1")]);
+    let page = std::fs::read_to_string({
+        let out = world.path("other.html");
+        world.say(&["page", FIRST, "--out", out.to_str().unwrap()]);
+        out
+    });
+    assert!(!page.unwrap().contains("nobody worked"));
+}
+
+#[test]
 fn a_name_is_only_text() {
     let world = World::new();
     shop(&world);

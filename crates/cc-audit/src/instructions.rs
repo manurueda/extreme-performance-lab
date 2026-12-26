@@ -10,6 +10,7 @@ use crate::markdown::{self, Statement};
 use crate::memory::{Text, When};
 use crate::places::{Origin, Places};
 use crate::{clean, known, permissions};
+use lab_core::claude::AGENTS;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -525,7 +526,7 @@ fn missing(audit: &Audit, text: &Text, places: &Places, all: &mut Vec<Finding>) 
             let is = |agent: &crate::agents::Agent| {
                 agent.name == found[1] || agent.name.ends_with(&format!(":{}", &found[1]))
             };
-            if !known::AGENTS.contains(&&found[1]) && !audit.inventory.agents.iter().any(is) {
+            if !AGENTS.contains(&&found[1]) && !audit.inventory.agents.iter().any(is) {
                 let what = format!("it names the agent `{}`, which is not there", clean::text(&found[1]));
                 say(line.number, what, Sure::Medium, fix);
             }

@@ -35,6 +35,11 @@ pub struct Summary {
     pub cost: Cost,
     /// Lines that were not what they should.
     pub broken_lines: u64,
+    /// Requests that came before any message, so nobody knows how long they took. They are in no time.
+    pub untimed_requests: u64,
+    /// Whether the times say anything. If all that there is are requests without one, they are zeros that nobody measured.
+    #[serde(skip)]
+    pub timed: bool,
 }
 
 impl Summary {
@@ -56,6 +61,8 @@ impl Summary {
             tokens: spent.tokens(),
             cost: prices.cost(&spent),
             broken_lines: session.broken(),
+            untimed_requests: session.untimed() as u64,
+            timed: session.worked() || session.untimed() == 0,
         }
     }
 }

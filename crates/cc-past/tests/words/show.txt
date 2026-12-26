@@ -1,0 +1,57 @@
+Session 5f3c0000-aaaa-4aaa-8aaa-0000000000e1 of shop
+====================================================
+From 2026-12-01 10:00:00 to 10:03:30.
+
+the whole session
+took                           3m 30s
+Claude worked                  1m 40s
+waited for you                 1m 50s
+cost                          $0.0060
+rounds                              2
+agents, besides the main one        3
+requests to the model               9
+tokens                          3,478
+
+Rounds
+------
+round  began     Claude worked  requests     cost
+    1  10:00:00         1m 30s         8  $0.0059
+    2  10:03:20           10 s         1  $0.0001
+
+Agents: when they worked
+------------------------
+agent  what for                type             worked  the end waited for it  began     ended     stretches  tools  launched by
+main                           main             1m 40s                   40 s  10:00:00  10:03:30          2      3
+a1     Look for the slow test  general-purpose    30 s                   0 ms  10:00:10  10:00:40          1      1  main
+b2     Read the old notes      Explore          1m 00s                   30 s  10:00:10  10:01:10          1      1  main
+c3     Count the tests         Explore            30 s                   30 s  10:00:20  10:00:50          1      0  b2
+
+Agents: what they cost
+----------------------
+agent  models           effort  requests  input  output  cache read  cache written 5m  cache written 1h      cost
+main   claude-opus-5-6  medium         4    130     203       3,000                40                50   $0.0058
+a1     claude-opus-5-6  medium         2     20       2           0                 0                 0   $0.0001
+b2     claude-haiku-9   medium         2     20       2           0                 0                 0  <$0.0001
+c3     claude-opus-5-6  medium         1     10       1           0                 0                 0   $0.0001
+
+Tools
+-----
+tool   calls  failed  never ended  all calls added up  at least one going on  longest
+Agent      3       0            0              2m 05s                 1m 00s   1m 00s
+Bash       2       1            0                18 s                   18 s     10 s
+
+How many agents worked at once
+------------------------------
+agents     for  of the session
+     0  1m 50s           52.4%
+     1    40 s             19%
+     2    20 s            9.5%
+     3    20 s            9.5%
+     4    20 s            9.5%
+
+Who the end waited for
+----------------------
+agent  what for             for  of the work
+main                       40 s          40%
+b2     Read the old notes  30 s          30%
+c3     Count the tests     30 s          30%

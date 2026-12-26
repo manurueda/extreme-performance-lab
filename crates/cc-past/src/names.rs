@@ -5,20 +5,9 @@
 //! them, so that no answer can forget it. What Claude Code brings keeps its name.
 
 use crate::session::{MAIN, Session};
+use lab_core::claude::AGENTS;
 use std::collections::{BTreeMap, HashMap};
 
-/// The agents that come with Claude Code. Another one gets a number, although it may come with it one day.
-const KNOWN: [&str; 9] = [
-    MAIN,
-    "general-purpose",
-    "claude",
-    "claude-code-guide",
-    "Explore",
-    "fork",
-    "Plan",
-    "statusline-setup",
-    "web-fetch",
-];
 /// How the name of a tool of a server of MCP begins: the name of the server comes behind.
 const MCP: &str = "mcp__";
 
@@ -57,7 +46,7 @@ pub fn hide(sessions: &mut [Session]) {
             {
                 *parent = ids.get(parent).cloned().unwrap_or_else(|| "another agent".to_owned());
             }
-            if let Some(kind) = agent.kind.as_mut().filter(|kind| !KNOWN.contains(&kind.as_str())) {
+            if let Some(kind) = agent.kind.as_mut().filter(|kind| *kind != MAIN && !AGENTS.contains(&kind.as_str())) {
                 *kind = kinds.of("type", kind);
             }
         }

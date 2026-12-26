@@ -19,7 +19,7 @@ pub struct Filter {
     /// Only what was worked until the end of this day, or until a moment
     #[arg(long, value_name = "DATE")]
     pub until: Option<When>,
-    /// Only the newest ones, as many as this
+    /// Only the ones that you used last, as many as this
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u32).range(1..))]
     pub limit: Option<u32>,
 }
@@ -61,10 +61,13 @@ impl Choice {
     }
 }
 
-/// Whether anybody worked in it in this time. If nobody ever did, whether somebody wrote something.
+/// Whether anybody worked in it in this time, or asked the model something. If nobody ever did, whether somebody wrote
+/// something.
 fn worked(session: &Session, (since, until): Span) -> bool {
     let inside = |span: &Span| span.0 < until && span.1 > since;
     // A stretch can begin and end in the same moment, and then it takes no time and yet it is there.
     let moment = |bounds: Span| bounds.0 < until && bounds.1 >= since && session.busy.is_empty();
-    session.busy.iter().any(inside) || session.bounds.is_some_and(moment)
+    let asked = |at: u64| since <= at && at < until;
+    let mut requests = session.agents.iter().flat_map(|agent| &agent.track.requests).filter_map(|request| request.at);
+    session.busy.iter().any(inside) || session.bounds.is_some_and(moment) || requests.any(asked)
 }

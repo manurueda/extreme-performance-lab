@@ -50,6 +50,8 @@ pub struct Bill {
     pub groups: Vec<Group>,
     /// All of them together. A session can be in several groups, and here it counts once.
     pub whole: Group,
+    /// Lines of these sessions that were broken. What they cost, if anything, is not here.
+    pub broken_lines: u64,
 }
 
 /// What nobody says.
@@ -108,5 +110,6 @@ pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, price
         let first = if by == By::Day { std::cmp::Ordering::Equal } else { dear.then(large) };
         first.then_with(|| a.key.cmp(&b.key))
     });
-    Bill { groups, whole: group(("all".to_owned(), whole)) }
+    let broken_lines = chosen.iter().map(|&place| all[place].broken()).sum();
+    Bill { groups, broken_lines, whole: group(("all".to_owned(), whole)) }
 }

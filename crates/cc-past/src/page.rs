@@ -14,6 +14,7 @@ use lab_trace::{Span, union};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+/// What is only of this page. What all of the lab have goes before.
 const STYLE: &str = include_str!("page.css");
 /// The width of the drawing, in its own units.
 const WIDTH: f64 = 10_000.0;
@@ -57,8 +58,9 @@ pub fn page(one: &Detail, zone: &TimeZone) -> String {
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; \
          img-src data:; base-uri 'none'; form-action 'none'\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <link rel=\"icon\" href=\"data:,\">\n<title>{title}</title>\n<style>\n{STYLE}</style>\n</head>\n<body>\n\
+         <link rel=\"icon\" href=\"data:,\">\n<title>{title}</title>\n<style>\n{}{STYLE}</style>\n</head>\n<body>\n\
          <header>\n<h1>{title}</h1>\n<p>{}</p>\n</header>\n<main>\n<dl class=\"numbers\">\n",
+        lab_core::page::STYLE,
         escape(&tell::span(&one.summary, zone)),
     );
     for (name, value) in tell::numbers(&one.summary) {
@@ -260,6 +262,11 @@ mod tests {
         }
         assert_eq!((scale.place(0), scale.place(day * 2)), (0.0, WIDTH));
         assert!(Scale::new(&[]).is_none());
+    }
+
+    #[test]
+    fn nothing_that_somebody_wrote_means_anything_in_the_page() {
+        assert_eq!(escape("<a href='x' b=\"y\">&\u{202e}\n"), "&lt;a href=&#39;x&#39; b=&quot;y&quot;&gt;&amp;  ");
     }
 
     #[test]
