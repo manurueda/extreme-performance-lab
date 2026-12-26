@@ -132,6 +132,11 @@ pub fn wrote(ms: i64, id: &str, model: &str, tokens: [i64; 5], blocks: &[Value])
     line("assistant", ms, json!({ "effort": "medium", "message": message }))
 }
 
+/// A line of an answer with one use of a tool.
+pub fn asks(ms: i64, id: &str, call: &str) -> Value {
+    wrote(ms, id, OPUS, [1, 2, 3, 4, 5], &[uses(call, "Bash")])
+}
+
 /// The same line, that says how much was written to the cache and not for how long.
 pub fn summed(mut line: Value) -> Value {
     if let Some(usage) = line.pointer_mut("/message/usage").and_then(Value::as_object_mut) {

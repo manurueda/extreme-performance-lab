@@ -98,4 +98,5 @@ footer { margin-top: 36px; font-size: 12px; }
   .stack td:has(> div:empty) { display: none; }
 }
 @media (forced-colors: active) { .work, .end { fill: CanvasText; } .k.work, .k.end { background: CanvasText; forced-color-adjust: none; } }
-@media print { body { max-width: none; } }
+/* On paper a browser leaves out what is behind, and half of the legend is that. */
+@media print { body { max-width: none; } figure { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

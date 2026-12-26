@@ -10,7 +10,7 @@
 //! [`resumed`] begins with a copy of the main one, without its agents, and goes on a day later with a model that has no
 //! price.
 //!
-//! The numbers of [`shown`], [`resumed_row`], [`compared`] and [`costs`] were worked out by hand, and the prices are
+//! The numbers of [`shown`], [`resumed_shown`], [`compared`] and [`costs`] were worked out by hand, and the prices are
 //! made up too. The files in `tests/common/mod.rs` say the same as the facts.
 
 use crate::answer::{
@@ -222,27 +222,21 @@ fn worked(agent: &Agent, model: &str, spans: &[(i64, i64)], numbers: [i64; 3], a
     }
 }
 
+fn round(n: usize, from: i64, to: i64, working_ms: i64, requests: i64, cost: Cost) -> Round {
+    Round { n, started: at(from), ended: at(to), working_ms, requests, cost }
+}
+
+fn tool(tool: &str, [calls, failed, unfinished]: [i64; 3], [total_ms, longest_ms, busy_ms]: [i64; 3]) -> ToolRow {
+    ToolRow { tool: tool.to_owned(), calls, failed, unfinished, total_ms, longest_ms, busy_ms }
+}
+
+fn step(agent: &str, from: i64, ms: i64) -> Step {
+    Step { agent: agent.to_owned(), started: at(from), ms }
+}
+
 /// What `show` says of [`session`] with [`PRICES`].
 pub fn shown() -> Shown {
     let agents = session().agents;
-    let round = |n, from, to, working_ms, requests, usd| Round {
-        n,
-        started: at(from),
-        ended: at(to),
-        working_ms,
-        requests,
-        cost: known(usd),
-    };
-    let tool = |tool: &str, [calls, failed, unfinished]: [i64; 3], [total_ms, longest_ms, busy_ms]: [i64; 3]| ToolRow {
-        tool: tool.to_owned(),
-        calls,
-        failed,
-        unfinished,
-        total_ms,
-        longest_ms,
-        busy_ms,
-    };
-    let step = |agent: &str, from, ms| Step { agent: agent.to_owned(), started: at(from), ms };
     let main = [(0, 45_000), (100_000, 106_000), (131_000, 135_000)];
     let c3 = [(103_100, 125_000), (128_000, 130_000)];
     Shown {
@@ -266,9 +260,9 @@ pub fn shown() -> Shown {
             cost: known(0.281338),
         },
         by_round: vec![
-            round(1, 0, 100_000, 45_000, 9, 0.168798),
-            round(2, 100_000, 140_000, 31_000, 6, 0.11254),
-            round(3, 140_000, 140_000, 0, 0, 0.0),
+            round(1, 0, 100_000, 45_000, 9, known(0.168798)),
+            round(2, 100_000, 140_000, 31_000, 6, known(0.11254)),
+            round(3, 140_000, 140_000, 0, 0, known(0.0)),
         ],
         by_agent: vec![
             worked(&agents[0], OPUS, &main, [55_000, 6, 4], [62, 1_490, 129_000, 4_900, 500], 0.084348),
@@ -320,6 +314,38 @@ pub fn resumed_row() -> Row {
             untimed_requests: 0,
         },
         cost: unknown(0.084348),
+    }
+}
+
+/// What `show` says of [`resumed`] with [`PRICES`].
+pub fn resumed_shown() -> Shown {
+    let work = [(0, 45_000), (100_000, 106_000), (131_000, 135_000), (DAY, DAY + 5_000)];
+    let row = resumed_row();
+    let main = AgentRow {
+        models: vec![OPUS.to_owned(), NEXT.to_owned()],
+        ended: row.ended,
+        spans: work.iter().map(|&(from, to)| Span::new(at(from), at(to))).collect(),
+        working_ms: 60_000,
+        requests: 7,
+        tokens: row.numbers.tokens,
+        cost: row.cost.clone(),
+        ..shown().by_agent.remove(0)
+    };
+    Shown {
+        row,
+        by_round: vec![
+            round(1, 0, 100_000, 45_000, 3, known(0.048728)),
+            round(2, 100_000, 140_000, 10_000, 3, known(0.03562)),
+            round(3, 140_000, DAY, 0, 0, known(0.0)),
+            round(4, DAY, DAY + 5_000, 5_000, 1, unknown(0.0)),
+        ],
+        by_agent: vec![main],
+        by_tool: vec![
+            tool("Agent", [3, 0, 0], [40_100, 30_000, 30_100]),
+            tool("Bash", [1, 1, 0], [3_000, 3_000, 3_000]),
+        ],
+        at_once: AtOnce { most: 1, ms: BTreeMap::from([(0, 86_345_000), (1, 60_000)]) },
+        path: work.iter().map(|&(from, to)| step(MAIN, from, to - from)).collect(),
     }
 }
 

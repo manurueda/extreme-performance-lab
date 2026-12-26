@@ -2,33 +2,33 @@
 
 use super::axis::Piece;
 use super::html::{name, table};
-use super::{Drawn, View, many, split};
+use super::{Drawn, View, split};
 use crate::answer::AgentRow;
 use crate::facts::Moment;
-use crate::tell::{self, MOST, Member};
+use crate::tell::{self, MOST, Member, many};
 use lab_core::say;
 use std::collections::HashMap;
+use std::fmt::Write;
 
 /// With no more pieces than this in all, those of every agent are open from the beginning.
 const OPEN: usize = 40;
 const LONGEST: &str = "The longest ones, by the clock. ";
 
-pub(super) fn section(view: &View<'_>) -> String {
-    let mut out = "<section><h2>The same in numbers</h2>\n".to_owned();
-    out.push_str(&agents(view));
-    out.push_str(&rounds(view));
+pub(super) fn section(out: &mut String, view: &View<'_>) {
+    out.push_str("<section><h2>The same in numbers</h2>\n");
+    agents(out, view);
+    rounds(out, view);
     match &view.drawn {
         Some(drawn) => {
-            out.push_str(&waits(view, drawn));
-            out.push_str(&pieces(view, drawn));
+            waits(out, view, drawn);
+            pieces(out, view, drawn);
         }
         None => out.push_str("<p class=\"quiet\">There is no picture: nobody knows when any agent worked.</p>\n"),
     }
     out.push_str("</section>\n");
-    out
 }
 
-fn agents(view: &View<'_>) -> String {
+fn agents(out: &mut String, view: &View<'_>) {
     let ids: HashMap<&str, &AgentRow> = view.shown.by_agent.iter().map(|one| (one.agent.as_str(), one)).collect();
     let when = |moment: Option<Moment>| moment.map_or_else(|| say::UNKNOWN.to_owned(), |moment| view.when(moment));
     let row = |(at, one): &(usize, &Member<'_>)| {
@@ -66,32 +66,38 @@ fn agents(view: &View<'_>) -> String {
         ">Tokens out",
         ">Cost",
     ];
-    let members: Vec<_> = view.members.iter().enumerate().collect();
-    let rows = split(
-        &members,
-        |at| view.members[at].first,
-        |some| table("stack", &names, &some.iter().map(|one| row(one)).collect::<Vec<_>>()),
-        |rest| format!("The other {}", many(rest, "agent")),
-    );
-    format!(
+    out.push_str(
         "<h3>Agents</h3><p class=\"quiet\"><b>main</b> is the one that the person writes to. In the picture, a name \
          further to the right was launched by the one above it. <b>The end waited</b> shares out all the time that the \
          session worked: each moment is of the one agent that the rest was waiting for, also while it was being \
-         launched and while its answer was read. To end sooner, begin with the largest.</p>\n{rows}\n"
-    )
+         launched and while its answer was read. To end sooner, begin with the largest.</p>\n",
+    );
+    let members: Vec<_> = view.members.iter().enumerate().collect();
+    split(
+        out,
+        &members,
+        |at| view.members[at].first,
+        |out, some| table(out, "stack", &names, some.iter().map(|one| row(one))),
+        |rest| format!("The other {}", many(rest, "agent")),
+    );
+    out.push('\n');
 }
 
-fn rounds(view: &View<'_>) -> String {
+fn rounds(out: &mut String, view: &View<'_>) {
+    out.push_str("<h3>Rounds</h3><p class=\"quiet\">");
     let all = &view.shown.by_round;
     if all.is_empty() {
-        return "<h3>Rounds</h3><p class=\"quiet\">Its files have no message of the person.</p>\n".to_owned();
+        return out.push_str("Its files have no message of the person.</p>\n");
     }
+    out.push_str(if all.len() > MOST { LONGEST } else { "" });
+    out.push_str("A round goes from one message of the person to the next one.</p>\n");
     let first = tell::largest(&all.iter().map(|round| round.working_ms).collect::<Vec<_>>());
     let names = ["Round", ">Started", ">Took", ">Worked", ">Requests", ">Cost"];
-    let rows = split(
+    split(
+        out,
         all,
         |at| first[at],
-        |some| {
+        |out, some| {
             let row = |round: &&crate::answer::Round| {
                 vec![
                     round.n.to_string(),
@@ -102,38 +108,36 @@ fn rounds(view: &View<'_>) -> String {
                     tell::cost(&round.cost),
                 ]
             };
-            table("tight", &names, &some.iter().map(row).collect::<Vec<_>>())
+            table(out, "tight", &names, some.iter().map(row));
         },
         |rest| format!("The other {}", many(rest, "round")),
     );
-    let longest = if all.len() > MOST { LONGEST } else { "" };
-    format!(
-        "<h3>Rounds</h3><p class=\"quiet\">{longest}A round goes from one message of the person to the next one.</p>\n\
-         {rows}\n"
-    )
+    out.push('\n');
 }
 
-fn waits(view: &View<'_>, drawn: &Drawn) -> String {
-    let title = "<h3>When nobody was working</h3><p class=\"quiet\">";
+fn waits(out: &mut String, view: &View<'_>, drawn: &Drawn) {
+    out.push_str("<h3>When nobody was working</h3><p class=\"quiet\">");
     let gaps = &drawn.gaps;
     let (short, short_ms) = drawn.too_short();
     if gaps.is_empty() && short == 0 {
-        return format!("{title}There was no such moment.</p>\n");
+        return out.push_str("There was no such moment.</p>\n");
     }
-    let mut out = String::new();
+    out.push_str(if gaps.len() > MOST { LONGEST } else { "" });
+    out.push_str("Nearly always because it was the turn of the person.</p>\n");
     if !gaps.is_empty() {
         let first = tell::largest(&gaps.iter().map(|gap| gap.span.ms()).collect::<Vec<_>>());
-        out = split(
+        split(
+            out,
             gaps,
             |at| first[at],
-            |some| {
+            |out, some| {
                 let row = |gap: &&super::Gap| {
                     let how = if gap.cut { "cut short" } else { "to scale" };
                     let span = gap.span;
                     vec![view.when(span.start()), view.when(span.end()), tell::time(span.ms()), how.to_owned()]
                 };
                 let names = ["From", "To", ">For", "In the picture"];
-                table("", &names, &some.iter().map(row).collect::<Vec<_>>())
+                table(out, "", &names, some.iter().map(row));
             },
             |rest| format!("The other {}", many(rest, "wait")),
         );
@@ -147,15 +151,14 @@ fn waits(view: &View<'_>, drawn: &Drawn) -> String {
             tell::time(short_ms)
         ));
     }
-    let longest = if gaps.len() > MOST { LONGEST } else { "" };
-    format!("{title}{longest}Nearly always because it was the turn of the person.</p>\n{out}\n")
+    out.push('\n');
 }
 
 /// What the picture has of each agent, a row for each piece.
-fn pieces(view: &View<'_>, drawn: &Drawn) -> String {
+fn pieces(out: &mut String, view: &View<'_>, drawn: &Drawn) {
     let all: usize = drawn.pieces.iter().flatten().map(Vec::len).sum();
     let open = if all <= OPEN { " open" } else { "" };
-    let one = |(one, [work, end]): &(&Member<'_>, &[Vec<Piece>; 2])| {
+    let one = |out: &mut String, (one, [work, end]): &(&Member<'_>, &[Vec<Piece>; 2])| {
         let mut both: Vec<(&Piece, &str)> = work.iter().map(|piece| (piece, "worked")).collect();
         both.extend(end.iter().map(|piece| (piece, "the end was waiting for it")));
         // What starts at once stays in this order: first that it worked.
@@ -166,26 +169,35 @@ fn pieces(view: &View<'_>, drawn: &Drawn) -> String {
             let (from, to) = (view.when(piece.span.start()), view.when(piece.span.end()));
             vec![from, to, tell::time(piece.ms), format!("{what}{inside}")]
         };
-        let rows: Vec<_> = both.into_iter().map(row).collect();
-        let table = if rows.is_empty() {
-            "<p class=\"quiet\">Nobody knows when it worked.</p>".to_owned()
-        } else {
-            table("", &["From", "To", ">For", "What"], &rows)
-        };
         let from = work.first().map(|piece| format!("from {}, ", view.when(piece.span.start()))).unwrap_or_default();
-        format!(
-            "<details{open}><summary>{}<small>{from}worked {}, the end waited {}</small></summary>{table}</details>",
+        let _ = write!(
+            out,
+            "<details{open}><summary>{}<small>{from}worked {}, the end waited {}</small></summary>",
             name(one.agent.called()),
             tell::time(one.agent.working_ms),
             tell::time(one.waited_ms)
-        )
+        );
+        if both.is_empty() {
+            out.push_str("<p class=\"quiet\">Nobody knows when it worked.</p>");
+        } else {
+            table(out, "", &["From", "To", ">For", "What"], both.into_iter().map(row));
+        }
+        out.push_str("</details>");
     };
     let agents: Vec<_> = view.members.iter().zip(&drawn.pieces).collect();
-    let rows = split(
+    out.push_str("<h3>Agent by agent, piece by piece</h3>\n");
+    split(
+        out,
         &agents,
         |at| view.members[at].first,
-        |some| format!("<div class=\"each\">{}</div>", some.iter().map(|agent| one(agent)).collect::<String>()),
+        |out, some| {
+            out.push_str("<div class=\"each\">");
+            for agent in some {
+                one(out, agent);
+            }
+            out.push_str("</div>");
+        },
         |rest| format!("The other {}", many(rest, "agent")),
     );
-    format!("<h3>Agent by agent, piece by piece</h3>\n{rows}\n")
+    out.push('\n');
 }

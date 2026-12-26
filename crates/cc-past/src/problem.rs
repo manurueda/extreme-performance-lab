@@ -93,7 +93,8 @@ pub enum Problem {
     /// The file with the prices is not right.
     #[error(
         "the file with the prices is not right{}: each model has input, output, cache_read, cache_write_5m and \
-         cache_write_1h, in dollars for a million tokens, and nothing else",
+         cache_write_1h, in dollars for a million tokens, and nothing else. A name with a dot, a colon or \
+         another mark goes in quotes",
         near(.line)
     )]
     Prices {
@@ -104,10 +105,10 @@ pub enum Problem {
     #[error("the file lab.toml of the lab: {0}")]
     Lab(ErrorKind),
     /// The folder where the page goes is not there, or nobody can look at it.
-    #[error("the folder for the page: {0}")]
+    #[error("the folder for the page: {0}. --out says where it goes, and no folder is made")]
     NoPlace(ErrorKind),
     /// The page cannot be written.
-    #[error("the page: {0}")]
+    #[error("the page: {0}. --out says which file it is")]
     Page(ErrorKind),
     /// The page would be where Claude Code has its files.
     #[error("the page cannot go in the folder of the conversations: nothing is written there")]

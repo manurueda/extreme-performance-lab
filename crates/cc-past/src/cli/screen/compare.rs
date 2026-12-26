@@ -12,7 +12,7 @@ const PROJECT: usize = 14;
 /// One of the numbers of a session.
 type Number = fn(&Numbers) -> i64;
 
-/// Two sessions and the second one less the first. Nothing says which is better: to spend more can be what somebody
+/// Two sessions and the second less the first. Nothing says which is better: to spend more can be what somebody
 /// wanted.
 pub fn compare(compared: &Compared, here: &Here<'_>) -> Doc {
     let Compared { a, b, difference } = compared;
@@ -56,7 +56,7 @@ pub fn compare(compared: &Compared, here: &Here<'_>) -> Doc {
     let missing: [(&str, Number); 3] = [
         ("broken lines", |all| all.broken_lines),
         ("requests without a time", |all| all.untimed_requests),
-        ("files not read", |all| all.unread_files),
+        ("files or folders not read", |all| all.unread_files),
     ];
     for (name, number) in missing {
         let (of_a, of_b, less) = (number(&a.numbers), number(&b.numbers), number(&difference.numbers));
@@ -68,7 +68,7 @@ pub fn compare(compared: &Compared, here: &Here<'_>) -> Doc {
     let mut doc = Doc::new();
     doc.title(format!("{first} and {second}")).table("", table);
     let clock = here.clock([a.started, b.started].into_iter().flatten());
-    lines(&mut doc, vec![format!("difference: the second one less the first.{clock}")]);
+    lines(&mut doc, vec![format!("difference: the second less the first.{clock}")]);
     doc
 }
 
@@ -111,5 +111,15 @@ mod tests {
         let cost = screen.lines().find(|line| line.starts_with("cost ")).unwrap();
         assert_eq!(cost.split_whitespace().collect::<Vec<_>>(), ["cost", "$0.2813", "$0.2813", "0"]);
         assert!(screen.contains("unknown\n"), "{screen}");
+    }
+
+    #[test]
+    fn both_clocks_fit_below_it() {
+        let zone = TimeZone::posix("EST5EDT,M3.2.0,M11.1.0").unwrap();
+        let mut compared = example::compared();
+        compared.b.started = Some(example::at(-150 * example::DAY));
+        let screen = written(&compare(&compared, &Here { zone: &zone, short: 8, priced: true }));
+        let below = "difference: the second less the first. Every time is UTC-05:00 and UTC-04:00.\n";
+        assert!(screen.ends_with(below), "{screen}");
     }
 }

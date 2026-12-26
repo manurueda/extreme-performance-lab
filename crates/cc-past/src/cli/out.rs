@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 pub fn json(lines: &[impl Serialize]) -> Result<()> {
     let mut out = BufWriter::new(io::stdout().lock());
     for line in lines {
-        let mut line = serde_json::to_vec(line)?;
-        line.push(b'\n');
-        out.write_all(&line)?;
+        // Piece by piece: a line can have many millions of letters.
+        serde_json::to_writer(&mut out, line).map_err(io::Error::from)?;
+        out.write_all(b"\n")?;
     }
     Ok(out.flush()?)
 }

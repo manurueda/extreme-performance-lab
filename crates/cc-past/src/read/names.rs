@@ -121,7 +121,9 @@ mod tests {
     #[test]
     fn a_path_is_not_a_name() {
         let say = |text: &str| name(&serde_json::to_string(text).unwrap()).unwrap();
-        for text in ["Bash", "mcp__shop__find", "us.anthropic.claude-opus-5-6-v1:0", "shop/model-1.5", "ana@shop[1m]"] {
+        let longest = "x".repeat(128);
+        let fine = ["Bash", "mcp__shop__find", "us.anthropic.claude-opus-5-6-v1:0", "shop/model-1.5", "ana@shop[1m]"];
+        for text in fine.into_iter().chain([longest.as_str()]) {
             assert_eq!(say(text), text);
         }
         for text in ["/home/x", "C:/Users/x", "file:///home/x", "./x", "../x", "x/../y", "x y", &"x".repeat(129)] {

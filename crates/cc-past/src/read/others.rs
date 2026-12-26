@@ -10,6 +10,9 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io::ErrorKind;
 
+/// How the files that say what the agents are called end.
+const ABOUT: &str = ".meta.json";
+
 /// All of them.
 pub struct Others<'a> {
     session: &'a str,
@@ -65,10 +68,12 @@ impl<'a> Others<'a> {
             let text = name.to_string_lossy();
             if let Some(id) = text.strip_prefix(AGENT).and_then(|text| text.strip_suffix(LINES)) {
                 self.read(folder, id);
-            // Nobody knows where a link goes, so it is asked for too, and somebody hears that it is one.
-            } else if matches!(kind, Kind::Folder | Kind::Link)
-                && let Some(inside) = self.enter(folder, &name)
-            {
+                continue;
+            }
+            // Nobody knows where a link goes, so it is asked for too, and somebody hears that it is one. If it has what
+            // an agent is called, they hear it with that agent.
+            let more = kind == Kind::Folder || (kind == Kind::Link && !text.ends_with(ABOUT));
+            if more && let Some(inside) = self.enter(folder, &name) {
                 match deeper.checked_sub(1) {
                     Some(deeper) => self.look(&inside, deeper),
                     None => self.unseen(Why::Deep),
@@ -88,7 +93,7 @@ impl<'a> Others<'a> {
             return;
         }
         let (session, agent) = (self.session.to_owned(), id.to_owned());
-        let (about, lines) = (format!("{AGENT}{id}.meta.json"), format!("{AGENT}{id}{LINES}"));
+        let (about, lines) = (format!("{AGENT}{id}{ABOUT}"), format!("{AGENT}{id}{LINES}"));
         let about = match folder.read(&about).and_then(About::read) {
             Ok(about) => about,
             Err(problem) => {

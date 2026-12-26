@@ -4,8 +4,9 @@ mod common;
 
 use cc_past::answer::By;
 use cc_past::example::{self, RESUMED, SESSION};
-use common::{World, same};
+use common::{World, asks, person, same, text, wrote};
 use serde_json::{Value, json};
+use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::process::Output;
 
@@ -97,6 +98,46 @@ fn the_newest_is_first_and_the_filters_leave_out_the_rest() {
             }
         }
     }
+}
+
+#[test]
+fn a_long_list_is_cut_in_a_terminal_and_in_json_it_is_whole() {
+    let world = World::empty();
+    for n in 0..25 {
+        // The last one has the lowest id, and they only differ after the eighth letter.
+        world
+            .session(&format!("5f3c0000-{:02}", 24 - n), &text(&[person(n), wrote(n + 1, "msg_01", "x", [0; 5], &[])]));
+    }
+    let output = world.ask(&["list"]);
+    let screen = stdout(&output);
+    assert_eq!(screen.lines().filter(|line| line.contains(" 5f3c0000-")).count(), 20 + 1, "{screen}");
+    assert!(screen.contains("\n20 of 25 sessions. For more: --limit 25, or --json for all of them.\n"), "{screen}");
+    assert!(screen.contains("from the inside: cc-past show 5f3c0000-00\n"), "{screen}");
+    assert_eq!(listed(&world, &[]).len(), 25);
+    assert_eq!(listed(&world, &["--limit", "22"]).len(), 22);
+    let all = world.ask(&["list", "--limit", "25"]);
+    assert_eq!(stdout(&all).lines().filter(|line| line.contains(" 5f3c0000-")).count(), 25 + 1);
+}
+
+#[test]
+fn a_session_can_be_in_two_folders() {
+    let world = World::example();
+    let another = world.claude().join("projects/-home-ana-zoo");
+    std::fs::create_dir(&another).unwrap();
+    let copy = text(&[person(0), asks(1, "msg_01", "toolu_01")]);
+    std::fs::write(another.join(format!("{SESSION}.jsonl")), copy).unwrap();
+    let twice = format!(
+        "cc-past: 2 projects have the session {SESSION}, and this is the one of the first. With --from, the folder of a \
+         project says which one\n"
+    );
+    let output = world.ask(&["show", "5f3c", "--json"]);
+    assert_eq!(stderr(&output), format!("{twice}{BROKEN}"));
+    // It is read once, so what is missing in it is said once.
+    assert_eq!(stderr(&world.ask(&["compare", "5f3c", "5f3c"])), format!("{twice}{BROKEN}"));
+    let output = world.ask(&["show", "5f3c", "--json", "--from", another.to_str().unwrap()]);
+    assert_eq!(stderr(&output), "");
+    let shown: Value = serde_json::from_str(stdout(&output)).unwrap();
+    assert_eq!((&shown["requests"], &shown["agents"]), (&json!(1), &json!(0)));
 }
 
 #[test]
@@ -192,9 +233,10 @@ fn without_prices_the_cost_is_unknown_and_that_is_said() {
     assert!(stdout(&output).starts_with(SHOW_UNPRICED), "{}", stdout(&output));
     assert_eq!(stderr(&world.ask(&["cost", "--by", "model"])), both);
 
-    // Whoever says a file does not need the lab.
+    // Whoever says a file does not need the lab, that can be broken.
     let prices = world.home().join("mine.toml");
     std::fs::write(&prices, example::PRICES).unwrap();
+    std::fs::write(world.lab().join("lab.toml"), "xyzzy = 1\n").unwrap();
     looks(&world, &["list", "--prices", prices.to_str().unwrap()], LIST, &format!("{UNPRICED}{BROKEN}"));
 }
 
@@ -228,9 +270,13 @@ fn it_ends_with_2_if_it_could_not_and_says_why() {
     }
 
     refuses(&world, &["page", "5f3c", "--out", &page, "--json"], "a page is not JSON");
-    refuses(&world, &["page", "5f3c", "--out", &path(&world.home())], "the page: is a directory");
+    refuses(
+        &world,
+        &["page", "5f3c", "--out", &path(&world.home())],
+        "the page: is a directory. --out says which file it is",
+    );
     let deep = path(&world.home().join("nowhere/page.html"));
-    refuses(&world, &["page", "5f3c", "--out", &deep], "the folder for the page: entity not found");
+    refuses(&world, &["page", "5f3c", "--out", &deep], "the folder for the page: entity not found. --out says where");
     assert!(!Path::new(&page).exists() && !Path::new(&nowhere).exists());
 
     let homeless = world.command().env_remove("HOME").arg("list").output().unwrap();
@@ -244,7 +290,16 @@ fn it_ends_with_2_if_it_could_not_and_says_why() {
     std::fs::write(&large, "#".repeat((1 << 20) + 1)).unwrap();
     refuses(&world, &["list", "--prices", &path(&large)], "the file with the prices: file too large");
     std::fs::write(world.lab().join("prices.toml"), "[claude-opus-5-6]\ninput = \"xyzzy\"\n").unwrap();
-    refuses(&world, &["list"], "the file with the prices is not right");
+    refuses(&world, &["list"], "the file with the prices is not right near line 2: each model has input, output,");
+    std::fs::remove_file(world.lab().join("prices.toml")).unwrap();
+    std::fs::create_dir(world.lab().join("prices.toml")).unwrap();
+    refuses(&world, &["list"], "the file with the prices: is a directory");
+
+    // Next to the projects there is a file that looks like a session, and it is none.
+    std::fs::rename(world.claude().join("projects"), world.home().join("kept")).unwrap();
+    std::fs::write(world.claude().join("history.jsonl"), text(&[person(0)])).unwrap();
+    std::fs::remove_dir(world.lab().join("prices.toml")).unwrap();
+    refuses(&world, &["list"], "the folder with the conversations: entity not found. --from says");
 }
 
 #[test]
@@ -256,20 +311,27 @@ fn what_cannot_be_read_is_said_and_the_rest_goes_on() {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
     }
+    let link = "cc-past: the folder of one project: it is a link, and none is followed\n";
+    symlink(world.home().join("nowhere"), world.claude().join("projects/-gone")).unwrap();
     for command in ["list", "cost"] {
         let output = world.ask(&[command]);
         let said = stderr(&output);
         assert_eq!(output.status.code(), Some(0), "{command}: {said}");
         assert!(said.contains(&format!("cc-past: the session {RESUMED}: ")), "{command} says {said}");
         assert!(said.contains(&format!("cc-past: the agent c3 of the session {SESSION}: ")), "{command} says {said}");
-        let many = "cc-past: 2 files could not be read, and what they had is not counted\n";
-        assert!(said.contains(many), "{command} says {said}");
+        let many = "cc-past: 3 files or folders could not be read, and what they had is not counted\n";
+        assert!(said.contains(link) && said.contains(many), "{command} says {said}");
         assert!(!stdout(&output).is_empty(), "{command}");
     }
     let rows = world.lines(&["list"], 0);
     assert_eq!((rows.len(), &rows[0]["session"], &rows[0]["unread_files"]), (1, &json!(SESSION), &json!(1)));
     let screen = world.said(&["show", "5f3c"], 0);
-    assert!(screen.contains("\nnot read          1  files of this session: what they had is missing\n"), "{screen}");
+    let missing = "\nnot read          1  files or folders of this session: what they had is missing\n";
+    assert!(screen.contains(missing), "{screen}");
+    // Whoever does not find one hears where it can be, and whoever finds it does not.
+    let output = world.ask(&["show", "zz"]);
+    assert!(stderr(&output).starts_with(link) && stderr(&output).contains("no session has"), "{}", stderr(&output));
+    assert!(!stderr(&world.ask(&["show", "5f3c"])).contains(link));
 
     let page = world.home().join("page.html");
     let page_path = page.to_str().unwrap();
@@ -277,6 +339,21 @@ fn what_cannot_be_read_is_said_and_the_rest_goes_on() {
         refuses(&world, command, &format!("the session {RESUMED}: "));
     }
     assert!(!page.exists());
+}
+
+#[test]
+fn what_has_no_time_and_what_has_no_cost_is_said() {
+    let world = World::empty();
+    world.session("s", &text(&[asks(0, "msg_01", "toolu_01"), person(1), asks(2, "msg_02", "toolu_02")]));
+    let untimed = "cc-past: 1 request has no time, because nobody knows which message it answers: it is in the cost and \
+                   not in the time\n";
+    for command in [&["list"][..], &["cost"], &["show", "s"], &["compare", "s", "s"]] {
+        assert_eq!(stderr(&world.ask(command)), untimed, "{command:?}");
+    }
+    world.session("s", &text(&[person(1)]));
+    let output = world.ask(&["cost"]);
+    let nothing = "cc-past: nothing was asked of the model there, so there is no cost\n";
+    assert_eq!((output.status.code(), stdout(&output), stderr(&output)), (Some(0), "", nothing));
 }
 
 #[test]
@@ -302,6 +379,22 @@ fn nothing_changes_where_claude_code_has_its_files() {
         let inside = folder.join("page.html");
         refuses(&world, &["page", "5f3c", "--out", inside.to_str().unwrap()], "the page cannot go in the folder of");
     }
+    // The variable can say another folder, and somebody can say only one project.
+    let kept = world.claude().join("projects/page.html");
+    let arguments = ["page", "zz", "--out", kept.to_str().unwrap()];
+    let project = world.project();
+    for (config, from) in [(world.lab(), None), (world.lab(), project.to_str())] {
+        let mut command = world.command();
+        command.env("CLAUDE_CONFIG_DIR", config).env("HOME", world.home()).args(arguments);
+        let output = command.args(from.into_iter().flat_map(|from| ["--from", from])).output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(stderr(&output).contains("the page cannot go in the folder of"), "{}", stderr(&output));
+    }
+    let copy = world.home().join("copy/projects/-one");
+    std::fs::create_dir_all(&copy).unwrap();
+    let next = copy.with_file_name("page.html");
+    let arguments = ["page", "zz", "--from", copy.to_str().unwrap(), "--out", next.to_str().unwrap()];
+    refuses(&world, &arguments, "the page cannot go in the folder of");
     assert!(world.everything() == before, "something changed");
 
     // Another folder with conversations is not touched either, nor where its link goes.
@@ -530,5 +623,5 @@ cost                             $0.2813       unknown     unknown
   what is known of it            $0.2813       $0.0843    -$0.1970
 broken lines                           2             0          -2
 
-difference: the second one less the first. Every time is UTC.
+difference: the second less the first. Every time is UTC.
 ";

@@ -4,12 +4,10 @@ use super::Which;
 use crate::answer::{Days, Row};
 use crate::facts::Moment;
 use crate::read::composed;
+use crate::tell::SHORT;
 use anyhow::{Result, bail};
 use jiff::civil::Date;
 use std::cmp::Reverse;
-
-/// How many letters of an id are said, if no other session begins with the same.
-const SHORT: usize = 8;
 
 impl Which {
     /// The days, if there can be one.

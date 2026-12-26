@@ -4,8 +4,8 @@
 use crate::answer::{Cost, Numbers};
 use crate::facts::STRANGE;
 use crate::problem::Problem;
+use crate::tell::{are, it, many, unread};
 use cc_report::doc::plain;
-use lab_core::say::many;
 use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
@@ -83,15 +83,15 @@ impl Notes {
             lines.push(format!("and {} more", self.problems.len() - PROBLEMS));
         }
         if !self.problems.is_empty() {
-            let (many, it) = (many(self.problems.len(), "file"), it(self.problems.len() as i64));
-            lines.push(format!("{many} could not be read, and what {it} had is not counted"));
+            let many = self.problems.len() as i64;
+            lines.push(format!("{} could not be read, and what {} had is not counted", unread(many), it(many)));
         }
         if self.broken > 0 {
-            let (many, are, it) = (many(self.broken as usize, "line"), are(self.broken), it(self.broken));
+            let (many, are, it) = (many(self.broken, "line"), are(self.broken), it(self.broken));
             lines.push(format!("{many} {are} broken, and what {it} had is not counted"));
         }
         if self.untimed > 0 {
-            let (many, it) = (many(self.untimed as usize, "request"), it(self.untimed));
+            let (many, it) = (many(self.untimed, "request"), it(self.untimed));
             let (have, answer) = if self.untimed == 1 { ("has", "answers") } else { ("have", "answer") };
             lines.push(format!(
                 "{many} {have} no time, because nobody knows which message {it} {answer}: {it} {} in the cost and not in \
@@ -115,17 +115,11 @@ fn no_price(models: &[&str]) -> String {
     format!("no price for {}{more}: {its} unknown. Put {it} in prices.toml", said.join(", "))
 }
 
-fn are(many: i64) -> &'static str {
-    if many == 1 { "is" } else { "are" }
-}
-
-fn it(many: i64) -> &'static str {
-    if many == 1 { "it" } else { "they" }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::run;
+    use crate::problem::Why;
     use std::io::ErrorKind;
     use std::process::Command;
 
@@ -139,7 +133,7 @@ mod tests {
         let notes = Notes { problems: agents(1), broken: 2, untimed: 3 };
         let wanted = [
             "the agent c0 of the session 5f3c: permission denied",
-            "1 file could not be read, and what it had is not counted",
+            "1 file or folder could not be read, and what it had is not counted",
             "2 lines are broken, and what they had is not counted",
             "3 requests have no time, because nobody knows which message they answer: they are in the cost and not in the \
              time",
@@ -150,7 +144,7 @@ mod tests {
         let wanted = [
             "the agent c9 of the session 5f3c: permission denied",
             "and 12 more",
-            "22 files could not be read, and what they had is not counted",
+            "22 files or folders could not be read, and what they had is not counted",
             "1 line is broken, and what it had is not counted",
             "1 request has no time, because nobody knows which message it answers: it is in the cost and not in the time",
         ];
@@ -174,8 +168,7 @@ mod tests {
     fn what_breaks_inside_says_where_and_nothing_else() {
         const CHILD: &str = "CC_PAST_TEST_BREAKS";
         if std::env::var_os(CHILD).is_some() {
-            hush();
-            panic!("xyzzy-said");
+            let _ = run(|| panic!("xyzzy-said"));
         }
         let name = "cli::notes::tests::what_breaks_inside_says_where_and_nothing_else";
         let child = Command::new(std::env::current_exe().unwrap()).args(["--exact", name]).env(CHILD, "1").output();
