@@ -29,7 +29,7 @@ A session is said with its id, the first column of `list`, or with the beginning
 | `--from FOLDER` | Where the sessions are: a folder `projects`, the one of Claude Code above it, or that of one project. Without it, `$CLAUDE_CONFIG_DIR` or `~/.claude` |
 | `--prices FILE` | [What the models cost](#what-it-costs). Without it, `prices.toml` in the folder of the lab |
 | `--lab FOLDER` | The lab, only for its prices. Without it, what `CC_LAB_HOME` says; then the nearest folder above with a `lab.toml`; and then `~/Library/Application Support/cc-lab` on a Mac and `~/.local/share/cc-lab` on Linux |
-| `--no-names` | Each project, each agent, each type of agent that does not come with Claude Code and each tool of an MCP server gets a number. The numbers are of that answer: in another one, the same project can have another number |
+| `--no-names` | Each project, each agent, each type of agent that does not come with Claude Code and each tool of an MCP server gets a number. The numbers are of that answer: in another one, the same project can have another number. The names of models stay |
 | `--json` | One object on each line |
 
 `list` and `cost` can be asked for less. `--project TEXT` is a part of the name of the project, and capital letters do not matter. `--since DATE` and `--until DATE` are days of this computer, both inside, or moments such as `2026-12-01T10:00:00Z`: `list` says the sessions in which somebody worked in that time, whole, and `cost` only counts the requests that are in it. `--limit N` is the first N sessions of `list`.
