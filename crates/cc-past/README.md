@@ -38,7 +38,7 @@ It ends with 0, or with 2 if it could not. A session in which nobody said anythi
 
 ## What each number is
 
-- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch. A command with a slash is a message if it is one for Claude, such as a skill, and not if Claude Code does it itself, such as `/model`. One that you run yourself with `!` is a message only if Claude answers it.
+- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch. A command with a slash is a message if it is one for Claude, such as a skill, and not if Claude Code does it itself, such as `/model`. One that you run yourself with `!` is a message only if Claude answers it. What you write while Claude works is one too, from when you wrote it, though Claude gets it with the next result of a tool.
 - **`working_ms`** of an agent is the time of its stretches. That of a session is the time in which at least one of its agents worked, so what overlaps counts once.
 - **`elapsed_ms`** goes from the beginning of the first stretch to the end of the last one, and **`waiting_ms`** is the rest: `elapsed_ms - working_ms`. A tool that waited for your permission was a part of a stretch, so that is time of work.
 - **A round** goes from a message of yours until the next one. A round of which nothing came is also one.
@@ -47,7 +47,7 @@ It ends with 0, or with 2 if it could not. A session in which nobody said anythi
 - **Who the end waited for** (`path`) is the time that the session worked, shared out among its agents without holes and without overlaps. What an agent does itself is its own. While it only waits, that time is of the one that ends last of all those that work for it then, and the same inside of that one. So one that it has called and that answers sooner can have none. It is not the critical path of [`cc-report run`](../cc-report), that goes back from the end of a run through whatever finished last.
 - **A day** is one on the clock of this computer.
 
-A session that goes on with another one begins with a copy of its lines. `list`, `show` and `compare` say each session whole, with that copy, and `list` puts it where it went on. `cost` counts what is in several of the sessions that you ask for once, in the oldest of them, so it can be less than the lines of `list` added up.
+A session that goes on with another one begins with a copy of its lines. `list`, `show` and `compare` say each session whole, with that copy, and `list` puts it where it went on, though the date that it says is that of its first stretch. `cost` counts what is in several of the sessions that you ask for once, in the oldest of them, so it can be less than the lines of `list` added up.
 
 ## What it costs
 
@@ -69,6 +69,8 @@ cc-lab init ~/lab
 export CC_LAB_HOME=~/lab    # in the file that your shell reads when it starts
 ```
 
+That variable says which lab it is to all the programs, also in a folder that has another one. If you do not want that, say `--lab ~/lab` or `--prices ~/lab/prices.toml`.
+
 Look now and then whether the prices are still the same. If a model costs more for a request with more than 100,000 tokens in front of it, as Claude Haiku 5.5 does, those five prices are in a table of their own, such as `[claude-haiku-5-5.long]`.
 
 If a model has no price, the cost is unknown and the answer says which model it is. What the others cost is there as `at least`. It is never a zero.
@@ -77,10 +79,10 @@ If a model has no price, the cost is unknown and the answer says which model it 
 
 Times are whole milliseconds, and dates are in UTC, such as `2026-12-01T10:00:00.000Z`. What nobody knows is `null`. A model or a tool whose line does not say how it is called, or says something that cannot be a name, is `unknown`.
 
-- **`list`**, one object for each session: `session`, `project`, `started`, `ended`, `elapsed_ms`, `working_ms`, `waiting_ms`, `rounds`, `agents` (without the main one), `requests`, `untimed_requests` (how many of those have no time), `tokens` (`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`), `cost_usd` (`null` if a model has no price or a file is missing), `cost_known_usd` (what is of those that have one), `no_price` (the models that have none), `broken_lines`, `summaries` (how often what had been said was summed up) and `unread_files` (those of its agents that are not there or cannot be read: then `cost_usd` is `null`, and without the file of the main agent also the times and the rounds).
+- **`list`**, one object for each session: `session`, `project`, `started`, `ended`, `elapsed_ms`, `working_ms`, `waiting_ms`, `rounds`, `agents` (without the main one), `requests`, `untimed_requests` (how many of those have no time), `tokens` (`input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h`), `cost_usd` (`null` if a model has no price or a file is missing, here and in all the rest), `cost_known_usd` (what is of those that have one), `no_price` (the models that have none), `broken_lines`, `summaries` (how often what had been said was summed up) and `unread_files` (those of its agents that are not there or cannot be read: then `cost_usd` is `null`, and without the file of the main agent also the times and the rounds).
 - **`show`**, one object: the same, and
-  - `by_round`: `n`, `started`, `ended`, `working_ms`, `requests`, `cost_usd`, `cost_known_usd`, `no_price`;
-  - `by_agent`: `agent` (`main`, or its id), `name` (what it was launched for), `type`, `parent` (`main`, an id, or `null` if nobody says it), `effort`, `models`, `started`, `ended`, `stretches`, `working_ms`, `requests`, `tokens`, `cost_usd`, `cost_known_usd`, `no_price`, `tools` (how many times it used one) and `path_ms` (for how long the end waited for it);
+  - `by_round`, empty if nobody knows the rounds: `n`, `started`, `ended`, `working_ms`, `requests`, `cost_usd`, `cost_known_usd`, `no_price`;
+  - `by_agent`: `agent` (`main`, or its id), `name` (what it was launched for), `type`, `parent` (`main`, an id, or `null` if nobody says it), `effort`, `models`, `started`, `ended`, `stretches`, `working_ms`, `requests`, `tokens`, `cost_usd`, `cost_known_usd`, `no_price`, `tools` (how many times it used one) and `path_ms` (for how long the end waited for it, and `null` if nobody knows how long the session worked);
   - `by_tool`: `tool`, `calls`, `failed`, `unfinished`, `total_ms`, `busy_ms`, `longest_ms`. The three times are of the calls that ended: if `unfinished` is as much as `calls`, there is none, and they are 0;
   - `at_once`: `most`, and `ms` with for how long there were exactly 0, 1, 2… at work, which adds up to `elapsed_ms`;
   - `path`: its pieces in order, with `agent`, `started` and `ms`. They add up to `working_ms`.
@@ -90,11 +92,11 @@ Times are whole milliseconds, and dates are in UTC, such as `2026-12-01T10:00:00
 
 ## What it cannot know
 
-- **The format is of nobody who promises anything.** It is what Claude Code 2.1.358 writes. What is not known is ignored. In sessions of an older version the lines may not say which messages are of a person. Then their requests are counted, how long they took is unknown, and the answer says how many there are.
+- **The format is of nobody who promises anything.** It is what Claude Code 2.1.358 writes. What is not known is ignored. In sessions of an older version the lines may not say which messages are of a person. Then their requests are counted, how long they took is unknown, and the answer says how many there are. Until 2.1.306 the files of subagents did not have the right tokens either, only what stood in their place.
 - **Times come from the clock of the computer**, when each line was written. If the clock went back, what was before and what came after are two pieces, and nothing lasts less than nothing.
 - **A cost is an estimate** with the prices of the API. It does not know about fast mode, batches, or searches of the web that are paid apart. Whoever has a subscription does not pay by the token.
 - **How long a request waited** is not in these files. For that there is [`cc-profiler`](../cc-profiler), while a session goes on.
 - **Whose session it was.** What the lab itself starts with the real provider, and leaves in the folder of Claude Code, is among your sessions.
-- **What Claude Code asks for itself.** When a conversation does not fit any more, or with `/compact`, it asks the model for a summary, and that reads everything. No line says what it cost, and neither of an answer that was cut or asked for again. The answer says how many summaries there were.
-- **Subagents of an old version**, whose files are next to the sessions. They are not counted, and standard error says how many there are.
+- **What Claude Code asks for itself.** When a conversation does not fit any more, or with `/compact`, it asks the model for a summary, and that reads everything. In a terminal it also asks for small things, such as what you could write next. None of that is an answer in the lines of the session, and neither is one that was asked for again, so it is not here, and the money is a bit less than what you paid. The answer says how many summaries there were. Claude Code writes down a sum of its own, with all of it, in the lines `cost-state`: it is of the last time that the session was open, and this program does not look at it.
+- **Subagents of an old version**, whose files are next to the sessions. They are not counted, and standard error says how many there are. Until 2.1.322, those of a session that had gone into some worktrees were left in another folder. They come out as a session of which only the agents are left.
 - **What was deleted is not there.** Claude Code deletes old sessions by itself (`cleanupPeriodDays`).

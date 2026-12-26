@@ -141,6 +141,8 @@ struct Play {
     world: World,
     server: Server,
     out: PathBuf,
+    /// Variables that the real one gets besides.
+    variables: Vec<(&'static str, &'static str)>,
 }
 
 impl Play {
@@ -159,7 +161,7 @@ impl Play {
         let values = [("dir".to_owned(), work.to_str().unwrap().to_owned())].into();
         let options = Options { events: Some(out.join("truth.jsonl")), ..Default::default() };
         let server = Server::start(Scenario::parse(scenario, &values).unwrap(), options).await.unwrap();
-        Some(Self { claude, world, server, out })
+        Some(Self { claude, world, server, out, variables: Vec::new() })
     }
 
     /// The real one with these arguments. Its home is a new folder, and nobody has configured anything there.
@@ -177,6 +179,7 @@ impl Play {
             .env("ANTHROPIC_API_KEY", cc_sim::key::DUMMY)
             .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
             .env("CLAUDE_CODE_DISABLE_FAST_MODE", "1")
+            .envs(self.variables.iter().copied())
             .stdin(Stdio::null())
             .kill_on_drop(true);
         command
@@ -504,6 +507,77 @@ async fn only_an_answer_that_ended_says_how_much_was_written() {
     let agents = list(&show["by_agent"]);
     assert_eq!(agents.iter().map(|agent| number(&agent["requests"])).collect::<Vec<_>>(), [3, 2]);
     assert_eq!(agents.iter().map(|agent| number(&agent["stretches"])).collect::<Vec<_>>(), [1, 1]);
+}
+
+/// The main agent launches a copy of itself, which goes on behind it.
+const COPY: &str = r#"
+[[rule]]
+name = "a copy"
+expected = true
+when = { agent = "main", turn = 1 }
+answer = [{ tool = "Agent", input = { description = "Look for the slow test", prompt = "quiet-horse ONE", subagent_type = "fork" } }]
+usage = { input = 11, output = 101, cache_write = 1000 }
+
+[[rule]]
+name = "what the copy does"
+expected = true
+first_event_ms = 500
+when = { agent = "sub" }
+answer = [{ text = "quiet-horse-one" }]
+usage = { input = 13, output = 103, cache_read = 1000 }
+
+[[rule]]
+name = "the end"
+expected = true
+when = { agent = "main" }
+answer = [{ text = "quiet-horse-ends" }]
+usage = { input = 17, output = 107, cache_read = 1100 }
+"#;
+
+/// Its file begins with a copy of the answer that launched it, and its task is in the line of what the tool answered.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_of_the_main_agent_has_a_time_of_its_own() {
+    let Some(mut play) = Play::new("copy", COPY).await else { return };
+    play.variables.push(("CLAUDE_CODE_FORK_SUBAGENT", "1"));
+    play.say("quiet-horse FIRST", &["--session-id", SESSION]).await;
+    let (world, report, asked, _) = play.end().await;
+    assert!(report.good(), "{report:?}");
+    let show = world.one(&["show", SESSION]);
+    same(&show, &asked);
+    assert_eq!((&show["rounds"], &show["untimed_requests"]), (&json!(1), &json!(0)));
+    let [_, copy] = list(&show["by_agent"]) else { panic!("{show:#}") };
+    same(copy, asked.iter().filter(|one| copy["agent"] == *one.agent));
+    assert_eq!((&copy["type"], &copy["stretches"], &copy["tools"]), (&json!("fork"), &json!(1), &json!(0)));
+    assert!(number(&copy["working_ms"]) >= 500 && number(&copy["path_ms"]) > 0, "{copy:#}");
+    let [tool] = list(&show["by_tool"]) else { panic!("{show:#}") };
+    assert_eq!((&tool["tool"], &tool["calls"]), (&json!("Agent"), &json!(1)));
+}
+
+const PLAIN: &str = r#"
+[[rule]]
+name = "whatever it is"
+expected = true
+answer = [{ text = "quiet-horse-ends" }]
+usage = { input = 31, output = 3001 }
+"#;
+
+/// A command that somebody has written for Claude is a message, and does not say that it was typed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_for_claude_begins_a_round() {
+    let Some(play) = Play::new("command", PLAIN).await else { return };
+    let commands = play.world.path("work/shop/.claude/commands");
+    std::fs::create_dir_all(&commands).unwrap();
+    std::fs::write(commands.join("greet.md"), "---\ndescription: Says hello\n---\nquiet-horse, say hello.\n").unwrap();
+    play.say("quiet-horse FIRST", &["--session-id", SESSION]).await;
+    play.say("/greet", &["--resume", SESSION]).await;
+    let (world, report, asked, _) = play.end().await;
+    assert!(report.good(), "{report:?}");
+    let show = world.one(&["show", SESSION]);
+    same(&show, &asked);
+    let rounds: Vec<_> = list(&show["by_round"]).iter().map(|round| number(&round["requests"])).collect();
+    assert_eq!((&show["rounds"], rounds), (&json!(2), vec![1, 1]));
+    assert_eq!(show["by_agent"][0]["stretches"], 2);
+    assert!(number(&show["waiting_ms"]) > 0, "{show:#}");
 }
 
 /// A command that goes on until there is a file.
