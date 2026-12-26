@@ -65,7 +65,7 @@ pub fn show(session: &Session, prices: &Prices) -> Option<Shown> {
             working_ms: spans.iter().map(|span| span.1 - span.0).sum(),
             path_ms: path_ms[at],
             requests: requests.len(),
-            tokens: requests.iter().map(|request| request.tokens).sum(),
+            tokens: requests.iter().filter_map(|request| request.tokens).sum(),
             cost: prices.cost(requests),
             unread: agent.unread,
             tools: agent.calls.len(),

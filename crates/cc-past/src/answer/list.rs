@@ -76,7 +76,7 @@ pub(super) fn said(session: &Session, times: &Times, requests: &[(usize, &Reques
         agents: session.agents.len().saturating_sub(1),
         most_at_once: at_once(times).most,
         requests: requests.len(),
-        tokens: requests.iter().map(|(_, request)| request.tokens).sum(),
+        tokens: requests.iter().filter_map(|(_, request)| request.tokens).sum(),
         cost: prices.cost(requests.iter().map(|(_, request)| *request)),
         broken_lines: session.broken,
         unread: session.unread.clone(),

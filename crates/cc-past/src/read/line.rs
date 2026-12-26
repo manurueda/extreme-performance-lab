@@ -249,7 +249,8 @@ impl Begins {
     }
 }
 
-/// How many tokens an answer has. What went into the cache and does not say for how long is there for five minutes.
+/// How many tokens an answer has. What went into the cache and does not say for how long is there for five minutes. Nothing, if
+/// it does not say how many it read and how many it wrote: they are called in another way now, or this is something else.
 fn tokens(usage: &RawValue) -> Option<Tokens> {
     let [input, output, cache_read, written, parts] = object(
         usage.get(),
@@ -262,7 +263,7 @@ fn tokens(usage: &RawValue) -> Option<Tokens> {
         (Some(five), None) => (five, written.saturating_sub(five)),
         (None, hour) => (written.saturating_sub(hour.unwrap_or(0)), hour.unwrap_or(0)),
     };
-    let [input, output, cache_read] = [input, output, cache_read].map(|count| number(count).unwrap_or(0));
+    let (input, output, cache_read) = (number(input)?, number(output)?, number(cache_read).unwrap_or(0));
     Some(Tokens { input, output, cache_read, cache_write_5m, cache_write_1h })
 }
 

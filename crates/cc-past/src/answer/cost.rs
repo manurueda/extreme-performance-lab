@@ -79,7 +79,7 @@ pub fn costs(past: &Past, asked: &Asked, by: By, prices: &Prices, zone: &TimeZon
             key: key.map(Cow::into_owned),
             sessions: part.sessions.len(),
             requests: part.requests.len(),
-            tokens: part.requests.iter().map(|one| one.tokens).sum(),
+            tokens: part.requests.iter().filter_map(|one| one.tokens).sum(),
             cost: prices.cost(part.requests),
             unread: files.into_iter().flat_map(|place| all[place].listed.unread.iter().cloned()).collect(),
         }

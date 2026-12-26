@@ -75,12 +75,12 @@ fn when(moment: &str) -> Utc {
 }
 
 fn whole(usd: f64) -> Cost {
-    Cost { cost_usd: Some(usd), cost_known_usd: usd, no_price: Vec::new() }
+    Cost { cost_usd: Some(usd), cost_known_usd: usd, ..Cost::default() }
 }
 
 /// Without the price of the model of the agents that look for things.
 fn part(usd: f64) -> Cost {
-    Cost { cost_usd: None, cost_known_usd: usd, no_price: vec!["claude-haiku-5-5".to_owned()] }
+    Cost { cost_known_usd: usd, no_price: vec!["claude-haiku-5-5".to_owned()], ..Cost::default() }
 }
 
 /// A session of the drawings, with how long it was and how much of that was work.
@@ -281,7 +281,7 @@ fn each_filter_leaves_what_it_says() {
     // Without a folder nobody knows of which project it is.
     place.session("shop", "d1").line(json!({
         "type": "assistant", "timestamp": "2026-11-20T10:00:00.000Z",
-        "message": {"id": "d1", "model": "claude-opus-5-6", "content": [], "usage": {"input_tokens": 1}},
+        "message": {"id": "d1", "model": "claude-opus-5-6", "content": [], "usage": {"input_tokens": 1, "output_tokens": 1}},
     }));
     let (api, shop, garden) = (Some("shop-api"), Some("Shop"), Some("garden"));
     for (filter, left) in [

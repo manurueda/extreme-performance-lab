@@ -126,10 +126,10 @@ fn what_is_missing_is_said_beside_the_cost() {
     // A model without a price is in the first test. Here all have one, and nobody can read the files of two agents: of the
     // first we have the beginning, and of the other nothing.
     let mut one = shown();
-    let known = Cost { cost_usd: Some(0.7475), cost_known_usd: 0.7475, no_price: Vec::new() };
+    let known = Cost { cost_usd: Some(0.7475), cost_known_usd: 0.7475, ..Cost::default() };
     one.whole.cost = known;
     one.whole.broken_lines = 3;
-    one.by_round[1].cost = Cost { cost_usd: Some(0.1), cost_known_usd: 0.1, no_price: Vec::new() };
+    one.by_round[1].cost = Cost { cost_usd: Some(0.1), cost_known_usd: 0.1, ..Cost::default() };
     for (at, id) in [(1, "a1b2c3"), (4, "a4e5f6")] {
         let what = Which::Agent(id.to_owned());
         let session = one.whole.session.clone();
@@ -164,7 +164,7 @@ fn what_is_missing_is_said_beside_the_cost() {
     // Without any prices, it says what to do.
     let mut one = shown();
     let models = vec!["claude-mystery-1".to_owned(), "claude-opus-5-6".to_owned()];
-    one.whole.cost = Cost { cost_usd: None, cost_known_usd: 0.0, no_price: models };
+    one.whole.cost = Cost { no_price: models, ..Cost::default() };
     one.by_agent.iter_mut().for_each(|one| one.cost = Cost { cost_usd: None, ..Cost::default() });
     let text = said(&one, &Voice { prices: Priced::Nowhere, ..voice() });
     assert!(
@@ -186,7 +186,7 @@ fn more_than_twenty_rows_are_counted_and_not_shown() {
         parent: Some(if n.is_multiple_of(3) { format!("b{}", n - 1) } else { "main".to_owned() }),
         started: Some(Utc(at(0.0).0 + 1000 * n as u64)),
         working_ms: long(n),
-        cost: Cost { cost_usd: Some(0.5), cost_known_usd: 0.5, no_price: Vec::new() },
+        cost: Cost { cost_usd: Some(0.5), cost_known_usd: 0.5, ..Cost::default() },
         ..some.clone()
     };
     one.by_agent = [main].into_iter().chain((1..=150).map(below)).collect();

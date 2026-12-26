@@ -71,7 +71,7 @@ fn sum(some: &[Value]) -> (u64, [u64; 5], f64) {
 
 /// A request, as whoever reads the files gives it.
 fn request(id: &str, model: &str, [input, output, cache_read, cache_write_5m, cache_write_1h]: [u64; 5]) -> Request {
-    let tokens = Tokens { input, output, cache_read, cache_write_5m, cache_write_1h };
+    let tokens = Some(Tokens { input, output, cache_read, cache_write_5m, cache_write_1h });
     Request { id: id.into(), at: 0, model: model.into(), tokens }
 }
 
@@ -267,6 +267,31 @@ fn a_long_request_has_its_own_price() {
     main.uses("claude-haiku-5-5", LONG).says(3.0, "h3");
     let one = only(place.json(&["cost", "--by", "model"]));
     assert!(same(known(&one), 0.0012 + HAIKU), "{one}");
+}
+
+#[test]
+fn a_request_without_tokens_is_unknown_and_never_zero() {
+    let place = Place::new();
+    let prices = Prices::read(&place.prices()).unwrap();
+    let whole = request("one", "claude-opus-5-6", TOKENS);
+    let nobody = Request { tokens: None, ..request("two", "claude-opus-5-6", TOKENS) };
+    let cost = prices.cost(&[whole, nobody]);
+    assert_eq!((cost.cost_usd, cost.no_price.len(), cost.no_tokens), (None, 0, 1));
+    assert!(same(cost.cost_known_usd, USD));
+
+    // Some day the program may call them in another way.
+    let usage = json!({"tokens_in": 10, "tokens_out": 100});
+    let answer = json!({"message": {"id": "u2", "model": "claude-opus-5-6", "content": [], "usage": usage}});
+    place.session("shop", "7e").person(0.0).says(10.0, "u1").put(20.0, "assistant", answer);
+    for words in [&["list"][..], &["show", "7e"], &["cost"]] {
+        let one = only(place.json(words));
+        assert_eq!((&one["cost_usd"], &one["no_tokens"]), (&Value::Null, &json!(1)), "{words:?}: {one}");
+        assert!(requests(&one) == 2 && same(known(&one), USD), "{words:?}: {one}");
+    }
+    let said = String::from_utf8(place.run(&["list"]).stdout).unwrap();
+    let why = "1 request does not say its tokens, and nobody knows what it cost";
+    let why = format!("\n- 1 session: 20 s of work, $0.0036+\n- +: at least that much\n- {why}\n");
+    assert!(said.ends_with(&why), "{said}");
 }
 
 #[test]

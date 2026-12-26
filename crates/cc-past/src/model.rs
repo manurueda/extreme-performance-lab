@@ -112,8 +112,8 @@ pub struct Request {
     pub at: Ms,
     /// Who answered. `unknown` if its lines do not say it.
     pub model: Arc<str>,
-    /// What its last line says.
-    pub tokens: Tokens,
+    /// What its last line says that says it. Nothing: none of them does.
+    pub tokens: Option<Tokens>,
 }
 
 /// A tool that an agent called.
@@ -194,4 +194,14 @@ pub enum Which {
     Agents,
     /// The one that says how an agent is called, by its id. The work and the money of that agent are known.
     NameOf(String),
+}
+
+impl Which {
+    /// Whether there can be work in it, and with it money. If one of these cannot be read, nobody knows how much there was.
+    pub fn has_work(&self) -> bool {
+        match self {
+            Self::Main | Self::Agent(_) | Self::Agents => true,
+            Self::NameOf(_) => false,
+        }
+    }
 }

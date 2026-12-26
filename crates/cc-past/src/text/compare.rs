@@ -54,6 +54,7 @@ pub fn doc(answer: &Compared, voice: &Voice) -> Doc {
         cost_usd: a.cost.cost_usd.zip(b.cost.cost_usd).map(|(a, b)| a + b),
         cost_known_usd: least.fold(0.0, |sum, one| sum + one),
         no_price: no_price.into_iter().cloned().collect(),
+        no_tokens: both.iter().map(|one| one.cost.no_tokens).sum(),
     };
     below.extend(voice.missing(&together, both));
 

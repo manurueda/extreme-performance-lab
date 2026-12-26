@@ -213,12 +213,12 @@ impl Reader {
             if let Some(old) = self.requests.get(&*request) {
                 // It comes with every piece, and the last one is right.
                 let old = &mut self.agent.requests[*old];
-                old.tokens = answer.tokens.unwrap_or(old.tokens);
+                old.tokens = answer.tokens.or(old.tokens);
             } else {
                 let id: Arc<str> = request.into();
                 self.requests.insert(id.clone(), self.agent.requests.len());
                 let model = self.name_or_unknown(answer.model.as_deref());
-                self.agent.requests.push(Request { id, at, model, tokens: answer.tokens.unwrap_or_default() });
+                self.agent.requests.push(Request { id, at, model, tokens: answer.tokens });
             }
         }
         Some(What::Work { more })

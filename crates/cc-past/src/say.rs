@@ -91,10 +91,27 @@ impl Voice {
             let have = if cost.no_price.len() == 1 { "has" } else { "have" };
             lines.push(format!("{} {have} no price: see --prices", together(some, more.len())));
         }
-        let files = |one: &Listed| one.unread.iter().filter(|file| !matches!(file.what, Which::NameOf(_))).count();
+        match cost.no_tokens {
+            0 => {}
+            1 => lines.push("1 request does not say its tokens, and nobody knows what it cost".to_owned()),
+            some => {
+                let some = many(some, "request");
+                lines.push(format!("{some} do not say their tokens, and nobody knows what they cost"));
+            }
+        }
+        let of = |one: &Listed, folder: bool| {
+            let some = one.unread.iter().filter(|file| file.what.has_work());
+            some.filter(|file| (file.what == Which::Agents) == folder).count()
+        };
         self.each(
             sessions,
-            files,
+            |one| of(one, true),
+            |count| format!("{} with agents cannot be read, and what they did is not counted", many(count, "folder")),
+            &mut lines,
+        );
+        self.each(
+            sessions,
+            |one| of(one, false),
             |count| {
                 let what = if count == 1 { "it says" } else { "they say" };
                 format!("{} cannot be read, and what {what} is not counted", many(count, "file"))
@@ -182,6 +199,7 @@ mod tests {
             cost_usd,
             cost_known_usd,
             no_price: no_price.iter().map(|name| (*name).to_owned()).collect(),
+            no_tokens: 0,
         };
         let whole = cost(Some(24.321), 24.321, &[]);
         let part = cost(None, 115.27, &["claude-haiku-5-5"]);
@@ -196,8 +214,9 @@ mod tests {
         let all = Listed { session: "5f3c2a1b-1".to_owned(), ..Listed::default() };
         let broken = Listed { session: "c41d09e7-2".to_owned(), broken_lines: 3, ..Listed::default() };
         let why = ErrorKind::PermissionDenied;
-        let file = Unread { session: "08d6e3fa-3".to_owned(), what: Which::Main, why };
-        let unread = Listed { session: "08d6e3fa-3".to_owned(), unread: vec![file], ..Listed::default() };
+        let file = |what| Unread { session: "08d6e3fa-3".to_owned(), what, why };
+        let lost = |files| Listed { session: "08d6e3fa-3".to_owned(), unread: files, ..Listed::default() };
+        let unread = lost(vec![file(Which::Main)]);
         assert_eq!(voice.priced(), "with the prices of the lab");
         assert!(voice.missing(&whole, &[&all]).is_empty());
         assert_eq!(
@@ -210,7 +229,26 @@ mod tests {
             ]
         );
         assert_eq!(voice.missing(&whole, &[&broken]), ["3 broken lines, not counted"]);
+        // A folder can have any number of agents in it, and a name has no work.
+        let of = |id: &str| id.to_owned();
+        let more = [Which::Agents, Which::Agent(of("a1")), Which::Agent(of("b2")), Which::NameOf(of("c3"))];
+        assert_eq!(
+            voice.missing(&whole, &[&lost(more.map(file).into())]),
+            [
+                "+: at least that much",
+                "1 folder with agents cannot be read, and what they did is not counted",
+                "2 files cannot be read, and what they say is not counted",
+            ]
+        );
+        assert!(voice.missing(&whole, &[&lost(vec![file(Which::NameOf(of("c3")))])]).is_empty());
         assert_eq!(voice.missing(&whole, &[&broken; 6]), ["6 sessions: 18 broken lines, not counted"]);
+        for (no_tokens, said) in [
+            (1, "1 request does not say its tokens, and nobody knows what it cost"),
+            (2, "2 requests do not say their tokens, and nobody knows what they cost"),
+        ] {
+            let some = Cost { no_tokens, ..cost(None, 1.5, &[]) };
+            assert_eq!(voice.missing(&some, &[&all]), ["+: at least that much", said]);
+        }
         voice.prices = Priced::Nowhere;
         let nobody = "there are no prices, so nobody knows what it cost: --prices says a file with them, --lab a lab";
         assert_eq!(voice.missing(&nothing, &[&all]), [nobody]);

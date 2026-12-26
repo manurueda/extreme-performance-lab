@@ -1,6 +1,8 @@
 # Metrics
 
-Every number of the lab has one name and one meaning, and this is the list. In a record, each one is known, estimated with its method, or unknown with its reason. The unit is at the end of the name.
+Every number that the lab measures has one name and one meaning, and this is the list. In a record, each one is known, estimated with its method, or unknown with its reason. The unit is at the end of the name.
+
+[`cc-past`](../crates/cc-past) measures nothing: it reads the files that Claude Code left of past sessions, and [its README](../crates/cc-past/README.md#what-each-number-is) says what each of its numbers is. **Three of them have a name that is also here, and are not the same number**: `cost_usd`, `agents` and `requests`.
 
 ## Whole task
 
@@ -13,7 +15,7 @@ Every number of the lab has one name and one meaning, and this is the list. In a
 | `success_rate` | Accepted runs, of those that count. What we stopped ourselves does not count, and is shown apart |
 | `rmst_ms` | Restricted mean time to success: the mean of the time to an accepted result, where whatever was not accepted takes the whole horizon. The only fair way to compare two arms that fail a different number of times |
 | `goodput_per_h` | Accepted tasks for each hour of the clock, with failures and waits in that hour |
-| `cost_usd`, `cost_per_accepted_usd` | What it cost, as Claude Code estimates it. The second one divides all that was spent, failures too, by what was accepted |
+| `cost_usd`, `cost_per_accepted_usd` | What it cost, as Claude Code estimates it. The second one divides all that was spent, failures too, by what was accepted. The `cost_usd` of `cc-past` does not come from Claude Code: it is the tokens by [a table of prices](../prices.toml) |
 | `tokens_per_accepted` | All tokens, failures too, for each accepted task |
 
 ## Tokens and streaming

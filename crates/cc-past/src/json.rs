@@ -2,7 +2,7 @@
 //!
 //! Times are whole milliseconds, moments are in UTC, and what nobody knows is `null`: never a zero.
 
-use crate::model::{Ms, Tokens, Unread, Which};
+use crate::model::{Ms, Tokens, Unread};
 use clap::ValueEnum;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -39,12 +39,15 @@ impl Serialize for Utc {
 /// What some requests cost, in dollars.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Cost {
-    /// All of it. Nothing, if one of the models has no price, or if nothing is known because a file cannot be read.
+    /// All of it. Nothing, if one of the models has no price, if a request does not say its tokens, or if nothing is known
+    /// because a file cannot be read.
     pub cost_usd: Option<f64>,
     /// The part that is known.
     pub cost_known_usd: f64,
     /// The models without a price, by name and each one once.
     pub no_price: Vec<String>,
+    /// How many of the requests do not say how many tokens they took. Nobody knows what those cost.
+    pub no_tokens: usize,
 }
 
 /// A session: what `list` says of each one, and what `show` and `compare` say first.
@@ -92,7 +95,7 @@ impl Listed {
 }
 
 fn all_read(but: &[Unread]) -> bool {
-    but.iter().all(|one| matches!(one.what, Which::NameOf(_)))
+    !but.iter().any(|one| one.what.has_work())
 }
 
 fn how_many<S: Serializer>(some: &[Unread], to: S) -> Result<S::Ok, S::Error> {
@@ -228,9 +231,9 @@ pub enum By {
     Day,
     /// By project.
     Project,
-    /// By who answered.
+    /// By the model that answered.
     Model,
-    /// By type of agent.
+    /// By type of agent. The one that you talk to is `main`.
     Agent,
 }
 
@@ -289,6 +292,7 @@ pub struct Difference {
     /// Nothing, if that of one of the two is not known, or is only a part because a file cannot be read.
     pub cost_usd: Option<f64>,
     pub cost_known_usd: f64,
+    pub no_tokens: i64,
     pub broken_lines: i64,
     pub unread_files: i64,
 }
