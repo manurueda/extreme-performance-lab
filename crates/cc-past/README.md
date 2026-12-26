@@ -36,7 +36,7 @@ It ends with 0, or with 2 if it could not. If there are no sessions on this comp
 
 ## What each number is
 
-- **A stretch** of an agent begins with a message for it: what you write, the task that it was born with, what another agent says to it, or the notice that something has ended. It also begins when Claude Code goes on by itself, because somebody asked it to look again after a while or because it waited until a limit had gone; that is no round, because nobody wrote. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch.
+- **A stretch** of an agent begins with a message for it: what you write, also a skill with a slash, the task that it was born with, what another agent says to it, or the notice that something has ended. It also begins when Claude Code goes on by itself, because somebody asked it to look again after a while or because it waited until a limit had gone; that is no round, because nobody wrote. It ends with the last thing that the agent did, an answer or the result of a tool, before the next message for it. The main agent is one more. A message after which nothing happens is no stretch.
 - **`working_ms`** of an agent is the time of its stretches. That of a session is the time in which at least one of its agents worked, so what overlaps counts once.
 - **`elapsed_ms`** goes from the beginning of the first stretch to the end of the last one, and **`waiting_ms`** is the rest: `elapsed_ms - working_ms`. A tool that waited for your permission was a part of a stretch, so that is time of work.
 - **A round** goes from a message of yours until the next one. A round of which nothing came is also one.

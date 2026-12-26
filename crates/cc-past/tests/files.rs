@@ -57,6 +57,112 @@ fn what_an_agent_copied_is_not_what_it_did() {
     assert_eq!(one["requests"], 5);
 }
 
+/// The first lines of a fork that an agent launches: the answer of that one, and the results of its calls with the task.
+fn born(asked: &Value, calls: &[&str], at_second: f64) -> [Value; 2] {
+    let results = calls.iter().map(|call| json!({ "type": "tool_result", "tool_use_id": call, "content": "a fork" }));
+    let blocks: Vec<_> = results.chain([json!({ "type": "text", "text": "you are a fork" })]).collect();
+    let task = line("user", at_second, json!({ "uuid": "born", "message": { "role": "user", "content": blocks } }));
+    [with(asked.clone(), json!({ "uuid": "another name" })), task]
+}
+
+#[test]
+fn a_fork_begins_with_the_results_of_whoever_launched_it() {
+    let world = World::new();
+    let mut asked = answer(10.0, "msg_1", FEW, call("Agent", "toolu_a"));
+    let calls = ["toolu_a", "toolu_b", "toolu_c"];
+    asked["message"]["content"] = json!(calls.map(|id| call("Agent", id)));
+    // The first one is waited for, and the others work behind.
+    let main = [
+        person(0.0, "go"),
+        asked.clone(),
+        result(10.1, "toolu_b"),
+        result(10.2, "toolu_c"),
+        result(40.0, "toolu_a"),
+        says(42.0, "msg_2"),
+        notice(50.0),
+        says(51.0, "msg_3"),
+        notice(60.0),
+        says(65.0, "msg_4"),
+    ];
+    world.session(SHOP, FIRST, &main);
+    for (id, call, end) in [("a1", "toolu_a", 40.0), ("b2", "toolu_b", 50.0), ("c3", "toolu_c", 60.0)] {
+        let (tool, begun) = (format!("toolu_{id}"), format!("msg_{id}"));
+        let own = [uses(20.0, &begun, "Bash", &tool), result(25.0, &tool), says(end, &format!("{begun}-end"))];
+        let lines = [&born(&asked, &calls, 10.05)[..], &own].concat();
+        world.agent(FIRST, id, Some(about("fork", id, call)), &lines);
+    }
+    let one = world.one(&["show", FIRST]);
+    let session = ["working_ms", "waiting_ms", "requests", "untimed_requests"].map(|name| one[name].clone());
+    assert_eq!(session, [65_000, 0, 10, 0]);
+    let calls = ["Agent", "Bash"].map(|tool| row(&one, "by_tool", "tool", tool)["calls"].clone());
+    assert_eq!(calls, [3, 3]);
+    for (id, working) in [("a1", 29_950), ("b2", 39_950), ("c3", 49_950)] {
+        let fork = row(&one, "by_agent", "agent", id);
+        let said = ["stretches", "working_ms", "requests", "tools"].map(|name| fork[name].clone());
+        assert_eq!(said, [1, working, 2, 1], "{id}");
+    }
+    let path = one["path"].as_array().unwrap().iter().map(|piece| format!("{} {}", piece["agent"], piece["ms"]));
+    let said = "main 10050, a1 29950, main 2000, c3 8000, main 1000, c3 9000, main 5000";
+    assert_eq!(path.collect::<Vec<_>>().join(", ").replace('"', ""), said);
+}
+
+#[test]
+fn a_fork_of_another_agent_leaves_it_what_it_did() {
+    let world = World::new();
+    let launch = uses(10.0, "msg_1", "Agent", "toolu_a");
+    world.session(SHOP, FIRST, &[person(0.0, "go"), launch, result(200.0, "toolu_a"), says(205.0, "msg_2")]);
+    let named = |lines: Vec<Value>, who: &str| -> Vec<Value> {
+        let name = |(number, line)| with(line, json!({ "uuid": format!("{who}-{number}") }));
+        lines.into_iter().enumerate().map(name).collect()
+    };
+    let asked = uses(100.0, "msg_b3", "Agent", "toolu_f");
+    let before =
+        [task(10.0, "x"), uses(20.0, "msg_b1", "Bash", "toolu_1"), result(40.0, "toolu_1"), says(60.0, "msg_b2")];
+    let after = [asked.clone(), result(180.0, "toolu_f"), says(200.0, "msg_b4")];
+    let parent = named([&before[..], &after].concat(), "b1");
+    world.agent(FIRST, "b1", Some(about("general-purpose", "the parent", "toolu_a")), &parent);
+    // Its file goes before that of the one that launched it, and begins with all that this one had done until then.
+    let own = [uses(120.0, "msg_a1", "Bash", "toolu_2"), result(130.0, "toolu_2"), says(180.0, "msg_a2")];
+    let own = named([&born(&asked, &["toolu_f"], 100.05)[..], &own].concat(), "a9");
+    let fork = with(about("fork", "the fork", "toolu_f"), json!({ "parentAgentId": "b1", "spawnDepth": 2 }));
+    world.agent(FIRST, "a9", Some(fork), &[&parent[..4], &own].concat());
+    let one = world.one(&["show", FIRST]);
+    let did = |id: &str| {
+        let agent = row(&one, "by_agent", "agent", id);
+        ["parent", "stretches", "working_ms", "requests", "tools"].map(|name| agent[name].clone())
+    };
+    assert_eq!(did("b1"), [json!("main"), json!(1), json!(190_000), json!(4), json!(2)]);
+    assert_eq!(did("a9"), [json!("b1"), json!(1), json!(79_950), json!(2), json!(1)]);
+    let bash = row(&one, "by_tool", "tool", "Bash");
+    assert_eq!((&bash["calls"], &bash["total_ms"]), (&json!(2), &json!(30_000)));
+    let cost = world.json(&["cost", "--by", "agent"]);
+    let mut cost: Vec<_> = cost.iter().map(|one| format!("{} {}", one["key"], one["requests"])).collect();
+    cost.sort();
+    assert_eq!(cost, ["\"fork\" 2", "\"general-purpose\" 4", "\"main\" 2"]);
+}
+
+#[test]
+fn a_fork_of_a_fork_has_only_what_it_did() {
+    let world = World::new();
+    let of_main = [person(0.0, "go"), uses(5.0, "msg_1", "Bash", "toolu_1"), result(15.0, "toolu_1")];
+    let rest = [uses(20.0, "msg_2", "Agent", "toolu_a"), result(90.0, "toolu_a"), says(95.0, "msg_3")];
+    world.session(SHOP, FIRST, &[&of_main[..], &rest].concat());
+    let first = [task(21.0, "x"), uses(30.0, "msg_a1", "Bash", "toolu_2"), result(35.0, "toolu_2")];
+    let first = [&of_main[..], &first].concat();
+    let ends = [uses(40.0, "msg_a2", "Agent", "toolu_b"), result(80.0, "toolu_b"), says(90.0, "msg_a3")];
+    world.agent(FIRST, "a1", Some(about("fork", "one", "toolu_a")), &[&first[..], &ends].concat());
+    let second =
+        [task(41.0, "x"), uses(50.0, "msg_b1", "Bash", "toolu_3"), result(60.0, "toolu_3"), says(80.0, "msg_b2")];
+    let about = with(about("fork", "two", "toolu_b"), json!({ "parentAgentId": "a1", "spawnDepth": 2 }));
+    world.agent(FIRST, "b2", Some(about), &[&first[..], &second].concat());
+    let one = world.one(&["show", FIRST]);
+    let did = |id: &str| {
+        let agent = row(&one, "by_agent", "agent", id);
+        ["working_ms", "requests", "tools"].map(|name| agent[name].clone())
+    };
+    assert_eq!([did("main"), did("a1"), did("b2")], [[95_000, 3, 2], [69_000, 3, 2], [39_000, 2, 1]]);
+}
+
 #[test]
 fn who_launched_an_agent_is_known_from_any_of_the_files() {
     let world = World::new();

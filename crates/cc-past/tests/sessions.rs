@@ -206,6 +206,14 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
         ("what the program says to itself", json!({ "promptSource": "system", "message": words("a reminder") })),
         ("a summary", json!({ "isCompactSummary": true, "promptSource": "typed", "message": words("before") })),
         ("a command", json!({ "message": words("<command-name>/model</command-name>") })),
+        (
+            "a command that says who wrote it",
+            json!({
+                "origin": { "kind": "human" }, "turnOrigin": "human",
+                "message": words("<command-name>/model</command-name>"),
+            }),
+        ),
+        ("words that nobody says whose they are", json!({ "message": words("hm") })),
         ("what a command prints", json!({ "message": words("<local-command-stdout>ok</local-command-stdout>") })),
         ("who interrupts", json!({ "promptSource": "typed", "message": listed("[Request interrupted by user]") })),
         ("another kind of line", json!({ "type": "attachment", "message": words("a file") })),
@@ -220,6 +228,18 @@ fn only_what_is_for_an_agent_begins_a_stretch() {
     }
     let something = [
         ("what is typed", 2, json!({ "promptSource": "typed", "message": words("more") })),
+        (
+            "a skill with a slash",
+            2,
+            json!({ "message": words("<command-message>ship</command-message>\n<command-name>/ship</command-name>") }),
+        ),
+        ("what comes from outside", 2, json!({ "origin": { "kind": "human" }, "message": words("more") })),
+        ("what another program asks", 2, json!({ "turnOrigin": "sdk", "message": words("more") })),
+        (
+            "a plan that somebody has accepted",
+            1,
+            json!({ "origin": { "kind": "auto-continuation" }, "message": words("do it") }),
+        ),
         (
             "what is suggested and accepted",
             2,
@@ -725,7 +745,7 @@ fn a_request_that_nobody_asked_for_has_a_cost_and_no_time() {
     assert!(list.contains("2 requests come before any message") && !list.contains("0 ms"), "{list}");
     let compare = world.say(&["compare", FIRST, FIRST]);
     assert!(compare.contains("2 requests") || compare.contains("4 requests"), "{compare}");
-    for what in ["took", "Claude worked", "waited for you"] {
+    for what in ["took", "Claude worked", "waited for you", "rounds"] {
         let row = compare.lines().find(|line| line.starts_with(what)).unwrap();
         assert_eq!(row.matches("unknown").count(), 3, "{compare}");
     }

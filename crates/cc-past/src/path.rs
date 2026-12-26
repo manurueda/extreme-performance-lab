@@ -188,6 +188,14 @@ mod tests {
     }
 
     #[test]
+    fn what_somebody_still_does_after_a_call_is_its_own() {
+        // The first one goes on with its answer until 15, and the other one works since 10.
+        let mut main = lane(None, &[(0, 65)], &[(10, 60, 1)]);
+        main.idle = vec![(15, 60)];
+        assert_eq!(said(&[main, lane(Some(0), &[(10, 60)], &[])]), [(0, 0, 15), (1, 15, 60), (0, 60, 65)]);
+    }
+
+    #[test]
     fn whoever_works_behind_has_nothing_of_the_wait_for_another() {
         // Two behind, one of them for longer than anybody, and one in front.
         let lanes = [

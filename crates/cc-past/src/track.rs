@@ -72,6 +72,8 @@ pub(crate) struct Launch {
 /// What one agent did. Times are milliseconds since 1970.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Track {
+    /// The name of its first line, to know whether the file begins with a copy of another one.
+    pub first: Option<Box<str>>,
     /// The folders where it was, in order.
     pub folders: Vec<String>,
     /// When the person said something. Only in the main file.
@@ -98,8 +100,8 @@ impl Track {
     }
 
     /// The same for a subagent whose file begins with lines of another one: these are not its own.
-    pub fn without(path: &Path, launchers: &HashSet<String>, copied: HashSet<Box<str>>) -> io::Result<Self> {
-        Self::of(open(path)?, Reader { copied, ..Reader::new(Whose::Subagent, launchers) })
+    pub fn without(path: &Path, launchers: &HashSet<String>, copied: &HashSet<Box<str>>) -> io::Result<Self> {
+        Self::of(open(path)?, Reader { copied: Some(copied), ..Reader::new(Whose::Subagent, launchers) })
     }
 
     fn of(from: impl BufRead, mut reader: Reader<'_>) -> io::Result<Self> {
@@ -177,7 +179,7 @@ struct Reader<'a> {
     whose: Whose,
     launchers: &'a HashSet<String>,
     /// The names of lines that are of another file.
-    copied: HashSet<Box<str>>,
+    copied: Option<&'a HashSet<Box<str>>>,
     track: Track,
     now: Now,
     /// The first and the last moment of all, with stretches or without.
@@ -194,7 +196,7 @@ impl<'a> Reader<'a> {
         Self {
             whose,
             launchers,
-            copied: HashSet::new(),
+            copied: None,
             track: Track::default(),
             now: Now::Nothing,
             seen: None,
@@ -205,8 +207,11 @@ impl<'a> Reader<'a> {
     }
 
     fn line(&mut self, line: &Line<'_>) {
-        if line.uuid.text().is_some_and(|name| self.copied.contains(name)) {
-            return;
+        if let Some(name) = line.uuid.text() {
+            if self.copied.is_some_and(|copied| copied.contains(name)) {
+                return;
+            }
+            self.track.first.get_or_insert_with(|| name.into());
         }
         if let Some(folder) = line.cwd.text()
             && self.track.folders.len() < MOST_FOLDERS
@@ -216,12 +221,27 @@ impl<'a> Reader<'a> {
             self.track.folders.push(folder.to_owned());
         }
         let at = line.timestamp.text().and_then(moment);
+        let content = &line.message.0.content;
         match line.kind.text() {
             Some("assistant") => self.answer(line, at),
-            Some("user") if !line.message.0.content.results.is_empty() => self.results(&line.message.0, at),
+            // The task of a fork comes behind the results that whoever launched it was waiting for. They are of that one,
+            // and so are the calls before them.
+            Some("user") if !content.results.is_empty() && self.unborn() && content.opening != Opening::Nothing => {
+                self.track.tools.clear();
+                self.track.launches.clear();
+                self.open.clear();
+                self.launched = 0;
+                self.message(line, at);
+            }
+            Some("user") if !content.results.is_empty() => self.results(&line.message.0, at),
             Some("user") => self.message(line, at),
             _ => {}
         }
+    }
+
+    /// Whether it is a subagent that nobody has asked anything yet.
+    fn unborn(&self) -> bool {
+        self.whose == Whose::Subagent && self.now == Now::Nothing
     }
 
     /// Something that comes in and is not the result of a tool. Most of it is for nobody.
@@ -234,22 +254,26 @@ impl<'a> Reader<'a> {
             return;
         }
         let source = line.prompt_source.text();
+        let command = source.is_none() && content.opening == Opening::Command;
         // What a person types, leaves in the queue or accepts of what is suggested, and what a program asks. What Claude
         // Code says itself is of the system.
         let typed = source.is_some_and(|source| source != "system");
+        // A skill with a slash does not say its source, and neither does all that comes from outside.
+        let asked = source.is_none()
+            && !command
+            && (content.opening == Opening::Skill
+                || origin.is("human")
+                || matches!(line.turn_origin.text(), Some("human" | "sdk")));
         let notice = origin.is("task-notification");
         // It goes on by itself: somebody asked it to look again after a while, or it waited until a limit had gone.
-        let wakes = source == Some("system")
-            && (matches!(line.turn_origin.text(), Some("scheduled" | "auto_continuation"))
-                || origin.is("auto-continuation"));
-        let person = self.whose == Whose::Main && typed && !peer && !notice && !line.is_meta.yes();
+        let by_itself = matches!(line.turn_origin.text(), Some("scheduled" | "auto_continuation"));
+        let wakes = origin.is("auto-continuation") || (source == Some("system") && by_itself);
+        let person = self.whose == Whose::Main && (typed || asked) && !peer && !notice && !wakes && !line.is_meta.yes();
         let for_it = match self.whose {
             Whose::Main => person || peer || wakes || (notice && !line.is_meta.yes()),
             Whose::Subagent => {
                 let words = content.opening != Opening::Nothing;
-                let command = source.is_none() && content.opening == Opening::Command;
-                let born = self.now == Now::Nothing;
-                peer || notice || typed || (words && (born || (line.is_meta.yes() && !command)))
+                peer || notice || typed || (words && (self.unborn() || (line.is_meta.yes() && !command)))
             }
         };
         let Some(at) = at.filter(|_| for_it) else { return };

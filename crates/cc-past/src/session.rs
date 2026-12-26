@@ -256,22 +256,34 @@ fn about(path: &Path) -> io::Result<Agent> {
 }
 
 impl Crew {
-    /// An agent of an older version can begin with a copy of what its session had until then. That is not what it did, so
-    /// it is read again without it. The same answer in both files is how it is known.
+    /// The file of a fork can begin with a copy of all that whoever launched it had said and done until then. That is not
+    /// what it did, so it is read again without it.
     fn forget_copies(&mut self) {
-        let Some(((main, Some(path)), others)) = self.agents.split_first_mut() else { return };
-        if others.is_empty() {
-            return;
-        }
-        let of_main: HashSet<&str> = main.track.requests.iter().map(|request| &*request.id).collect();
-        let copies = |agent: &Agent| agent.track.requests.iter().any(|request| of_main.contains(&*request.id));
-        let mut lines = None;
-        for (agent, own) in others.iter_mut().filter(|(agent, _)| copies(agent)) {
-            let copied = lines.get_or_insert_with(|| names(path).unwrap_or_default()).clone();
-            // If it has gone since a moment ago, what was read stays.
-            if let Some(Ok(track)) = own.as_ref().map(|own| Track::without(own, &self.launchers, copied)) {
-                agent.track = track;
+        let mut lines: HashMap<usize, HashSet<Box<str>>> = HashMap::new();
+        // They change at the end, because one that is a copy can have been copied too.
+        let mut fresh = Vec::new();
+        for one in 1..self.agents.len() {
+            // Whoever it does not say was the main one.
+            let parent = self.agents[one].0.parent.as_ref();
+            let parent = parent.and_then(|id| self.agents.iter().position(|(agent, _)| agent.id == *id)).unwrap_or(0);
+            let ((agent, Some(own)), (other, Some(path))) = (&self.agents[one], &self.agents[parent]) else { continue };
+            // Its first answer is also of the other one: that is how it is known, and nearly no agent has any.
+            let first = agent.track.requests.first();
+            if parent == one
+                || !other.track.requests.iter().any(|request| first.is_some_and(|one| one.id == request.id))
+            {
+                continue;
             }
+            // One that only has the answer that launched it, with another name for the line, has nothing to forget.
+            let copied = lines.entry(parent).or_insert_with(|| names(path).unwrap_or_default());
+            if !agent.track.first.as_ref().is_some_and(|first| copied.contains(first)) {
+                continue;
+            }
+            // If the file has gone since a moment ago, what was read stays.
+            fresh.extend(Track::without(own, &self.launchers, copied).ok().map(|track| (one, track)));
+        }
+        for (one, track) in fresh {
+            self.agents[one].0.track = track;
         }
     }
 

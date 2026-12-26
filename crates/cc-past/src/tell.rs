@@ -146,11 +146,16 @@ pub(crate) fn numbers(one: &Summary) -> Vec<(&'static str, String)> {
         ("Claude worked", known(one.timed, one.working_ms)),
         ("waited for you", known(one.timed, one.waiting_ms)),
         ("cost", cost(&one.cost)),
-        ("rounds", if one.timed { number(one.rounds) } else { UNKNOWN.to_owned() }),
+        ("rounds", rounds_of(one)),
         ("agents, besides the main one", number(one.agents)),
         ("requests to the model", number(one.requests)),
         ("tokens", number(one.tokens.all())),
     ]
+}
+
+/// How many rounds there were. If no message is known to be of a person, nobody knows.
+fn rounds_of(one: &Summary) -> String {
+    if one.timed { number(one.rounds) } else { UNKNOWN.to_owned() }
 }
 
 /// From when until when it was.
@@ -380,6 +385,8 @@ pub fn compare(both: &Comparison, short: impl Fn(&str) -> String, zone: &TimeZon
         row(what, known(a.timed, of(a)), known(b.timed, of(b)), more);
     }
     row("cost", cost(&a.cost), cost(&b.cost), cost_more(more.cost_usd));
+    let more_rounds = if a.timed && b.timed { signed(more.rounds, count) } else { UNKNOWN.to_owned() };
+    row("rounds", rounds_of(a), rounds_of(b), more_rounds);
     for (what, of, more) in counts(more) {
         row(what, number(of(a)), number(of(b)), signed(more, count));
     }
@@ -391,9 +398,8 @@ pub fn compare(both: &Comparison, short: impl Fn(&str) -> String, zone: &TimeZon
 
 type Count = (&'static str, fn(&Summary) -> u64, i64);
 
-fn counts(more: &Difference) -> [Count; 9] {
+fn counts(more: &Difference) -> [Count; 8] {
     [
-        ("rounds", |one| one.rounds, more.rounds),
         ("agents, besides the main one", |one| one.agents, more.agents),
         ("requests to the model", |one| one.requests, more.requests),
         ("tokens: input", |one| one.tokens.input, more.tokens.input),

@@ -157,8 +157,10 @@ pub(crate) enum Opening {
     Nothing,
     /// Whatever somebody may say.
     Words,
-    /// A command with a slash, or what it prints.
+    /// A command with a slash, or what it prints. Claude does nothing about it.
     Command,
+    /// A skill with a slash, which is to ask Claude for something.
+    Skill,
     /// The person has pressed Escape.
     Interrupted,
 }
@@ -168,6 +170,8 @@ impl Opening {
         let commands = ["<command-name>", "<local-command-stdout>", "<local-command-caveat>"];
         if commands.iter().any(|one| text.starts_with(one)) {
             Self::Command
+        } else if text.starts_with("<command-message>") {
+            Self::Skill
         } else if text.starts_with("[Request interrupted") {
             Self::Interrupted
         } else {
@@ -424,6 +428,7 @@ mod tests {
         };
         assert_eq!(opening(r#""hello\n""#), Opening::Words);
         assert_eq!(opening(r#""<command-name>/x""#), Opening::Command);
+        assert_eq!(opening(r#""<command-message>x</command-message>""#), Opening::Skill);
         assert_eq!(
             opening(r#"[{"type":"image"},{"type":"text","text":"[Request interrupted by user]"}]"#),
             Opening::Interrupted
