@@ -22,22 +22,14 @@ cmp -s "$bins/old/cc-past" "$bins/new/cc-past" && echo "THEY ARE THE SAME PROGRA
 old="$bins/old/cc-past" new="$bins/new/cc-past"
 took
 
-title "what made two of the faults come out: the first time it was my script that was wrong"
+title "an agent of a workflow whose work is in two files"
 began=$SECONDS
-ZQ_ONLY="14 18" python3 "$here/t_again.py" "$old" "$new" 2>&1
+python3 "$here/t_half.py" "$old" "$new" 2>&1
 took
 
-title "what can be new"
+title "the last questions"
 began=$SECONDS
-python3 "$here/t_new.py" "$old" "$new" "$bins/new/cc-lab" 2>&1
-took
-
-title "the old one and the one of now, about the same sessions"
-began=$SECONDS
-for what in "whole 0..20" "small 100..180" "odd 200..250" "strange 0..400"; do
-  # shellcheck disable=SC2086
-  python3 "$here/t_same.py" "$old" "$new" $what 2>&1
-done
+python3 "$here/t_end.py" "$old" "$new" 2>&1
 took
 git worktree remove --force target/old
 git status --short
