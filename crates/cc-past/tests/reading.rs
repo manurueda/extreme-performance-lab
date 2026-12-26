@@ -1129,6 +1129,7 @@ fn any_line() -> impl Strategy<Value = Vec<u8>> {
         line["gitBranch"] = json!(SAID);
         format!("{line}\n").into_bytes()
     });
+    let line = line.boxed();
     prop_oneof![
         6 => line.clone(),
         1 => (line, any::<prop::sample::Index>()).prop_map(|(line, end)| line[..end.index(line.len())].to_vec()),
@@ -1175,7 +1176,8 @@ proptest! {
         let files = agents.iter().map(|(lines, _)| lines).chain([&main]);
         let lines: usize = files.map(|lines| lines.iter().filter(|byte| **byte == b'\n').count() + 1).sum();
         prop_assert!(session.broken <= lines as u64);
-        prop_assert!(!common::tells(&format!("{session:?}")));
+        let all = format!("{session:?}");
+        prop_assert!(!common::tells(&all));
         for agent in &session.agents {
             if let Some(launch) = agent.launch {
                 prop_assert!(launch.call < session.agents[launch.agent].calls.len());
