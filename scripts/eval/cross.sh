@@ -13,3 +13,5 @@ echo; echo =======================================
 python3 scripts/eval/cruce.py --plain --seeds 1001-1150 "${programs[@]}"
 echo; echo =======================================
 python3 scripts/eval/cruce.py --seeds 2001-2200 "${programs[@]}"
+echo; echo =======================================
+python3 scripts/eval/path.py "${programs[@]}"

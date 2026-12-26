@@ -116,7 +116,7 @@ class World:
             later.sort(); at, who = later.pop(0); at = max(at, end + 20)
             w.line('user', at, isMeta=True, promptSource='system', origin={'kind': 'task-notification'}, message={'role': 'user', 'content': 'secret words'}); end = self.work(w, at, model, 2, folder, later)
         first = end
-        if r.random() < .15:                                   # somebody writes to it again
+        if self.behind and r.random() < .15:                   # somebody writes to it again
             at = end + r.randint(5000, 400000); w.line('user', at, isMeta=True, message={'role': 'user', 'content': 'The coordinator sent a message while you were working: secret words'})
             self.work(w, at, model, 2, folder, [])
         path = os.path.join(folder, 'subagents'); os.makedirs(path, exist_ok=True)
@@ -153,11 +153,12 @@ class World:
 
 def make(seed, root, way='odd'):
     """Writes the sessions under `root`/projects and the prices in `root`/prices.toml. Returns their ids."""
-    world = World(seed, way); r = world.r; odd = world.odd; ms = 1_796_000_000_000 + r.randint(0, 5 * 86_400_000); ids = []; last = None
+    world = World(seed, way); r = world.r; odd = world.odd; before = None; ms = 1_796_000_000_000 + r.randint(0, 5 * 86_400_000); ids = []; last = None
     os.makedirs(root, exist_ok=True); open(os.path.join(root, 'prices.toml'), 'w').write(PRICES)
     for _ in range(r.randint(1, 3)):
         project = r.choice(['shop', 'blog', 'team/app']); copied = None
-        if odd and last and r.random() < .3: copied = last[:r.randint(1, len(last))]
+        if odd and last and r.random() < .3: copied = last[:r.randint(1, len(last))]; project = before
+        before = project
         ident, last, end = world.session(root, project, ms, copied); ids.append(ident); ms = end + r.randint(60_000, 90_000_000)
     return ids
 

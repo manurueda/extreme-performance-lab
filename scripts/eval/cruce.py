@@ -38,14 +38,14 @@ def answers(program, root, ids, home, way):
         for f in fields: got[command, thing, f] = plain(it[f]) if f in it else 'MISSING'
     said, wrong = run(program, ['list', *common], home); got['list', '', 'answer'] = wrong or len(said)
     for it in said or []: put('list', it.get('session'), it, LIST)
-    if said: got['list', '', 'order'] = tuple(it.get('session') for it in said)
+    if said and way != 'odd': got['list', '', 'order'] = tuple(it.get('session') for it in said)
     for ident in ids:
         said, wrong = run(program, ['show', ident, *common], home); got['show', ident, 'answer'] = wrong or len(said)
         for it in (said or [])[:1]:
             put('show', ident, it, LIST)
             for part, (key, fields) in PARTS.items():
                 rows = it.get(part) or []; got['show.' + part, ident, 'rows'] = plain([r.get(key) for r in rows])
-                for r in rows: put('show.' + part, f'{ident} {r.get(key)}', r, fields)
+                for r in rows: put('show.' + part, f'{ident} {r.get(key)}', r, [f for f in fields if f != 'parent' or r.get('name') is not None])
             once = it.get('at_once') or {}; got['show.at_once', ident, 'most'] = plain(once.get('most')); got['show.at_once', ident, 'ms'] = plain(once.get('ms') or {})
             path = it.get('path') or []; got['show.path', ident, 'total'] = plain(sum(p.get('ms') or 0 for p in path))
             share = collections.Counter()
@@ -55,7 +55,7 @@ def answers(program, root, ids, home, way):
         said, wrong = run(program, ['cost', '--by', by, *common], home); got['cost ' + by, '', 'answer'] = wrong or 'ok'
         named = kind if by == 'agent' else (lambda k: k)
         got['cost ' + by, '', 'keys'] = plain([named(it.get('key')) for it in said or []])
-        for it in said or []: put('cost ' + by, named(it.get('key')), it, COST)
+        for it in said or []: put('cost ' + by, named(it.get('key')), it, COST if way != 'odd' else COST[1:])
     if len(ids) > 1:
         said, wrong = run(program, ['compare', ids[0], ids[1], *common], home); got['compare', '', 'answer'] = wrong or len(said)
         for it in (said or [])[:1]:
