@@ -19,6 +19,11 @@ def ms(one):
 bad = 0
 for one in ask("list"):
     whole = ask("show", one["session"])[0]
+    if one["elapsed_ms"] is None:
+        times = ("elapsed_ms", "working_ms", "waiting_ms", "rounds")
+        print(f"{one['session'][:8]} has no time: {[one[name] for name in times]}, at once {whole['at_once']}, "
+              f"agents {[(agent['agent'], agent['working_ms'], agent['path_ms']) for agent in whole['by_agent']]}")
+        continue
     asked = {
         "show says the same as list": all(whole[name] == value for name, value in one.items()),
         "elapsed_ms is ended - started": one["elapsed_ms"] == ms(one),

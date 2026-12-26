@@ -124,3 +124,24 @@ broken.write([broken.person(5 * DAY), broken.says(5 * DAY + 45, "msg_61")], '{"t
 # One that somebody opened and left.
 nothing = Session(TEA[0], "e0777777-7777-4777-8777-0000000000e7", TEA[1])
 nothing.write([{"type": "mode", "mode": "normal", "sessionId": nothing.session}])
+
+# One of which only the file of an agent is left.
+gone = Session(SHOP[0], "feed8888-8888-4888-8888-0000000000e8", SHOP[1])
+gone.agent("d4e5f6", [gone.task(6 * DAY), gone.says(6 * DAY + 50, "msg_81")], about("general-purpose", "Count the cups", "toolu_d"))
+
+# One that did not fit any more, and was summed up.
+summed = Session(TEA[0], "5a1e9999-9999-4999-8999-0000000000e9", TEA[1])
+summed.write([summed.person(7 * DAY), summed.says(7 * DAY + 30, "msg_91"),
+              summed.line("system", 7 * DAY + 40, subtype="compact_boundary"),
+              summed.line("user", 7 * DAY + 60, isCompactSummary=True, message={"role": "user", "content": "it was said"}),
+              summed.says(7 * DAY + 90, "msg_92")])
+
+# One with an agent that somebody has called by a name, and an answer of a model whose name cannot be one.
+named = Session(SHOP[0], "b0bb1010-aaaa-4aaa-8aaa-0000000000ea", SHOP[1])
+named.write([named.person(8 * DAY), named.uses(8 * DAY + 5, "msg_a1x", "Agent", "toolu_e"), named.result(8 * DAY + 60, "toolu_e"),
+             named.says(8 * DAY + 70, "msg_a2x", model="two words /home/ana")])
+named.agent("mender-acme-1f2e", [named.task(8 * DAY + 5), named.says(8 * DAY + 55, "msg_a3x")],
+            about("acme-fixer", "Mend the till again", "toolu_e"))
+
+# A subagent of a very old version, next to the sessions.
+(projects / TEA[0] / "agent-0ld1.jsonl").write_text("{}\n")

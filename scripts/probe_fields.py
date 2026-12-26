@@ -36,7 +36,7 @@ for name in ("by_round", "by_agent", "by_tool"):
     say(name, item(name) - {"null", "main"}, set(show[name][0]))
 say("at_once", item("at_once") - {"elapsed_ms"}, set(show["at_once"]))
 say("path", item("path") - {"working_ms"}, set(show["path"][0]))
-say("cost", item("cost"), set(ask("cost", "--by", "day")[0]))
+say("cost", item("cost") - {"null"}, set(ask("cost", "--by", "day")[0]))
 compare = ask("compare", "5f3c", "77ab")[0]
 say("compare", {"a", "b", "difference"}, set(compare))
 say("difference, against list", {k for k, v in one.items() if isinstance(v, (int, float, dict)) and not isinstance(v, bool)}, set(compare["difference"]))
