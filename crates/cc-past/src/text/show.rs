@@ -1,8 +1,8 @@
 //! What `cc-past show` says in a terminal. What it has to work out first is in [`Inside`], and the page takes it from there
 //! too, so that both of them say the same.
 
-use crate::json::{ByAgent, Cost, Shown, Utc};
-use crate::model::Ms;
+use crate::json::{ByAgent, ByRound, Cost, Shown, Utc};
+use crate::model::{Ms, Which};
 use crate::say::{Voice, cut, money};
 use cc_report::Doc;
 use cc_report::doc::Table;
@@ -32,27 +32,29 @@ pub fn doc(answer: &Shown, voice: &Voice) -> Doc {
 
 fn whole(inside: &Inside, doc: &mut Doc) {
     let whole = &inside.shown.whole;
-    let part = |ms| inside.share(ms).map_or(String::new(), |share| format!(", {share} of it"));
-    let waiting = match whole.waiting_ms {
-        0 => "never".to_owned(),
-        ms => format!("{}, when no agent worked", took(ms)),
+    let part = inside.share_of_all(whole.working_ms).map_or(String::new(), |share| format!(", {share} of it"));
+    let waiting = match inside.waiting() {
+        None => "never".to_owned(),
+        Some(unknown) if unknown == UNKNOWN => unknown,
+        Some(ms) => format!("{ms}, when {}", inside.nobody_worked()),
     };
-    let agents = match whole.agents {
-        0 => "only the main one".to_owned(),
-        some => format!("{} and the main one, at most {} at once", number(some), number(whole.most_at_once)),
+    let agents = match (inside.agents(), whole.agents) {
+        (unknown, 0) if unknown == UNKNOWN => unknown,
+        (_, 0) => "only the main one".to_owned(),
+        (some, _) => format!("{some} and the main one, {}", inside.most_at_once()),
     };
     let cache = inside.cached().map_or(String::new(), |share| format!(", {share} of them from the cache,"));
     doc.title(cut(&inside.title(), WIDE)).list(vec![
-        format!("began: {}, and ended {}", inside.began(), inside.clock(whole.ended)),
-        format!("elapsed: {}", took(whole.elapsed_ms)),
-        format!("working: {}{}", took(whole.working_ms), part(whole.working_ms)),
+        format!("began: {}, and ended {}", inside.began(), inside.ended()),
+        format!("elapsed: {}", inside.elapsed()),
+        format!("working: {}{part}", inside.working()),
         format!("waiting: {waiting}"),
         format!("agents: {agents}"),
-        format!("requests: {}", number(whole.requests)),
-        format!("tokens: {} read{cache} and {} written", tokens(whole.tokens.read()), tokens(whole.tokens.output)),
+        format!("requests: {}", inside.requests()),
+        format!("tokens: {} read{cache} and {} written", inside.read(), inside.written()),
         format!("cost: {}", inside.cost()),
     ]);
-    doc.list(inside.voice.missing(&whole.cost, &[whole]));
+    doc.list(inside.missing());
 }
 
 fn rounds(inside: &Inside, doc: &mut Doc) {
@@ -62,18 +64,17 @@ fn rounds(inside: &Inside, doc: &mut Doc) {
         table.row(vec![
             one.n.to_string(),
             inside.clock(one.started),
-            took(one.working_ms),
-            if one.waiting_ms > 0 { took(one.waiting_ms) } else { String::new() },
-            number(one.requests),
+            inside.grows(one.working_ms, took),
+            inside.round_waiting(one).unwrap_or_default(),
+            inside.grows(one.requests as u64, tokens),
             inside.round_cost(&one.cost),
         ]);
     }
     let mut about = Vec::new();
     if !rest.is_empty() {
-        let all_read = inside.shown.whole.all_read();
-        about.push(rested(several(rest.len(), "round"), rest.iter().map(|one| &one.cost), all_read));
+        about.push(rested(several(rest.len(), "round"), rest.iter().map(|one| &one.cost), inside.all_read));
     }
-    about.extend(inside.of_no_round());
+    about.extend(inside.of_rounds());
     if table.rows.is_empty() && !about.is_empty() {
         doc.section("Rounds");
     }
@@ -97,11 +98,15 @@ fn agents(inside: &Inside, doc: &mut Doc) {
                 (_, None, Some(id)) => cut(id, 8),
                 (_, None, None) => UNKNOWN.to_owned(),
             },
-            one.started.map_or(String::new(), |at| inside.minute(at)),
-            at_least(one, one.working_ms, took),
-            if one.path_ms > 0 { took(one.path_ms) } else { String::new() },
-            at_least(one, one.tokens.read(), tokens),
-            at_least(one, one.tokens.output, tokens),
+            match one.started {
+                Some(at) => inside.minute(at),
+                None if one.unread => UNKNOWN.to_owned(),
+                None => String::new(),
+            },
+            at_least(one.unread, one.working_ms, took),
+            inside.path(row).unwrap_or_default(),
+            at_least(one.unread, one.tokens.read(), tokens),
+            at_least(one.unread, one.tokens.output, tokens),
             money(&one.cost, !one.unread),
         ]);
     }
@@ -120,7 +125,7 @@ fn agents(inside: &Inside, doc: &mut Doc) {
 
 fn path(inside: &Inside, doc: &mut Doc) {
     // An agent alone was waited for all the time.
-    if inside.shown.whole.agents == 0 || inside.shown.path.is_empty() {
+    if inside.alone() || inside.shown.path.is_empty() {
         return;
     }
     let (some, rest) = longest(&inside.shown.path, ROWS, |piece| piece.ms);
@@ -140,7 +145,7 @@ fn path(inside: &Inside, doc: &mut Doc) {
         let ms = added(rest.iter().map(|piece| piece.ms));
         about.push(format!("and {}, {} in all", several(rest.len(), "shorter piece"), took(ms)));
     }
-    let all = took(inside.shown.whole.working_ms);
+    let all = inside.working();
     about.push(format!("together, the {all} of work: `path` in the table above adds it up by agent"));
     doc.table("Who the end waited for", table).list(about);
 }
@@ -177,11 +182,12 @@ fn tools(inside: &Inside, doc: &mut Doc) {
     }
     about.push("the time of a tool has in it the wait for a permission, or for your answer".to_owned());
     about.push("tools run at once too: these times do not add up to anything of the session".to_owned());
+    about.extend(inside.only_read());
     doc.table("Tools", table).list(about);
 }
 
 fn at_once(inside: &Inside, doc: &mut Doc) {
-    if inside.shown.whole.agents == 0 {
+    if inside.alone() {
         return;
     }
     let all: Vec<(usize, Ms)> =
@@ -191,11 +197,15 @@ fn at_once(inside: &Inside, doc: &mut Doc) {
     for (many, ms) in some {
         table.row(vec![many.to_string(), took(*ms), inside.share(*ms).unwrap_or_default()]);
     }
-    doc.table("How many agents worked at once", table);
+    let mut about = Vec::new();
     if !rest.is_empty() {
         let ms = added(rest.iter().map(|(_, ms)| *ms));
-        doc.list(vec![format!("and other numbers of agents, {} in all: --json has them", took(ms))]);
+        about.push(format!("and other numbers of agents, {} in all: --json has them", took(ms)));
     }
+    if !table.rows.is_empty() {
+        about.extend(inside.only_read());
+    }
+    doc.table("How many agents worked at once", table).list(about);
 }
 
 /// `and 131 agents that worked less, for $74.87+: --json and cc-past page have them all`.
@@ -233,9 +243,14 @@ pub(crate) struct Row<'a> {
     pub(crate) depth: usize,
     /// Whoever launched it, if they are in this session.
     pub(crate) parent: Option<&'a ByAgent>,
+    /// All those above it were read. If not, the end may have waited for it, and nobody knows.
+    known: bool,
 }
 
 /// A session, with what has to be worked out before anybody says anything of it.
+///
+/// If a file cannot be read, or not to its end, nobody says what it would have said: what it could make larger has a `+`,
+/// and what we have nothing of is `unknown`. That is decided here for the terminal and for the page, and nowhere else.
 pub(crate) struct Inside<'a> {
     pub(crate) shown: &'a Shown,
     pub(crate) voice: &'a Voice,
@@ -243,6 +258,12 @@ pub(crate) struct Inside<'a> {
     pub(crate) rows: Vec<Row<'a>>,
     /// Not all of it is of one day, so a time alone would not say when.
     pub(crate) days: bool,
+    /// All that may have work in it was read.
+    pub(crate) all_read: bool,
+    /// The main file was, that has what the person wrote and when the session ended.
+    main_read: bool,
+    /// Every folder with agents was, so there are no more agents than these.
+    agents_read: bool,
     places: HashMap<&'a str, usize>,
 }
 
@@ -256,7 +277,12 @@ impl<'a> Inside<'a> {
         let first = day(shown.whole.started);
         // The person can write before anybody works, and after.
         let days = day(shown.whole.ended) != first || shown.by_round.iter().any(|one| day(one.started) != first);
-        Self { rows: tree(&shown.by_agent, &places), shown, voice, days, places }
+        let read = |what: &Which| shown.whole.unread.iter().all(|file| file.what != *what);
+        let (main_read, agents_read) = (read(&Which::Main), read(&Which::Agents));
+        // Somebody launched one who is not here, and can be in a folder that nobody could read.
+        let known = |top: &ByAgent| main_read && (agents_read || top.parent.is_none());
+        let rows = tree(&shown.by_agent, &places, known);
+        Self { shown, voice, rows, days, all_read: shown.whole.all_read(), main_read, agents_read, places }
     }
 
     /// The one with this id.
@@ -281,6 +307,13 @@ impl<'a> Inside<'a> {
         format!("{}{}", self.voice.minute(at), &self.voice.clock(at, false)[5..])
     }
 
+    /// `11:44:10`, with the day if that is needed, and with the year if it is another one.
+    fn ended(&self) -> String {
+        let (whole, year) = (&self.shown.whole, |at| self.voice.minute(at)[..5].to_owned());
+        let last = year(whole.ended);
+        format!("{}{}", if last == year(whole.started) { "" } else { &last }, self.clock(whole.ended))
+    }
+
     /// `11:41:12`, with the day if that is needed.
     pub(crate) fn clock(&self, at: Utc) -> String {
         self.voice.clock(at, self.days)
@@ -293,9 +326,119 @@ impl<'a> Inside<'a> {
         text
     }
 
-    /// Which part of the session this is. Nothing, if the session took no time.
-    pub(crate) fn share(&self, ms: Ms) -> Option<String> {
+    /// Which part of the session this is, of what we know of it. Nothing, if it took no time.
+    fn share(&self, ms: Ms) -> Option<String> {
         part(ms, self.shown.whole.elapsed_ms)
+    }
+
+    /// The same of all of the session, so nobody knows it if a file is missing.
+    pub(crate) fn share_of_all(&self, ms: Ms) -> Option<String> {
+        self.share(ms).filter(|_| self.all_read)
+    }
+
+    /// A number of the session, that what nobody could read would make larger.
+    pub(crate) fn grows(&self, some: u64, say: impl Fn(u64) -> String) -> String {
+        at_least(!self.all_read, some, say)
+    }
+
+    /// From the beginning to the end.
+    pub(crate) fn elapsed(&self) -> String {
+        at_least(!self.main_read, self.shown.whole.elapsed_ms, took)
+    }
+
+    /// While somebody worked.
+    pub(crate) fn working(&self) -> String {
+        self.grows(self.shown.whole.working_ms, took)
+    }
+
+    /// While nobody did, and that is [`Self::nobody_worked`]. Nothing: never.
+    pub(crate) fn waiting(&self) -> Option<String> {
+        if !self.main_read && self.shown.whole.rounds == 0 {
+            return Some(UNKNOWN.to_owned());
+        }
+        self.waited(self.shown.whole.waiting_ms, true)
+    }
+
+    /// The same in a round.
+    pub(crate) fn round_waiting(&self, one: &ByRound) -> Option<String> {
+        self.waited(one.waiting_ms, self.shown.by_round.last().is_some_and(|last| last.n == one.n))
+    }
+
+    /// What comes after the last thing that we know of the main one can be more of the wait.
+    fn waited(&self, ms: Ms, last: bool) -> Option<String> {
+        match ms {
+            0 if last && !self.main_read => Some(UNKNOWN.to_owned()),
+            0 => None,
+            _ => Some(took(ms)),
+        }
+    }
+
+    /// What a wait is.
+    pub(crate) fn nobody_worked(&self) -> &'static str {
+        if self.all_read { "no agent worked" } else { "no agent that can be read worked" }
+    }
+
+    /// How many agents there are besides the main one.
+    pub(crate) fn agents(&self) -> String {
+        at_least(!self.agents_read, self.shown.whole.agents as u64, tokens)
+    }
+
+    /// There is nobody but the main one, and nobody can think that there is.
+    pub(crate) fn alone(&self) -> bool {
+        self.agents_read && self.shown.whole.agents == 0
+    }
+
+    /// `at most 3 at once`, or at least if there may be more of them, or if they may have worked more.
+    pub(crate) fn most_at_once(&self) -> String {
+        let least = if self.all_read { "at most" } else { "at least" };
+        format!("{least} {} at once", number(self.shown.whole.most_at_once))
+    }
+
+    /// How many messages of the person there are.
+    pub(crate) fn rounds(&self) -> String {
+        at_least(!self.main_read, self.shown.whole.rounds as u64, tokens)
+    }
+
+    /// How many requests there were.
+    pub(crate) fn requests(&self) -> String {
+        self.grows(self.shown.whole.requests as u64, tokens)
+    }
+
+    /// How many tokens the model read.
+    pub(crate) fn read(&self) -> String {
+        self.grows(self.shown.whole.tokens.read(), tokens)
+    }
+
+    /// How many it wrote.
+    pub(crate) fn written(&self) -> String {
+        self.grows(self.shown.whole.tokens.output, tokens)
+    }
+
+    /// How long the end waited for an agent. Nothing: it did not.
+    pub(crate) fn path(&self, row: &Row) -> Option<String> {
+        let one = row.one;
+        match one.path_ms {
+            0 if one.unread || (!row.known && one.stretches > 0) => Some(UNKNOWN.to_owned()),
+            0 => None,
+            ms => Some(at_least(one.unread, ms, took)),
+        }
+    }
+
+    /// What goes below a table that has nothing of the files that nobody could read.
+    fn only_read(&self) -> Option<String> {
+        (!self.all_read).then(|| "this is only of the files that can be read".to_owned())
+    }
+
+    /// Why a number has a `+` or is unknown, and what is not counted.
+    pub(crate) fn missing(&self) -> Vec<String> {
+        let whole = &self.shown.whole;
+        let mut lines = self.voice.missing(&whole.cost, &[whole]);
+        // It is there if the cost has one. Without a price only the other numbers have it.
+        let said = "+: at least that much";
+        if !self.all_read && lines.first().is_none_or(|line| line != said) {
+            lines.insert(0, said.to_owned());
+        }
+        lines
     }
 
     /// Which part of what the model read came from the cache. Nothing, if it read nothing.
@@ -306,30 +449,49 @@ impl<'a> Inside<'a> {
 
     /// What the session cost.
     pub(crate) fn cost(&self) -> String {
-        money(&self.shown.whole.cost, self.shown.whole.all_read())
+        money(&self.shown.whole.cost, self.all_read)
     }
 
     /// What a round cost. If a file cannot be read, nobody knows of which round its requests are, so it can be of any.
     pub(crate) fn round_cost(&self, cost: &Cost) -> String {
-        money(cost, self.shown.whole.all_read())
+        money(cost, self.all_read)
+    }
+
+    /// What to know of the rounds, besides what each one has.
+    pub(crate) fn of_rounds(&self) -> Vec<String> {
+        let rounds = &self.shown.by_round;
+        let last = "the main file cannot be read to its end, so the last round may be several".to_owned();
+        let waits = format!("waiting is when {}", self.nobody_worked());
+        self.of_no_round()
+            .into_iter()
+            .chain((!self.main_read && !rounds.is_empty()).then_some(last))
+            .chain((!self.all_read && rounds.iter().any(|one| one.waiting_ms > 0)).then_some(waits))
+            .collect()
     }
 
     /// What was done before the person wrote, which is of no round. Without it, the rounds do not add up to the session.
-    pub(crate) fn of_no_round(&self) -> Option<String> {
+    fn of_no_round(&self) -> Option<String> {
         let (whole, rounds) = (&self.shown.whole, &self.shown.by_round);
         let ms = whole.working_ms.saturating_sub(added(rounds.iter().map(|one| one.working_ms)));
         let requests = rounds.iter().fold(whole.requests, |left, one| left.saturating_sub(one.requests));
         if ms == 0 && requests == 0 {
             return None;
         }
-        let why = if rounds.is_empty() { "the person did not write" } else { "the person had not written yet" };
-        Some(format!("{} of work and {} are of no round: {why}", took(ms), several(requests, "request")))
+        let why = match (rounds.is_empty(), self.main_read) {
+            (true, false) => "unknown rounds: the main file cannot be read",
+            (true, true) => "no round: the person did not write",
+            (false, _) => "no round: the person had not written yet",
+        };
+        let more = if self.all_read { "" } else { "+" };
+        let many = if requests == 1 && self.all_read { "" } else { "s" };
+        Some(format!("{}{more} of work and {}{more} request{many} are of {why}", took(ms), number(requests)))
     }
 }
 
 /// Each agent below whoever launched it, and those of the same one in the order in which they began. Whoever has nobody
 /// above goes to the left, as the main one does. What the files say can go round in circles, and still each one is here once.
-fn tree<'a>(all: &'a [ByAgent], places: &HashMap<&str, usize>) -> Vec<Row<'a>> {
+/// `known` says it of those who have nobody above: [`Row::known`].
+fn tree<'a>(all: &'a [ByAgent], places: &HashMap<&str, usize>, known: impl Fn(&ByAgent) -> bool) -> Vec<Row<'a>> {
     let above = |one: &ByAgent| one.parent.as_deref().and_then(|id| places.get(id)).copied();
     let mut below = vec![Vec::new(); all.len()];
     for (at, one) in all.iter().enumerate() {
@@ -341,14 +503,14 @@ fn tree<'a>(all: &'a [ByAgent], places: &HashMap<&str, usize>) -> Vec<Row<'a>> {
     let mut rows = Vec::with_capacity(all.len());
     // After those who have nobody above, only those who go round in circles are left.
     for top in (0..all.len()).filter(|at| above(&all[*at]).is_none()).chain(0..all.len()) {
-        let mut next = vec![(top, 0)];
-        while let Some((at, depth)) = next.pop() {
+        let mut next = vec![(top, 0, known(&all[top]))];
+        while let Some((at, depth, known)) = next.pop() {
             if std::mem::replace(&mut there[at], true) {
                 continue;
             }
             let one = &all[at];
-            rows.push(Row { one, depth, parent: above(one).map(|parent| &all[parent]) });
-            next.extend(below[at].iter().rev().map(|kid| (*kid, depth + 1)));
+            rows.push(Row { one, depth, parent: above(one).map(|parent| &all[parent]), known });
+            next.extend(below[at].iter().rev().map(|kid| (*kid, depth + 1, known && !one.unread)));
         }
     }
     rows
@@ -365,9 +527,9 @@ pub(crate) fn longest<T>(all: &[T], most: usize, long: impl Fn(&T) -> Ms) -> (Ve
     (alone(some), alone(rest))
 }
 
-/// A number of an agent. If its file cannot be read it did that much at least, and if we have nothing of it, nobody knows.
-pub(crate) fn at_least(one: &ByAgent, number: u64, say: impl Fn(u64) -> String) -> String {
-    match (one.unread, number) {
+/// A number of somebody whose file cannot be read: it did that much at least, and if we have nothing of it, nobody knows.
+pub(crate) fn at_least(unread: bool, number: u64, say: impl Fn(u64) -> String) -> String {
+    match (unread, number) {
         (true, 0) => UNKNOWN.to_owned(),
         (true, _) => format!("{}+", say(number)),
         (false, _) => say(number),

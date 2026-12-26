@@ -1,6 +1,6 @@
 //! The tables: all that the drawing says, in words and numbers, and what does not fit in it.
 
-use super::{MENTION, Page, escape, nobody, soft, unknown};
+use super::{MENTION, Page, capital, escape, nobody, soft, unknown};
 use crate::json::Utc;
 use crate::model::Ms;
 use crate::say::cut;
@@ -41,7 +41,7 @@ pub(super) fn agents(page: &Page) -> String {
         let kind = one.kind.as_deref().map_or_else(unknown, word);
         let models: Vec<String> = one.models.iter().map(|model| word(model)).collect();
         let effort = one.effort.as_deref().map_or("unknown effort".to_owned(), escape);
-        let path = if one.path_ms > 0 { took(one.path_ms) } else { soft("no") };
+        let some = |number| at_least(one.unread, number, tokens);
         let _ = writeln!(
             rows,
             "<tr id=\"a{n}\"{off}><th scope=\"row\">{name}</th><td>{kind}</td><td>{by}</td>\
@@ -55,24 +55,27 @@ pub(super) fn agents(page: &Page) -> String {
             models = models.iter().map(|model| format!("{model}<br>")).collect::<String>(),
             when = when(page, row),
             working = page.working(one),
-            requests = at_least(one, one.requests as u64, tokens),
-            tools = at_least(one, one.tools as u64, tokens),
-            read = at_least(one, one.tokens.read(), tokens),
-            written = at_least(one, one.tokens.output, tokens),
+            path = inside.path(row).unwrap_or_else(|| soft("no")),
+            requests = some(one.requests as u64),
+            tools = some(one.tools as u64),
+            read = some(one.tokens.read()),
+            written = some(one.tokens.output),
             cost = page.cost(one),
         );
     }
+    let path = added(inside.shown.path.iter().map(|piece| piece.ms));
+    let tools = added(inside.rows.iter().map(|row| row.one.tools as u64));
     let foot = format!(
         "<tr><th scope=\"row\">The whole session</th><td></td><td></td><td></td><td class=\"t\">{when}</td>\
          <td class=\"n\">{working}</td><td class=\"n\">{path}</td><td class=\"n\">{requests}</td><td class=\"n\">{tools}</td>\
          <td class=\"n\">{read}</td><td class=\"n\">{written}</td><td class=\"n\">{cost}</td></tr>",
         when = between(page, whole.started.0, whole.ended.0),
-        working = took(whole.working_ms),
-        path = took(added(inside.shown.path.iter().map(|piece| piece.ms))),
-        requests = number(whole.requests),
-        tools = tokens(added(inside.rows.iter().map(|row| row.one.tools as u64))),
-        read = tokens(whole.tokens.read()),
-        written = tokens(whole.tokens.output),
+        working = inside.working(),
+        path = inside.grows(path, took),
+        requests = inside.requests(),
+        tools = inside.grows(tools, tokens),
+        read = inside.read(),
+        written = inside.written(),
         cost = inside.cost(),
     );
     let about = match whole.agents {
@@ -147,7 +150,8 @@ pub(super) fn path(page: &Page) -> String {
     let mut rows = String::new();
     for (at, ms, who) in some {
         let who = match who {
-            None => soft("nobody: it waited for the person"),
+            None if inside.all_read => soft("nobody: it waited for the person"),
+            None => soft("nobody that can be read"),
             Some(id) => inside.agent(id).map_or_else(|| stranger(id), |one| page.link(one)),
         };
         let (at, ms) = (inside.clock(Utc(*at)), took(*ms));
@@ -180,17 +184,17 @@ pub(super) fn rounds(page: &Page) -> String {
              <td class=\"n\">{waiting}</td><td class=\"n\">{requests}</td><td class=\"n\">{cost}</td></tr>",
             n = one.n,
             began = inside.clock(one.started),
-            working = took(one.working_ms),
-            waiting = if one.waiting_ms > 0 { took(one.waiting_ms) } else { soft("no") },
-            requests = number(one.requests),
+            working = inside.grows(one.working_ms, took),
+            waiting = inside.round_waiting(one).unwrap_or_else(|| soft("no")),
+            requests = inside.grows(one.requests as u64, tokens),
             cost = inside.round_cost(&one.cost),
         );
     }
     let more = (!rest.is_empty()).then(|| format!("and {} that worked less", several(rest.len(), "round")));
     let more: String = more
         .into_iter()
-        .chain(inside.of_no_round())
-        .map(|one| format!("<p class=\"quiet\">{}{}.</p>\n", one[..1].to_uppercase(), &one[1..]))
+        .chain(inside.of_rounds())
+        .map(|one| format!("<p class=\"quiet\">{}.</p>\n", capital(&one)))
         .collect();
     let columns =
         [("Round", false), ("Began", false), ("Working", true), ("Waiting", true), ("Requests", true), ("Cost", true)];

@@ -10,6 +10,7 @@ use crate::json::{ByAgent, Utc};
 use crate::model::Ms;
 use crate::say::together;
 use crate::text::show::{Row, longest, number, several, took};
+use lab_core::say::UNKNOWN;
 use lab_trace::math::Span;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -43,7 +44,8 @@ pub(super) fn section(page: &Page) -> String {
     let Some(scale) = &page.scale else {
         let why = match page.inside.rows.iter().any(|row| row.one.stretches > 0) {
             true => "All of it was in one moment",
-            false => "Nobody worked in this session",
+            false if page.inside.all_read => "Nobody worked in this session",
+            false => "Nobody knows when anybody worked",
         };
         return format!("{title}<p class=\"quiet\">{why}, so there is nothing to draw.</p>\n</section>");
     };
@@ -86,7 +88,8 @@ pub(super) fn section(page: &Page) -> String {
 fn about(page: &Page) -> String {
     let rows = &page.inside.rows;
     if rows.len() == 1 {
-        return "Only the main agent worked. Its name leads to its row in the table.".to_owned();
+        let only = if page.inside.alone() { "worked" } else { "can be read" };
+        return format!("Only the main agent {only}. Its name leads to its row in the table.");
     }
     let mut said = String::from(
         "Each agent is below the one that launched it, and also works while it waits for one of its own. ",
@@ -95,8 +98,8 @@ fn about(page: &Page) -> String {
     if !on.is_empty() {
         let mut most = longest(&on, 3, |row| row.one.path_ms).0;
         most.sort_by_key(|row| std::cmp::Reverse(row.one.path_ms));
-        let most: Vec<String> =
-            most.iter().map(|row| format!("{} ({})", page.link(row.one), took(row.one.path_ms))).collect();
+        let long = |row: &Row| page.inside.path(row).unwrap_or_default();
+        let most: Vec<String> = most.iter().map(|row| format!("{} ({})", page.link(row.one), long(row))).collect();
         let _ = write!(said, "The path is who the end was waiting for: most of all {}. ", together(&most, 0));
     }
     said + "A name leads to its row in the table."
@@ -325,10 +328,11 @@ fn tip(page: &Page, row: &Row) -> String {
     if one.unread {
         said.push_str("Its file cannot be read, or not to its end. ");
     }
-    if one.path_ms > 0 {
-        let _ = write!(said, "The end waited {} for it. ", took(one.path_ms));
-    } else if one.stretches > 0 {
-        said.push_str("The end did not wait for it. ");
+    match inside.path(row) {
+        None if one.stretches > 0 => said.push_str("The end did not wait for it. "),
+        None => {}
+        Some(unknown) if unknown == UNKNOWN => said.push_str("Nobody knows whether the end waited for it. "),
+        Some(ms) => said.push_str(&format!("The end waited {ms} for it. ")),
     }
     let back = if one.background == Some(true) { ", in the background" } else { "" };
     match (one.number, row.parent, &one.parent) {
@@ -369,7 +373,11 @@ fn legend(page: &Page, scale: &Scale) -> String {
             "The path: the end waited for this agent",
         ),
         (any(|one| one.stretches > 1), "<line class=\"life\" x2=\"20\" y1=\"7\" y2=\"7\"/>", "Idle between messages"),
-        (!scale.waits.is_empty(), wait, "Waiting for the person"),
+        (
+            !scale.waits.is_empty(),
+            wait,
+            if page.inside.all_read { "Waiting for the person" } else { "No agent that can be read worked" },
+        ),
         (scale.waits.iter().any(|wait| wait.cut), &format!("{wait}{mark}"), &cut),
         (
             rounds(page).next().is_some(),

@@ -12,7 +12,7 @@ mod tables;
 
 use crate::json::{ByAgent, Shown, Utc};
 use crate::say::{Voice, cut};
-use crate::text::show::{Inside, at_least, number, tokens, took};
+use crate::text::show::{Inside, at_least, took};
 use lab_core::say::UNKNOWN;
 use scale::Scale;
 use std::fmt::Write as _;
@@ -93,29 +93,35 @@ impl Page<'_> {
     /// The numbers of the whole session.
     fn tiles(&self) -> String {
         let (inside, whole) = (&self.inside, &self.inside.shown.whole);
-        let part = |ms, what: &str| inside.share(ms).map_or(what.to_owned(), |share| format!("{share}: {what}"));
+        let part = |ms, what: &str| inside.share_of_all(ms).map_or(what.to_owned(), |share| format!("{share}: {what}"));
         let (cost, priced) = (inside.cost(), inside.voice.priced());
         let priced = if cost.ends_with('+') { format!("at least that much, {priced}") } else { priced.to_owned() };
-        let agents = match whole.agents {
-            0 => "only the main one".to_owned(),
-            _ => format!("and the main one. At most {} at once", number(whole.most_at_once)),
+        let agents = match (inside.alone(), whole.agents) {
+            (true, _) => "only the main one".to_owned(),
+            (false, 0) => "besides the main one".to_owned(),
+            (false, _) => format!("and the main one. {}", capital(&inside.most_at_once())),
         };
-        let (waiting, why) = match whole.waiting_ms {
-            0 => ("never".to_owned(), String::new()),
-            ms => (took(ms), part(ms, "no agent worked")),
+        let (waiting, why) = match inside.waiting() {
+            None => ("never".to_owned(), String::new()),
+            Some(unknown) if unknown == UNKNOWN => (unknown, String::new()),
+            Some(ms) => (ms, part(whole.waiting_ms, inside.nobody_worked())),
         };
-        let working = if whole.working_ms > 0 { "at least one agent worked" } else { "nobody worked" };
+        let working = match whole.working_ms {
+            0 if inside.all_read => "nobody worked",
+            _ => "at least one agent worked",
+        };
         let cache = inside.cached().map_or(String::new(), |share| format!(", {share} from the cache"));
-        let messages = if whole.rounds == 1 { "message of the person" } else { "messages of the person" };
+        let rounds = inside.rounds();
+        let messages = if rounds == "1" { "message of the person" } else { "messages of the person" };
         let tiles = [
-            ("Elapsed", took(whole.elapsed_ms), self.hours(whole.started, whole.ended)),
-            ("Working", took(whole.working_ms), part(whole.working_ms, working)),
+            ("Elapsed", inside.elapsed(), self.hours(whole.started, whole.ended)),
+            ("Working", inside.working(), part(whole.working_ms, working)),
             ("Waiting for the person", waiting, why),
             ("Cost", cost, priced),
-            ("Agents", number(whole.agents), agents),
-            ("Rounds", number(whole.rounds), messages.to_owned()),
-            ("Requests", number(whole.requests), "to the model".to_owned()),
-            ("Tokens written", tokens(whole.tokens.output), format!("{} read{cache}", tokens(whole.tokens.read()))),
+            ("Agents", inside.agents(), agents),
+            ("Rounds", rounds, messages.to_owned()),
+            ("Requests", inside.requests(), "to the model".to_owned()),
+            ("Tokens written", inside.written(), format!("{} read{cache}", inside.read())),
         ];
         let mut all = String::from("<dl class=\"tiles\">");
         for (what, value, more) in tiles {
@@ -126,8 +132,7 @@ impl Page<'_> {
 
     /// Why the cost has a `+` or is unknown, and what is not counted.
     fn notes(&self) -> String {
-        let whole = &self.inside.shown.whole;
-        let all = self.inside.voice.missing(&whole.cost, &[whole]);
+        let all = self.inside.missing();
         if all.is_empty() {
             return String::new();
         }
@@ -166,7 +171,7 @@ impl Page<'_> {
     }
 
     fn working(&self, one: &ByAgent) -> String {
-        at_least(one, one.working_ms, took)
+        at_least(one.unread, one.working_ms, took)
     }
 
     fn cost(&self, one: &ByAgent) -> String {
@@ -182,6 +187,12 @@ fn nobody(id: &str) -> String {
 /// What nobody knows. It is not a zero.
 fn unknown() -> String {
     soft(UNKNOWN)
+}
+
+/// The same words as a sentence begins.
+fn capital(what: &str) -> String {
+    let mut letters = what.chars();
+    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
 }
 
 /// Words that matter less. They are ours.
