@@ -72,7 +72,7 @@ pub fn page(shown: &Shown, voice: &Voice) -> String {
          <footer>\n\
          <p>Nothing of what was said is in this page: {said}.</p>\n\
          <p>Written by <code>cc-past page</code>. In a terminal, <code>cc-past show {id}</code> also says what each tool \
-         took.</p>\n\
+         took, and there each agent has the same number.</p>\n\
          </footer>\n\
          </body>\n\
          </html>\n",
@@ -162,12 +162,22 @@ impl Page<'_> {
 
     /// How an agent is called.
     fn name(&self, one: &ByAgent) -> String {
-        escape(&self.inside.voice.agent(one))
+        self.called(one, usize::MAX)
     }
 
     /// The same, and it leads to its row in the table.
     fn link(&self, one: &ByAgent) -> String {
-        format!("<a href=\"#a{}\">{}</a>", one.number, escape(&cut(&self.inside.voice.agent(one), MENTION)))
+        format!("<a href=\"#a{}\">{}</a>", one.number, self.called(one, MENTION))
+    }
+
+    /// Its name in so many letters at most, after the number that `show` gives it: two of them can have the same name.
+    /// Without names, the number is the name.
+    fn called(&self, one: &ByAgent, most: usize) -> String {
+        let name = escape(&cut(&self.inside.voice.agent(one), most));
+        if one.number == 0 || !self.inside.voice.names {
+            return name;
+        }
+        format!("{} {name}", soft(&format!("#{}", one.number)))
     }
 
     fn working(&self, one: &ByAgent) -> String {
