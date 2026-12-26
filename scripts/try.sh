@@ -2,6 +2,7 @@
 # Tests what is committed here on the machines of GitHub, with Linux, waits, and says only what failed.
 #
 #   scripts/try.sh NAME           what the change can break
+#   scripts/try.sh NAME+quick     only the packages that it touches, and what scripts/probe.sh prints. Two or three minutes
 #   scripts/try.sh NAME+stack     in its place, the stack of deploy/, if it changed since the last time
 #   scripts/try.sh NAME+release   in its place, building and packing the programs
 #   scripts/try.sh NAME+e2e       in its place, the real Claude Code against the simulated provider
@@ -14,6 +15,7 @@
 set -euo pipefail
 name="${1:?which name? scripts/try.sh NAME}"
 case "$name" in
+  *+quick) workflow=quick.yml ;;
   *+stack) workflow=stack.yml ;;
   *+release) workflow=release.yml ;;
   *+e2e) workflow=e2e.yml ;;
@@ -53,6 +55,11 @@ while :; do
   sleep 20
 done
 echo "${state#completed }"
+if [ "$workflow" = quick.yml ]; then
+  # What the programs said to whoever tried them by hand, also when everything passed.
+  gh run view "$run" --repo "$repo" --log | awk -F'\t' '$2 == "Probe"' | cut -f3- | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' \
+    | sed '/##\[group\]/,/##\[endgroup\]/d' | grep -vE '^(##\[|\s*(Compiling|Checking|Finished) )' | tail -n "${TRY_LINES:-150}" || true
+fi
 [ "$state" = "completed success" ] && exit 0
 # Without the names of the job and of the step, and without the time, which are at the beginning of every line.
 gh run view "$run" --repo "$repo" --log-failed | cut -f3- | sed -E 's/^[0-9T:.-]+Z //; s/\x1b\[[0-9;]*m//g' \
