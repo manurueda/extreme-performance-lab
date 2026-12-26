@@ -3,6 +3,8 @@
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
   --border: rgba(11, 11, 11, 0.1); --one: #257de0; --one-soft: #9dc8f7; --two: #f47230; --rest: #8c8c8c;
   --focus: #0f4a96;
+  /* How wide the names of the agents are, next to the drawing and in the tables. */
+  --names: 220px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -43,7 +45,7 @@ figure { background: var(--surface); border: 1px solid var(--border); border-rad
 
 /* The names have a column, and the drawing has the rest. What crosses all the rows is behind them, and lets itself be
    pointed at through them. */
-.frame { position: relative; --names: 220px; }
+.frame { position: relative; }
 .top, .row { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); }
 .frame svg { display: block; width: 100%; overflow: visible; }
 /* A bit wider than the lines at both ends, to hide all of them. */
@@ -79,9 +81,15 @@ tbody th { color: var(--ink); font-size: 13px; white-space: normal; min-width: 1
 .n { text-align: right; font-variant-numeric: tabular-nums; }
 tbody th.n { min-width: 0; }
 td i, th i { color: var(--ink-2); font-weight: 400; }
+.paper { display: none; }
+/* A cell has 12 points more around its text than a name next to the drawing. */
+@media screen and (min-width: 900px) {
+  :is(#agents, #pieces, #stretches) tbody th { min-width: calc(var(--names) + 12px); }
+}
 
-/* Names above their bars, and only the labels that have room there. */
-@media (max-width: 899px) {
+/* Names above their bars, and only the labels that have room there. Never on paper: Chrome says there how wide the sheet is
+   before it is on its side. */
+@media screen and (max-width: 899px) {
   .frame { --names: 0px; }
   .top > div, .wide { display: none; }
   .top, .row { grid-template-columns: minmax(0, 1fr); }
@@ -89,7 +97,7 @@ td i, th i { color: var(--ink-2); font-weight: 400; }
   .who { padding: 0; }
   .who b, .who span { background: var(--surface); }
 }
-@media (max-width: 720px) {
+@media screen and (max-width: 720px) {
   body { padding: 0 12px 32px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   figure { padding: 12px; }
@@ -104,12 +112,27 @@ td i, th i { color: var(--ink-2); font-weight: 400; }
 @media print {
   @page { size: landscape; margin: 12mm; }
   body { max-width: none; padding: 0; }
-  .top { position: static; }
-  .row, .tiles div, tr { break-inside: avoid; }
-  h2, section > .quiet { break-after: avoid; }
-  /* On paper nobody can move a table. */
+  /* Above what crosses the rows, as on a screen, and also for who prints without backgrounds. */
+  .top { position: relative; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  section > .quiet, .legend, .top, .row, .tiles div, tr, thead { break-inside: avoid; }
+  h2, section > .quiet, .legend, .top { break-after: avoid; }
+  /* On paper nobody can move a table, nor open it. */
   .scroll { overflow: visible; border: 0; }
-  table { font-size: 8px; }
-  th, td { padding: 2px 4px; white-space: normal; }
-  th, tbody th { font-size: 8px; min-width: 0; position: static; }
+  details:not([open]) .paper { display: inline; }
+  table { font-size: 9px; }
+  th, td { padding: 2px 4px; }
+  th, tbody th { font-size: 9px; min-width: 0; position: static; }
+  /* The columns of the agents do not fit next to each other, so there each agent has two lines: when it worked, and below
+     it what it cost. Its models are under its type, its id under who launched it, and its effort at the end. */
+  #agents .scroll, #agents table { width: 100%; }
+  #agents tr { display: grid; grid-template-columns: minmax(0, 1fr) 24ch 19ch 17ch 15ch 12ch 14ch 12ch 12ch 10ch;
+    border-bottom: 1px solid var(--grid); }
+  #agents thead tr { border-color: var(--axis); }
+  #agents tr > * { border: 0; }
+  #agents :is(th, td:not(.n)) { white-space: normal; }
+  #agents tr > :first-child { grid-row: 1 / 3; }
+  #agents tr > :nth-child(17) { grid-area: 2 / 2; }
+  #agents td:nth-child(17) bdi { display: inline-block; }
+  #agents tr > :nth-child(19) { grid-area: 2 / 3; }
+  #agents td:nth-child(n + 11) { color: var(--ink-2); }
 }

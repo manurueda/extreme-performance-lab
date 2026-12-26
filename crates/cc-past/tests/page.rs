@@ -58,7 +58,8 @@ fn crowd(agents: i64, messages: i64) -> Show {
     })
 }
 
-/// Work on several days, with a stretch of a second, and a last message that nobody has answered.
+/// Work on several days, with a stretch of a second, a last message that nobody has answered, and an agent with numbers
+/// as long as they get.
 fn days() -> Show {
     written(|folder| {
         let mut main = Lines::main(ID);
@@ -68,8 +69,10 @@ fn days() -> Show {
             main.answer(from + (7 + 5 * n as i64) * MINUTE);
         }
         main.person(72 * HOUR).answer(72 * HOUR + 1000).person(75 * HOUR);
-        let mut agent = Lines::agent(ID, "a1");
-        agent.errand(2 * HOUR + 2 * MINUTE).answer(2 * HOUR + 9 * MINUTE).errand(47 * HOUR).answer(47 * HOUR + MINUTE);
+        let mut agent = Lines::agent(ID, "a65151c40d7e2f913");
+        let many = [1_234_567, 98_765, 1_234_567_890, 123_456_789, 12_345_678];
+        agent.errand(2 * HOUR + 2 * MINUTE).request(2 * HOUR + 9 * MINUTE, "msg_a", OPUS, many);
+        agent.errand(47 * HOUR).request(47 * HOUR + MINUTE, "msg_b", "claude-haiku-5-5-20261101", TOKENS);
         folder.write(&main);
         folder.agent(&agent, &meta("Explore", "Read the documents", "toolu_none"));
     })
@@ -101,6 +104,13 @@ fn table(page: &str, title: &str) -> Vec<Vec<String>> {
 fn said(page: &str) -> Vec<Vec<String>> {
     let titles = page.split("<title>").skip(2);
     titles.map(|title| text(title.split_once("</title>").unwrap().0).lines().map(str::to_owned).collect()).collect()
+}
+
+/// What is written above the rows of the drawing.
+#[track_caller]
+fn strip(page: &str) -> &str {
+    let (_, after) = page.split_once("<div class=\"top\">").unwrap();
+    after.split_once("</svg>").unwrap().0
 }
 
 /// The first cells of each row.
@@ -195,16 +205,27 @@ fn a_long_wait_is_a_cut_that_says_how_long_it_was() {
     let page = html(&days(), &TimeZone::UTC);
     assert!(page.contains("Time is to scale, but for 7 long waits that are drawn short."));
     // The work begins again on another day, and the last message has its place too.
-    for part in [
-        "Nobody works for 1h 53m\n1 Dec 10:07:00 to 1 Dec 12:00:00",
-        "Round 8\n4 Dec 13:00:00",
-        ">19h 48m<",
-        ">Fri 4 Dec<",
-    ] {
+    for part in ["Nobody works for 1h 53m\n1 Dec 10:07:00 to 1 Dec 12:00:00", "Round 8\n4 Dec 13:00:00"] {
         assert!(page.contains(part), "{part}");
     }
+    assert!(strip(&page).contains(">19h 48m<") && strip(&page).contains(">Fri 4 Dec<"));
     let page = html(&crowd(3, 1), &TimeZone::UTC);
     assert!(page.contains("Time is to scale.") && !page.contains("class=\"cut\""));
+}
+
+#[test]
+fn the_longest_wait_says_how_long_it_was_also_right_after_a_short_one() {
+    let show = written(|folder| {
+        let mut main = Lines::main(ID);
+        main.person(0).answer(HOUR).person(80 * MINUTE).answer(81 * MINUTE).person(14 * HOUR).answer(15 * HOUR);
+        folder.write(&main);
+    });
+    let page = html(&show, &TimeZone::UTC);
+    assert_eq!(page.matches("class=\"cut\" x=\"").count(), 3, "both, and the one of the legend");
+    // There is no room for both, and the long one has it on a phone too.
+    let night = strip(&page).split("<text").find(|label| label.contains(">12h 39m<"));
+    assert!(night.is_some_and(|label| label.starts_with(" x=")), "{night:?}");
+    assert!(!strip(&page).contains(">20m 00s<"));
 }
 
 #[test]
@@ -312,8 +333,8 @@ fn many_agents_and_stretches_are_still_a_page_of_a_few_megabytes() {
     assert_eq!(page.matches("class=\"row\"").count(), 151);
     assert!(page.len() < 4_000_000, "{} bytes", page.len());
     // What is long is folded, and what is short is not.
-    assert!(page.contains("<details><summary>5,101 stretches</summary>"));
-    assert!(page.contains("<details open><summary>1 round</summary>"));
+    assert!(page.contains("<details><summary>5,101 stretches<"));
+    assert!(page.contains("<details open><summary>1 round<"));
 }
 
 /// Where a browser that we can drive may be.
@@ -468,7 +489,8 @@ fn decoded(text: &str) -> Vec<u8> {
     letters.chunks(4).flat_map(three).collect()
 }
 
-/// What sticks out of the page, texts of the drawing over each other, and bars that nobody can see.
+/// What sticks out of the page, texts of the drawing over each other or behind something, bars that nobody can see, and
+/// tables that do not say that they are not on paper.
 const WRONG: &str = r#"(() => {
   const wide = document.documentElement.clientWidth, found = [];
   if (document.documentElement.scrollWidth > wide) found.push("the page is " + document.documentElement.scrollWidth);
@@ -485,6 +507,54 @@ const WRONG: &str = r#"(() => {
   for (const bar of document.querySelectorAll(".bars rect")) {
     const long = bar.getBoundingClientRect().width, border = parseFloat(getComputedStyle(bar).strokeWidth);
     if (!(long > 0 && long + border >= 1.5)) found.push(`a bar is ${long} and ${border}`);
+  }
+  document.querySelector(".top").scrollIntoView();
+  for (const one of document.querySelectorAll(".top text")) {
+    const box = one.getBoundingClientRect();
+    for (let x = box.left + 0.5; x < box.right; x += 0.5) {
+      const over = document.elementFromPoint(x, box.top + box.height / 2);
+      if (over?.closest(".top")) continue;
+      found.push(`"${one.textContent}" is behind ${over?.outerHTML.slice(0, 80)}`);
+      break;
+    }
+  }
+  for (const one of document.querySelectorAll("details")) {
+    const says = one.querySelector(".paper").offsetWidth > 0;
+    if (says !== (matchMedia("print").matches && !one.open)) found.push(`"${one.querySelector("summary").innerText}"`);
+  }
+  return found.slice(0, 20);
+})()"#;
+
+/// The tables where the names of the agents have less room than next to the drawing.
+const NARROWER: &str = r#"(() => {
+  const room = (one) => { const style = getComputedStyle(one); return one.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight); };
+  const drawn = room(document.querySelector(".who"));
+  return ["agents", "pieces", "stretches"].filter((id) => room(document.querySelector(`#${id} tbody th`)) < drawn);
+})()"#;
+
+/// What nobody can mend on paper by moving a table: a cell out of the sheet, a text out of its cell, a number or a model
+/// with two lines, and a word that is cut in the middle.
+const CUT: &str = r#"(() => {
+  const wide = document.documentElement.clientWidth, found = [], range = document.createRange();
+  const lines = () => new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size;
+  for (const cell of document.querySelectorAll("th, td")) {
+    range.selectNodeContents(cell);
+    const box = cell.getBoundingClientRect(), text = range.getBoundingClientRect();
+    if (box.right > wide + 0.5) found.push(`"${cell.textContent}" is out of the sheet: ${box.right}`);
+    if (text.left < box.left || text.right > box.right) found.push(`"${cell.textContent}" is out of its cell`);
+  }
+  for (const one of document.querySelectorAll("tbody .n, #agents td:nth-child(17) bdi")) {
+    range.selectNodeContents(one);
+    if (lines() !== 1) found.push(`"${one.textContent}" has ${lines()} lines`);
+  }
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    // A line may end after a hyphen.
+    for (const word of texts.currentNode.data.matchAll(/[^\s-]+-?/g)) {
+      range.setStart(texts.currentNode, word.index);
+      range.setEnd(texts.currentNode, word.index + word[0].length);
+      if (lines() > 1) found.push(`"${word[0]}" is cut`);
+    }
   }
   return found.slice(0, 20);
 })()"#;
@@ -532,14 +602,28 @@ fn it_opens_by_itself_fits_and_can_be_read() {
             // Every table opened: only its own frame moves.
             browser.run("document.querySelectorAll('details').forEach((one) => { one.open = true; })");
             assert_eq!(browser.run(WRONG), json!([]), "{what} {wide}, with its tables");
+            if wide == 1280 {
+                assert_eq!(browser.run(NARROWER), json!([]), "{what}");
+            }
         }
-        // On paper nothing moves, so a table has to fit.
-        browser.look_as(1040, "light", "print");
-        assert_eq!(browser.run(WRONG), json!([]), "{what}, on paper");
-        let wide =
-            "Math.max(...[...document.querySelectorAll('table')].map((one) => one.getBoundingClientRect().right))";
-        assert!(browser.run(wide).as_f64().unwrap() <= 1040.0, "{what}, on paper");
+        // As wide as a sheet on its side is between its margins.
+        for (paper, wide) in [("a4", 1031), ("letter", 965)] {
+            let name = format!("past-{what}-paper-{paper}");
+            browser.look_as(wide, "light", "print");
+            browser.open(&file);
+            if let Some(folder) = &pictures {
+                browser.picture(folder, &name);
+            }
+            assert_eq!(browser.run(WRONG), json!([]), "{name}");
+            browser.run("document.querySelectorAll('details').forEach((one) => { one.open = true; })");
+            assert_eq!(browser.run(WRONG), json!([]), "{name}, with its tables");
+            assert_eq!(browser.run(CUT), json!([]), "{name}");
+        }
     }
+    // When Chrome prints, it says how wide the sheet is before it is on its side, and that is not a phone.
+    browser.look_as(725, "light", "print");
+    let names = browser.run("getComputedStyle(document.querySelector('.top > div')).display");
+    assert_eq!(names, "block", "the names of the strip, on paper");
     browser.look_as(1280, "light", "screen");
     assert_eq!(browser.run(POINTED_AT), json!(["\u{2068}main\u{2069}", "Nobody works for 3h 00m"]));
     assert_eq!(browser.complaints, Vec::<String>::new());

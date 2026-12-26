@@ -1,6 +1,6 @@
-//! How names, hours and money are written in the page. Whatever comes from a file goes through here.
+//! How names, hours and numbers are written in the page. Whatever comes from a file goes through here.
 
-use crate::answer::{Money, Show};
+use crate::answer::Show;
 use jiff::Timestamp;
 use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
@@ -32,15 +32,6 @@ pub fn name(text: &str) -> String {
 /// The same where there can be no tags, such as in what a bar says.
 pub fn name_alone(text: &str) -> String {
     format!("\u{2068}{}\u{2069}", plain(text))
-}
-
-/// What some requests cost. What is known of it is the least that it can be.
-pub fn cost(money: &Money) -> String {
-    match money.cost_usd {
-        Some(all) => say::usd(all),
-        None if money.cost_known_usd > 0.0 => format!("at least {}", say::usd(money.cost_known_usd)),
-        None => say::UNKNOWN.to_owned(),
-    }
 }
 
 /// How long something took.
@@ -146,15 +137,6 @@ mod tests {
     fn a_text_is_only_text() {
         assert_eq!(plain(r#"<b a="1" b='2'>&amp;"#), "&lt;b a=&quot;1&quot; b=&#39;2&#39;&gt;&amp;amp;");
         assert_eq!(plain("a\u{202e}b\u{2066}c\u{2069}d ñ"), "abcd ñ");
-    }
-
-    #[test]
-    fn what_is_known_of_a_cost_is_the_least_that_it_is() {
-        let money = |cost_usd, cost_known_usd| Money { cost_usd, cost_known_usd, no_price: Vec::new() };
-        assert_eq!(cost(&money(Some(0.0), 0.0)), "$0.00");
-        assert_eq!(cost(&money(Some(1.2), 1.2)), "$1.20");
-        assert_eq!(cost(&money(None, 1.2)), "at least $1.20");
-        assert_eq!(cost(&money(None, 0.0)), "unknown");
     }
 
     #[test]

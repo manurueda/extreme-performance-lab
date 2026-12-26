@@ -7,6 +7,7 @@ use super::drawing::place;
 use super::scale::{Scale, ms};
 use super::words::{Clock, time};
 use crate::answer::Round;
+use std::cmp::Reverse;
 use std::fmt::Write;
 
 /// How wide the drawing is at least: on a phone of 360 points, and where the names have a column of their own. The style
@@ -101,7 +102,9 @@ impl Hours {
 
     /// Everything that is above the rows.
     pub fn top(&self, scale: &Scale, clock: &Clock, rounds: &[Round]) -> String {
-        let cuts: Vec<_> = scale.waits().iter().filter(|wait| wait.cut).collect();
+        // The longest one first: where there is no room for all of them, that is the one that somebody asks about.
+        let mut cuts: Vec<_> = scale.waits().iter().filter(|wait| wait.cut).collect();
+        cuts.sort_by_key(|cut| Reverse(cut.to.abs_diff(cut.from)));
         let mut names = vec!["Day", "Hour"];
         names.extend((!cuts.is_empty()).then_some("Waited"));
         names.extend((!rounds.is_empty()).then_some("Round"));
