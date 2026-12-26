@@ -328,7 +328,8 @@ pub(super) fn together(id: &str, mut all: Vec<Reader>, unread: Vec<Unread>) -> S
     let project = all.iter().find_map(|one| one.project.clone());
     let broken = all.iter().map(|one| one.broken).sum();
     let ids: Vec<String> = all.iter().map(|one| one.agent.id.clone()).collect();
-    let agents = all.into_iter().zip(launches).map(|(one, launch)| {
+    let mut agents: Vec<Agent> = Vec::with_capacity(all.len());
+    for (one, launch) in all.into_iter().zip(launches) {
         let mut agent = one.agent;
         if let Some(effort) = one.effort {
             agent.effort = Some(effort.to_string());
@@ -339,9 +340,14 @@ pub(super) fn together(id: &str, mut all: Vec<Reader>, unread: Vec<Unread>) -> S
         agent.events.shrink_to_fit();
         agent.requests.shrink_to_fit();
         agent.calls.shrink_to_fit();
-        agent
-    });
-    Session { id: id.to_owned(), project, agents: agents.collect(), broken, unread }
+        agents.push(agent);
+    }
+    let places: HashMap<&str, usize> = ids.iter().enumerate().map(|(place, id)| (id.as_str(), place)).collect();
+    let ups: Vec<_> = agents.iter().map(|one| places.get(one.parent.as_deref()?).copied()).collect();
+    for circle in circles(&ups) {
+        agents[circle].parent = None;
+    }
+    Session { id: id.to_owned(), project, agents, broken, unread }
 }
 
 /// The call that launched each agent, if it is in the file of another one. From each of them you get to one without it.
@@ -362,19 +368,47 @@ fn launches(all: &[Reader]) -> Vec<Option<Launch>> {
             }
         }
     }
-    // Whoever goes up from one of them never comes back to where they were in the same walk. If they do, that one goes.
-    let mut walks = vec![usize::MAX; all.len()];
-    for walk in 0..all.len() {
-        let mut at = walk;
-        while walks[at] == usize::MAX {
-            walks[at] = walk;
-            let Some(up) = launches[at] else { break };
-            if walks[up.agent] == walk {
-                launches[at] = None;
-                break;
-            }
-            at = up.agent;
-        }
+    let ups: Vec<_> = launches.iter().map(|up| Some(up.as_ref()?.agent)).collect();
+    for circle in circles(&ups) {
+        launches[circle] = None;
     }
     launches
+}
+
+/// Who to forget the one above of, so that nobody who goes up from one to the next comes back to where they were. Files can
+/// say that two agents launched each other, and whoever believes it never ends.
+fn circles(ups: &[Option<usize>]) -> Vec<usize> {
+    let (mut circles, mut walks) = (Vec::new(), vec![usize::MAX; ups.len()]);
+    for walk in 0..ups.len() {
+        let mut at = walk;
+        // Whoever comes to where another walk went knows how it ends.
+        while walks[at] == usize::MAX {
+            walks[at] = walk;
+            let Some(up) = ups[at] else { break };
+            if walks[up] == walk {
+                circles.push(at);
+                break;
+            }
+            at = up;
+        }
+    }
+    circles
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nobody_goes_round_in_circles() {
+        for (ups, expected) in [
+            (vec![], vec![]),
+            (vec![None, Some(0), Some(1), Some(1)], vec![]),
+            (vec![Some(0)], vec![0]),
+            (vec![Some(1), Some(2), Some(0), Some(2)], vec![2]),
+            (vec![None, Some(3), Some(1), Some(2), Some(0), Some(5)], vec![2, 5]),
+        ] {
+            assert_eq!(circles(&ups), expected, "{ups:?}");
+        }
+    }
 }

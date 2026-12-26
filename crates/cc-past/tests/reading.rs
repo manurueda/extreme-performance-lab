@@ -579,6 +579,18 @@ fn agents_say_who_launched_them() {
         assert!(session.agents[at].launch.is_none(), "{}", session.agents[at].id);
     }
     assert_eq!(agent(&session, "f1").launch.map(|launch| launch.call), Some(0));
+    // Nor does anybody go round in circles with who is above of whom.
+    of("g1", json!({"parentAgentId": "g1"})).order(70.0);
+    of("h1", json!({"parentAgentId": "i1"})).order(71.0);
+    of("i1", json!({"parentAgentId": "h1"})).order(72.0);
+    let session = read(&place);
+    for one in &session.agents {
+        let mut parent = one.parent.as_deref();
+        for _ in 0..session.agents.len() {
+            parent = parent.and_then(|id| session.agents.iter().find(|one| one.id == id)?.parent.as_deref());
+        }
+        assert_eq!(parent, None, "{}", one.id);
+    }
     // What its lines say of the effort is later than what is beside them.
     assert_eq!(agent(&session, "a1").effort.as_deref(), Some("medium"));
     assert_eq!(agent(&session, "b1").effort.as_deref(), Some("low"));
