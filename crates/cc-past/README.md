@@ -32,7 +32,7 @@ One of them from the inside: cc-past show 9a7b0000
 > before a cost: it is more than this, because a model has no price.
 ```
 
-`--limit N` shows as many as you say in place of 20. A session that goes on from another one (`claude --resume ID --fork-session`) has a copy of it inside. So it says that it started when the old one did, and there is no total on purpose: what they share would count twice. `cc-past cost` adds up, and counts it once.
+`--limit N` shows as many as you say in place of 20. A session that goes on from another one (`/fork`, or `claude --resume ID --fork-session`) has a copy of it inside. So it says that it started when the old one did, and there is no total on purpose: what they share would count twice. `cc-past cost` adds up, and counts it once.
 
 ### One session from the inside
 
@@ -160,7 +160,7 @@ It ends with 0 if it could answer. For `list` and `cost`, to find no session lik
 | took | `elapsed_ms` | From the start of the first stretch to the end of the last one |
 | waited | `waiting_ms` | What is left: `elapsed_ms` less `working_ms`. Nearly always it was your turn. It can also be that an agent in the background had ended and nobody had told the main one yet |
 | round | `rounds`, `by_round` | From one message of yours to the next one, or to the end. A message that nothing came of begins a round too |
-| agents | `agents` | How many have a file of their own in the session, those of a workflow too. The main one is not counted. The file of a fork begins with a copy of what whoever launched it did, and that is not its work. In a session that goes on from another one, the agents that the old one launched are not there |
+| agents | `agents` | How many have a file of their own in the session. The main one is not counted. Those of a *workflow* are: that is a script of Claude that launches many. A *fork* is an agent that begins with all that whoever launched it knew, as the one of `/subtask` does. Its file can begin with a copy of that, which is not its own work. In a session that goes on from another one, the agents that the old one launched are not there |
 | at once | `at_once` | How many agents worked at the same time, and for how long. The main one counts too, also while it waits for another, unless that one is in the background |
 | requests | `requests` | How often the model was asked. Claude Code writes one answer in several lines, and sometimes in several files. It counts once. An error that it writes in the place of an answer does not count |
 | tokens in | In `tokens`: `input`, `cache_read`, `cache_write_5m`, `cache_write_1h` | What the model had in front: new, read from the cache, or written to it for 5 minutes or for an hour. They do not overlap |
@@ -270,7 +270,7 @@ Times are whole milliseconds, and dates are in UTC, as in `2026-12-01T10:00:00.0
 - **Whether the clock was right.** Every time is the one that the computer wrote in the file. If its clock was changed in the middle of a session, some times are wrong, and none is less than zero.
 - **Whether an agent was waiting for you in the middle of a stretch.** Until you allow a tool or answer a question, it counts as work. The files do not tell it apart.
 - **What a new version of Claude Code writes.** The format of the files is not documented, and this was written for the one of 2.1.358. A kind of message that we do not know begins nothing, so what follows counts as if the agent had not stopped.
-- **Every way to wait for an agent.** If the main one waits for it with another tool than `Agent`, that time is of the main one in `path`.
+- **Every way to wait for an agent.** If the main one waits for it with a tool that is neither `Agent` nor `Workflow`, that time is of the main one in `path`.
 - **Whether forks and workflows are always like this.** How their files are comes from what people have written about them, and nobody has tried this with real ones. If a fork had another shape, what it copied would count as its own work, but never twice in what the session cost.
 - **Agents without their session.** If the file of a session is gone and those of its agents are still there, nobody reads them.
 - **Sessions that are gone.** Claude Code deletes them after the days that `cleanupPeriodDays` says in its settings, 30 if it says nothing.
