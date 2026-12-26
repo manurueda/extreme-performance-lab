@@ -112,6 +112,7 @@ total                             16    251,652       4,320  >$0.2813
 | `--limit N` | `list`, `cost` | Only the newest sessions, this many, of those that are left. For `cost` too it counts sessions, and not rows |
 | `--from FOLDER` | all | Where to read: a folder of Claude Code, its `projects`, or the folder of one project in there. Without it, the one that `CLAUDE_CONFIG_DIR` says, or `~/.claude` |
 | `--prices FILE` | all | [What each model costs](#prices). Without it, `prices.toml` of the lab, if there is one |
+| `--lab FOLDER` | all | [Where the lab is](#where-the-file-goes). Only its `prices.toml` is needed here |
 | `--no-names` | all | [Numbers in place of names](#what-comes-out-and-what-does-not) |
 | `--json` | all but `page` | [One object for each line](#for-a-program) |
 
@@ -141,7 +142,7 @@ It ends with 0 if it could answer. For `list` and `cost`, to find no session lik
 
 ## Prices
 
-`cc-past` does not know what anything costs until you tell it, because prices change. Put a file `prices.toml` next to `lab.toml` in the folder of the lab, or say where it is with `--prices FILE`. It has a table for each model, by its exact name, in dollars for a million tokens.
+`cc-past` does not know what anything costs until you tell it, because prices change. You write them in a file, `prices.toml`. It has a table for each model, by its exact name, in dollars for a million tokens.
 
 These are the public prices of Anthropic for its newest models on 2026-12-26, [as its page says them](https://platform.claude.com/docs/en/about-claude/pricing). It has those of older models too. Look there before you copy these:
 
@@ -188,6 +189,16 @@ cache_write_1h = 0.2
   - What a model cost before, when you had an old session.
 
 If you pay for Claude Code with a subscription, this is not what you paid. It is what the same tokens cost by the API.
+
+### Where the file goes
+
+In the folder of the lab, or anywhere if you say `--prices FILE` each time. The lab is the first of these:
+
+1. The folder that `--lab FOLDER` says, or the variable `CC_LAB_HOME`.
+2. The nearest folder with a `lab.toml`: the one where you are, or one above it.
+3. The one that every user has: `~/Library/Application Support/cc-lab` on a Mac, and `~/.local/share/cc-lab` on Linux, or `cc-lab` in `XDG_DATA_HOME`.
+
+If you have no lab, make the last one and put the file there. Then `cc-past` finds it wherever you are.
 
 ## What comes out, and what does not
 
