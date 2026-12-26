@@ -419,6 +419,11 @@ impl<'a> Inside<'a> {
         at_least(!self.main_read, self.shown.whole.rounds as u64, tokens)
     }
 
+    /// There is one, and there cannot be more.
+    pub(crate) fn one_round(&self) -> bool {
+        self.main_read && self.shown.whole.rounds == 1
+    }
+
     /// How many requests there were.
     pub(crate) fn requests(&self) -> String {
         self.grows(self.shown.whole.requests as u64, tokens)
@@ -453,10 +458,9 @@ impl<'a> Inside<'a> {
     pub(crate) fn missing(&self) -> Vec<String> {
         let whole = &self.shown.whole;
         let mut lines = self.voice.missing(&whole.cost, &[whole]);
-        // It is there if the cost has one. Without a price only the other numbers have it.
-        let said = "+: at least that much";
-        if !self.all_read && lines.first().is_none_or(|line| line != said) {
-            lines.insert(0, said.to_owned());
+        // That line is there if the cost has a `+`. Without any price only the other numbers have one.
+        if !self.all_read && whole.cost.cost_known_usd <= 0.0 {
+            lines.insert(0, "+: at least that much".to_owned());
         }
         lines
     }

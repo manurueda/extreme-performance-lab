@@ -145,7 +145,7 @@ pub(super) fn path(page: &Page) -> String {
         inside.shown.path.iter().map(|piece| (piece.started.0, piece.ms, Some(piece.agent.as_str()))).collect();
     let waits = page.scale.iter().flat_map(|scale| &scale.waits);
     let waits: Vec<Step> = waits.map(|wait| (wait.from, wait.until - wait.from, None)).collect();
-    let (mut steps, mut more) = (Vec::new(), String::new());
+    let (mut steps, mut more) = (Vec::<&Step>::new(), String::new());
     // Each kind has its own room. If not, thousands of long waits would leave none for whoever worked.
     for (all, what) in [(&pieces, "shorter piece"), (&waits, "shorter wait")] {
         let (some, rest) = longest(all, MOST, |(_, ms, _)| *ms);

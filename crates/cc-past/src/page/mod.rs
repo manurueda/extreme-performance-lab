@@ -110,15 +110,14 @@ impl Page<'_> {
             _ => "at least one agent worked",
         };
         let cache = inside.cached().map_or(String::new(), |share| format!(", {share} from the cache"));
-        let rounds = inside.rounds();
-        let messages = if rounds == "1" { "message of the person" } else { "messages of the person" };
+        let messages = if inside.one_round() { "message of the person" } else { "messages of the person" };
         let tiles = [
             ("Elapsed", inside.elapsed(), self.hours(whole.started, whole.ended)),
             ("Working", inside.working(), part(whole.working_ms, working)),
             ("Waiting for the person", waiting, why),
             ("Cost", cost, priced),
             ("Agents", inside.agents(), agents),
-            ("Rounds", rounds, messages.to_owned()),
+            ("Rounds", inside.rounds(), messages.to_owned()),
             ("Requests", inside.requests(), "to the model".to_owned()),
             ("Tokens written", inside.written(), format!("{} read{cache}", inside.read())),
         ];
