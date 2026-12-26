@@ -28,6 +28,7 @@ def digits(v):
 
 
 def time(ms):
+    if ms == 0: return "0"
     if ms < 0: return "-" + time(-ms)
     if ms < 999.5: return f"{digits(ms)} ms"
     if ms < 59_950: return f"{digits(ms / 1000)} s"
@@ -279,6 +280,10 @@ def page(s, tz):
         gone = sum(b - a for a, b in axis.cuts)
         cut = (f" {many(len(axis.cuts), 'long wait').capitalize()} of {time(gone)}{' in all' if len(axis.cuts) > 1 else ''} "
                f"{'is' if len(axis.cuts) == 1 else 'are'} cut short, so {time(axis.shown)} fill the rest.")
+        outside = sum(b - a for a, b in axis.cuts if (a, b) not in axis.waits)
+        if outside:
+            cut += (f" {time(outside)} of that are before the first answer or after the last one, next to a message that nothing came of, "
+                    "and do not count as waited.")
     near = LEAST / axis.unit
     legend = ('<p class="legend"><span><i class="k work"></i>worked</span><span><i class="k end"></i>the end was waiting for this agent</span>'
               '<span><i class="k calm"></i>nobody was working</span>' + ('<span><i class="k cut"></i>a long wait, cut short</span>' if axis.cuts else "") +
@@ -340,7 +345,7 @@ def page(s, tz):
 {split(rows, yes, agents, lambda n: f"The other {many(n, 'agent')}")}
 <h3>Rounds</h3><p class="quiet">{note}A round goes from one message of the person to the next one.</p>
 {rounds}
-<h3>When nobody was working</h3><p class="quiet">{note2}Nearly always because it was the turn of the person.</p>
+<h3>When nobody was working</h3><p class="quiet">{note2}{"Nearly always because it was the turn of the person." if axis.waits else "There was no such moment."}</p>
 {empty}
 <h3>Agent by agent, piece by piece</h3>
 {split(rows, yes, each, lambda n: f"The other {many(n, 'agent')}")}
