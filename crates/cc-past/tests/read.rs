@@ -54,10 +54,6 @@ fn whats(agent: &Agent) -> Vec<What> {
 }
 
 /// An answer that uses this tool, with tokens that do not matter.
-fn asks(ms: i64, id: &str, call: &str) -> Value {
-    wrote(ms, id, OPUS, [1, 2, 3, 4, 5], &[uses(call, "Bash")])
-}
-
 fn tokens([input, output, cache_read, cache_write_5m, cache_write_1h]: [i64; 5]) -> Tokens {
     Tokens { input, output, cache_read, cache_write_5m, cache_write_1h }
 }

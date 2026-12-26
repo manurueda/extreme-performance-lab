@@ -3,7 +3,6 @@
 //! They change in the answer, before anybody writes it: so no way of writing it can forget one.
 
 use crate::answer::{By, Compared, Group, Row, Shown};
-use crate::facts::MAIN;
 
 /// The projects of one answer, in the order in which they come out. The same one has always the same number, and in
 /// another answer it can have another.
@@ -28,11 +27,11 @@ impl Names {
         rows.iter_mut().for_each(|row| self.project(&mut row.project));
     }
 
-    /// What `show` answers. An agent without a name gets a number too, and the main one is always the main one.
+    /// What `show` answers. An agent without a name gets a number too, and the main one, that is the first, does not.
     pub fn shown(mut self, shown: &mut Shown) {
         self.project(&mut shown.row.project);
-        for (at, agent) in shown.by_agent.iter_mut().filter(|agent| agent.agent != MAIN).enumerate() {
-            agent.name = Some(format!("agent {}", at + 1));
+        for (at, agent) in shown.by_agent.iter_mut().enumerate().skip(1) {
+            agent.name = Some(format!("agent {at}"));
         }
     }
 

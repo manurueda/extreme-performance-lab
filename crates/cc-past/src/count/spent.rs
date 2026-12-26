@@ -1,7 +1,7 @@
 //! The money and the tokens of several sessions together.
 
 use super::prices::{Bill, Prices};
-use super::stretch::{first_known, stretches};
+use super::stretch::{ends, first_known, stretches};
 use crate::answer::{By, Days, Group};
 use crate::facts::{Moment, Request, Session};
 use jiff::civil::Date;
@@ -22,8 +22,8 @@ pub struct Spent {
 impl Spent {
     /// It keeps the requests, without copies of them, and lets the rest go.
     pub fn of(session: Session) -> Self {
-        let ended = session.agents.iter().flat_map(|agent| stretches(&agent.marks)).map(|span| span.end()).max();
-        let ended = ended.or_else(|| first_known(&session.agents));
+        let stretches: Vec<_> = session.agents.iter().flat_map(|agent| stretches(&agent.marks)).collect();
+        let (_, ended) = ends(stretches.iter(), || first_known(&session.agents));
         let agents = session.agents.into_iter().filter(|agent| !agent.requests.is_empty());
         Self {
             session: session.id,

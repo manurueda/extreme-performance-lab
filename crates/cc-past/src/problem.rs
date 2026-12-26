@@ -93,7 +93,8 @@ pub enum Problem {
     /// The file with the prices is not right.
     #[error(
         "the file with the prices is not right{}: each model has input, output, cache_read, cache_write_5m and \
-         cache_write_1h, in dollars for a million tokens, and nothing else",
+         cache_write_1h, in dollars for a million tokens, and nothing else. A name with a dot or a colon goes in \
+         quotes",
         near(.line)
     )]
     Prices {

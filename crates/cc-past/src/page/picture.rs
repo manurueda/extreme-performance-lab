@@ -3,8 +3,8 @@
 
 use super::axis::{Axis, LEAST, Piece, Tick, place};
 use super::html::{name, part, short};
-use super::{Drawn, MOST, View, many, split};
-use crate::tell::{self, Member};
+use super::{Drawn, MOST, View, split};
+use crate::tell::{self, Member, are, many};
 use lab_core::say;
 use std::fmt::Write;
 
@@ -50,11 +50,12 @@ fn about(view: &View<'_>, drawn: &Drawn) -> String {
         let cuts = axis.cuts.len() as i64;
         let ms =
             |of: &dyn Fn(&&crate::facts::Span) -> bool| axis.cuts.iter().filter(of).map(|cut| cut.ms()).sum::<i64>();
-        let (in_all, are) = if cuts == 1 { ("", "is") } else { (" in all", "are") };
         all.push(format!(
-            "{} of {}{in_all} {are} cut short, so {} fill the rest.",
+            "{} of {}{} {} cut short, so {} fill the rest.",
             many(cuts, "long wait"),
             tell::time(ms(&|_| true)),
+            if cuts == 1 { "" } else { " in all" },
+            are(cuts),
             tell::time(axis.to_scale)
         ));
         let outside = ms(&|cut| axis.waits.binary_search(cut).is_err());
@@ -71,8 +72,8 @@ fn about(view: &View<'_>, drawn: &Drawn) -> String {
     }
     let (short, ms) = drawn.too_short();
     if short > 0 {
-        let are = if short == 1 { "is" } else { "are" };
-        all.push(format!("{} of less than {near} {are} not drawn: {} in all.", many(short, "wait"), tell::time(ms)));
+        let (waits, are) = (many(short, "wait"), are(short));
+        all.push(format!("{waits} of less than {near} {are} not drawn: {} in all.", tell::time(ms)));
     }
     all.push("The number next to each name is how long it worked.".to_owned());
     let first = view.members.iter().filter(|one| one.first).count();

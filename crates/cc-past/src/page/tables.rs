@@ -2,10 +2,10 @@
 
 use super::axis::Piece;
 use super::html::{name, table};
-use super::{Drawn, View, many, split};
+use super::{Drawn, View, split};
 use crate::answer::AgentRow;
 use crate::facts::Moment;
-use crate::tell::{self, MOST, Member};
+use crate::tell::{self, MOST, Member, many};
 use lab_core::say;
 use std::collections::HashMap;
 

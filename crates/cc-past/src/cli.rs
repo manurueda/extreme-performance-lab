@@ -67,7 +67,7 @@ enum Action {
         #[command(flatten)]
         which: Which,
     },
-    /// Two sessions next to each other, and the second one less the first.
+    /// Two sessions next to each other, and the second less the first.
     Compare {
         /// One of them, by its id or by how its id begins.
         a: String,
@@ -103,8 +103,13 @@ struct Which {
 
 /// Does what the arguments say. 0: done. 2: it could not. 130: somebody pressed Ctrl-C.
 pub fn main() -> ExitCode {
+    run(|| answer(&Cli::parse()))
+}
+
+/// Runs it, and says how it ended. Also if it breaks, and then without a word of what it was reading.
+fn run(answer: impl FnOnce() -> Result<()>) -> ExitCode {
     notes::hush();
-    match answer(&Cli::parse()) {
+    match answer() {
         Ok(()) => ExitCode::SUCCESS,
         // Whoever was reading has enough.
         Err(problem) if out::closed(&problem) => ExitCode::SUCCESS,
@@ -207,7 +212,7 @@ fn write_page(cli: &Cli, session: &str, to: &Path) -> Result<()> {
         Names::default().shown(&mut shown);
     }
     past.notes.tell([&shown.row.cost], past.priced);
-    out::page(&to, &page::page(&shown, &past.zone))?;
+    out::page(&to, &page::page(&shown, &past.zone, past.priced))?;
     notes::say("the page is written. It asks nobody for anything: open it with a browser");
     if !cli.no_names {
         notes::say("it has the names of the project and of the agents. --no-names leaves them out");

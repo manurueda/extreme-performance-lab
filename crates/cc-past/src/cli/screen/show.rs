@@ -6,7 +6,6 @@ use crate::facts::Moment;
 use crate::tell::{self, MOST, Member, count, share, time, tokens_in};
 use cc_report::doc::{Doc, Table};
 use lab_core::say::{UNKNOWN, usd};
-use std::cmp::Reverse;
 
 /// How much of the name of the project there is room for.
 const PROJECT: usize = 28;
@@ -87,15 +86,7 @@ fn moments(shown: &Shown) -> impl Iterator<Item = Moment> {
 fn numbers(shown: &Shown, here: &Here<'_>) -> Vec<String> {
     let (all, cost) = (&shown.row.numbers, &shown.row.cost);
     let part = |ms| share(ms, all.elapsed_ms);
-    let why = match cost.cost_usd {
-        Some(_) => String::new(),
-        None if !here.priced => "nobody knows: there are no prices".to_owned(),
-        None => {
-            let known = cost.cost_known_usd;
-            let more = if known > 0.0 { format!("more than {}: ", usd(known)) } else { String::new() };
-            format!("{more}no price for {}", cost.no_price.join(", "))
-        }
-    };
+    let why = tell::why_unknown(cost, here.priced, str::to_owned).unwrap_or_default();
     let cached = share(all.tokens.cache_read, tokens_in(all.tokens));
     let mut facts = vec![
         ("took", time(all.elapsed_ms), "from the first message to the last answer".to_owned()),
@@ -113,7 +104,7 @@ fn numbers(shown: &Shown, here: &Here<'_>) -> Vec<String> {
     ];
     // Whoever keeps only the answer has to see it here too.
     let missing = [
-        ("not read", all.unread_files, "files of this session: what they had is missing"),
+        ("not read", all.unread_files, "files or folders of this session: what they had is missing"),
         ("broken", all.broken_lines, "lines, that are not counted"),
         ("no time", all.untimed_requests, "requests: they are in the cost and not in the time"),
     ];
@@ -197,7 +188,8 @@ fn tools(doc: &mut Doc, tools: &[ToolRow]) {
     };
     let mut rows: Vec<_> = first.iter().map(row).collect();
     if !left.is_empty() {
-        let sum = |number: fn(&ToolRow) -> i64| left.iter().map(number).sum();
+        // Each of them can have centuries.
+        let sum = |number: fn(&ToolRow) -> i64| left.iter().map(number).fold(0, i64::saturating_add);
         rows.push(vec![
             rest(left.len()),
             count(sum(|tool| tool.calls)),
@@ -244,8 +236,7 @@ fn bands(most: usize) -> Vec<(usize, usize)> {
 }
 
 fn waited(doc: &mut Doc, family: &[Member<'_>], working_ms: i64) {
-    let mut all: Vec<_> = family.iter().filter(|one| one.waited_ms > 0).collect();
-    all.sort_by_key(|one| (Reverse(one.waited_ms), &one.agent.agent));
+    let all = tell::awaited(family);
     let row = |name: String, some: &[&Member<'_>]| {
         let ms = some.iter().map(|one| one.waited_ms).sum();
         vec![name, time(ms), share(ms, working_ms), count(some.iter().map(|one| one.pieces).sum())]
@@ -264,8 +255,8 @@ mod tests {
     use super::super::tests::written;
     use super::*;
     use crate::answer::{AgentRow, AtOnce, Cost, Numbers, Row, Step};
-    use crate::example::{self, DAY, NEXT, at, resumed_row};
-    use crate::facts::{MAIN, Span};
+    use crate::example::{self, at};
+    use crate::facts::MAIN;
     use jiff::tz::TimeZone;
     use std::collections::BTreeMap;
 
@@ -279,53 +270,13 @@ mod tests {
         ToolRow { tool: tool.to_owned(), calls, failed, unfinished, total_ms, longest_ms, busy_ms }
     }
 
-    /// What `show` says of `example::resumed()`, worked out by hand.
-    fn resumed() -> Shown {
-        let unknown = Cost { cost_usd: None, cost_known_usd: 0.0, no_price: vec![NEXT.to_owned()] };
-        let round = |n, from, to, working_ms, requests, cost| Round {
-            n,
-            started: at(from),
-            ended: at(to),
-            working_ms,
-            requests,
-            cost,
-        };
-        let work = [(0, 45_000), (100_000, 106_000), (131_000, 135_000), (DAY, DAY + 5_000)];
-        let row = resumed_row();
-        let main = AgentRow {
-            ended: row.ended,
-            spans: work.iter().map(|&(from, to)| Span::new(at(from), at(to))).collect(),
-            working_ms: 60_000,
-            requests: 7,
-            tokens: row.numbers.tokens,
-            cost: row.cost.clone(),
-            ..example::shown().by_agent.remove(0)
-        };
-        Shown {
-            row,
-            by_round: vec![
-                round(1, 0, 100_000, 45_000, 3, known(0.048728)),
-                round(2, 100_000, 140_000, 10_000, 3, known(0.03562)),
-                round(3, 140_000, DAY, 0, 0, known(0.0)),
-                round(4, DAY, DAY + 5_000, 5_000, 1, unknown),
-            ],
-            by_agent: vec![main],
-            by_tool: vec![
-                tool("Agent", [3, 0, 0], [40_100, 30_000, 30_100]),
-                tool("Bash", [1, 1, 0], [3_000, 3_000, 3_000]),
-            ],
-            at_once: AtOnce { most: 1, ms: BTreeMap::from([(0, 86_345_000), (1, 60_000)]) },
-            path: work.iter().map(|&(from, to)| step(MAIN, from, to - from)).collect(),
-        }
-    }
-
     fn step(agent: &str, from: i64, ms: i64) -> Step {
         Step { agent: agent.to_owned(), started: at(from), ms }
     }
 
     #[test]
     fn a_session_of_two_days_is_nearly_all_waiting() {
-        assert_eq!(written(&show(&resumed(), &HERE)), RESUMED);
+        assert_eq!(written(&show(&example::resumed_shown(), &HERE)), RESUMED);
     }
 
     #[test]
@@ -345,7 +296,7 @@ mod tests {
         assert!(screen.contains("\nunknown project, and nobody knows when\n"), "{screen}");
         assert!(screen.contains("\nworked            0  0%: at least"), "{screen}");
         assert!(
-            screen.contains("\nnot read          1  files of this session: what they had is missing\n"),
+            screen.contains("\nnot read          1  files or folders of this session: what they had is missing\n"),
             "{screen}"
         );
         assert!(screen.contains("\nno time           3  requests: they are in the cost and not in the time\n"));
@@ -437,6 +388,13 @@ mod tests {
         // Whoever is deeper than the fourth is where the fourth is.
         assert!(screen.contains("\n        Rename every") && !screen.contains("          Rename every"), "{screen}");
         assert!(screen.ends_with("\nEach list has 20 rows at most here. With --json it is whole.\n"), "{screen}");
+    }
+
+    #[test]
+    fn centuries_added_up_do_not_break_it() {
+        let by_tool = (0..MOST + 3).map(|n| tool(&n.to_string(), [1, 0, 0], [i64::MAX, 1, 1])).collect();
+        let screen = written(&show(&Shown { by_tool, ..example::shown() }, &HERE));
+        assert!(screen.contains("\nand 3 more "), "{screen}");
     }
 
     #[test]

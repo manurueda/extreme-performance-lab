@@ -9,6 +9,7 @@ use crate::count::{self, Prices};
 use crate::facts::Session;
 use crate::problem::{Problem, why};
 use crate::read::{self, Conversations, PROJECTS, Place};
+use crate::tell;
 use jiff::tz::TimeZone;
 use lab_core::lab::Lab;
 use std::fs::File;
@@ -91,10 +92,11 @@ impl Past {
     pub fn nothing(&self) {
         self.notes.tell([], self.priced);
         if self.read > 0 {
-            let are = if self.read == 1 { "is" } else { "are" };
+            let read = self.read as i64;
             notes::say(&format!(
-                "no session is like that. There {are} {} without --project, --since, --until and --limit",
-                self.read
+                "no session is like that. There {} {} without --project, --since, --until and --limit",
+                tell::are(read),
+                tell::count(read)
             ));
         } else if self.notes.whole() {
             notes::say("there are no sessions here. --from says where to look");
@@ -104,7 +106,7 @@ impl Past {
     /// One session from the inside.
     pub fn show(&mut self, said: &str) -> Result<Shown, Problem> {
         let place = self.find(said)?;
-        let (session, problems) = self.conversations.read(&place)?;
+        let (session, problems) = self.one(&place)?;
         let shown = count::show(&session, &self.prices);
         self.notes.session(&shown.row.numbers, problems);
         Ok(shown)
@@ -119,10 +121,23 @@ impl Past {
     }
 
     fn row(&mut self, place: &Place) -> Result<Row, Problem> {
-        let (session, problems) = self.conversations.read(place)?;
+        let (session, problems) = self.one(place)?;
         let row = count::row(&session, &self.prices);
         self.notes.session(&row.numbers, problems);
         Ok(row)
+    }
+
+    /// Reads the one that somebody means. If it is in two folders, they can mean the other one.
+    fn one(&self, place: &Place) -> Result<(Session, Vec<Problem>), Problem> {
+        let id = place.session();
+        let many = self.places.iter().filter(|one| one.session() == id).count();
+        if many > 1 {
+            notes::say(&format!(
+                "{many} projects have the session {id}, and this is the one of the first. With --from, the folder of a \
+                 project says which one"
+            ));
+        }
+        self.conversations.read(place)
     }
 
     /// The one that somebody means. If there is none, it can be where nobody could look, and that is said.
