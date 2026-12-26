@@ -72,7 +72,8 @@ def answers(folder, sessions):
             'stretches': [[[s['f'] + files.ZERO, s['until'] + files.ZERO, say.get(s['begun']), s['going']] for s in all] for all in times['st']],
             'rounds': [[f + files.ZERO, u + files.ZERO] for f, u in times['rounds']],
             'path': [[agents[a].id, f + files.ZERO, u + files.ZERO] for a, f, u in port.path(agents, times, **MINE)],
-            'agents': [one.id for one in agents], 'at_once': None, 'tools': None, 'background': None}
+            'agents': [one.id for one in agents], 'at_once': None, 'tools': None,
+            'background': [port.background(agents, times, place) for place in range(len(agents))]}
 
 
 def moved(spans):
@@ -108,7 +109,7 @@ def truth(many, left):
     sim.Play.__init__ = few
     for kind in kinds:
         with tempfile.TemporaryDirectory() as folder:
-            needs = {}
+            needs, behind = {}, {}
             for seed in range(many):
                 played, need, clear = sim.play(seed, kind)
                 if not clear:
@@ -127,11 +128,19 @@ def truth(many, left):
                                    'tool': launch and f'toolu-{launch[0].id}-{launch[1]}', 'lines': lines})
                 files.write(folder, number(seed), [agent for agent in agents if agent['lines']])
                 needs[number(seed)] = [(agents[a]['id'], f, u) for a, f, u in need]
-            wrong = lost = total = other = unsound = 0
+                # In less than a second nobody can tell one from another.
+                behind[number(seed)] = {agent.id: agent.behind for agent in played.agents if agent.behind is not None and agent.lines
+                                        and agent.calls is not None and agent.launch[0].calls[agent.launch[1]][1] is not None
+                                        and next((line[0] for line in agent.lines[1:] if line[1] in 'PONX'), agent.lines[-1][0]) - agent.lines[0][0] > 1500}
+            wrong = lost = total = other = unsound = mistaken = asked = 0
             for session, one in answers(folder, needs):
                 need = needs[session]
                 pieces, bad = sound(one)
                 unsound += bool(bad)
+                if one['background']:
+                    said = dict(zip(one['agents'], one['background']))
+                    asked += len(behind[session])
+                    mistaken += sum(said[id] != true for id, true in behind[session].items())
                 agents, _ = ported(files.read(folder, session))
                 same = [(agents[a].id, f, u) for a, f, u in port.path(agents, port.times(agents), **MINE)]
                 other += same != pieces
@@ -140,7 +149,7 @@ def truth(many, left):
                 lost += missed
                 total += sum(u - f for _, f, u in need)
             print(f'  {"+".join(sorted(kind)) or "plain":60} {len(needs):5} sessions, {100 * wrong / len(needs):5.1f} % wrong, {100 * lost / total:5.2f} % of the time;'
-                  f' unsound {unsound}, not as in the translation {other}')
+                  f' unsound {unsound}, not as in the translation {other}; in the background or not: {mistaken} mistakes in {asked}')
     sim.Play.__init__ = begin
 
 
@@ -266,6 +275,12 @@ def hand():
          [files.of('P0 C10=x R40=x A45 N100 A110'), files.of('O10 C20=y R20.1=y A40', 'a1', 'main', 'x'), files.of('O20 A100', 'a2', 'a1', 'y')]),
         ('F6', 'the main one waits for a1 (10-40) and for a2, sent to the background at 30', 'main 0-10, a1 10-40, main 40-50',
          [files.of('P0 C10=x/r1 C10=y/r1 R30=y R40=x A50'), files.of('O10 A40', 'a1', 'main', 'x'), files.of('O10 A48', 'a2', 'main', 'y')]),
+        ('F7', 'in one answer, an agent (10-40) and a command of its own (10-70)', 'main 0-80',
+         [files.of('P0 C10=x/r1 C10=b/r1 R40=x R70=b A80'), files.of('O10 A40', 'a1', 'main', 'x')]),
+        ('F8', 'in one answer, two agents (10-40, 10-50) and a command of its own (10-70)', 'main 0-80',
+         [files.of('P0 C10=x/r1 C10=y/r1 C10=b/r1 R40=x R50=y R70=b A80'), files.of('O10 A40', 'a1', 'main', 'x'), files.of('O10 A50', 'a2', 'main', 'y')]),
+        ('B1', 'an agent in front, and asked for more an hour later', 'main 0-10, a1 10-50, main 50-55, main 3600-3605, a1 3605.1-3660, main 3660-3670, and it was not in the background',
+         [files.of('P0 C10=x R50=x A55 P3600 C3605=s R3605.2=s A3610 N3660 A3670'), files.of('O10 A50 O3605.1 A3660', 'a1', 'main', 'x')]),
         ('R1', 'the clock goes back an hour between two answers', 'a round for each one, and the first one has the work of the first answer',
          [files.of('P36000 A36300 P32400 A32700')]),
         ('R2', 'the clock goes back and there is work after it', 'the work is of the second round', [files.of('P100 P50 A60')]),
@@ -275,7 +290,7 @@ def hand():
             files.write(folder, number(n + 1), agents)
         for n, (name, what, expected, _) in enumerate(everything):
             print(f'{name}: {what}')
-            if name.startswith('F'):
+            if name[0] in 'FB':
                 print('   expected', expected)
             if REAL:
                 out = subprocess.run(['cc-past', 'show', number(n + 1), '--json', '--from', folder], capture_output=True, text=True)
@@ -284,8 +299,10 @@ def hand():
                 say = lambda text: files.moment(text) / 1000
                 print('   cc-past ', ', '.join(f"{p['agent']} {say(p['started']):g}-{say(p['started']) + p['ms'] / 1000:g}" for p in one['path']))
                 if name.startswith('R'):
-                    print('   rounds  ', ', '.join(f"{r['n']}: {say(r['started']):g}-{say(r['ended']):g} works {r['working_ms'] / 1000:g} s" for r in one['by_round']),
-                          '| the session works', one['working_ms'] / 1000, 's')
+                    print('   rounds  ', ', '.join(f"{r['n']}: {say(r['started']):g}-{say(r['ended']):g} works {r['working_ms'] / 1000:g} s, {r['requests']} requests" for r in one['by_round']),
+                          '| the session works', one['working_ms'] / 1000, 's and has', one['requests'], 'requests')
+                if name.startswith('B'):
+                    print('   in the background', {a['agent']: a['background'] for a in one['by_agent']})
             else:
                 agents, _ = ported(files.read(folder, number(n + 1)))
                 print('   ported  ', port.say(agents, **MINE))

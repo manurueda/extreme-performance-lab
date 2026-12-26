@@ -21,6 +21,11 @@ case "$(cat $here/what)" in
     echo "with what the tests check too (overflow of the numbers):"
     timeout 300 rev2 speed 2>&1 | tail -12
     ;;
+  last)
+    python3 $here/check.py hand
+    python3 $here/check.py truth 500 12
+    python3 $here/check.py truth 200 40
+    ;;
   broken)
     python3 $here/check.py hand
     python3 $here/check.py money

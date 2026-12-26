@@ -21,6 +21,7 @@ class Agent:
         self.process = None
         self.ended = None
         self.free = []  # children that ended and can be asked for more
+        self.behind = None  # whether it was in the background, if it is known
 
 
 class Play:
@@ -220,6 +221,7 @@ class Play:
         a.pending += 1
         child = self.launch(a, call, depth + 1, tell)
         child.tell_again = self.telling(a)
+        child.behind = False
         return child
 
     def settle(self, a):
@@ -245,6 +247,7 @@ class Play:
         a.alive += 1
         child = self.launch(a, call, depth + 1, self.telling(a))
         child.tell_again = self.telling(a)
+        child.behind = True
         yield from self.work(a, self.some(20, 400))
         if not self.dead:
             self.result(a, call)
@@ -256,6 +259,7 @@ class Play:
         a.alive += 1
         child = self.launch(a, call, depth + 1, self.telling(a))
         child.tell_again = self.telling(a)
+        child.behind = True
         begin = self.now
         yield ('sleep', self.some(1_500, 9_000))
         if self.dead:

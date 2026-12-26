@@ -85,6 +85,15 @@ def waited(call, f, u):
     return done if before > MARGIN else None
 
 
+def background(agents, t, i):
+    call = launched(agents, i)
+    if not t['st'][i] or call is None or call[1] is None:
+        return None
+    first = t['st'][i][0]
+    until = waited(call, first['f'], first['until'])
+    return until is None or until < first['until']
+
+
 class Begun:
     def __init__(self, some):
         some = sorted(some)
