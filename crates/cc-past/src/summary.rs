@@ -40,8 +40,8 @@ pub struct Summary {
     /// Files of its agents that are not there or could not be read. What they cost is not known, and without that of the main
     /// one there is no time.
     pub unread_files: u64,
-    /// How often what had been said was summed up to go on. Claude Code writes down no tokens of those requests, so they are
-    /// not in the other numbers.
+    /// How often what had been said was summed up to go on. No line of an answer is of those requests, so they are not in the
+    /// other numbers.
     pub summaries: u64,
 }
 
@@ -98,6 +98,9 @@ pub struct Difference {
     pub cost_usd: Option<f64>,
     pub cost_known_usd: f64,
     pub broken_lines: i64,
+    pub untimed_requests: i64,
+    pub unread_files: i64,
+    pub summaries: i64,
 }
 
 /// The same, for tokens.
@@ -134,6 +137,9 @@ impl Comparison {
             cost_usd: a.cost.cost_usd.zip(b.cost.cost_usd).map(|(a, b)| tidy(b - a)),
             cost_known_usd: tidy(b.cost.cost_known_usd - a.cost.cost_known_usd),
             broken_lines: more(|one| one.broken_lines),
+            untimed_requests: more(|one| one.untimed_requests),
+            unread_files: more(|one| one.unread_files),
+            summaries: more(|one| one.summaries),
         };
         Self { a, b, difference }
     }

@@ -30,7 +30,7 @@ static ALONE: Mutex<()> = Mutex::new(());
 const MOST_FOLDERS: usize = 64;
 /// The model of the messages that Claude Code writes itself, such as its errors.
 const NOBODY: &str = "<synthetic>";
-/// The longest name that a tool can have.
+/// The longest name that a tool or a model can have.
 const LONGEST_NAME: usize = 128;
 
 /// Whose file it is.
@@ -57,6 +57,8 @@ pub(crate) struct Request {
     pub tokens: Tokens,
     /// After how many messages of the person it came. Only in the main file.
     pub round: usize,
+    /// Whether it came before any message, so that nobody knows how long it took.
+    pub adrift: bool,
 }
 
 /// How often a tool was used, and when.
@@ -98,11 +100,9 @@ pub(crate) struct Track {
     pub tools: BTreeMap<String, Tool>,
     pub effort: Option<String>,
     pub broken: u64,
-    /// How often what was before was summed up, because it did not fit any more or somebody asked for it. The request for
-    /// that is in no line.
+    /// How often what was before was summed up, because it did not fit any more or somebody asked for it. No line of an answer
+    /// is of the request for that.
     pub summaries: u64,
-    /// Requests that came before any message, so nobody knows how long they took.
-    pub adrift: usize,
 }
 
 impl Track {
@@ -233,10 +233,19 @@ impl<'a> Reader<'a> {
         let at = line.timestamp.text().and_then(moment);
         match line.kind.text() {
             Some("assistant") => self.answer(line, at),
-            Some("user") if !line.message.0.content.results.is_empty() => self.results(&line.message.0, at),
+            Some("user") if !line.message.0.content.results.is_empty() && !self.is_copy(line) => {
+                self.results(&line.message.0, at);
+            }
             Some("user") => self.message(line, at),
+            Some("attachment") => self.queued(line, at),
             _ => {}
         }
+    }
+
+    /// Whether this is how a copy of whoever launched it is born: it begins with the answer that did it, and its task comes
+    /// next to what the tool said there.
+    fn is_copy(&self, line: &Line<'_>) -> bool {
+        self.whose == Whose::Subagent && self.now == Now::Nothing && line.message.0.content.opening == Opening::Words
     }
 
     /// Something that comes in and is not the result of a tool. Most of it is for nobody.
@@ -244,6 +253,9 @@ impl<'a> Reader<'a> {
         let content = &line.message.0.content;
         let origin = &line.origin.0.kind;
         let peer = origin.is("peer");
+        if line.turn_companion.yes() || line.source_tool_use_id.text().is_some() {
+            return;
+        }
         if line.is_compact_summary.yes() {
             self.track.summaries += 1;
             return;
@@ -252,34 +264,65 @@ impl<'a> Reader<'a> {
             return;
         }
         let source = line.prompt_source.text();
-        let asked = self.whose == Whose::Main && source.is_none() && content.opening == Opening::Asked;
-        let typed = asked || matches!(source, Some("typed" | "queued" | "sdk" | "suggestion_accepted"));
-        let notice = source == Some("system") && origin.is("task-notification");
-        let person = self.whose == Whose::Main && typed && !peer && !line.is_meta.yes();
         if self.whose == Whose::Main && source.is_none() && content.opening == Opening::ByHand {
             self.by_hand = at;
             return;
         }
+        // A command for Claude does not say where it comes from, or only that it is of a person.
+        let words = matches!(content.opening, Opening::Words | Opening::Asked);
+        let asked = source.is_none() && (content.opening == Opening::Asked || (words && origin.is("human")));
+        let typed = asked || matches!(source, Some("typed" | "queued" | "sdk" | "suggestion_accepted"));
+        let person = self.whose == Whose::Main && typed && !peer && !line.is_meta.yes();
         let for_it = match self.whose {
-            Whose::Main => person || peer || (notice && !line.is_meta.yes()),
+            // Any other place where a message can come from is not of the person, and yet it is for it.
+            Whose::Main => person || peer || (source.is_some() && !line.is_meta.yes()),
             Whose::Subagent => {
                 let words = content.opening != Opening::Nothing;
                 let command = source.is_none() && content.opening == Opening::Command;
                 let born = self.now == Now::Nothing;
-                peer || notice || typed || (words && (born || (line.is_meta.yes() && !command)))
+                peer || source.is_some() || (words && (born || (line.is_meta.yes() && !command)))
             }
         };
         if let Some(at) = at.filter(|_| for_it) {
-            self.begin(at, person);
+            if !content.results.is_empty() {
+                self.forget();
+            }
+            self.begin(at, person.then_some(at));
         }
     }
 
-    /// A message for it, of the person or of somebody else.
-    fn begin(&mut self, at: u64, person: bool) {
-        self.by_hand = None;
-        if person {
-            self.track.rounds.push(at);
+    /// What was done before this was done by another one. A request that is in two files is known by its name, and a tool is not.
+    fn forget(&mut self) {
+        self.track.tools.clear();
+        self.track.launches.clear();
+        self.open.clear();
+        self.launched = 0;
+    }
+
+    /// What somebody says while it works. It comes later in the file than when it was said, with the next result of a tool.
+    fn queued(&mut self, line: &Line<'_>, at: Option<u64>) {
+        let one = &line.attachment.0;
+        let said = one.command_mode.is("prompt");
+        if !one.kind.is("queued_command") || !(said || one.command_mode.is("task-notification")) {
+            return;
         }
+        let origin = one.origin.0.kind.text();
+        let person =
+            self.whose == Whose::Main && said && !one.is_meta.yes() && origin.is_none_or(|origin| origin == "human");
+        if let Some(at) = at {
+            // It was in the middle of something, so nothing is lost between that and this.
+            let since = match self.now {
+                Now::Nothing => at,
+                Now::Asked(last) | Now::Working((_, last)) => at.min(last),
+            };
+            self.begin(since, person.then_some(at));
+        }
+    }
+
+    /// A message for it, and when the person said it, if it is of the person.
+    fn begin(&mut self, at: u64, said: Option<u64>) {
+        self.by_hand = None;
+        self.track.rounds.extend(said);
         self.stop();
         self.now = Now::Asked(at);
         self.see(at);
@@ -331,11 +374,11 @@ impl<'a> Reader<'a> {
     fn answer(&mut self, line: &Line<'_>, at: Option<u64>) {
         if let Some(at) = at {
             if let Some(asked) = self.by_hand {
-                self.begin(asked, true);
+                self.begin(asked, Some(asked));
             }
             self.work(at);
         }
-        if let Some(effort) = line.effort.text()
+        if let Some(effort) = line.effort.text().map(proper)
             && self.track.effort.as_deref() != Some(effort)
         {
             self.track.effort = Some(effort.to_owned());
@@ -348,7 +391,7 @@ impl<'a> Reader<'a> {
         // Without a name for the answer nobody knows which lines are of the same one, so each one that says its tokens counts.
         let id = message.id.text().or_else(|| line.uuid.text().filter(|_| message.usage.is_some()));
         if let Some(id) = id.filter(|_| model != Some(NOBODY)) {
-            self.request(id, model.unwrap_or(UNKNOWN), message.usage.as_ref().map(|usage| &usage.0), at);
+            self.request(id, model.map_or(UNKNOWN, proper_model), message.usage.as_ref().map(|usage| &usage.0), at);
         }
     }
 
@@ -363,9 +406,9 @@ impl<'a> Reader<'a> {
             self.requests.insert(id.into(), next);
             let round = self.track.rounds.len();
             // Its name goes back to it at the end, so that it is in memory only once.
-            let request = Request { id: "".into(), at, model: place, tokens: Tokens::default(), round };
+            let adrift = self.now == Now::Nothing;
+            let request = Request { id: "".into(), at, model: place, tokens: Tokens::default(), round, adrift };
             self.track.requests.push(request);
-            self.track.adrift += usize::from(self.now == Now::Nothing);
         }
         let request = &mut self.track.requests[known];
         request.model = place;
@@ -436,7 +479,8 @@ fn moment(text: &str) -> Option<u64> {
 /// What tells a message or a piece of an answer from any other, and is the same in a copy. A name alone is not enough: if two
 /// lines have it and say different things, both are there.
 fn fingerprint(line: &Line<'_>) -> Option<u64> {
-    let kind = line.kind.text().filter(|kind| matches!(*kind, "assistant" | "user"))?;
+    let queued = line.attachment.0.kind.is("queued_command");
+    let kind = line.kind.text().filter(|kind| queued || matches!(*kind, "assistant" | "user"))?;
     let message = &line.message.0;
     let mut name = DefaultHasher::new();
     (kind, line.uuid.text()?, line.timestamp.text(), line.prompt_source.text(), message.id.text()).hash(&mut name);
@@ -448,7 +492,18 @@ fn fingerprint(line: &Line<'_>) -> Option<u64> {
 /// What a tool is called, if that can be the name of one. When a model writes a call wrong, what it asked for can be
 /// where the name should be, and that is something that was said.
 fn proper(name: &str) -> &str {
-    let good = |one: u8| one.is_ascii_alphanumeric() || matches!(one, b'_' | b'-');
+    named(name, b"_-")
+}
+
+/// The same, for a model. Whoever gives them can have a longer way to say which one it is, such as
+/// `us.anthropic.claude-opus-5-6-v1:0`, but it is no path.
+fn proper_model(name: &str) -> &str {
+    if name.starts_with(|one: char| one.is_ascii_alphanumeric()) { named(name, b"_-.:/@[]") } else { UNKNOWN }
+}
+
+/// This name, if it is not too long and has only letters, digits and these signs.
+fn named<'a>(name: &'a str, signs: &[u8]) -> &'a str {
+    let good = |one: u8| one.is_ascii_alphanumeric() || signs.contains(&one);
     if (1..=LONGEST_NAME).contains(&name.len()) && name.bytes().all(good) { name } else { UNKNOWN }
 }
 
@@ -485,7 +540,7 @@ mod tests {
     fn what_comes_before_any_message_has_no_time() {
         let answer = r#"{"type":"assistant","timestamp":"2026-12-01T10:00:00Z","message":{"id":"m","model":"a"}}"#;
         let track = read(answer.as_bytes());
-        assert_eq!((track.adrift, track.stretches, track.spans.len()), (1, 0, 0));
+        assert_eq!((track.requests[0].adrift, track.stretches, track.spans.len()), (true, 0, 0));
         // And yet somebody can say when that was.
         let at = 1_796_119_200_000;
         assert_eq!((track.bounds, track.requests[0].at), (Some((at, at)), Some(at)));
@@ -498,6 +553,17 @@ mod tests {
         }
         for said in ["", "Task\" prompt=\"look", "two words", "año", "/home/ana", &"x".repeat(LONGEST_NAME + 1)] {
             assert_eq!(proper(said), UNKNOWN, "{said}");
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_the_name_of_a_model_is_not_said() {
+        for name in ["claude-opus-5-6", "us.anthropic.claude-opus-5-6-v1:0", "claude-opus-5-6@20261001", "acme/one[1m]"]
+        {
+            assert_eq!(proper_model(name), name);
+        }
+        for said in ["", "two words", "/home/ana", "~/shop", "C:\\shop", &"x".repeat(LONGEST_NAME + 1)] {
+            assert_eq!(proper_model(said), UNKNOWN, "{said}");
         }
     }
 

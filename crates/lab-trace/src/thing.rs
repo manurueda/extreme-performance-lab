@@ -392,3 +392,14 @@ impl Things {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_transcript_counts_what_was_written_and_the_stream_does_not() {
+        let counts = |source| Channel::new(source, Part::Events).counts_output();
+        assert!(counts(Source::Transcript) && !counts(Source::Cli));
+    }
+}

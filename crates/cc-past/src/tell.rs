@@ -182,10 +182,10 @@ fn known(all: &[&Summary]) -> Vec<String> {
     notes.into_iter().flatten().collect()
 }
 
-/// Requests of which Claude Code writes down nothing, if there are any.
+/// Requests that are in no line of an answer, if there are any.
 fn summed_up(summaries: u64) -> Option<String> {
     let times = (summaries > 0).then(|| many(summaries as usize, "time"))?;
-    Some(format!("What had been said was summed up {times}. What that cost is written nowhere, so it is not here."))
+    Some(format!("What had been said was summed up {times}. What that cost is not here."))
 }
 
 /// Files that are not here, if there are any.
@@ -405,8 +405,14 @@ pub fn bill(bill: &Bill, by: By) -> Doc {
     };
     bill.groups.iter().for_each(|group| row(name(group.key.as_ref()), group));
     row("all".to_owned(), &bill.whole);
+    let summed_up = (bill.summed_up > 0).then(|| many(bill.summed_up, "session"));
+    let notes = [
+        no_price([&bill.whole.cost]),
+        unread(bill.unread),
+        summed_up.map(|all| format!("In {all}, what had been said was summed up. What that cost is not here.")),
+    ];
     let mut doc = Doc::new();
-    doc.table("", table).list(no_price([&bill.whole.cost]).into_iter().collect());
+    doc.table("", table).list(notes.into_iter().flatten().collect());
     doc
 }
 

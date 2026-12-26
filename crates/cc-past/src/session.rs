@@ -82,7 +82,7 @@ impl Session {
             id: found.session.clone(),
             project: folder.map(|folder| last(folder).to_owned()),
             busy: union(agents.iter().flat_map(|agent| agent.track.spans.iter().copied()).collect()),
-            bounds: whole(&worked).or_else(|| whole(&any)),
+            bounds: whole(&worked).filter(|_| agents[0].timed()).or_else(|| whole(&any)),
             began: None,
             agents,
         }
@@ -103,10 +103,9 @@ impl Session {
         self.agents.iter().any(|agent| agent.track.stretches > 0)
     }
 
-    /// Whether anybody knows how long it took. Without the file of the main agent nobody does, and neither if the model
-    /// answered and no line says what began that.
+    /// Whether anybody knows how long it took. That of the others is not enough: without what the main agent did, nobody does.
     pub(crate) fn timed(&self) -> bool {
-        !self.main().unread && (self.worked() || self.adrift() == 0)
+        self.main().timed()
     }
 
     /// Of how many of its agents nobody knows what they did.
@@ -136,7 +135,7 @@ impl Session {
 
     /// How many requests have no time, because they come before any message.
     pub(crate) fn adrift(&self) -> usize {
-        self.agents.iter().map(|agent| agent.track.adrift).sum()
+        self.agents.iter().map(Agent::adrift).sum()
     }
 
     /// What it asked the model.
@@ -172,9 +171,15 @@ impl Agent {
         spent
     }
 
-    /// Whether anybody knows how long it worked.
+    /// Whether anybody knows how long it worked. Without its file nobody does, and neither if the model answered and no line
+    /// says what began that.
     pub(crate) fn timed(&self) -> bool {
-        !self.unread && (self.track.stretches > 0 || self.track.adrift == 0)
+        !self.unread && (self.track.stretches > 0 || self.adrift() == 0)
+    }
+
+    /// How many of its requests came before any message.
+    fn adrift(&self) -> usize {
+        self.track.requests.iter().filter(|request| request.adrift).count()
     }
 
     /// When it worked, from the first moment to the last one.

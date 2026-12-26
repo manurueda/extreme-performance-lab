@@ -139,6 +139,19 @@ mod tests {
     }
 
     #[test]
+    fn each_program_of_the_repository_is_one_of_them() {
+        let crates = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).unwrap();
+        let mut there: Vec<String> = crates
+            .map(|one| one.unwrap().path())
+            .filter(|one| one.join("src/main.rs").is_file())
+            .filter_map(|one| Some(one.file_name()?.to_str()?.strip_prefix("cc-")?.to_owned()))
+            .filter(|name| name != "lab")
+            .collect();
+        there.sort();
+        assert_eq!(there, ALL);
+    }
+
+    #[test]
     fn what_is_not_a_name_is_not_started() {
         for name in ["../../bin/sh", "Bench", "", "a b"] {
             let problem = become_it(&[name.into()], None, false).unwrap_err().to_string();

@@ -80,7 +80,7 @@ pub struct Doer {
     pub cost: Cost,
     /// How many times it used a tool.
     pub tools: usize,
-    /// For how long the end waited for it. Nothing if nobody knows when it worked.
+    /// For how long the end waited for it. Nothing if nobody knows when it worked, or when the main one did.
     pub path_ms: Option<u64>,
     /// When it worked, for whoever draws it.
     #[serde(skip)]
@@ -111,7 +111,7 @@ pub struct ToolTime {
 pub struct AtOnce {
     /// The most that there were. Nothing if nobody knows when they worked.
     pub most: Option<usize>,
-    /// For how long there were exactly so many. It adds up to `elapsed_ms`.
+    /// For how long there were exactly so many. It adds up to `elapsed_ms`, and without that there is none.
     pub ms: BTreeMap<usize, u64>,
 }
 
@@ -129,7 +129,8 @@ pub struct Step {
 impl Detail {
     /// Of this session, with these prices.
     pub fn of(session: &Session, prices: &Prices) -> Self {
-        let pieces = path(&lanes(session));
+        let known = session.timed();
+        let pieces = if known { path(&lanes(session)) } else { Vec::new() };
         let mut waited = vec![0; session.agents.len()];
         for piece in &pieces {
             waited[piece.agent] += piece.span.1 - piece.span.0;
@@ -142,7 +143,12 @@ impl Detail {
         Self {
             summary: Summary::of(session, prices),
             by_round: rounds(session, prices),
-            by_agent: session.agents.iter().zip(waited).map(|(agent, waited)| doer(agent, waited, prices)).collect(),
+            by_agent: session
+                .agents
+                .iter()
+                .zip(waited)
+                .map(|(agent, waited)| doer(agent, known.then_some(waited), prices))
+                .collect(),
             by_tool: tools(session),
             at_once: at_once(session),
             path: pieces.iter().map(step).collect(),
@@ -151,6 +157,9 @@ impl Detail {
 }
 
 fn rounds(session: &Session, prices: &Prices) -> Vec<Round> {
+    if !session.timed() {
+        return Vec::new();
+    }
     // In the order of the file and by the clock are the same, unless the clock went back.
     let written = &session.main().track.rounds;
     let mut order: Vec<usize> = (0..written.len()).collect();
@@ -182,7 +191,8 @@ fn rounds(session: &Session, prices: &Prices) -> Vec<Round> {
             ended: Moment(end),
             working_ms: within(&session.busy, (begin, end)),
             requests: spent.requests(),
-            cost: prices.cost(&spent),
+            // Nobody knows of which one is what cannot be read.
+            cost: prices.cost(&spent).of_all(session.unread() == 0),
         }
     };
     spent.into_iter().enumerate().map(round).collect()
@@ -195,13 +205,12 @@ fn within(spans: &[Span], (begin, end): Span) -> u64 {
     inside.map(|span| span.1.min(end) - span.0.max(begin)).sum()
 }
 
-fn doer(agent: &Agent, path_ms: u64, prices: &Prices) -> Doer {
+fn doer(agent: &Agent, path_ms: Option<u64>, prices: &Prices) -> Doer {
     let spent = agent.spent();
     let bounds = agent.bounds();
     // A model of which all the requests are copies of those of another agent was not asked by this one.
     let asked = |place: &usize| agent.track.requests.iter().any(|request| request.model == *place);
     let models = (0..agent.track.models.len()).filter(asked);
-    let known = |ms| agent.timed().then_some(ms);
     Doer {
         agent: agent.id.clone(),
         name: agent.name.clone(),
@@ -212,12 +221,12 @@ fn doer(agent: &Agent, path_ms: u64, prices: &Prices) -> Doer {
         started: bounds.map(|bounds| Moment(bounds.0)),
         ended: bounds.map(|bounds| Moment(bounds.1)),
         stretches: agent.track.stretches,
-        working_ms: known(covered(agent.track.spans.clone())),
+        working_ms: agent.timed().then(|| covered(agent.track.spans.clone())),
         requests: spent.requests(),
         tokens: spent.tokens(),
         cost: prices.cost(&spent).of_all(!agent.unread),
         tools: agent.calls(),
-        path_ms: known(path_ms),
+        path_ms: path_ms.filter(|_| agent.timed()),
         spans: agent.track.spans.clone(),
     }
 }
@@ -253,8 +262,11 @@ fn tools(session: &Session) -> Vec<ToolTime> {
 }
 
 fn at_once(session: &Session) -> AtOnce {
+    if !session.timed() {
+        return AtOnce::default();
+    }
     let Some((begin, end)) = session.bounds.filter(|_| session.worked()) else {
-        return AtOnce { most: session.timed().then_some(0), ms: BTreeMap::new() };
+        return AtOnce { most: Some(0), ms: BTreeMap::new() };
     };
     let spans: Vec<Span> = session.agents.iter().flat_map(|agent| agent.track.spans.iter().copied()).collect();
     let mut ms = lab_trace::at_once(&spans);
@@ -264,7 +276,7 @@ fn at_once(session: &Session) -> AtOnce {
     if nobody > 0 {
         ms.insert(0, nobody);
     }
-    AtOnce { most: session.timed().then_some(most), ms }
+    AtOnce { most: Some(most), ms }
 }
 
 /// Who launched whom, and when each one worked and waited.

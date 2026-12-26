@@ -34,7 +34,7 @@ conversation = false
 "#;
 
 /// What the models cost, for `cc-past`.
-const PRICES: &str = "prices.toml";
+pub const PRICES: &str = "prices.toml";
 const IGNORE: [&str; 3] = ["/data", "/private", "*.local.*"];
 
 /// What it did.
@@ -132,12 +132,7 @@ pub fn init(folder: &Path, repository: Option<&Path>, refer: bool) -> Result<Mad
                     did.notes.push(format!("{} links in {name}/ were not copied", count.links));
                 }
             }
-            let prices = repository.join(PRICES);
-            if prices.is_file() {
-                let text = std::fs::read(&prices).with_context(|| prices.display().to_string())?;
-                let new = fresh(&root.join(PRICES), &text, 0o644)?;
-                if new { &mut did.made } else { &mut did.kept }.push(PRICES.into());
-            }
+            prices(&mut did, &repository.join(PRICES))?;
         }
     }
     // Whoever says that it is ready has to be able to open it.
@@ -146,6 +141,16 @@ pub fn init(folder: &Path, repository: Option<&Path>, refer: bool) -> Result<Mad
         did.notes.push("write in lab.toml who may approve: `approvers`".into());
     }
     Ok(did)
+}
+
+/// Copies the prices of this file to a lab, if the file is there and the lab has none.
+pub fn prices(did: &mut Made, from: &Path) -> Result<()> {
+    if from.is_file() {
+        let text = std::fs::read(from).with_context(|| from.display().to_string())?;
+        let new = fresh(&did.lab.join(PRICES), &text, 0o644)?;
+        if new { &mut did.made } else { &mut did.kept }.push(PRICES.into());
+    }
+    Ok(())
 }
 
 /// Makes a file if it is not there. Says whether it did.
@@ -268,6 +273,17 @@ mod tests {
         let did = init(repo.path(), None, false).unwrap();
         assert!(!asks(&did) && did.kept.contains(&"suites/".to_owned()), "{did:?}");
         assert!(asks(&init(place.path(), None, false).unwrap()));
+    }
+
+    #[test]
+    fn the_prices_can_come_without_a_repository() {
+        let (place, repo) = (tempfile::tempdir().unwrap(), repo());
+        let mut did = init(place.path(), None, false).unwrap();
+        prices(&mut did, &repo.path().join("no such file")).unwrap();
+        assert!(!place.path().join(PRICES).exists());
+        prices(&mut did, &repo.path().join(PRICES)).unwrap();
+        assert_eq!(std::fs::read_to_string(place.path().join(PRICES)).unwrap(), "[p]");
+        assert!(did.made.contains(&PRICES.to_owned()), "{did:?}");
     }
 
     #[test]

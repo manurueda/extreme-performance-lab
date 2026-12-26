@@ -128,7 +128,7 @@ impl How {
             Action::List(filter) => {
                 let choice = filter.here(&zone)?;
                 let prices = self.prices()?;
-                let found = self.found(&from)?;
+                let Some(found) = self.found(&from)? else { return Ok(()) };
                 let mut all = everything(&found);
                 let chosen = choice.of(&all);
                 self.hide(&mut all);
@@ -142,14 +142,15 @@ impl How {
             }
             Action::Show { session } => {
                 let prices = self.prices()?;
-                let [one] = self.these(&self.found(&from)?, [&session])?;
+                let [one] = self.these(&self.found(&from)?.unwrap_or_default(), [&session])?;
                 let detail = Detail::of(&one, &prices);
                 self.say(&[&detail], || tell::show(&detail, &zone))
             }
             Action::Cost { by, filter } => {
                 let choice = filter.here(&zone)?;
                 let prices = self.prices()?;
-                let mut all = everything(&self.found(&from)?);
+                let Some(found) = self.found(&from)? else { return Ok(()) };
+                let mut all = everything(&found);
                 let chosen = choice.of(&all);
                 self.hide(&mut all);
                 let bill = bill(&all, &chosen, choice.time, by, &prices, &zone);
@@ -161,7 +162,7 @@ impl How {
             }
             Action::Compare { a, b } => {
                 let prices = self.prices()?;
-                let found = self.found(&from)?;
+                let found = self.found(&from)?.unwrap_or_default();
                 let both = self.these(&found, [&a, &b])?;
                 let [a, b] = both.map(|one| Summary::of(&one, &prices));
                 let both = Comparison::of(a, b);
@@ -171,7 +172,7 @@ impl How {
             Action::Page { session, out } => {
                 let out = page::place(&out, &from)?;
                 let prices = self.prices()?;
-                let [one] = self.these(&self.found(&from)?, [&session])?;
+                let [one] = self.these(&self.found(&from)?.unwrap_or_default(), [&session])?;
                 let detail = Detail::of(&one, &prices);
                 let text = page::page(&detail, &zone);
                 page::write(&out, &text)?;
@@ -223,17 +224,18 @@ impl How {
         Ok(prices)
     }
 
-    fn found(&self, from: &std::path::Path) -> Result<Vec<Found>> {
+    /// The sessions that there are. Nothing if Claude Code has never been here, and then that is said.
+    fn found(&self, from: &std::path::Path) -> Result<Option<Vec<Found>>> {
         // Whoever has not used Claude Code yet has asked nothing wrong. Whoever says a folder that is not there has.
         if self.from.is_none() && matches!(from.try_exists(), Ok(false)) {
             note(
                 "Claude Code has left no sessions on this computer yet. If they are in another folder, say it with --from",
             );
-            return Ok(Vec::new());
+            return Ok(None);
         }
         let (found, problems) = find(from)?;
         say_all(&problems);
-        Ok(found)
+        Ok(Some(found))
     }
 
     /// The sessions with these names, or whose names begin like that.

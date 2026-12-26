@@ -50,6 +50,10 @@ pub struct Bill {
     pub groups: Vec<Group>,
     /// All of them together, without a key. A session can be in several groups, and here it counts once.
     pub whole: Group,
+    /// How many files of agents of these sessions are not there or could not be read.
+    pub unread: u64,
+    /// In how many of these sessions what had been said was summed up.
+    pub summed_up: usize,
 }
 
 #[derive(Default)]
@@ -89,20 +93,42 @@ pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, price
             }
         }
     }
-    let group = |(key, sum): (Option<String>, Sum)| Group {
+    let chosen = || chosen.iter().map(|&place| (place, &all[place]));
+    let missing: Vec<_> = chosen().filter(|(_, session)| session.unread() > 0).collect();
+    let group = |(key, sum): (Option<String>, Sum), complete: bool| Group {
         by,
         key,
         sessions: sum.sessions.len(),
         requests: sum.spent.requests(),
         tokens: sum.spent.tokens(),
-        cost: prices.cost(&sum.spent),
+        cost: prices.cost(&sum.spent).of_all(complete),
     };
-    let mut groups: Vec<Group> = groups.into_iter().map(group).collect();
+    // What cannot be read is of a project and of a type of agent that are known. Of which day and of which model it is nobody
+    // knows, so it can be of any where its session is.
+    let lacks = |key: &Option<String>, sum: &Sum| {
+        missing.iter().any(|(place, session)| match by {
+            By::Project => session.project == *key,
+            By::Agent => session.agents.iter().any(|agent| agent.unread && agent.kind == *key),
+            By::Day | By::Model => sum.sessions.contains(place),
+        })
+    };
+    let mut groups: Vec<Group> = groups
+        .into_iter()
+        .map(|one| {
+            let complete = !lacks(&one.0, &one.1);
+            group(one, complete)
+        })
+        .collect();
     groups.sort_by(|a, b| {
         let dear = b.cost.cost_known_usd.total_cmp(&a.cost.cost_known_usd);
         let large = b.tokens.all().cmp(&a.tokens.all());
         let first = if by == By::Day { std::cmp::Ordering::Equal } else { dear.then(large) };
         first.then_with(|| a.key.cmp(&b.key))
     });
-    Bill { groups, whole: group((None, whole)) }
+    Bill {
+        groups,
+        whole: group((None, whole), missing.is_empty()),
+        unread: missing.iter().map(|(_, session)| session.unread() as u64).sum(),
+        summed_up: chosen().filter(|(_, session)| session.summaries() > 0).count(),
+    }
 }

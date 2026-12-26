@@ -32,8 +32,31 @@ pub(crate) struct Line<'a> {
     pub prompt_source: Value<'a>,
     #[serde(borrow)]
     pub origin: Object<Origin<'a>>,
+    /// Whether it comes with something else, such as what a skill says, or that an answer was cut.
+    #[serde(borrow)]
+    pub turn_companion: Value<'a>,
+    /// The use of the tool that it comes with.
+    #[serde(rename = "sourceToolUseID", borrow)]
+    pub source_tool_use_id: Value<'a>,
     #[serde(borrow)]
     pub message: Object<Message<'a>>,
+    #[serde(borrow)]
+    pub attachment: Object<Attachment<'a>>,
+}
+
+/// Something that is not a message in the file, though the model gets it. We look for what somebody says while the agent works:
+/// it gets that with the next result of a tool.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct Attachment<'a> {
+    #[serde(rename = "type", borrow)]
+    pub kind: Value<'a>,
+    #[serde(borrow)]
+    pub command_mode: Value<'a>,
+    #[serde(borrow)]
+    pub is_meta: Value<'a>,
+    #[serde(borrow)]
+    pub origin: Object<Origin<'a>>,
 }
 
 /// Where something that comes in comes from.
@@ -154,7 +177,7 @@ pub(crate) enum Opening {
     Nothing,
     /// Whatever somebody may say.
     Words,
-    /// A command with a slash that Claude Code does itself, or what it prints.
+    /// A command with a slash that Claude Code does itself, or what any command prints.
     Command,
     /// A command with a slash that is a message for Claude, of the person or of a skill.
     Asked,
@@ -166,7 +189,8 @@ pub(crate) enum Opening {
 
 impl Opening {
     fn of(text: &str) -> Self {
-        let commands = ["<command-name>", "<local-command-stdout>", "<local-command-caveat>"];
+        let commands =
+            ["<command-name>", "<local-command-stdout>", "<local-command-caveat>", "<bash-stdout>", "<bash-stderr>"];
         if commands.iter().any(|one| text.starts_with(one)) {
             Self::Command
         } else if text.starts_with("<command-message>") {
