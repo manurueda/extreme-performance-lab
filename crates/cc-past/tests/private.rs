@@ -61,10 +61,16 @@ fn nothing_that_was_said_gets_out() {
     ];
     let wrong = format!("[{OPUS}]\ninput = \"{SAID}\"\n");
     let not_toml = format!("{SAID} = = {SAID}\n");
+    let whole = Some(example::PRICES);
+    // The prices, if there are any, and what the file of the lab says.
+    let labs: [(Option<&str>, &str); 5] =
+        [(whole, ""), (None, ""), (Some(&wrong), ""), (Some(&not_toml), ""), (whole, &not_toml)];
     let mut answers = 0;
-    // The prices, and what the file of the lab says.
-    for (prices, lab) in [(example::PRICES, ""), ("", ""), (&wrong, ""), (&not_toml, ""), ("", &not_toml)] {
-        std::fs::write(world.lab().join("prices.toml"), prices).unwrap();
+    for (prices, lab) in labs {
+        match prices {
+            Some(prices) => std::fs::write(world.lab().join("prices.toml"), prices).unwrap(),
+            None => std::fs::remove_file(world.lab().join("prices.toml")).unwrap(),
+        }
         std::fs::write(world.lab().join("lab.toml"), lab).unwrap();
         for command in commands {
             for flags in [&[][..], &["--json"], &["--no-names"], &["--json", "--no-names"]] {
