@@ -1,0 +1,179 @@
+# What a request to each model costs, in dollars for each million of tokens. `cc-past` adds up with it, and says which models
+# are not here. These are the list prices of the first-party API, as they were on 2026-12-26:
+#
+#   prices  https://platform.claude.com/docs/en/about-claude/pricing
+#   names   https://platform.claude.com/docs/en/about-claude/model-deprecations
+#
+# The name is the one that the answer of the model has, with its date if it has one. What is not here: fast mode, inference
+# only in one country, batches, searches in the web, and whatever discount or subscription somebody has.
+
+[claude-fable-5-2]
+input = 8.0
+output = 40.0
+cache_read = 0.2
+cache_write_5m = 10.0
+cache_write_1h = 16.0
+
+[claude-mythos-5-2]
+input = 8.0
+output = 40.0
+cache_read = 0.2
+cache_write_5m = 10.0
+cache_write_1h = 16.0
+
+[claude-fable-5-1]
+input = 10.0
+output = 50.0
+cache_read = 0.25
+cache_write_5m = 12.5
+cache_write_1h = 20.0
+
+[claude-mythos-5-1]
+input = 10.0
+output = 50.0
+cache_read = 0.25
+cache_write_5m = 12.5
+cache_write_1h = 20.0
+
+[claude-fable-5]
+input = 10.0
+output = 50.0
+cache_read = 1.0
+cache_write_5m = 12.5
+cache_write_1h = 20.0
+
+[claude-mythos-5]
+input = 10.0
+output = 50.0
+cache_read = 1.0
+cache_write_5m = 12.5
+cache_write_1h = 20.0
+
+[claude-opus-5-6]
+input = 4.0
+output = 20.0
+cache_read = 0.2
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+
+[claude-opus-5-5]
+input = 4.0
+output = 20.0
+cache_read = 0.2
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+
+[claude-opus-5]
+input = 5.0
+output = 25.0
+cache_read = 0.5
+cache_write_5m = 6.25
+cache_write_1h = 10.0
+
+[claude-opus-4-8]
+input = 5.0
+output = 25.0
+cache_read = 0.5
+cache_write_5m = 6.25
+cache_write_1h = 10.0
+
+[claude-opus-4-7]
+input = 5.0
+output = 25.0
+cache_read = 0.5
+cache_write_5m = 6.25
+cache_write_1h = 10.0
+
+[claude-opus-4-6]
+input = 5.0
+output = 25.0
+cache_read = 0.5
+cache_write_5m = 6.25
+cache_write_1h = 10.0
+
+[claude-opus-4-5-20251101]
+input = 5.0
+output = 25.0
+cache_read = 0.5
+cache_write_5m = 6.25
+cache_write_1h = 10.0
+
+[claude-opus-4-1-20250805]
+input = 15.0
+output = 75.0
+cache_read = 1.5
+cache_write_5m = 18.75
+cache_write_1h = 30.0
+
+[claude-opus-4-20250514]
+input = 15.0
+output = 75.0
+cache_read = 1.5
+cache_write_5m = 18.75
+cache_write_1h = 30.0
+
+[claude-sonnet-5-6]
+input = 2.0
+output = 10.0
+cache_read = 0.1
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+
+[claude-sonnet-5-5]
+input = 2.0
+output = 10.0
+cache_read = 0.1
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+
+[claude-sonnet-5]
+input = 2.0
+output = 10.0
+cache_read = 0.2
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+
+[claude-sonnet-4-6]
+input = 3.0
+output = 15.0
+cache_read = 0.3
+cache_write_5m = 3.75
+cache_write_1h = 6.0
+
+[claude-sonnet-4-5-20250929]
+input = 3.0
+output = 15.0
+cache_read = 0.3
+cache_write_5m = 3.75
+cache_write_1h = 6.0
+
+[claude-sonnet-4-20250514]
+input = 3.0
+output = 15.0
+cache_read = 0.3
+cache_write_5m = 3.75
+cache_write_1h = 6.0
+
+[claude-haiku-5-5]
+input = 0.1
+output = 0.5
+cache_read = 0.01
+cache_write_5m = 0.125
+cache_write_1h = 0.2
+
+# A request with more tokens than these in front of the model pays all of it at this price. What comes from the cache and
+# what goes into it count too, and each request is looked at by itself.
+[claude-haiku-5-5.long]
+over = 100_000
+input = 0.5
+output = 2.5
+cache_read = 0.05
+cache_write_5m = 0.625
+cache_write_1h = 1.0
+
+[claude-haiku-4-5-20251001]
+input = 1.0
+output = 5.0
+cache_read = 0.1
+cache_write_5m = 1.25
+cache_write_1h = 2.0

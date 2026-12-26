@@ -1,0 +1,30 @@
+[package]
+name = "cc-past"
+description = "Says where the time and the money of past sessions of Claude Code went"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# For how an answer is written, and nothing else.
+cc-report = { workspace = true }
+clap = { workspace = true }
+jiff = { workspace = true }
+lab-core = { workspace = true }
+# For spans that overlap.
+lab-trace = { workspace = true }
+memchr = { workspace = true }
+serde = { workspace = true }
+# What was said is in the lines too, and nobody looks inside of what is not needed.
+serde_json = { workspace = true, features = ["raw_value"] }
+toml = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }
