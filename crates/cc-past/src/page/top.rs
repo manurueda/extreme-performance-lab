@@ -1,7 +1,7 @@
 //! The beginning of the page: which session it is, and its numbers.
 
 use super::scale::ms;
-use super::words::{Clock, cost, count, name, plain, share, time};
+use super::words::{Clock, count, name, plain, share, time};
 use crate::answer::{Show, Summary};
 use lab_core::say;
 
@@ -44,7 +44,7 @@ pub fn numbers(show: &Show) -> String {
         ("It waited for the person", time(one.waiting_ms), part(one.waiting_ms)),
         ("Rounds", count(one.rounds), "one for each message of the person".to_owned()),
         ("Agents", count(one.agents), most),
-        ("Cost", cost(&one.money), priced.to_owned()),
+        ("Cost", one.money.said(), priced.to_owned()),
         ("Requests", count(one.requests), "to a model".to_owned()),
         ("Tokens in", count(one.tokens.input), "without the cache".to_owned()),
         ("Tokens out", count(one.tokens.output), "what the models wrote".to_owned()),

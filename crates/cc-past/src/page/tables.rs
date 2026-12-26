@@ -2,7 +2,7 @@
 
 use super::Known;
 use super::scale::{ends, ms};
-use super::words::{cost, count, name, share, time};
+use super::words::{count, name, share, time};
 use crate::answer::{Agent, Round, Show, Tool};
 use lab_core::say;
 
@@ -38,7 +38,7 @@ impl Table {
     }
 
     /// The part of the page with this table. It says what the numbers are and how many rows there are, with the word for
-    /// one and that for several.
+    /// one and that for several, by which the style knows it too. On paper, one that is folded says that it is not there.
     fn section(self, title: &str, says: &str, words: [&str; 2]) -> String {
         let mut heads = String::new();
         for (name, number) in self.columns {
@@ -48,10 +48,11 @@ impl Table {
         let many = format!("{} {}", count(self.count as u64), words[usize::from(self.count != 1)]);
         let open = if self.count > LONG { "" } else { " open" };
         format!(
-            "<section>\n<h2>{title}</h2>\n<p class=\"quiet\">{says}</p>\n<details{open}><summary>{many}</summary>\n\
+            "<section id=\"{}\">\n<h2>{title}</h2>\n<p class=\"quiet\">{says}</p>\n<details{open}><summary>{many}\
+             <span class=\"paper\">, in the page but not on paper</span></summary>\n\
              <div class=\"scroll\" tabindex=\"0\" role=\"group\" aria-label=\"{title}\"><table>\n<thead><tr>{heads}</tr>\
              </thead>\n<tbody>\n{}</tbody>\n</table></div>\n</details>\n</section>\n",
-            self.rows
+            words[1], self.rows
         )
     }
 }
@@ -108,7 +109,7 @@ fn agents(show: &Show, known: &Known) -> String {
             time(known.path.total(&agent.agent)),
             count(agent.requests),
             count(agent.tools),
-            cost(&agent.money),
+            agent.money.said(),
             count(agent.tokens.input),
             count(agent.tokens.output),
             count(agent.tokens.cache_read),
@@ -143,7 +144,7 @@ fn rounds(show: &Show, known: &Known) -> String {
             time(to.abs_diff(from)),
             time(round.working_ms),
             count(round.requests),
-            cost(&round.money),
+            round.money.said(),
         ]);
     }
     table.section("Rounds", "From each message of the person to the next one.", ["round", "rounds"])
