@@ -141,6 +141,69 @@ for title, second in (("a copy", File(agent="a1").task(3).wrote(8, "msg_a1", tok
     print(f"  {title}: requests {row['requests']}, agents {row['agents']}, unread {row['unread_files']}, stderr {world.ask('show', A)[2].strip()!r}")
 
 
+part("forks, teams and workflows as people have published them")
+# github.com/anthropics/claude-code/issues: 97978 and 118570 (forks), 98550 and 58434 (teams), 109279 and 118614 (workflows).
+PART = (100, 4, 1000, 0, 0)
+
+
+def published(call, others, only_text):
+    """A line that says where it comes from, a copy of the last answer of whoever launched it, and what it has to do."""
+    file = File(agent="f").raw(json.dumps({"type": "fork-context-ref", "agentId": "f", "parentSessionId": A, "parentLastUuid": SAID, "contextLength": 16}))
+    file.wrote(11, "msg_2", tokens=PART, tool=(call, "Agent"), parentUuid=None)
+    blocks = [{"type": "tool_result", "tool_use_id": id, "content": [{"type": "text", "text": SAID}]} for id in others]
+    file.put("user", 12, message={"role": "user", "content": SAID if only_text else [*blocks, {"type": "text", "text": SAID}]})
+    return file.wrote(15, f"msg_{call}", tokens=USED).wrote(20, f"msg_{call}_b", tokens=USED)
+
+
+for only_text in (False, True):
+    for known in (True, False):
+        world = World()
+        main = File().person(0).wrote(5, "msg_1", tokens=USED).wrote(10, "msg_2", tokens=USED, tool=("t1", "Agent")).wrote(11, "msg_2", tokens=USED, tool=("t2", "Agent"))
+        world.session(A, main.result(11.5, "t1").result(11.5, "t2").wrote(13, "msg_3", tokens=USED).notice(21).wrote(25, "msg_4", tokens=USED))
+        for id, call in (("a0000000000000001", "t1"), ("a0000000000000002", "t2")):
+            about = {"agentType": "fork", "description": f"zqname {call}", "isFork": True, **({"toolUseId": call} if known else {})}
+            world.agent(A, id, published(call, ["t1", "t2"], only_text), about)
+        row = world.json("show", A)[0]
+        title = f"two forks ({'only a text' if only_text else 'with results'}, {'with' if known else 'without'} its call)"
+        eq(f"{title}: the session", (row["requests"], row["tokens"]["output"], row["agents"], row["unread_files"], row["broken_lines"]), (8, 80, 2, 0, 0))
+        for id in ("a0000000000000001", "a0000000000000002"):
+            eq(f"{title}: {id}", of(row, id), {"started": when(12), "ended": when(20), "stretches": 1, "working_ms": 8_000, "requests": 2, "tools": 0, "parent": "main", "type": "fork"})
+world = World()
+world.session(A, File().person(0).wrote(2, "msg_1", tokens=USED, tool=("t1", "Agent")).result(3, "t1").wrote(30, "msg_2", tokens=USED))
+for n, name in enumerate(("with-dash", "with_line", "with.dot", "dise\u00f1o", "the shop", "x" * 120)):
+    about = {"agentType": name, "name": name, "taskKind": "in_process_teammate", "model": OPUS}
+    world.agent(A, f"a{name}-00000000000000a{n}", File(agent=name).task(4 + n).wrote(10 + n, f"msg_a{n}", tokens=USED), about)
+row = world.json("show", A)[0]
+print("  a team:", [(one["agent"][:20], one["type"], one["requests"]) for one in row["by_agent"]], "unread", row["unread_files"], "of 6")
+print("\n".join("  ! " + line for line in world.ask("show", A)[2].splitlines()))
+world = World()
+world.session(A, File().person(0).wrote(2, "msg_1", tokens=USED, tool=("t1", "Workflow")).result(9, "t1"))
+inside(world, "a0123456789abcdef", File(agent="w").task(3).wrote(8, "msg_w1", tokens=USED), {"agentType": "workflow-subagent"}, "workflows/wf_1a2b3c4d-5e6")
+world.session(B, File().person(100).wrote(102, "msg_9", tokens=USED, tool=("t9", "Workflow")).result(103, "t9"))
+os.makedirs(os.path.join(world.project, B, "subagents", "workflows"))
+os.symlink(os.path.join(world.project, A, "subagents", "workflows", "wf_1a2b3c4d-5e6"), os.path.join(world.project, B, "subagents", "workflows", "wf_1a2b3c4d-5e6"))
+for id in (A, B):
+    row = world.json("show", id)[0]
+    print(f"  a workflow that another session goes on with, {id[:4]}: requests {row['requests']}, agents {row['agents']}, unread {row['unread_files']}, stderr {world.ask('show', id)[2].strip()!r}")
+eq("all of it, once", sum(group["requests"] for group in world.json("cost")), 3)
+
+
+part("an agent that is no fork, with a call of its own that is called like the one that launched it")
+world = World()
+world.session(A, File().person(0).wrote(2, "msg_1", tokens=USED, tool=("call_1", "Agent")).result(60, "call_1").wrote(61, "msg_2", tokens=USED))
+own = File(agent="a1").task(3).wrote(10, "msg_a1", tokens=USED, tool=("call_0", "Read")).result(12, "call_0").wrote(20, "msg_a2", tokens=USED, tool=("call_1", "Read")).result(22, "call_1")
+world.agent(A, "a1", own.wrote(59, "msg_a3", tokens=USED), meta("zqname one", "call_1"))
+both("requests of the session and of the agent, stretches and time", lambda: (world.json("show", A)[0]["requests"], *[of(world.json("show", A)[0], "a1")[k] for k in ("requests", "stretches", "working_ms")]))
+
+
+part("two answers that nobody has asked for yet")
+world = World()
+world.session(A, small(T0, "m"))
+world.session(B, small(T0 + 5000, "b").raw("broken"))
+both("a session next to itself", lambda: world.ask("compare", A, A))
+both("a page in JSON", lambda: world.ask("page", A, "--out", "p.html", "--json"))
+
+
 part("folders inside of folders, links, and names that nobody may see")
 world = World()
 world.session(A, File().person(0).wrote(2, "msg_1", tokens=USED, tool=("t1", "Workflow")).result(9, "t1"))
@@ -196,6 +259,12 @@ agent = File(agent="a1").user(12, [{"type": "text", "text": SAID}, *picture]).wr
 agent.user(16, picture, isMeta=True).wrote(20, "msg_a2", tokens=USED).later(40).wrote(45, "msg_a3", tokens=USED).user(46, [{"type": "text", "text": f"[Request interrupted by {SAID}"}])
 world.agent(A, "a1", agent, meta("zqname one", "t2"))
 eq("its stretches", of(world.json("show", A)[0], "a1"), {"started": when(12), "ended": when(45), "stretches": 2, "working_ms": 13_000, "requests": 3, "tools": 1, "parent": "main", "type": "general-purpose"})
+
+
+for title, more in (("of a person", {"origin": {"kind": "human"}}), ("of a mod", {"origin": {"kind": "plugin", "name": SAID}}), ("of nobody", {})):
+    for shape, content in (("a text", SAID), ("a list", [{"type": "text", "text": SAID}, *picture])):
+        world.agent(A, "a1", File(agent="a1").task(12).wrote(15, "msg_a1", tokens=USED).user(3615, content, isMeta=True, **more).wrote(3620, "msg_a2", tokens=USED), meta("zqname one", "t2"))
+        both(f"an agent that ended and an hour later gets a message {title}, {shape}: stretches and time", lambda: [of(world.json("show", A)[0], "a1")[k] for k in ("stretches", "working_ms")])
 
 
 part("rounds that begin at the same moment, and requests before the first one")

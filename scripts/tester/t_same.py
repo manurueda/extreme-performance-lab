@@ -21,7 +21,7 @@ def known(text):
     text = re.sub(r"<style>.*?</style>", "", text, flags=re.S)
     text = re.sub(r"\bfiles? could not be read: what they have is missing", "file or folder could not be read: what it had is missing", text)
     text = re.sub(r"\bfiles? or folders? could not be read: what (it|they) had is missing", "file or folder could not be read: what it had is missing", text)
-    text = text.replace("files or folders", "files").replace("the second one less the first one", "the second less the first")
+    text = re.sub("the second one less the first( one)?", "the second less the first", text.replace("files or folders", "files"))
     return re.sub(r"[ \t]+", " ", text)
 
 
@@ -131,8 +131,14 @@ def main():
         all_ = list(pool.map(one, range(first, last)))
     wrong = [line for said, _, _ in all_ for line in said]
     print(f"  {KIND}: {sum(n for _, n, _ in all_)} sessions, {sum(n for _, _, n in all_)} questions to both: {len(wrong)} answers that are another thing")
-    for line in wrong[:15]:
-        print("   ", line)
+    seen = {}
+    for line in wrong:
+        what = re.sub(r"\b[ab]{4}[0-9a-f-]+\b", "ID", str(line[1] if len(line) != 5 or line[2] == "ends" else line[2]))
+        seen.setdefault(what, []).append(line)
+    for what, lines in seen.items():
+        print(f"    {what}: {len(lines)}")
+        for line in lines[:4]:
+            print("      ", line)
 
 
 main()

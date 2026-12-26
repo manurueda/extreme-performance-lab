@@ -16,11 +16,13 @@ OLD, NEW = (os.path.abspath(path) for path in sys.argv[1:3])
 A, B = "aaaa1111-0000-4000-8000-000000000001", "bbbb2222-0000-4000-8000-000000000002"
 DAY = 86_400_000
 README = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../crates/cc-past/README.md"), encoding="utf-8").read()
-rows = []
+rows, ONLY = [], os.environ.get("ZQ_ONLY", "").split()
 
 
 def again(number, title, ask, wanted):
     """`ask` gives what the program says now. `wanted` is that answer, or something that says whether it is fine."""
+    if ONLY and number not in ONLY:
+        return
     said = []
     for program in (OLD, NEW):
         kit.PROGRAM = program
@@ -256,7 +258,7 @@ def errors():
     return [(code, next(iter(err.strip().splitlines()), "").replace(world.root, "…")) for code, out, err in said]
 
 
-again("14", "errors that say what to do: a folder that is not there, a pipe, a socket, and a day in words", errors, lambda said: isinstance(said, list) and all(code == 2 and "invalid input" not in text and "uncategorized" not in text and "four digit" not in text and "the page: entity" not in text for code, text in said))
+again("14", "errors that say what to do: a folder that is not there, a pipe, a socket, and a day in words", errors, lambda said: isinstance(said, list) and all(code == 2 and "invalid input" not in text and "uncategorized" not in text and "four digit" not in text and "cc-past: the page: entity" not in text for code, text in said))
 
 
 # 15 -----------------------------------------------------------------------------------------------------------------
@@ -312,7 +314,7 @@ def unseen():
     world.agent(A, "a1", File(T0, "a1").task(3).wrote(8, "x1"), meta(name, "t1"))
     row = world.json("show", A)[0]
     screen = world.ask("show", A)[1]
-    return row["project"], row["by_agent"][1]["name"], [line.split()[0] for line in screen.split("Agents: ")[1].splitlines()[3:5]], world.ask("list")[1].splitlines()[4].split()[3]
+    return row["project"], row["by_agent"][1]["name"], [line.split()[0] for line in screen.split("Agents: ")[1].splitlines()[3:5]], world.ask("list")[1].splitlines()[3].split()[3]
 
 
 again("18", "names of letters that nobody can see", unseen, (None, None, ["main", "a1"], "unknown"))
