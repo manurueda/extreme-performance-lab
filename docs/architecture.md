@@ -22,7 +22,7 @@ flowchart LR
 2. **Unknown is an answer.** What cannot be seen from outside is [`Observed::Unknown`](../crates/lab-core/src/observed.rs) with its reason. It is never a zero.
 3. **Fast mode is always off**, and model and effort are the same in every arm. A run where something else was seen stays in the records and out of the statistics.
 4. **A failure is never a fast run.** Runs that fail, or that do not end in time, are counted and shown next to every time.
-5. **Durations come from the monotonic clock.** UTC is for putting things next to each other. Spans that overlap are never added up.
+5. **Durations come from the monotonic clock.** UTC is for putting things next to each other. Spans that overlap are never added up. [`cc-past`](../crates/cc-past) reads what somebody else wrote, so it has only the clock of the computer, and of a tool it also says all the calls added up, next to the time in which at least one went on.
 6. **Prompts, arguments and results do not outlive their run.** Of each one we keep a size and a fingerprint. While Claude Code runs, the folder of the run has what it prints, and when there is a record that goes, or is encrypted for whoever `lab.toml` says. Three things stay: the work that was delivered, because somebody reviews it; the last line of an error, without what looks like a secret; and what somebody asks to keep, to look for a problem. [What stays of a run](../crates/cc-bench/README.md#what-stays-of-a-run) is the whole list, and where it ends. Nobody looks inside of traffic that somebody has authenticated, and no program of ours reads a credential.
 7. **Nothing of yours changes unless you say so.** The programs measure and propose. What changes a configuration goes through [`cc-lab`](../crates/cc-lab), which wants the approval of a person and can go back.
 8. **The queue is for the machine.** `cc-resources` gives turns to builds, memory and shared services. It knows nothing about agents.
@@ -75,7 +75,7 @@ A program that measures something has a command `probe` that prints `Measure` li
 
 - **Standard output is the answer** and standard error is for whoever watches. With `--json` the answer is JSON, one object for each line.
 - **It ends with** 0 if it did what it was asked, 1 if it did and the answer is no (a check fails, two things differ, a limit is passed), 2 if it could not (wrong arguments, a file that is not there), and 130 after Ctrl-C.
-- **`--lab FOLDER`**, or the variable `CC_LAB_HOME`, says where [the lab](../crates/lab-core/src/lab.rs) is. Without them it is the nearest folder above with a `lab.toml`.
+- **`--lab FOLDER`**, or the variable `CC_LAB_HOME`, says where [the lab](../crates/lab-core/src/lab.rs) is. Without them it is the nearest folder above with a `lab.toml`, and if there is none, the one that every user has: `~/Library/Application Support/cc-lab` on a Mac and `~/.local/share/cc-lab` on Linux.
 - **It says what it does not know.** If a tool is not installed, or the system does not allow something without root, that is one line and not a crash, and the rest goes on.
 - **It listens only on this computer**, on `127.0.0.1` or on a Unix socket that only its owner can open.
 - **It writes only inside the lab**, or where somebody tells it to.

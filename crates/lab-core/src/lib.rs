@@ -12,6 +12,8 @@
 //! - [`environment`]: where it ran, to know which runs can be compared.
 //! - [`kept`]: all that is in `data/` and `private/`, and until when.
 //! - [`doc`]: an answer as people read it, in a terminal or in Markdown, with the numbers of [`say`].
+//! - [`claude`]: what Claude Code calls its things, and where it has them.
+//! - [`web`]: what the pages of the lab have in common.
 //! - [`folder`]: files inside of a folder, without following a link out of it.
 //! - [`socket`]: a socket whose other side has gone, which is not the same on a Mac and on Linux.
 //!
@@ -22,6 +24,7 @@
 //! 2. Durations come from the monotonic clock, and UTC is only for putting things next to each other ([`clock`]).
 //! 3. Prompts, arguments and results are kept as a size and a fingerprint, unless somebody asks for more ([`private`]).
 
+pub mod claude;
 pub mod clock;
 pub mod doc;
 pub mod environment;
@@ -40,6 +43,7 @@ pub mod run;
 pub mod say;
 pub mod socket;
 pub mod task;
+pub mod web;
 
 pub use clock::{Clock, Stamp, SystemClock};
 pub use event::{Body, Event};

@@ -4,9 +4,10 @@ use crate::choose::Filter;
 use crate::cost::{By, bill};
 use crate::detail::Detail;
 use crate::folder::{Found, find, usual};
-use crate::money::{FILE, Prices};
+use crate::money::Prices;
 use crate::session::{Session, read};
 use crate::summary::{Comparison, Summary};
+use crate::tell::Ids;
 use crate::{names, page, tell};
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
@@ -40,13 +41,14 @@ struct How {
     /// computer.
     #[arg(long, global = true, value_name = "FOLDER")]
     from: Option<PathBuf>,
-    /// What each model costs, in TOML. Without it, `prices.toml` in the folder of the lab.
+    /// What each model costs, in TOML. Without it, `prices.toml` in the folder of the lab, next to `lab.toml`.
     #[arg(long, global = true, value_name = "FILE")]
     prices: Option<PathBuf>,
-    /// The folder of the lab. Without it, the nearest one above with a `lab.toml`.
+    /// The folder of the lab. Without it, the nearest one above with a `lab.toml`, or the one that every user has.
     #[arg(long, global = true, env = lab_core::lab::VARIABLE, value_name = "FOLDER")]
     lab: Option<PathBuf>,
-    /// Say numbers in the place of the names of projects and agents, to show the answer to somebody.
+    /// Say numbers in the place of the names of projects, agents, types of agent and tools of MCP, to show the answer to
+    /// somebody.
     #[arg(long, global = true)]
     no_names: bool,
     /// Answer in JSON, one object for each line.
@@ -56,11 +58,11 @@ struct How {
 
 #[derive(Debug, Subcommand)]
 enum Action {
-    /// Your sessions, the newest first: how long each one took, for how long Claude worked and waited, and its cost.
+    /// Your sessions, those that began last first: how long each one took, for how long Claude worked and waited, and its cost.
     List(Filter),
     /// A session from inside: its rounds, its agents, its tools, how many worked at once and who the end waited for.
     Show {
-        /// Its name, or the beginning of it.
+        /// Its id, which `list` says, or the beginning of it.
         session: String,
     },
     /// The money and the tokens, added up. What a session copied from the one it goes on with counts once.
@@ -73,14 +75,14 @@ enum Action {
     },
     /// Two sessions next to each other, and what the second one has more.
     Compare {
-        /// The first one: its name, or the beginning of it.
+        /// The first one: its id, which `list` says, or the beginning of it.
         a: String,
         /// The other one.
         b: String,
     },
     /// Write a page to look at a session: one file that opens by itself.
     Page {
-        /// Its name, or the beginning of it.
+        /// Its id, which `list` says, or the beginning of it.
         session: String,
         /// Where. If there is a file there already, this takes its place.
         #[arg(long, value_name = "FILE")]
@@ -111,12 +113,16 @@ fn closed(problem: &anyhow::Error) -> bool {
 
 /// Says something to whoever watches. It is no part of the answer.
 fn note(text: &str) {
-    eprintln!("cc-past: {}", lab_core::doc::plain(text));
+    // If nobody reads it, there is nobody to tell that either.
+    let _ = writeln!(io::stderr(), "cc-past: {}", lab_core::doc::plain(text));
 }
 
 impl How {
     fn answer(&self, command: Action) -> Result<()> {
-        let zone = TimeZone::system();
+        let zone = TimeZone::try_system().unwrap_or_else(|_| {
+            note("nobody knows in which time zone this computer is, so days and hours are those of UTC");
+            TimeZone::UTC
+        });
         let from = self.from.clone().map_or_else(usual, Ok)?;
         match command {
             Action::List(filter) => {
@@ -131,8 +137,8 @@ impl How {
                     note("no session is like that");
                     return Ok(());
                 }
-                let ids: Vec<String> = found.into_iter().map(|one| one.session).collect();
-                self.say(&all, || tell::list(&all, |one| tell::short(&ids, one), &zone))
+                let ids = Ids::new(found.into_iter().map(|one| one.session));
+                self.say(&all, || tell::list(&all, &ids, &zone))
             }
             Action::Show { session } => {
                 let prices = self.prices()?;
@@ -159,8 +165,8 @@ impl How {
                 let both = self.these(&found, [&a, &b])?;
                 let [a, b] = both.map(|one| Summary::of(&one, &prices));
                 let both = Comparison::of(a, b);
-                let ids: Vec<String> = found.into_iter().map(|one| one.session).collect();
-                self.say(&[&both], || tell::compare(&both, |one| tell::short(&ids, one), &zone))
+                let ids = Ids::new(found.into_iter().map(|one| one.session));
+                self.say(&[&both], || tell::compare(&both, &ids, &zone))
             }
             Action::Page { session, out } => {
                 let out = page::place(&out, &from)?;
@@ -200,20 +206,31 @@ impl How {
             return Prices::read(path).context("--prices");
         }
         // Whatever is wrong with the lab, its path is of somebody.
-        let lab = Lab::find(self.lab.as_deref()).map_err(|_| anyhow!("the `lab.toml` of the lab cannot be read"))?;
-        let path = lab.root().join(FILE);
+        let lab = Lab::find(self.lab.as_deref()).map_err(|_| {
+            anyhow!(
+                "the `lab.toml` of the lab cannot be read: `cc-lab doctor` says why, or say the prices with --prices"
+            )
+        })?;
+        let path = lab.prices();
         let prices =
             if path.exists() { Prices::read(&path).context("the prices of the lab")? } else { Prices::default() };
         if prices.is_empty() {
             note(
-                "nobody says what the models cost, so no cost is known: put a `prices.toml` in the folder of the lab, \
-                 or say one with --prices",
+                "nobody says what the models cost, so no cost is known: say a file with --prices, or have a `prices.toml` \
+                 next to the `lab.toml` of your lab, where `cc-lab init FOLDER` puts one",
             );
         }
         Ok(prices)
     }
 
     fn found(&self, from: &std::path::Path) -> Result<Vec<Found>> {
+        // Whoever has not used Claude Code yet has asked nothing wrong. Whoever says a folder that is not there has.
+        if self.from.is_none() && matches!(from.try_exists(), Ok(false)) {
+            note(
+                "Claude Code has left no sessions on this computer yet. If they are in another folder, say it with --from",
+            );
+            return Ok(Vec::new());
+        }
         let (found, problems) = find(from)?;
         say_all(&problems);
         Ok(found)
@@ -227,7 +244,6 @@ impl How {
         }
         let (mut sessions, problems) = read(&found);
         say_all(&problems);
-        adrift(&sessions);
         self.hide(&mut sessions);
         sessions.try_into().map_err(|_| anyhow!("without its file there is nothing to say of a session"))
     }
@@ -250,16 +266,7 @@ fn everything(found: &[Found]) -> Vec<Session> {
         note(&format!("nobody said anything in {}, so they are not here", many(nothing, "session")));
     }
     Session::newest_first(&mut all);
-    adrift(&all);
     all
-}
-
-/// Says for how many requests there is no time.
-fn adrift(all: &[Session]) {
-    let requests = all.iter().map(Session::adrift).sum();
-    if requests > 0 {
-        note(&format!("nobody knows how long {} took: they come before any message", many(requests, "request")));
-    }
 }
 
 /// Problems that stop nothing.
@@ -273,6 +280,11 @@ fn say_all(problems: &[String]) {
 /// The one with this name, or the only one whose name begins like that.
 fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     let mut whole: Vec<&Found> = all.iter().filter(|one| one.session == name).collect();
+    let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
+    // One session that is in several folders is one.
+    if whole.is_empty() && begin.windows(2).all(|two| two[0].session == two[1].session) {
+        whole.clone_from(&begin);
+    }
     if whole.len() > 1 {
         note("that session is in several folders, and this is the one that changed last");
         whole.sort_by_key(|one| std::cmp::Reverse(one.changed()));
@@ -280,16 +292,14 @@ fn called<'a>(all: &'a [Found], name: &str) -> Result<&'a Found> {
     if let Some(one) = whole.first() {
         return Ok(one);
     }
-    let begin: Vec<&Found> = all.iter().filter(|one| !name.is_empty() && one.session.starts_with(name)).collect();
-    match begin[..] {
-        [one] => Ok(one),
-        [] => bail!("no session is called like that, and none begins like that: `cc-past list` says which there are"),
-        _ => {
-            let mut names: Vec<&str> = begin.iter().map(|one| one.session.as_str()).collect();
-            names.sort_unstable();
-            let rest = if names.len() > MANY { ", and more" } else { "" };
-            names.truncate(MANY);
-            bail!("{} begin like that: {}{rest}", many(begin.len(), "session"), names.join(", "))
-        }
+    if begin.is_empty() {
+        bail!("no session has that id, and none begins like that: `cc-past list` says which there are");
     }
+    let mut names: Vec<&str> = begin.iter().map(|one| one.session.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let how_many = many(names.len(), "session");
+    let rest = if names.len() > MANY { ", and more" } else { "" };
+    names.truncate(MANY);
+    bail!("{how_many} begin like that: {}{rest}", names.join(", "))
 }

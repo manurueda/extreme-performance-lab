@@ -350,10 +350,6 @@ pub const COMMANDS: &[&str] = &[
     "subtask",
 ];
 
-/// The agents that Claude Code brings.
-pub const AGENTS: &[&str] =
-    &["Explore", "Plan", "general-purpose", "statusline-setup", "claude-code-guide", "web-fetch", "claude"];
-
 #[cfg(test)]
 mod tests {
     use super::*;

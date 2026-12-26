@@ -156,6 +156,8 @@ pub(crate) enum Opening {
     Words,
     /// A command with a slash, or what it prints.
     Command,
+    /// A command that the person runs by hand, with `!`.
+    ByHand,
     /// The person has pressed Escape.
     Interrupted,
 }
@@ -165,6 +167,8 @@ impl Opening {
         let commands = ["<command-name>", "<local-command-stdout>", "<local-command-caveat>"];
         if commands.iter().any(|one| text.starts_with(one)) {
             Self::Command
+        } else if text.starts_with("<bash-input>") {
+            Self::ByHand
         } else if text.starts_with("[Request interrupted") {
             Self::Interrupted
         } else {
@@ -366,6 +370,31 @@ pub(crate) fn read<'a, T: Deserialize<'a>>(line: &'a [u8]) -> Result<T, Bad> {
     serde_json::from_slice(line).map_err(|problem| if problem.is_eof() { Bad::Half } else { Bad::Broken })
 }
 
+/// Puts a mark in the place of each half of a character, and says whether there was any. JavaScript cuts a text anywhere,
+/// also in the middle of an emoji, and writes the half that is left as `\ud83d`: that is good JSON, and no text of ours.
+pub(crate) fn mend(line: &mut [u8]) -> bool {
+    let unit = |line: &[u8], at: usize| {
+        let digits = line.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+    };
+    let (mut at, mut mended) = (0, false);
+    while let Some(next) = line[at..].iter().position(|byte| *byte == b'\\') {
+        at += next;
+        at += match unit(line, at) {
+            Some(0xd800..=0xdbff) if matches!(unit(line, at + 6), Some(0xdc00..=0xdfff)) => 12,
+            Some(0xd800..=0xdfff) => {
+                line[at..at + 6].copy_from_slice(b"\\ufffd");
+                mended = true;
+                6
+            }
+            // Of any other, what comes behind is not the beginning of one.
+            _ => 2,
+        };
+        at = at.min(line.len());
+    }
+    mended
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -406,6 +435,23 @@ mod tests {
         }
         for broken in ["[]", "3", "", "  ", "{\"a\" 1}", "{} {}", "nul", "\"{}\""] {
             assert_eq!(read::<Line>(broken.as_bytes()).unwrap_err(), Bad::Broken, "{broken}");
+        }
+    }
+
+    #[test]
+    fn half_a_character_does_not_break_a_line() {
+        let read = |text: &str| {
+            let mut line = text.as_bytes().to_vec();
+            assert_eq!(read::<Line>(&line).unwrap_err(), Bad::Broken, "{text}");
+            assert!(mend(&mut line), "{text}");
+            read::<Line>(&line).unwrap().cwd.owned()
+        };
+        assert_eq!(read(r#"{"message":{"content":"a \ud83d"},"cwd":"/x"}"#).unwrap(), "/x");
+        assert_eq!(read(r#"{"cwd":"\ud83d\ude00\udE00\\ud83d\ud83dz"}"#).unwrap(), "\u{1f600}\u{fffd}\\ud83d\u{fffd}z");
+        // What is whole stays as it was, and so does what is broken in another way.
+        for text in [r#"{"cwd":"\ud83d\ude00\\ud83d"}"#, r#"{"cwd":"\u12"#, "{\"a\\", "\\ud83", "\\"] {
+            let mut line = text.as_bytes().to_vec();
+            assert!(!mend(&mut line) && line == text.as_bytes(), "{text}");
         }
     }
 

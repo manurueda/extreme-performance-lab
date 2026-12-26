@@ -1,7 +1,7 @@
 //! The money and the tokens of many sessions, added up.
 //!
 //! A session that goes on with another one begins with a copy of it. What is in both was paid once, so it counts in the
-//! first of them and in no other, also when that one is not asked for: the parts always add up to the whole.
+//! first of them that is asked for, and in no other.
 
 use crate::money::{Cost, Prices, Spent, Tokens};
 use crate::session::Session;
@@ -30,8 +30,8 @@ pub enum By {
 pub struct Group {
     /// What was put together.
     pub by: By,
-    /// What all of these have in common.
-    pub key: String,
+    /// What all of these have in common. Nothing if nobody says it.
+    pub key: Option<String>,
     /// In how many sessions they were.
     pub sessions: usize,
     /// How many requests to the model.
@@ -48,12 +48,9 @@ pub struct Group {
 pub struct Bill {
     /// The days in order, and of anything else what costs most first.
     pub groups: Vec<Group>,
-    /// All of them together. A session can be in several groups, and here it counts once.
+    /// All of them together, without a key. A session can be in several groups, and here it counts once.
     pub whole: Group,
 }
-
-/// What nobody says.
-const UNKNOWN: &str = "unknown";
 
 #[derive(Default)]
 struct Sum {
@@ -61,17 +58,16 @@ struct Sum {
     spent: Spent,
 }
 
-/// Adds up the sessions in these places, and of them only what is in this time. All of them have to be here, with the
-/// newest first, to know what is a copy.
+/// Adds up the sessions in these places, and of them only what is in this time. The newest are the first.
 pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, prices: &Prices, zone: &TimeZone) -> Bill {
-    let chosen: HashSet<usize> = chosen.iter().copied().collect();
     let mut seen: HashSet<&str> = HashSet::new();
-    let mut groups: HashMap<String, Sum> = HashMap::new();
+    let mut groups: HashMap<Option<String>, Sum> = HashMap::new();
     let mut whole = Sum::default();
-    for (place, session) in all.iter().enumerate().rev() {
+    for &place in chosen.iter().rev() {
+        let session = &all[place];
         for agent in &session.agents {
             for request in &agent.track.requests {
-                if !seen.insert(&request.id) || !chosen.contains(&place) {
+                if !seen.insert(&request.id) {
                     continue;
                 }
                 let at = request.at.or(session.bounds.map(|bounds| bounds.0));
@@ -86,14 +82,14 @@ pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, price
                     By::Model => Some(model.clone()),
                     By::Agent => agent.kind.clone(),
                 };
-                for sum in [groups.entry(key.unwrap_or_else(|| UNKNOWN.to_owned())).or_default(), &mut whole] {
+                for sum in [groups.entry(key).or_default(), &mut whole] {
                     sum.sessions.insert(place);
                     sum.spent.add(model, request.tokens);
                 }
             }
         }
     }
-    let group = |(key, sum): (String, Sum)| Group {
+    let group = |(key, sum): (Option<String>, Sum)| Group {
         by,
         key,
         sessions: sum.sessions.len(),
@@ -108,5 +104,5 @@ pub fn bill(all: &[Session], chosen: &[usize], time: Option<Span>, by: By, price
         let first = if by == By::Day { std::cmp::Ordering::Equal } else { dear.then(large) };
         first.then_with(|| a.key.cmp(&b.key))
     });
-    Bill { groups, whole: group(("all".to_owned(), whole)) }
+    Bill { groups, whole: group((None, whole)) }
 }

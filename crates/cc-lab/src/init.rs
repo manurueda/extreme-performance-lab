@@ -33,6 +33,8 @@ runs_days = 365
 conversation = false
 "#;
 
+/// What the models cost, for `cc-past`.
+const PRICES: &str = "prices.toml";
 const IGNORE: [&str; 3] = ["/data", "/private", "*.local.*"];
 
 /// What it did.
@@ -56,8 +58,8 @@ pub fn repository(from: &[PathBuf]) -> Option<PathBuf> {
         .map(Path::to_owned)
 }
 
-/// Makes a lab in this folder, with the suites, the experiments and the tasks of the repository. With `refer`, the tasks
-/// stay where they are and the lab says where that is.
+/// Makes a lab in this folder, with the suites, the experiments, the tasks and the prices of the repository. With `refer`,
+/// the tasks stay where they are and the lab says where that is.
 pub fn init(folder: &Path, repository: Option<&Path>, refer: bool) -> Result<Made> {
     let failed = || folder.display().to_string();
     std::fs::create_dir_all(folder).with_context(failed)?;
@@ -129,6 +131,12 @@ pub fn init(folder: &Path, repository: Option<&Path>, refer: bool) -> Result<Mad
                 if count.links > 0 {
                     did.notes.push(format!("{} links in {name}/ were not copied", count.links));
                 }
+            }
+            let prices = repository.join(PRICES);
+            if prices.is_file() {
+                let text = std::fs::read(&prices).with_context(|| prices.display().to_string())?;
+                let new = fresh(&root.join(PRICES), &text, 0o644)?;
+                if new { &mut did.made } else { &mut did.kept }.push(PRICES.into());
             }
         }
     }
@@ -222,6 +230,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         for (path, text) in [
             ("crates/cc-lab/Cargo.toml", ""),
+            ("prices.toml", "[p]"),
             ("suites/B01.toml", "b"),
             ("experiments/EXP-0001.toml", "e"),
             ("fixtures/EP-01/task.toml", "t"),
@@ -246,6 +255,7 @@ mod tests {
         assert!(did.kept.is_empty(), "{did:?}");
         assert_eq!(std::fs::read_to_string(folder.join("fixtures/EP-01/task.toml")).unwrap(), "t");
         assert!(!folder.join("fixtures/EP-01/start/target").exists());
+        assert_eq!(std::fs::read_to_string(folder.join("prices.toml")).unwrap(), "[p]");
         let mode = |path: &str| std::fs::metadata(folder.join(path)).unwrap().permissions().mode() & 0o777;
         assert_eq!((mode("private"), mode("fixtures/EP-01/start/run.sh") & 0o700), (0o700, 0o700));
         assert!(not_ignored(&std::fs::read_to_string(folder.join(".gitignore")).unwrap()).is_empty());
@@ -265,12 +275,14 @@ mod tests {
         let (place, repo) = (tempfile::tempdir().unwrap(), repo());
         let write = |path: &str, text: &str| std::fs::write(place.path().join(path), text).unwrap();
         write("lab.toml", "site = \"here\"");
+        write("prices.toml", "[mine]");
         write(".gitignore", "*.log\ndata");
         std::fs::create_dir(place.path().join("suites")).unwrap();
         write("suites/B01.toml", "mine");
         init(place.path(), Some(repo.path()), false).unwrap();
         let read = |path: &str| std::fs::read_to_string(place.path().join(path)).unwrap();
         assert_eq!((read("lab.toml").as_str(), read("suites/B01.toml").as_str()), ("site = \"here\"", "mine"));
+        assert_eq!(read("prices.toml"), "[mine]");
         assert_eq!(read(".gitignore"), "*.log\ndata\n/private\n*.local.*\n");
         let again = init(place.path(), Some(repo.path()), false).unwrap();
         assert_eq!(again.made, ["0 files in suites/", "0 files in experiments/", "0 files in fixtures/"]);

@@ -32,10 +32,10 @@ impl Channel {
         Self { trust: source.trust(), source, part }
     }
 
-    /// Whether what it says of the tokens written is a count. The stream has something in its place, and the
-    /// transcript has what the stream has.
+    /// Whether what it says of the tokens written is a count. The stream has something in its place. The transcript is
+    /// written when the answer has ended, and has the count.
     pub(crate) fn counts_output(self) -> bool {
-        !matches!(self.source, Source::Cli | Source::Transcript)
+        self.source != Source::Cli
     }
 }
 

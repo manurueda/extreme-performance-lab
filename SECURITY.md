@@ -31,6 +31,8 @@ The ports of [`deploy/`](deploy) are only of this computer and have no password.
 
 ## What stays on your disk
 
+`cc-past` opens the sessions that Claude Code has left on your computer, and says numbers and names of them. Nothing of it is kept, apart from the page that you ask for. Before you show an answer or a page to somebody, ask for it with `--no-names`.
+
 What the lab measures is in `data/` and `private/`, only for you. Some of it is in plain text and has what your programs printed. `cc-report prune` says what is older than `keep` in `lab.toml`, and deletes it with `--yes`. `cc-report archive --yes` encrypts raw results for whoever `encrypt_to` says. Neither runs by itself. [What each thing is and until when it stays](crates/lab-store#what-is-deleted) also says what is never encrypted.
 
 ## Releases

@@ -2,8 +2,9 @@
 //! overlaps.
 //!
 //! While an agent does something itself, the time is its own. While it waits for others, because it called them and they
-//! have not answered or because it has nothing to do until they end, the time is of the one of them that ends last. If
-//! that one waits for others too, it is the same inside of it.
+//! have not answered or because it has nothing to do until they end, the time is of the one that ends last of all those
+//! that work for it then, also if it has called another one that will answer before. If that one waits for others too, it
+//! is the same inside of it.
 
 use lab_trace::{Span, union, without};
 use std::collections::VecDeque;

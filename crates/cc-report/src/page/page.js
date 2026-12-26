@@ -55,7 +55,12 @@
     Math.abs(value) < 999.5 ? digits(value) : value.toFixed(0).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   const percent = (share) => (share * 100).toFixed(1).replace(/\.0$/, "") + "%";
   const times = (value) => value.toFixed(2) + "x";
-  const usd = (value) => "$" + value.toFixed(value === 0 || Math.abs(value) >= 1 ? 2 : 4);
+  function usd(value) {
+    if (value < 0) return "-" + usd(-value);
+    // It would be rounded to nothing, and it is not.
+    if (value > 0 && value < 0.00005) return "<$0.0001";
+    return "$" + value.toFixed(value === 0 || value >= 1 ? 2 : 4);
+  }
   const PRESSURE = ["normal", "warning", "critical"], HEAT = ["nominal", "fair", "serious", "critical"];
   const isLevel = (metric) => /^(memory_pressure|thermal)_(worst|level)$/.test(metric);
   function level(words, value) {
