@@ -583,6 +583,7 @@ fn it_opens_by_itself_fits_and_can_be_read() {
     for (what, show) in [("small", small()), ("150-agents", crowd(150, 4)), ("days", days())] {
         let file = folder.path().join(format!("{what}.html"));
         std::fs::write(&file, html(&show, &TimeZone::UTC)).unwrap();
+        std::fs::copy(&file, format!("/tmp/past-{what}.html")).unwrap();
         for wide in [1280, 360] {
             for (scheme, page) in [("light", "rgb(249, 249, 249)"), ("dark", "rgb(11, 11, 11)")] {
                 let name = format!("past-{what}-{scheme}-{wide}");
