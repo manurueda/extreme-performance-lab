@@ -51,6 +51,7 @@ Libraries are called `lab-*` and programs `cc-*`. Each program is also a library
 | [`cc-sim`](../crates/cc-sim) | A provider that plays a script, for tests that cost nothing and always say the same | |
 | [`cc-profiler`](../crates/cc-profiler) | Collects events from the stream, the hooks, the telemetry and the machine | `cc-host` |
 | [`cc-prompt`](../crates/cc-prompt) | Variants of instructions: ablation, stable prefixes, blind reviews | `lab-stats` |
+| [`cc-past`](../crates/cc-past) | Reads the sessions that Claude Code has left on this computer: time, agents, tools and money, and nothing of what was said | `lab-trace` |
 | [`cc-bench`](../crates/cc-bench) | Prepares tasks, runs experiments and checks the work | nearly all, and `cc-net` for the distance to the provider around each run |
 | [`cc-report`](../crates/cc-report) | Answers, comparisons, regressions, scoreboard and dashboard | `lab-*`, and `cc-prompt` for the reviews that were done |
 | [`cc-lab`](../crates/cc-lab) | The register of experiments, approvals, adopting and going back | `lab-*`, `cc-report`, and `cc-prompt` for the same |

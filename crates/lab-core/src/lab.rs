@@ -7,6 +7,7 @@
 //! fixtures/       the tasks                       (reviewed, in Git)
 //! decisions/      what was decided, and by whom   (reviewed, in Git)
 //! incidents.toml  when something was wrong with the service, the network or the machine
+//! prices.toml     what the models cost, for `cc-past`. It may not be there
 //! data/           what was measured               (never in Git)
 //!   runs/<run>/   run.json, events.jsonl and the raw results of one run
 //!   bench.lock    held by whoever runs an experiment
