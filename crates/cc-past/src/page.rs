@@ -222,7 +222,10 @@ fn split<T>(
     let many = others.len() as i64;
     let mut out = only(shown);
     if many > 0 {
-        out.push_str(&format!("<details><summary>{}</summary>{}</details>", rest(many), only(others)));
+        // The page of a session with hundreds of thousands of messages is nearly all here, so there is no other copy.
+        out.push_str(&format!("<details><summary>{}</summary>", rest(many)));
+        out.push_str(&only(others));
+        out.push_str("</details>");
     }
     out
 }

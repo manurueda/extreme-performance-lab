@@ -70,7 +70,7 @@ fn agents(view: &View<'_>) -> String {
     let rows = split(
         &members,
         |at| view.members[at].first,
-        |some| table("stack", &names, &some.iter().map(|one| row(one)).collect::<Vec<_>>()),
+        |some| table("stack", &names, some.iter().map(|one| row(one))),
         |rest| format!("The other {}", many(rest, "agent")),
     );
     format!(
@@ -102,7 +102,7 @@ fn rounds(view: &View<'_>) -> String {
                     tell::cost(&round.cost),
                 ]
             };
-            table("tight", &names, &some.iter().map(row).collect::<Vec<_>>())
+            table("tight", &names, some.iter().map(row))
         },
         |rest| format!("The other {}", many(rest, "round")),
     );
@@ -133,7 +133,7 @@ fn waits(view: &View<'_>, drawn: &Drawn) -> String {
                     vec![view.when(span.start()), view.when(span.end()), tell::time(span.ms()), how.to_owned()]
                 };
                 let names = ["From", "To", ">For", "In the picture"];
-                table("", &names, &some.iter().map(row).collect::<Vec<_>>())
+                table("", &names, some.iter().map(row))
             },
             |rest| format!("The other {}", many(rest, "wait")),
         );
@@ -166,11 +166,10 @@ fn pieces(view: &View<'_>, drawn: &Drawn) -> String {
             let (from, to) = (view.when(piece.span.start()), view.when(piece.span.end()));
             vec![from, to, tell::time(piece.ms), format!("{what}{inside}")]
         };
-        let rows: Vec<_> = both.into_iter().map(row).collect();
-        let table = if rows.is_empty() {
+        let table = if both.is_empty() {
             "<p class=\"quiet\">Nobody knows when it worked.</p>".to_owned()
         } else {
-            table("", &["From", "To", ">For", "What"], &rows)
+            table("", &["From", "To", ">For", "What"], both.into_iter().map(row))
         };
         let from = work.first().map(|piece| format!("from {}, ", view.when(piece.span.start()))).unwrap_or_default();
         format!(

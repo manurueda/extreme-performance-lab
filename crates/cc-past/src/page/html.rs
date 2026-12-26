@@ -39,9 +39,10 @@ pub(super) fn part(units: f64) -> String {
 }
 
 /// A table, whose cells are HTML. A name that begins with `>` has numbers. The first cell of a row says what it is about.
+/// The rows come one at a time, because there can be hundreds of thousands.
 ///
 /// The one with the class `stack` is a card for each row on a telephone, so there each cell says its name too.
-pub(super) fn table(class: &str, names: &[&str], rows: &[Vec<String>]) -> String {
+pub(super) fn table(class: &str, names: &[&str], rows: impl IntoIterator<Item = Vec<String>>) -> String {
     let names: Vec<(&str, &str)> =
         names.iter().map(|name| name.strip_prefix('>').map_or((*name, ""), |name| (name, " class=\"n\""))).collect();
     let mut out = format!("<div class=\"scroll\"><table class=\"{class}\"><thead><tr>");
