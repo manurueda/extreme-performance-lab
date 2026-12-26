@@ -2,7 +2,7 @@
 //!
 //! Times are whole milliseconds, moments are in UTC, and what nobody knows is `null`: never a zero.
 
-use crate::model::{Ms, Tokens, Unread, Which};
+use crate::model::{Ms, Tokens, Unread};
 use clap::ValueEnum;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -92,7 +92,7 @@ impl Listed {
 }
 
 fn all_read(but: &[Unread]) -> bool {
-    but.iter().all(|one| matches!(one.what, Which::NameOf(_)))
+    !but.iter().any(|one| one.what.has_work())
 }
 
 fn how_many<S: Serializer>(some: &[Unread], to: S) -> Result<S::Ok, S::Error> {

@@ -195,3 +195,13 @@ pub enum Which {
     /// The one that says how an agent is called, by its id. The work and the money of that agent are known.
     NameOf(String),
 }
+
+impl Which {
+    /// Whether there can be work in it, and with it money. If one of these cannot be read, nobody knows how much there was.
+    pub fn has_work(&self) -> bool {
+        match self {
+            Self::Main | Self::Agent(_) | Self::Agents => true,
+            Self::NameOf(_) => false,
+        }
+    }
+}
